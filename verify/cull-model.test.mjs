@@ -1035,13 +1035,14 @@ test('unfinished culls: days ago go by the calendar, not by 24 hours', () => {
   assert.equal(daysAgo(at, new Date(2026, 2, 6, 1, 0).getTime()), 3);
 });
 
-test('toggleSection: Focus mode keeps one section open, Alt does the reverse, and sets keep their folds', () => {
-  const t = (folded, key, focus, alt = false) => [...toggleSection(new Set(folded), key, focus, alt)].sort();
-  assert.deepEqual(t(['sec:done', 'sec:singles', 'drawer-rej:1'], 'sec:done', true), ['drawer-rej:1', 'sec:singles', 'sec:todo']);
-  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:todo', true), ['sec:done', 'sec:singles', 'sec:todo'], 'the open one folds');
-  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:done', true, true), ['sec:singles']);
-  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:done', false), ['sec:singles']);
-  assert.deepEqual(t([], 'sec:done', false, true), ['sec:singles', 'sec:todo'], 'Alt without Focus mode opens it alone');
+test('toggleSection: a click changes one section only, Alt opens it alone, and sets keep their folds', () => {
+  const t = (folded, key, alt = false) => [...toggleSection(new Set(folded), key, alt)].sort();
+  assert.deepEqual(t(['sec:done', 'sec:singles', 'drawer-rej:1'], 'sec:singles'), ['drawer-rej:1', 'sec:done'], 'To review stays open');
+  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:todo'), ['sec:done', 'sec:singles', 'sec:todo'], 'all three can be folded');
+  assert.deepEqual(t([], 'sec:done'), ['sec:done']);
+  assert.deepEqual(t(['drawer-rej:1'], 'sec:done', true), ['drawer-rej:1', 'sec:singles', 'sec:todo'], 'Alt opens it alone');
+  assert.deepEqual(t(['sec:done', 'sec:todo'], 'sec:done', true), ['sec:singles', 'sec:todo']);
+  assert.deepEqual(t(['sec:done', 'sec:todo'], 'sec:singles', true), ['sec:done', 'sec:singles', 'sec:todo'], 'Alt folds the one open alone');
 });
 
 test('a finished cull shows its review only where it was started', () => {

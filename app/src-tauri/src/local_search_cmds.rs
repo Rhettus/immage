@@ -136,7 +136,8 @@ fn supports_morfphoto_filters(args: &LocalSearchArgs, ranges: bool) -> bool {
     !args.filters.unrated
         && !args.filters.no_keywords
         && !args.filters.no_metadata_text
-        && args.filters.edited != "edited"
+        // versions with edits are listed among the others, with no way to ask for one kind
+        && !matches!(args.filters.edited.as_str(), "edited" | "unedited")
         && matches!(args.filters.gps.as_str(), "" | "any")
         && args.filters.taken_from.len() <= 10
         && args.filters.taken_to.len() <= 10
@@ -421,10 +422,13 @@ fn run_local_query(
         return Err("Search cancelled".into());
     }
     let mut provider = ProviderMetadata::default();
-    // Find's People row, only while Faces is on
+    // Find's People row: this computer's people while People is on. With People off nobody is known here, so a
+    // filter that includes people shows no local photo (the rest of it is not asked of this source)
     if let (Some(people), Some(ai)) = (args.filters.people.as_ref(), app.try_state::<crate::pack_cmds::AiState>()) {
         if ai.faces.enabled() {
             provider.people = Some(ai.people.store()?.filter_paths(people)?);
+        } else if !people.include.is_empty() {
+            provider.people = Some(crate::faces_store::PathSets { allow: Some(Default::default()), deny: Default::default() });
         }
     }
     // Find's Closed eyes flag: only with the eye model, and it narrows what the People row allows
@@ -666,6 +670,10 @@ fn run_library_smart_search_with(
     hidden: &[PathBuf],
     cancelled: &(impl Fn() -> bool + Sync),
 ) -> Result<LocalPage, String> {
+    // the Accelerator knows nothing of the folders hidden here
+    let drop_hidden = |page: &mut LocalPage| {
+        page.items.retain(|hit| !hidden.iter().any(|h| Path::new(&hit.image.path).starts_with(h)));
+    };
     let sig = multi_signature(args, roots, hidden, seed)?;
     let parsed_multi: Option<MultiCursor> = if let Some(next) = args.next.as_deref() {
         if let Some(raw) = next.strip_prefix("multi:") {
@@ -701,6 +709,7 @@ fn run_library_smart_search_with(
             if cancelled() {
                 return Err("Search cancelled".into());
             }
+            drop_hidden(&mut page);
             if indexed < eligible {
                 backend.emit_morfphoto_coverage(indexed, eligible);
             }
@@ -833,6 +842,7 @@ fn run_library_smart_search_with(
         match backend.morfphoto_page(&scope, &scope_args, seed) {
             Ok((mut page, indexed, eligible)) if !cancelled() => {
                 attempted = true;
+                drop_hidden(&mut page);
                 if indexed < eligible {
                     backend.emit_morfphoto_coverage(indexed, eligible);
                 }
@@ -1714,6 +1724,32 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_subfolder_of_an_accelerator_folder_stays_out_of_all_folders() {
+        let mut backend = MockBackend::new();
+        backend.morf_fn = Box::new(|_, args| {
+            let next = args.next.is_none().then_some("morfphoto:2");
+            Ok((page_of(&["/nas/a.jpg", "/nas/private/b.jpg", "/nas/private-not/c.jpg"], next), 10, 10))
+        });
+        backend.local_fn = Box::new(|_, _| Ok(page_of(&["/local/x.jpg"], None)));
+        let providers = ActiveProviders { morfphoto_root: Some(PathBuf::from("/nas")), ..Default::default() };
+        let hidden = vec![PathBuf::from("/nas/private")];
+        let mut args = LocalSearchArgs { text: "bird".into(), size: 20, ..Default::default() };
+        let paths = |p: &LocalPage| { let mut v: Vec<_> = p.items.iter().map(|h| h.image.path.clone()).collect(); v.sort(); v };
+        // the Accelerator alone, and its next page
+        let one = vec![PathBuf::from("/nas")];
+        let page = run_library_smart_search_with(&backend, &providers, &args, None, &one, &hidden, &|| false).unwrap();
+        assert_eq!(paths(&page), ["/nas/a.jpg", "/nas/private-not/c.jpg"]);
+        args.next = page.next;
+        let page = run_library_smart_search_with(&backend, &providers, &args, None, &one, &hidden, &|| false).unwrap();
+        assert_eq!(paths(&page), ["/nas/a.jpg", "/nas/private-not/c.jpg"]);
+        // with another source
+        args.next = None;
+        let two = vec![PathBuf::from("/nas"), PathBuf::from("/local")];
+        let page = run_library_smart_search_with(&backend, &providers, &args, None, &two, &hidden, &|| false).unwrap();
+        assert_eq!(paths(&page), ["/local/x.jpg", "/nas/a.jpg", "/nas/private-not/c.jpg"]);
+    }
+
+    #[test]
     fn library_smart_search_multi_cursor_paging_and_signature_check() {
         let mut backend = MockBackend::new();
         backend.morf_fn = Box::new(|_, args| {
@@ -1910,5 +1946,15 @@ mod seed_tests {
         );
         assert_eq!(seed(&cache, "/photos/a.jpg", 1).unwrap(), None);
         assert_eq!(seed(&cache, "/photos/missing.jpg", 0).unwrap(), None);
+    }
+
+    #[test]
+    fn the_accelerator_is_not_asked_for_unedited_photos_only() {
+        let mut args = LocalSearchArgs::default();
+        assert!(supports_morfphoto_filters(&args, true));
+        for edited in ["edited", "unedited"] {
+            args.filters.edited = edited.into();
+            assert!(!supports_morfphoto_filters(&args, true), "{edited}");
+        }
     }
 }

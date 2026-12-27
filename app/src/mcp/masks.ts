@@ -26,6 +26,7 @@ import { aiRefine, flipMode, isPixel, isRange, maskKindName, neutralLocal, nextM
          type Mask, type Refine, type Shape } from "../masks";
 import { LOCAL_GROUPS, maskHasAdjustments, maskSliderIds, MONO_GROUPS } from "../maskSliders";
 import { loadModuleChoice } from "../moduleChoice";
+import { fitMaskName } from "../maskName";
 import type { Session } from "../session";
 import { onStep } from "./controls";
 import type { Ctx, Request } from "./tools";
@@ -448,7 +449,7 @@ function rangeFaults(was: Shape[], now: Shape[]): string[] {
 function maskName(v: unknown, at: string, faults: string[]): string {
   const name = typeof v === "string" ? v.trim() : "";
   // "#" marks a mask's second instance of a module
-  if (!name || name.length > MAX_NAME || /[#\u0000-\u001f]/.test(name))
+  if (!name || name.length > MAX_NAME || fitMaskName(name) !== name || /[#\u0000-\u001f]/.test(name))
     faults.push(`${at} is a name of 1 to ${MAX_NAME} characters without #`);
   return name;
 }

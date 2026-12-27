@@ -14,7 +14,7 @@ import "./statistics.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "./i18n";
 import { StatsApiContext, commandsApi, type StatsApi } from "./statsApi";
-import { chips, clearAll, clearLast, removeChip } from "./statsModel";
+import { chips, clearAll, clearLast, removeChip, withFilter } from "./statsModel";
 import { chipText, nf } from "./statsFormat";
 import { useStatsData, useStatsState, viewMemory } from "./statsStore";
 import { useCatalogStats } from "./catalogStatsStore";
@@ -133,14 +133,14 @@ export default function Statistics({ onClose, onOpenInGrid, onOpenPhoto, onAddFo
     setGridBusy(true);
     setGridError(null);
     try {
-      const filter: StatsFilter = override ? { minRating: state.filter.minRating, onlyTop: false, ...override } : state.filter;
-      const { ids } = await api.openInGrid(state.scope, filter);
-      const title = named ?? (override ? "" : list.map((c) => { const x = chipText(c, defs); return `${x.kind}: ${x.text}`; }).join(", "));
+      const chosen = withFilter(state, override);
+      const { ids } = await api.openInGrid(chosen.scope, chosen.filter);
+      const title = named ?? chips(chosen).map((c) => { const x = chipText(c, defs); return `${x.kind}: ${x.text}`; }).join(", ");
       onOpenInGrid(ids, title);
     } catch (e) {
       setGridError(String(e instanceof Error ? e.message : e));
     } finally { setGridBusy(false); }
-  }, [api, state, list, defs, onOpenInGrid]);
+  }, [api, state, defs, onOpenInGrid]);
 
   const ctx: ViewCtx = {
     state, update, response, loading, stale, error: data.phase === "error" ? data.error : null, retry: data.reload,

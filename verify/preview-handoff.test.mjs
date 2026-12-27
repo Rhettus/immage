@@ -28,7 +28,8 @@ function fixture() {
     ImageData:class {},paintClip(){},full:ref(null),sharpMeta:ref(null),placed:f=>f,
     setShownView(){},placeLayers(){calls.push(['place']);},updatePlacement(){calls.push(['placement']);},
     baseStale:ref(false),overviewHash:ref(null),autoPending:ref(false),tonePending:ref(null),wbTarget:ref(null),
-    scheduleCopy(){calls.push(['copy']);},keepStatusUntil:ref(0),setStatus(){calls.push(['status']);},
+    sharpLater:()=>false,SHARP_AFTER_MS:4000,
+    scheduleBase(delay){calls.push(['base',delay]);},scheduleCopy(delay){calls.push(['copy',delay]);},keepStatusUntil:ref(0),setStatus(){calls.push(['status']);},
   };
   const f={width:2,height:2,fullWidth:4,fullHeight:4,x:0,y:0,
     view:{width:2,height:2,scale:0.5},pixels:new Uint8ClampedArray(16),trace:{}};
@@ -39,6 +40,19 @@ test('release presents native pixels and completes frame bookkeeping',()=>{
   paint(f);
   assert.deepEqual(calls.map(c=>c[0]),['cpu','place','placement','copy','status']);
   assert.equal(env.draftShown.current,false);assert.equal(env.sharpMeta.current,f);
+});
+
+// On the CPU a quick fitted frame is followed by its sharp one, which waits
+// for a longer pause in editing.
+test('a quick fitted frame puts off its sharp one',()=>{
+  const delay=later=>{
+    const {env,f,calls,paint}=fixture();
+    env.sharpLater=()=>later;
+    paint(f);
+    return calls.find(c=>c[0]==='copy')[1];
+  };
+  assert.equal(delay(false),600);
+  assert.equal(delay(true),4000);
 });
 
 // Copy bitmaps finish asynchronously; stale copies must report a discard rather

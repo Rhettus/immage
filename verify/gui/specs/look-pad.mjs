@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
-import { click, rangeSelector } from '../support/controls.mjs';
+import { click, rangeSelector, reveal } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
 import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 
 // Basic's Look tab: the pad and Strength show there, a keyboard move changes
-// the photo and lays an orange share on Exposure without moving its own
-// value, the Sliders tab names the look and Show comes back, and Reset
+// the photo and moves Exposure's one knob to the value the photo gets, in
+// orange, the Sliders tab names the look and Show comes back, and Reset
 // returns the photo
 const LOOK_TAB = '.basic-view button[data-value="look"]';
 const SLIDERS_TAB = '.basic-view button[data-value="sliders"]';
@@ -37,11 +37,12 @@ export async function lookPad(t) {
   // focus the pad on its center (a click there sets it to the center), then
   // Shift+Up four times: Bright 40
   await click(t, '.look-pad');
-  await t.driver.keys('\uE008', '\uE013', '\uE013', '\uE013', '\uE013', '\uE000');
+  // Shift held for each arrow: keys() lets go of it before the next key
+  for (let n = 0; n < 4; n++) await t.driver.chord('\uE008', '\uE013');
   const moved = await until(async () => { const s = await state(); return /40/.test(s.pad?.text ?? '') && s; },
     'the pad at Bright 40');
   const bright = await settledPhoto(t, photo => photo.hash !== original.hash);
-  assert.equal(moved.exposure, start.exposure, 'the pad does not move the Exposure slider itself');
+  assert(moved.exposure > start.exposure, 'the Exposure knob stands at the value the photo gets');
   assert(moved.layered, 'Exposure shows the pad share in its readout');
   assert.equal(moved.reset, false, 'Reset is enabled once the pad moves');
   await t.evidence('look-bright-40');
@@ -56,8 +57,92 @@ export async function lookPad(t) {
   // Reset: the pad at its center and the photo as it was
   await click(t, '.look-actions button');
   await until(async () => { const s = await state(); return s.reset === true && !s.layered; }, 'the pad reset');
+  assert.equal((await state()).exposure, start.exposure, 'the Exposure knob is back at its own value');
   await settledPhoto(t, photo => photo.hash === original.hash);
   t.measure({ name: 'look-pad', original: original.hash, bright: bright.hash });
   // leave Basic on the Sliders tab, as the other cases expect
+  await click(t, SLIDERS_TAB);
+}
+
+// Preferences' Filled sliders: off to begin with; on, the knobs are filled, 0
+// is marked, and the pad's share is part of Exposure's one knob. An arrow key
+// there steps the shown value and the pad stays where it is
+const FILLED = '[data-pref-label="Filled sliders"] input';
+export async function lookPadFilled(t) {
+  const setFilled = async on => {
+    await click(t, 'button[data-tour="prefs"]');
+    await until(() => t.driver.observe(s => !!document.querySelector(s), FILLED), 'Filled sliders in Preferences');
+    const before = await t.driver.observe(s => document.querySelector(s).checked, FILLED);
+    assert.equal(before, !on, `Filled sliders is ${on ? 'off' : 'on'} before the switch`);
+    const below = await t.driver.observe(() => document.querySelector('[data-pref-label="Theme"]')?.nextElementSibling?.dataset.prefLabel);
+    assert.equal(below, 'Filled sliders', 'the switch is right under Theme');
+    await click(t, FILLED);
+    await until(() => t.driver.observe(v => document.documentElement.hasAttribute('data-filled-sliders') === v, on), `Filled sliders ${on ? 'on' : 'off'}`);
+    await t.evidence(`filled-preference-${on ? 'on' : 'off'}`);
+    await click(t, '.prefs-foot button');
+    await until(() => t.driver.observe(() => !document.querySelector('.prefs')), 'Preferences closed');
+  };
+  const range = rangeSelector('exposure');
+  const state = () => t.driver.observe(sel => {
+    const own = document.querySelector(sel);
+    return { value: Number(own.value), readout: parseFloat(own.closest('.slider').querySelector('.value').textContent.replace('\u2212', '-')),
+             zeroed: own.classList.contains('zeroed'), layered: own.classList.contains('layered'),
+             pad: document.querySelector('.look-pad')?.getAttribute('aria-valuetext') ?? null,
+             reset: document.querySelector('.look-actions button')?.disabled ?? null };
+  }, range);
+  await panel(t, 'basic');
+  await click(t, LOOK_TAB);
+  await until(async () => (await state()).pad !== null, 'the Look pad on the Look tab');
+  const start = await state();
+  assert.equal(start.zeroed, false, 'no 0 mark while the setting is off');
+  const original = await settledPhoto(t);
+  await setFilled(true);
+  await until(async () => (await state()).zeroed, '0 marked on Exposure');
+
+  const focus = () => t.driver.observe(() => ({ on: document.activeElement?.className ?? null,
+    tab: document.querySelector('.basic-view button.active')?.dataset.value ?? null,
+    pad: document.querySelector('.look-pad')?.getAttribute('aria-valuetext') ?? null }));
+  t.measure({ name: 'after-preferences', ...await focus() });
+  await click(t, '.look-pad');
+  t.measure({ name: 'pad-clicked', ...await focus() });
+  assert.equal((await focus()).on, 'look-pad', 'a click on the pad focuses it');
+  // Shift held for each arrow: a step of 10
+  for (let n = 1; n <= 4; n++) {
+    await t.driver.chord('\uE008', '\uE013');
+    t.measure({ name: `shift-up-${n}`, ...await focus() });
+  }
+  const moved = await until(async () => { const s = await state(); return /40/.test(s.pad) && s.layered && s; }, 'the pad at Bright 40');
+  await settledPhoto(t, photo => photo.hash !== original.hash);
+  assert(moved.value > start.value, 'the knob stands at the value the photo gets');
+  assert(Math.abs(moved.value - moved.readout) < 0.011, `the knob and the readout agree: ${moved.value}, ${moved.readout}`);
+  await t.evidence('filled-look-bright-40');
+
+  // a press three quarters along the track puts the knob there, and an arrow
+  // key steps on from it: the sum moves, the pad does not
+  await reveal(t, range);
+  const track = await t.driver.observe(sel => {
+    const e = document.querySelector(sel), r = e.getBoundingClientRect();
+    return { x: r.left + r.width * 0.75, y: r.top + r.height / 2, at: Number(e.min) + (e.max - e.min) * 0.75 };
+  }, range);
+  await t.driver.point(track.x, track.y);
+  const pressed = await until(async () => { const s = await state(); return s.value > moved.value + 1 && s; }, 'the knob at the pressed place');
+  // the ends of the track lie half a knob in from its box
+  assert(Math.abs(pressed.value - track.at) < 0.4, `the knob is under the pointer: ${pressed.value}, ${track.at}`);
+  assert(Math.abs(pressed.value - pressed.readout) < 0.011, `the readout follows: ${pressed.readout}`);
+  assert(pressed.layered, 'the slider still holds the pad share');
+  await t.driver.keys('\uE014');
+  const stepped = await until(async () => { const s = await state(); return s.value !== pressed.value && s; }, 'Exposure stepped');
+  assert(Math.abs(stepped.value - pressed.value - 0.01) < 0.006, `one step: ${pressed.value} to ${stepped.value}`);
+  assert.equal(stepped.pad, moved.pad, 'the pad stays where it is');
+  await t.driver.keys('\uE003');
+  await until(async () => Math.abs((await state()).value - moved.value) < 0.011, 'Backspace returns the own value to 0');
+
+  await click(t, '.look-actions button');
+  await until(async () => { const s = await state(); return s.reset === true && !s.layered; }, 'the pad reset');
+  await settledPhoto(t, photo => photo.hash === original.hash);
+  await setFilled(false);
+  const end = await state();
+  assert.equal(end.zeroed, false, 'the 0 mark goes with the setting');
+  assert.equal(end.value, start.value);
   await click(t, SLIDERS_TAB);
 }

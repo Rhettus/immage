@@ -127,6 +127,9 @@ Press **P** or right-click to **Pick** / **Clear pick**. Filters via **Find → 
 
 Filters reflect search scope and active filters. Local metadata changes update results instantly.
 
+While [People](people.md) is on, **Photo** also has a **People** filter: tick
+names to show the photos those people are in.
+
 ### Filter by a range
 
 Show photos between two values, such as 20 to 30 megapixels or ISO 100 to 400.
@@ -322,7 +325,7 @@ Check each set of look-alikes and confirm which photos to keep. Your photos do n
 3. Select **Confirm, next set**. The set moves to **Reviewed**, and the next set opens.
 4. At the end of **To review**, check the photos in **Blurry, not in a set** and **Closed eyes, not in a set**. Select **Mark reviewed** for each group.
 
-The grid has three sections. Select a heading to fold or open its section. In **Focus mode**, opening a section folds the other sections. To keep the other sections open, hold **Alt** (**⌥** on a Mac) and select the heading. The headings stay in view while you scroll.
+The grid has three sections. Select a heading to fold or open its section. The other sections do not change, so you can keep two or three open. To open one section and fold the others, hold **Alt** (**⌥** on a Mac) and select the heading. The headings stay in view while you scroll.
 
 - **To review:** sets you have not confirmed, and rejected photos that are not in a set.
 - **Reviewed:** sets and groups you have confirmed. To send a set back, select the green dot on its card.

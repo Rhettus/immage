@@ -43,7 +43,8 @@ const TOOL_STUBS = {
   '../Presets': 'export const presetHasHsl = () => false; export const presetValues = () => ({});',
   './presets': 'export const all = async () => []; export const findPreset = () => null;',
   '../batchPaste': 'export const applyClip = () => {};',
-  '../manifest': 'export const TONE_MAPPER_ALL_OPS = new Set(); export const agxRuns = () => true;',
+  '../manifest': 'export const TM_AGX = 1; export const TONE_MAPPER_ALL_OPS = new Set(); export const agxRuns = () => true; '
+    + 'export const isAgxProfile = () => false; export const profileSelection = (profile) => ({ profile });',
   '../autoTone': 'export const AUTO_TONE_IDS = ["contrast"]; export const autoExposure = (exposure) => ({ exposure }); export const autoTone = () => globalThis.live.measured;',
   '../zones': 'export const DEFAULT_TRANSITION = 0; export const parseZones = () => ({});',
   '../commands': STUBS['./commands'],
@@ -852,8 +853,8 @@ test('App.tsx bumps the user-edit counter where the user changes the photo', () 
   assert.match(bodyUntil('restoreEngine', 'lost.current;'), /userEdits\.current\+\+/, 'the start of an engine restore');
   assert.match(app.slice(app.indexOf('if (e.state === "down")'), app.indexOf('if (e.state === "failed")')), /userEdits\.current\+\+/, 'the engine going down');
   assert.match(bodyUntil('compressHistory', 's.compressHistory()'), /userEdits\.current\+\+/, 'compress history');
-  const drag = app.slice(app.indexOf('onDragPoints={'), app.indexOf('onCommit={', app.indexOf('onDragPoints={')));
-  assert.match(drag, /\.then\([^]*userEdits\.current\+\+;\s*s\.setFields\(/, 'Graduated density: inside the then, next to setFields');
+  const drag = app.slice(app.indexOf('onDragPoints={'), app.indexOf('onWheelAdjust={', app.indexOf('onDragPoints={')));
+  assert.match(drag, /\.then\([^]*record\([^\n]*gesture\);\s*s\.setFields\(/, 'Graduated density: recorded inside the then, before setFields');
 });
 
 test('App.tsx busy() names every reason the design lists', () => {

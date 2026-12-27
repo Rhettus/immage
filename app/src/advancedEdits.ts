@@ -36,6 +36,28 @@ export function advancedEdits<T extends Inst>(list: T[]) {
 export const advancedCopies = (list: Instance[]) =>
   list.filter((i) => i.owner === null && i.changed && i.copyable && !i.masked && !simpleShows(i));
 
+// what the Copy Settings dialog lists under Advanced modules: one row for each
+// kind of module advancedCopies takes, with its instances' names, and one for
+// each it cannot take, with the reason. white balance and orientation are
+// left out, as their own groups say what happens to them
+export type CopyModule = { op: string; title: string; labels: string[]; blocked?: "masked" | "camera" };
+const SAID_ELSEWHERE = new Set(["temperature", "flip", "lens"]);
+export function copyModules(list: Instance[]): CopyModule[] {
+  const rows = new Map<string, CopyModule>();
+  for (const i of list) {
+    if (i.owner !== null || !i.changed || !i.in_history || simpleShows(i) || SAID_ELSEWHERE.has(i.op)) continue;
+    const blocked = i.masked ? "masked" : i.copyable ? undefined : "camera";
+    const title = LAYOUTS.find((x) => x.op === i.op && shows(x, i))?.title;
+    // a module Immage has no card for is still copied, so it is still listed
+    if (!title && blocked) continue;
+    const key = `${i.op} ${blocked ?? ""}`;
+    const row = rows.get(key) ?? { op: i.op, title: title ?? i.op, labels: [], ...(blocked ? { blocked } : {}) };
+    if (i.label) row.labels.push(i.label);
+    rows.set(key, row);
+  }
+  return [...rows.values()];
+}
+
 // and the changed instances Simple drives, whose Advanced settings its
 // sliders may not say (Session.copyAdvanced asks, field by field). AgX goes
 // with Profile (Session.copyAgx), the conversions, Crop, Orientation and the

@@ -10,6 +10,12 @@ fn entry(app: &AppHandle) -> Result<keyring::Entry, String> {
         .map_err(|_| "Could not access the system credential store".to_string())
 }
 
+/// Runs `f` on the key's entry on a thread of its own: a locked keyring asks the user and waits for the
+/// answer, which would hold up the window or the async runtime.
+async fn with_entry<T: Send + 'static>(app: AppHandle, f: impl FnOnce(keyring::Entry) -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || f(entry(&app)?)).await.map_err(|e| e.to_string())?
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MapSearchResult {
@@ -92,33 +98,36 @@ fn parse_response(body: &str) -> Result<Vec<MapSearchResult>, String> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn map_search_key_status(app: AppHandle) -> Result<bool, String> {
-    match entry(&app)?.get_password() {
+pub async fn map_search_key_status(app: AppHandle) -> Result<bool, String> {
+    with_entry(app, |entry| match entry.get_password() {
         Ok(s) => Ok(!s.trim().is_empty()),
         Err(keyring::Error::NoEntry) => Ok(false),
         Err(_) => Err("Could not access the system credential store".into()),
-    }
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn map_search_key_save(app: AppHandle, key: String) -> Result<(), String> {
-    let key = key.trim();
+pub async fn map_search_key_save(app: AppHandle, key: String) -> Result<(), String> {
+    let key = key.trim().to_string();
     if key.is_empty() {
         return Err("API key cannot be empty".into());
     }
-    entry(&app)?
-        .set_password(key)
-        .map_err(|_| "Could not save the API key to the system credential store".to_string())
+    with_entry(app, move |entry| {
+        entry.set_password(&key).map_err(|_| "Could not save the API key to the system credential store".to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn map_search_key_remove(app: AppHandle) -> Result<(), String> {
-    match entry(&app)?.delete_credential() {
+pub async fn map_search_key_remove(app: AppHandle) -> Result<(), String> {
+    with_entry(app, |entry| match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(_) => Err("Could not remove the API key from the system credential store".into()),
-    }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -128,10 +137,13 @@ pub async fn map_search(app: AppHandle, query: String) -> Result<Vec<crate::type
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let key = entry(&app)?.get_password().map_err(|e| match e {
-        keyring::Error::NoEntry => "Add a Geoapify API key in map settings".to_string(),
-        _ => "Could not access the system credential store".to_string(),
-    })?;
+    let key = with_entry(app, |entry| {
+        entry.get_password().map_err(|e| match e {
+            keyring::Error::NoEntry => "Add a Geoapify API key in map settings".to_string(),
+            _ => "Could not access the system credential store".to_string(),
+        })
+    })
+    .await?;
     if key.trim().is_empty() {
         return Err("Add a Geoapify API key in map settings".into());
     }

@@ -60,7 +60,9 @@ export async function dismissTour(t) {
 export async function settledPhoto(t, predicate = () => true) {
   // the viewer's working indicator means a render is still on its way (a
   // native module's second pass can land after three equal frames); after
-  // 20 s of other jobs (thumbnails) it no longer holds the frame back
+  // 20 s of other jobs (thumbnails) it no longer holds the frame back. a
+  // quick fitted frame waits for its sharp one (4 s after the last edit) as
+  // long: the two never have the same pixels
   let last, same = 0, since = Date.now();
   const start = Date.now();
   return until(async () => {
@@ -71,7 +73,7 @@ export async function settledPhoto(t, predicate = () => true) {
     // Matching pixels after release plus the production canvas quality marker:
     // a stable drag draft cannot satisfy final-frame readiness.
     return same >= 3 && Date.now() - since >= 600 && now.quality === 'final'
-      && (!now.working || Date.now() - start > 20000) ? now : false;
+      && ((!now.working && !now.quick) || Date.now() - start > 20000) ? now : false;
   }, 'a settled final photo frame', 60000);
 }
 const summary = ({ rgba, ...rest }) => rest;

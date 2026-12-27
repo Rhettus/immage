@@ -17,7 +17,7 @@ import { LiquifyOverlay } from "./LiquifyOverlay";
 import { finishLiquifyPath, getLiquifyUi, resetLiquifyUi, setLiquifyTool } from "./liquify";
 import type { LiquifyState } from "./commands";
 import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
-import { advancedEdits } from "./advancedEdits";
+import { advancedEdits, copyModules, type CopyModule } from "./advancedEdits";
 import { LAYOUTS } from "./advancedLayout";
 import { EditingPresets, type EditingPresetEntry } from "./EditingPresets";
 import { presetLabel } from "./presetName";
@@ -27,7 +27,7 @@ import { AdvancedToggle, advancedEdited, useAdvanced } from "./advanced";
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto, withModuleChoices } from "./pasteDefaults";
+import { filterValuesForPhoto, newPhotoDefaults as newPhotoDefaultsFor, jpegCropValues, newPhotoLensMethod, newPhotoPresetValues, preparePastePhoto, withModuleChoices } from "./pasteDefaults";
 import { pasteTargets, replaceMasks, resetTargets, restorePaste, runPaste, runReset, runTransform, transformTargets, type PasteUpdate, type PasteOptions } from "./batchPaste";
 import { runRollCalibration } from "./rollAuto";
 import { CaptureTimeDialog } from "./CaptureTimeDialog";
@@ -41,7 +41,7 @@ import { captureMillis, type CaptureTimeEntry } from "./captureTime";
 import { Fragment, lazy, Profiler, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gridEntries } from "./statsGrid";
 import { showStatsFolder, useStatsFolder } from "./statsStore";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { Channel } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -64,7 +64,7 @@ import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_
 import { PositiveFooter } from "./PositiveFooter";
 import { filmChanges, paperChanges, presetValues as sfPresetValues, packIdentityValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
          type Stocks } from "./spektrafilm";
-import { Camera, ChevronDown, Pipette, SlidersHorizontal } from "lucide-react";
+import { Camera, ChevronDown, Pipette, SlidersHorizontal, Users } from "lucide-react";
 import { COARSE_FACTOR, FINE_FACTOR, adjustIdForCode, adjustStep, isTypedKey, parseTyped, typedAfter } from "./adjustMode";
 import { AdjustBar } from "./AdjustBar";
 
@@ -77,14 +77,15 @@ import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, trunc
 import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
 import { AUTO_TONE_IDS, AutoToneRun, autoExposure, autoTone, type SceneKey } from "./autoTone";
 import { lookCentered, lookHeld } from "./lookPadModel";
+import { ownValue, shownControl, shownLayer } from "./filledSliders";
 
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
 import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
-import { jpegCrop, loadNewPhotosJpegCrop } from "./profileDefault";
+import { loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -103,7 +104,7 @@ import { Quitting, type QuitView } from "./quitting";
 import { begin, end, track, useWorking } from "./activity";
 import { nextJobId, runCull, runningWork, runInBackground, runInBackgroundStaged, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
-import { arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, samePlace, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
+import { runCovers, arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, samePlace, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
 import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, keywordUndoNext, passKeywordUndo, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, undoKeywords, useCull } from "./cullStore";
 import { carryOver, decide as decideEdits, dropOn, makeBest as makeBestEdit, openSetCompare, removeFromSet, revert as revertEdits } from "./cullEdits";
 import { errorText } from "./cullError";
@@ -121,7 +122,7 @@ import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTe
 
 
 import { ExportDialog } from "./ExportDialog";
-import { CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
+import { copiesModules, CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
 import { DenoiseDialog } from "./DenoiseDialog";
 import { AiDenoiseStatus } from "./AiDenoiseStatus";
 import { AiDenoiseChoice, AiDenoiseDng, AiDenoiseModeSwitch, dngMegabytes } from "./AiDenoiseMode";
@@ -137,7 +138,7 @@ import { cameraBiasNoticeDone, cameraBiasNoticePending, shotBias } from "./camer
 import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
-import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
+import { setCpuEdits, editsOnCpu, loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
@@ -162,6 +163,7 @@ import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaMo
 import { aiRefine, type Backdrop, channelActive, faceAt, faceCenter, flipMode, followMaskSelection, hasPixels, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels, sampledRange,
          type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
+import { fitMaskName } from "./maskName";
 import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, KeptFile, LamaApplyReply, MetaImage } from "./bindings";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
@@ -198,7 +200,7 @@ import { KeywordingPanel } from "./Keywording";
 import { MarkSelection } from "./PhotoMarkControls";
 import { markEdits, markScope, markTargets, summarizeMarks, type PhotoMark } from "./photoMarks";
 import { FindPanel } from "./FindPanel";
-import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, smartAvailable, withFilter, withSearchIn, type FindState, type SearchIn } from "./findModel";
+import { clipTipVisible, effectiveFilter, effectiveSearch, folderSearch, immichAlbumFind, localFilterFromSearch, needsSearch, normalizeFind, reach, sameFind, searchIn, setPeople, smartAvailable, withFilter, withSearchIn, type FindState, type SearchIn } from "./findModel";
 import { loadClipState } from "./clipStatus";
 import { ManageSavedDialog, SaveDialog, SavedLine, SavedMenu } from "./SavedFilterMenus";
 import { SavedFiltersPanel } from "./SavedFiltersPanel";
@@ -222,8 +224,15 @@ import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, PipetteIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, StatsIcon, ZonesIcon } from "./icons";
 // Statistics and its styles load with the view, not with the shell
 const Statistics = lazy(() => import("./Statistics"));
+import { PeoplePane } from "./PeoplePane";
+import { FaceOverlay } from "./FaceOverlay";
+import { PeopleCard } from "./PeopleCard";
+import { NO_PEOPLE, immichAnswers, wantFaceSets } from "./facesFilter";
+import { useFaceSetsVersion } from "./useFaceSets";
+import "./people.css";
+import { peopleState, setPeopleOn, setScanFolderTotal, startPeople, useFacesOn, usePeopleBadge, usePeopleOn } from "./peopleStore";
 // the menu commands that still mean something over Statistics; the others act on photos it covers
-const STATS_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["import", "add-folder", "grid", "stats", "hide-panels", "preferences", "shortcuts", "support-bundle", "quit", "about", "user-guide"]);
+const STATS_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["import", "add-folder", "grid", "stats", "people", "hide-panels", "preferences", "shortcuts", "support-bundle", "quit", "about", "user-guide"]);
 // a text field's own, which runMenuAction gives it before it looks at Statistics
 const TEXT_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["undo", "redo", "cut", "copy", "paste", "select-all"]);
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
@@ -247,6 +256,8 @@ import { SectionStatus } from "./SectionStatus";
 import { RemoveButton } from "./RemoveButton";
 
 const MAX_PREVIEW = 2560;
+// a sharp fitted frame predicted slower than this settles in two steps (quickFit)
+const QUICK_FIT_MS = 700;
 
 const OTHER_MENUS = forPlatform(MENUS, false);
 // what a layer keeps of its frame to be placed (framePlace)
@@ -745,6 +756,36 @@ export default function App() {
   const [statsOpen, setStatsOpen] = useState(false);
   const statsOpenRef = useRef(false);
   statsOpenRef.current = statsOpen;
+  // a photo in the editor: the folder's other thumbnails wait while it is
+  // worked on (ThumbLoader.holdOffscreen), those on screen load as ever, and
+  // the rest load once the photo has been idle 10 s. reads in-memory state
+  // only, once a second
+  const holdKey = !grid && current ? current.path : null;
+  useEffect(() => {
+    const l = loader.current;
+    if (!l || holdKey === null) return;
+    let idleSince = 0;
+    const tick = () => {
+      const now = performance.now();
+      if (!session.current?.idle) idleSince = 0;
+      else idleSince ||= now;
+      l.holdOffscreen(!idleSince || now - idleSince < 10_000);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => { window.clearInterval(timer); l.holdOffscreen(false); };
+  }, [holdKey]);
+  // People (the faces in the photos) also takes the grid's place, while `grid` is and Statistics is not;
+  // the face boxes over the open photo, and the face picked in them or the Library card
+  const peopleFlag = usePeopleOn();
+  const peopleOn = grid && peopleFlag && !statsOpen;
+  const peopleBadge = usePeopleBadge();
+  const [showFaces, setShowFaces] = useState(false);
+  const [faceSel, setFaceSel] = useState<number | null>(null);
+  const facesAvailable = useFacesOn();
+  const facesAvailableRef = useRef(facesAvailable);
+  facesAvailableRef.current = facesAvailable;
+  const faceBox = useRef<HTMLDivElement>(null);
   // whatever shows the grid or the photo leaves Statistics
   const setGrid = (on: boolean) => {
     statsOpenRef.current = false;
@@ -3532,7 +3573,12 @@ export default function App() {
       const s = session.current;
       if (!s) return;
       if (!s.idle) { scheduleBase(400); return; }
-      if (baseStale.current || baseLowRes.current) s.requestThumb();
+      if (!(baseStale.current || baseLowRes.current)) return;
+      // a quick fitted frame on show: its sharp one is the base too
+      // (Session's fitted job), and the base alone leaves Grain and Diffuse
+      // out, so it cannot be the sharp one
+      if (zoomRef.current === "fit" && quickFit()) s.requestFit(settledFit());
+      else s.requestThumb();
     }, delay);
   };
   // the whole image at the zoom's scale (100% above it), once the base and
@@ -3547,6 +3593,8 @@ export default function App() {
       if (!s || !f || anim.current.raf) return;
       if (!s.idle) { scheduleCopy(400); return; }
       if (centeredZoom(zoomRef.current)) {
+        // a quick fitted frame on show: its sharp one first
+        if (zoomRef.current === "fit" && quickFit()) s.requestFit(settledFit());
         // a photo that fits at 100% already shows every pixel
         if (fitScale() < 1) s.requestCopy(1, f);
         return;
@@ -3559,6 +3607,56 @@ export default function App() {
   // overlay the user waits on stops it (Session.stopBase), and asks for it
   // again once its own request is in
   const resumeBase = () => { scheduleBase(0); scheduleCopy(0); };
+  // the open photo's filmstrip thumbnail, from the whole edited image the
+  // editor holds (the base canvas) once its renders are in: the engine's
+  // own thumbnail is a render from the raw (2 to 4 s of CPU on an
+  // i7-9750H), done once the photo has been left alone for a while
+  const STAND_IN_EDGE = 480, ENGINE_THUMB_AFTER_MS = 20_000;
+  // false when there was no picture to take
+  const standInThumb = async (s: Session, edited: boolean): Promise<boolean> => {
+    try { await s.settled(); } catch { return false; }
+    // the base canvas of this edit: a save comes 600 ms after it, and the
+    // base it is drawn from later (4 s on the CPU), so until then the canvas
+    // still holds the edit before, which neither the filmstrip nor the next
+    // open should show
+    for (let waited = 0; baseStale.current || baseLowRes.current; waited += 250) {
+      if (waited >= 30_000 || session.current !== s) return false;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const bc = baseCanvas.current, l = loader.current;
+    if (!bc?.width || !bc.height || !l || session.current !== s || s.comparing) return false;
+    // the engine draws the raw overexposure marks and the soft proof into the
+    // editor's frames; neither belongs in a thumbnail or an opening picture.
+    // turning one on or off makes the base stale, so the base on hand has
+    // neither once both are off
+    if ((rawOverexposedRef.current.enabled && s.raw) || rawOverexposedInFlight.current
+        || proofRef.current.mode !== "off" || proofInFlight.current) return false;
+    const k = Math.min(1, STAND_IN_EDGE / Math.max(bc.width, bc.height));
+    const bitmap = await createImageBitmap(bc, { resizeWidth: Math.max(1, Math.round(bc.width * k)),
+      resizeHeight: Math.max(1, Math.round(bc.height * k)), resizeQuality: "medium" }).catch(() => null);
+    if (!bitmap) return false;
+    if (session.current !== s || s.comparing) { bitmap.close(); return false; }
+    l.invalidate(s.imgid, bitmap, ENGINE_THUMB_AFTER_MS);
+    if (edited) void keepOpeningPreview(s, bc);
+    return true;
+  };
+  // the edited photo's picture for its next open (showOpening), from the
+  // settled base, at most the opening picture's size
+  const OPENING_EDGE = 2048;
+  const keepOpeningPreview = async (s: Session, bc: HTMLCanvasElement) => {
+    const at = currentRef.current;
+    if (!at || at.imgid !== s.imgid) return;
+    const version = imagesRef.current.find((i) => i.imgid === s.imgid)?.version ?? 0;
+    const k = Math.min(1, OPENING_EDGE / Math.max(bc.width, bc.height));
+    const off = new OffscreenCanvas(Math.max(1, Math.round(bc.width * k)), Math.max(1, Math.round(bc.height * k)));
+    const g = off.getContext("2d");
+    if (!g) return;
+    g.drawImage(bc, 0, 0, off.width, off.height);
+    const blob = await off.convertToBlob({ type: "image/jpeg", quality: 0.88 }).catch(() => null);
+    if (!blob || session.current !== s) return;
+    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+    await commands.openingPreviewPut(at.path, version, bytes).catch(() => {});
+  };
   const MARGIN = 16; // CSS pixels around a fitted image
   // the vignette's guides, while its panel is open and it does something,
   // and Grain, which shares the panel, was not the last thing changed
@@ -3596,7 +3694,7 @@ export default function App() {
   }, [gndActive, gndEnabled, gndRot, gndOff, current]);
   const vignetteGuides = editMode === "simple" && rightMode === "adjust" && openPanels.has("effects") && !!values.vig_amount && !grainLast
     && !!current && !cropping && !preview;
-  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints, liqActive, liqOverlayShown]);
+  useEffect(() => { placeLayers(); }, [masksMode, healMode, current, cropping, vignetteGuides, vigActive, vigAdvancedGuides, gndActive, gndPoints, liqActive, liqOverlayShown, showFaces, facesAvailable]);
   // the guides also show while a slider of the vignette's shape moves (not
   // Amount): until the button comes up after a drag, or a moment after a
   // wheel notch or a typed value
@@ -3663,6 +3761,39 @@ export default function App() {
     return renderDimensions(w - m, h - m, MAX_PREVIEW);
   };
   const settledFit = (): View => settledFitView(fitView(), loadPreview(), settledScale());
+  // editing on the CPU, a fitted photo settles in two steps when its sharp
+  // frame would be slow: first at the window's size in points (a quarter of
+  // a Retina screen's pixels, and on other screens the window's own pixels
+  // rather than the 3072 px box), then the sharp frame on the base pipe once the editor is
+  // idle (scheduleCopy's requestFit), shown as soon as it is kept. null:
+  // the sharp frame is in hand, or quick enough, or there is no gain
+  // the quick frame shows the edit: its sharp one (seconds of CPU, all of
+  // it given up to the next edit) waits for a pause in editing, unless an
+  // Auto or a white balance pick is waiting to measure the base
+  const SHARP_AFTER_MS = 4000;
+  const sharpLater = () => zoomRef.current === "fit" && !!quickFit() && !autoPending.current.waiting
+    && !tonePending.current && !wbTarget.current;
+  const quickFit = (): View | null => {
+    // while a photo opens, session.current is still the one before, whose
+    // frame of the same size is not this photo's
+    const s = session.current?.left ? null : session.current, f = full.current;
+    if (!editsOnCpu()) return null;
+    const dpr = window.devicePixelRatio || 1;
+    const sharp = settledFit();
+    const v = fitView(), quick = { width: Math.round(v.width / dpr), height: Math.round(v.height / dpr) };
+    // worth it only when the sharp frame has at least twice the pixels: the
+    // 3072 px box is well past the window on a screen of 1 or 2 pixels a point
+    if (sharp.width * sharp.height < 2 * quick.width * quick.height) return null;
+    // no session yet: a photo's first frame, asked for while it opens
+    if (s?.hasFrame(sharp)) return null;
+    // before the photo's size is known (its first frame), no rate either
+    if (s && f) {
+      const k = Math.min(1, sharp.width / f.w, sharp.height / f.h);
+      const ms = s.predictRenderMs(f.w * k * f.h * k);
+      if (ms !== null && ms < QUICK_FIT_MS) return null;
+    }
+    return quick;
+  };
   // the view at k times the full frame's size each way, k < 1 a drag's
   // during a zoom that renders ahead (animateTo), the view it ends on
   const viewAt = (k: number, draft = false): View => {
@@ -3674,7 +3805,7 @@ export default function App() {
     if (zoom === "fit" || !f) {
       const { width, height } = fitView();
       if (k === 1) {
-        return draft ? settledFitView(fitView(), loadPreview(), settledScale(), false) : settledFit();
+        return draft ? settledFitView(fitView(), loadPreview(), settledScale(), false) : quickFit() ?? settledFit();
       }
       return { width: Math.round(width * k), height: Math.round(height * k), draft: true };
     }
@@ -3952,7 +4083,7 @@ export default function App() {
       layerStyle(hc, "height", `${(f.h * z) / dpr}px`);
     }
     // the mask editor, crop overlay and the zone overlay cover the whole image, wherever it is
-    for (const mb of [maskBox.current, liquifyBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
+    for (const mb of [maskBox.current, liquifyBox.current, faceBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
       if (!mb) continue;
       layerStyle(mb, "left", `${ox / dpr}px`);
       layerStyle(mb, "top", `${oy / dpr}px`);
@@ -4083,13 +4214,15 @@ export default function App() {
       baseLowRes.current = loadPreview() !== "performance"
         && (f.width + 1 < Math.floor(f.fullWidth * scale)
           || f.height + 1 < Math.floor(f.fullHeight * scale));
-      scheduleBase(500);
+      scheduleBase(sharpLater() ? SHARP_AFTER_MS : 500);
     } else if (f.view.scale === undefined) {
       updateHistogram(f);
     } else if (baseStale.current) {
       scheduleBase(300);
     }
-    if (!f.before) scheduleCopy(600);
+    if (!f.before) scheduleCopy(sharpLater() ? SHARP_AFTER_MS : 600);
+    // the drag pipe warmed at the view's size now (once per size, Session)
+    if (!f.before && !f.view.draft) session.current?.warmDrafts();
     if (performance.now() >= keepStatusUntil.current) setStatus("");
   }, []);
   // timed for the performance overlay
@@ -4456,12 +4589,14 @@ export default function App() {
   };
   const readWbPointer = (clientX: number, clientY: number) => {
     const s = session.current, v = viewer.current;
-    if (!pickingRef.current || !current || !s || !v || !full.current || !viewZ.current) { setWbPointer(null); return; }
+    if ((!pickingRef.current && !spotPick) || !current || !s || !v || !full.current || !viewZ.current) { setWbPointer(null); return; }
     const { sx, sy } = paneXY(clientX, clientY);
     const { ix, iy } = imageAt(sx, sy);
     if (ix < 0 || ix > 1 || iy < 0 || iy > 1) { setWbPointer(null); return; }
     const bounds = v.getBoundingClientRect(), x = clientX - bounds.left, y = clientY - bounds.top;
     const flipX = x > bounds.width - 140, flipY = y > bounds.height - 56;
+    // Heal's eyedroppers have no temperature to show
+    if (!pickingRef.current) { setWbPointer({ x, y, temp: null, flipX, flipY }); return; }
     const img = baseImage();
     const rgb = img && sampleSpot(img.data, img.width, img.height, ix, iy);
     const neg = s.values.neg_on === 1;
@@ -4470,7 +4605,7 @@ export default function App() {
     setWbPointer({ x, y, temp: next ?? null, flipX, flipY });
   };
   const moveWbPointer = (e: React.PointerEvent<HTMLElement>) => {
-    if (!pickingRef.current) { if (wbPointerAt.current) clearWbPointer(); return; }
+    if (!pickingRef.current && !spotPick) { if (wbPointerAt.current) clearWbPointer(); return; }
     const target = e.target as Element | null;
     // The click path excludes these targets too; do not draw a readout through
     // a compare pane, a label, Crop, or an active pan.
@@ -4486,7 +4621,7 @@ export default function App() {
       if (at) readWbPointer(at.x, at.y);
     });
   };
-  useEffect(() => { if (!picking) clearWbPointer(); }, [picking]);
+  useEffect(() => { if (!picking && !spotPick) clearWbPointer(); }, [picking, spotPick]);
   // Keep the pipette while a new render is pending, but not a temperature
   // computed against the previous correction. baseTick refreshes it at rest.
   useEffect(() => { setWbPointer((p) => p ? { ...p, temp: null } : p); }, [values]);
@@ -4823,7 +4958,11 @@ export default function App() {
         // a refresh's photos are on show already
         if (last && !again) {
           known = last;
+          knownRef.current = last;
           loader.current!.requestKnown(byCaptureTime(known), syncedThumbnails);
+          // the last read's photos, from the cache: enough to show the window
+          if (known.length) signalReady();
+          if (known.length) onKnown.current?.(known);
         }
         if (all) {
           files = all;
@@ -5111,7 +5250,8 @@ export default function App() {
       local: (q, next, signal) => localSearch(q.form, q.filters, q.folder, q.recursive, next, signal, q.seed, [...pendingSearchMetadata.current]),
       immich: async (q, next, signal) => {
         const f = q.filters;
-        if (!remoteFieldsKnown(f) || hasCaptureTime(f) || (f.gps && f.gps !== "any") || hasGeometry(f) || hasTextQuery(f))
+        // a People filter Immich cannot answer (facesFilter.ts `immichAnswers`) shows no Immich photos rather than all
+        if (!remoteFieldsKnown(f) || hasCaptureTime(f) || (f.gps && f.gps !== "any") || hasGeometry(f) || hasTextQuery(f) || !immichAnswers(f.people))
           return { items: [], next: null };
         const page = await searchImmichPage(q.form, next);
         if (signal.aborted) throw new Error("Search cancelled");
@@ -5408,6 +5548,17 @@ export default function App() {
   // oldest), in its folder; with nothing new copied, the folder most files
   // were found in
   const statsFolder = useStatsFolder();
+  // People: its status and events, Find's People row's photo sets, and the open folder's photo count, which is
+  // the scan line's "of M" when People covers one folder
+  useEffect(() => startPeople(), []);
+  // a People filter's paths arrive after the filter is set (the list is filtered again then), and are asked for
+  // again after a change to the faces makes the kept ones stale
+  const faceSetsVersion = useFaceSetsVersion();
+  useEffect(() => { wantFaceSets(filter.people); }, [filter.people, faceSetsVersion]);
+  const localCount = images.filter((i) => !isRemote(i)).length;
+  useEffect(() => { setScanFolderTotal(folder, reading ? 0 : localCount); }, [folder, localCount, reading]);
+  // leaving the grid leaves People, so G comes back to the grid
+  useEffect(() => { if (!grid && peopleState().on) setPeopleOn(false); }, [grid]);
   // whether the photo, not the grid, was showing when Statistics opened: closing it goes back there
   const statsFromPhoto = useRef(false);
   /** Statistics in the grid's place: a folder, the whole library (null), or as it was left */
@@ -5416,6 +5567,7 @@ export default function App() {
     if (dir !== undefined) showStatsFolder(dir);
     if (statsOpenRef.current) return;
     statsFromPhoto.current = !gridRef.current;
+    setPeopleOn(false);
     if (rightMode === "print") setRightMode("adjust");
     cropRequestRef.current++;
     gridRef.current = true;
@@ -5784,6 +5936,20 @@ export default function App() {
   // it rather than after the whole folder. a photo that does not open
   // leaves its folder's grid, and a folder that cannot be read the grid of
   // the last one read that can, rather than an empty viewer
+  // once the window has something of the user's to show (the last folder's
+  // grid from the cached listing, before the engine has darktable's ids for
+  // its photos): the splash hands over without waiting
+  // for the engine to start (Splash.tsx), and the photos fill in from there
+  const mainReady = useRef(false);
+  const signalReady = () => {
+    if (mainReady.current) return;
+    mainReady.current = true;
+    // a moment for React to commit the grid; not an animation frame, which
+    // a hidden window (the main one is, until the handover) never runs
+    setTimeout(() => { void emitTo("splash", "main-ready").catch(() => {}); }, 50);
+  };
+  // the startup restore's turn at the cached listing (restoreLast)
+  const onKnown = useRef<((known: Known[]) => void) | null>(null);
   const restoreLast = async (lib: Library) => {
     // Browse immediately; only a rendered photo can replace this startup
     // grid. An open can fail after setting current, or before its first frame.
@@ -5795,7 +5961,29 @@ export default function App() {
       const pick = (list: ImageEntry[]) => list.find((i) => i.path === want && (i.version ?? 0) === (lib.version ?? 0))
         ?? list.find((i) => i.path === want && !i.copy);
       const opened: { p: Promise<boolean> | null } = { p: null };
+      // the editor as soon as the photo's opening picture shows, from the
+      // cached listing, rather than after darktable's first frame: the
+      // engine opens it by its file, and takes its id from there
+      let early = false;
+      const leaveGrid = () => {
+        if (shownGen.current !== gen || !currentRef.current || currentRef.current.path !== want) return;
+        autoGrid.current = true;
+        setGrid(false);
+      };
+      onKnown.current = (known) => {
+        onKnown.current = null;
+        // the listing of a folder picked meanwhile is not this restore's
+        if (shownGen.current !== gen) return;
+        if (!want || (lib.version ?? 0) !== 0 || opened.p || currentRef.current) return;
+        if (!known.some((k) => k.path === want && !k.copy && (k.version ?? 0) === 0)) return;
+        early = true;
+        openingDrawn.current = () => { openingDrawn.current = null; leaveGrid(); };
+        // by the id the listing will give it, so the open photo is its cell
+        opened.p = commands.photoId(want, 0).catch(() => null)
+          .then((id) => openFile(want, id, false, leaveGrid));
+      };
       const tryOpen = (list: ImageEntry[]) => {
+        if (list.length) signalReady();
         // not over a photo picked while the folder is read
         const last = want && !opened.p && !currentRef.current ? pick(list) : undefined;
         if (last) opened.p = openFile(last.path, last.imgid, false, () => {
@@ -5804,14 +5992,20 @@ export default function App() {
           setGrid(false);
         });
       };
+      // `gen` is read by the callbacks above only once this has set it
+      // eslint-disable-next-line prefer-const
+      let gen: number;
       const shown = showFolder(dir, false, tryOpen, lib.current ?? undefined);
-      const gen = shownGen.current;
+      gen = shownGen.current;
       const list = await shown;
+      onKnown.current = null;
       // another folder or photo was opened meanwhile, and stays
       if (shownGen.current !== gen) return;
       if (!list) continue;
       tryOpen(list);
       if (opened.p && await opened.p) return;
+      // an early open that failed left the grid: back to it
+      if (early && shownGen.current === gen) { openingDrawn.current = null; autoGrid.current = true; setGrid(true); }
       if (lib.current && dir !== lib.current) setStatus(t("app.status.couldNotReadFolder", { old: lib.current, current: dir }));
       return;
     }
@@ -6421,7 +6615,14 @@ export default function App() {
     let problem: string | null = null;
     const left = await engineTurn(async () => {
       const cur = currentRef.current;
-      if (cur && copies.some((i) => i.imgid === cur.imgid) && !await openFileNow(cur.path)) return false;
+      if (cur && copies.some((i) => i.imgid === cur.imgid)) {
+        // a search can list a copy without its original: no photo is open then
+        const original = imagesRef.current.find((i) => i.path === cur.path && !i.copy);
+        if (!original) {
+          if (croppingRef.current) leaveCrop(true);
+          await closePhotoNow();
+        } else if (!await openFileNow(cur.path, original.imgid)) return false;
+      }
       for (const c of copies) {
         try {
           const trashed = await commands.removeVirtualCopy(c.imgid);
@@ -7214,7 +7415,7 @@ export default function App() {
   const frameOwner = useRef<object | null>(null);
   // the new photo's grid or filmstrip thumbnail, fitted, in place of the last
   // photo until its first frame arrives; blank when it has none
-  const showOpening = (id: number | null) => {
+  const showOpening = (id: number | null, path?: string) => {
     resetCanvases();
     showHover(null, () => null, false);
     for (const layer of [baseCanvas, clipBase, copyCanvas, clipSharp, beforeCanvas, hoverCanvas]) {
@@ -7223,17 +7424,63 @@ export default function App() {
     beforeMeta.current = null;
     setLoupeShown(false);
     if (loupeCanvas.current) loupeCanvas.current.style.display = "none";
-    const thumb = id !== null ? loader.current?.get(id) : undefined, sc = canvas.current;
+    const sc = canvas.current;
     if (!sc) return;
     sc.width = 0;
+    const entry: Known | undefined = (id !== null ? imagesRef.current.find((i) => i.imgid === id) : undefined)
+      ?? (path ? imagesRef.current.find((i) => i.path === path && !i.copy) ?? knownRef.current.find((k) => k.path === path && !k.copy) : undefined);
+    // the filmstrip's thumbnail at once, by id or, before darktable has
+    // one (Immage starting), by the cached listing's key
+    const thumb = id !== null ? loader.current?.get(id) : entry ? loader.current?.get(knownKey(entry)) : undefined;
+    if (thumb?.width) drawOpening(thumb);
+    if (!path) return;
+    // then a sharper one, without the engine (seconds from a first frame,
+    // more while darktable starts): an unedited RAW's embedded camera
+    // preview, or an edited photo's own picture as its edits were last
+    // saved (keepOpeningPreview); else the filmstrip's thumbnail from disk
+    const version = entry?.version ?? 0, owner = frameOwner.current;
+    const still = () => frameOwner.current === owner && firstPainted.current !== owner;
+    void (async () => {
+      const jpeg = await commands.openingPreview(path, version, !!entry?.edited).catch(() => new ArrayBuffer(0));
+      let b = jpeg.byteLength ? await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" })).catch(() => null) : null;
+      if (!b && !thumb?.width) b = await fetchCachedThumb({ path, version } as ImageEntry, OPENING_THUMB).catch(() => null);
+      // last, the thumbnail last made of it, which may be of an earlier edit
+      if (!b && !thumb?.width) b = await fetchKnownThumb(`${version}:${path}`, OPENING_THUMB, false).catch(() => null);
+      if (!b) return;
+      if (!still()) { b.close(); return; }
+      // the startup restore shows the editor for it first: the grid's
+      // viewer has no size to draw into. a moment for the layout, by timer
+      // (the window may still be hidden, where animation frames never run)
+      const leave = openingDrawn.current;
+      if (leave) {
+        leave();
+        for (let i = 0; i < 20 && still() && !drawOpening(b); i++) await new Promise((r) => setTimeout(r, 25));
+      } else drawOpening(b);
+      b.close();
+    })();
+  };
+  // the filmstrip's thumbnail size (library.ts, THUMB_SIZE), which names
+  // its entries in the disk cache
+  const OPENING_THUMB = 240;
+  // the open whose first frame has painted (an opening picture arriving
+  // after it is dropped), the last folder read's photos from its cache, and
+  // what to do once an opening picture shows (the startup restore leaves
+  // the grid for it)
+  const firstPainted = useRef<object | null>(null);
+  const knownRef = useRef<Known[]>([]);
+  const openingDrawn = useRef<(() => void) | null>(null);
+  // false when the viewer has no room yet
+  const drawOpening = (thumb: ImageBitmap) => {
+    const sc = canvas.current;
     const dpr = window.devicePixelRatio || 1, { w, h } = viewport(), m = 2 * MARGIN * dpr;
-    if (!thumb?.width || w <= m || h <= m) return;
+    if (!sc || !thumb.width || w <= m || h <= m) return false;
     const z = Math.min((w - m) / thumb.width, (h - m) / thumb.height);
     sc.width = thumb.width;
     sc.height = thumb.height;
     sc.getContext("2d")!.drawImage(thumb, 0, 0);
     placeCanvas(sc, thumb.width, thumb.height,
       { x: (w - z * thumb.width) / 2, y: (h - z * thumb.height) / 2, k: z }, dpr);
+    return true;
   };
   // `imgid` picks one of the file's versions (a virtual copy); without it,
   // the original. false when it did not open
@@ -7262,6 +7509,10 @@ export default function App() {
       }
       lastOpened.current = false;
       return lastOpened.current = await openFileNow(path, imgid, !!refresh, onFirstFrame, remote, keepTethering);
+    }).then((ok) => {
+      // an open that failed or was replaced leaves no first frame to wait for
+      if (!ok || gen !== openGen.current) loader.current?.undefer(path);
+      return ok;
     }).finally(() => { opensAsked.current--; });
   };
   const openFileNow = async (path: string, imgid: number | null = null, reload = false,
@@ -7282,7 +7533,8 @@ export default function App() {
     // are dropped: only the frames of this open may paint from here on
     const token = {}, previousOwner = frameOwner.current;
     frameOwner.current = token;
-    if (!reload) showOpening(remote?.previewId ?? originalId(path));
+    if (!reload) showOpening(remote?.previewId ?? originalId(path), remote ? undefined : path);
+    if (!reload) loader.current?.deferEngine(path);
     // an edit made from here on was meant for the photo being opened
     session.current?.hold();
     const restoreViewer = () => {
@@ -7339,9 +7591,9 @@ export default function App() {
         const o = session.current;
         await Promise.allSettled([...pendingEdits.current]);
         if (!o.abandoned) {
-          // Advanced modules only when Copy Settings ticks them: one more
-          // engine read on the way to the next photo
-          const advanced = loadCopyGroups().has("advanced") ? await o.copyAdvanced().catch(() => undefined) : undefined;
+          // module settings only when Copy Settings ticks a group with any:
+          // one more engine read on the way to the next photo
+          const advanced = copiesModules(loadCopyGroups()) ? await o.copyAdvanced().catch(() => undefined) : undefined;
           const agx = await o.copyAgx().catch(() => undefined);
           if (o.masks.length) await o.refreshMaskStates().catch(() => undefined);
           await o.refreshFilmPackIdentity().catch(() => undefined);
@@ -7399,10 +7651,12 @@ export default function App() {
       setCopyOn(false);
       overviewHash.current = null;
       baseStale.current = true;
-      if (reload) showOpening(id);
+      if (reload) showOpening(id, path);
       const s = await timeTunerWork("Photo open", () => track(Session.open(path, id, currentView, (f) => {
         if (frameOwner.current !== token) return;
         drawFrame(f);
+        firstPainted.current = token;
+        loader.current?.deferEngine(null);
         editedPreviews.release();
         const ready = onFirstFrame;
         onFirstFrame = undefined;
@@ -7417,6 +7671,8 @@ export default function App() {
         ?? (await commands.meta(s.imgid)).image;
       setOpenCell(entry);
       saveLibrary({ image: path, version: imagesRef.current.find((i) => i.imgid === s.imgid)?.version ?? 0 });
+      // the sharp fitted frame after a quick one is in: show it (no render)
+      s.onFitKept = () => { if (session.current === s && !dragging.current) s.requestRender(); };
       s.onThumb = (f) => {
         if (frameOwner.current !== token) return;
         perf.drawStart(f.trace);
@@ -7476,7 +7732,13 @@ export default function App() {
       s.exactView = () => {
         const a = anim.current;
         const zoom = a.raf && a.end ? a.zoom : zoomRef.current;
-        return zoom === "fit" || !full.current ? settledFit() : viewAt(fullDraftK(), true);
+        // a detail drag at fit on the CPU is not drawn at full detail: the
+        // sharp 3072 px frame took 9.5 s for each move of Dehaze on an
+        // i7-9750H
+        if (zoom !== "fit" && full.current) return viewAt(fullDraftK(), true);
+        // null: the drag uses ordinary drafts. on the CPU even the window's
+        // size took 2.4 s a frame for Texture; its release draws the quick fit
+        return editsOnCpu() ? null : settledFit();
       };
       s.detailView = () => {
         if (gridRef.current || !loupeEnabledRef.current || beforeRef.current || baModeRef.current !== "off" || !full.current) return null;
@@ -7489,14 +7751,40 @@ export default function App() {
           y: Math.round(Math.max(0, Math.min(f.h - height, pos.y * f.h - height / 2))) };
       };
       s.frameBudget = () => loadFrameCacheMb() * 1048576;
+      s.onCpu = editsOnCpu;
       s.draftSize = () => ({ ...viewAt(draftK(), true), draft: true });
-      s.draftLimits = () => ({ target: loadDraftTarget(), smallest: loadBalancedPreviewSize() === 1 ? 1 : loadDraftSmallest() });
+      // editing on the CPU a drag starts at the smallest draft the profile
+      // allows (the step is clamped to it): Exposure took about 0.55 s a
+      // frame at the middle size on an i7-9750H, 0.3 s at the smallest. a
+      // slider found faster draws larger from its next drag on
+      s.draftLimits = () => ({ target: loadDraftTarget(), smallest: loadBalancedPreviewSize() === 1 ? 1 : loadDraftSmallest(),
+                               start: editsOnCpu() && loadBalancedPreviewSize() !== 1 ? 2 : 0 });
+      // whether edits run on the CPU, for Balanced's smallest draft; a GPU
+      // crash moves them there for the rest of the run
+      // as Preferences' GPU status reads it: the GPU only with Edit on the
+      // GPU on, no crash since, and OpenCL running with a device not disabled
+      void Promise.all([commands.gpuEdits(), commands.openclStatus()])
+        .then(([g, cl]) => setCpuEdits(!g.running || g.cpu_fallback || cl.stopped || !cl.running
+                                       || !cl.devices.some((d) => !d.disabled)))
+        .catch(() => {});
       s.warmDrafts();
       // a saved edit makes the filmstrip's thumbnail stale; undone back to
       // where it started, the photo reads unedited again
       s.onSaved = (edited) => {
         setSaveError(null);
-        loader.current!.invalidate(s.imgid);
+        // the editor's frame stands in for the thumbnail meanwhile. without
+        // one (the next photo opened first) the old thumbnail is on show,
+        // so the engine's comes at its usual time, unless it is under way
+        // or its folder has gone
+        loader.current!.invalidate(s.imgid, undefined, ENGINE_THUMB_AFTER_MS);
+        void standInThumb(s, edited).then(async (stood) => {
+          if (stood) return;
+          const waiting = () => !!loader.current?.refreshWaiting(s.imgid);
+          // still open (the raw overexposure marks are on, say): the render
+          // would compete with the next edit, so it keeps its later time
+          while (session.current === s && waiting()) await new Promise((r) => setTimeout(r, 500));
+          if (session.current !== s && waiting()) loader.current!.invalidate(s.imgid);
+        });
         patchImage(s.imgid, { edited });
         void syncEditedKeywords(s.imgid, edited);
         if (edited) void fillEditedMeta(s.imgid);
@@ -7636,22 +7924,20 @@ export default function App() {
       // raw has one beside it; the crop tool changes it like any other
       // the folder's listing has its size; a raw opened before the listing
       // arrives (from a file argument, or clicked early) reads it from disk
-      let jpegSize: [number, number] | null = null;
+      let crop: Values | null = null;
       if (!s.wasEdited && s.raw && !("remote" in entry && entry.remote) && loadNewPhotosJpegCrop()) {
         const listed = imagesRef.current.some((i) => i.imgid === s.imgid);
         const jpeg = imagesRef.current.find((i) =>
           i.imgid !== s.imgid && !i.copy && fileKind(i.filename) === "JPEG" && pairKey(i.path) === pairKey(path));
-        jpegSize = jpeg ? [jpeg.exif.file_width ?? 0, jpeg.exif.file_height ?? 0]
-          : listed ? null : await commands.pairedJpegSize(path).catch(() => null);
+        crop = jpegCropValues(s, jpeg ? [jpeg.exif.file_width ?? 0, jpeg.exif.file_height ?? 0]
+          : listed ? null : await commands.pairedJpegSize(path).catch(() => null));
       }
-      const fit = jpegSize && jpegCrop(s.context.sensorWidth, s.context.sensorHeight,
-                                       jpegSize[0], jpegSize[1], (s.context.orientation & 4) !== 0);
-      if (fit) {
-        s.setMany([["crop_l", fit.l], ["crop_t", fit.t], ["crop_r", fit.r], ["crop_b", fit.b],
-                   ["crop_rd", fit.rd], ["crop_rn", fit.rn]]);
+      if (crop) {
+        s.setMany(Object.entries(crop));
+        const { crop_rd: long, crop_rn: short } = crop;
         // shown as the crop tool's aspects are: 16 × 9, or 1 × 2.71 when finer
-        const ratio = fit.rd <= 100 ? `${formatNumber(fit.rn)} × ${formatNumber(fit.rd)}`
-          : `1 × ${formatNumber(fit.rd / fit.rn, { maximumFractionDigits: 2 })}`;
+        const ratio = long <= 100 ? `${formatNumber(short)} × ${formatNumber(long)}`
+          : `1 × ${formatNumber(long / short, { maximumFractionDigits: 2 })}`;
         base.push({ op: "crop", name: t("app.history.jpegCrop"), label: ratio, enabled: true });
       }
       if (back && plugin) {
@@ -7876,8 +8162,31 @@ export default function App() {
     });
     if (!target.some((t) => t.name === maskSel)) setMaskSel(target[0]?.name ?? null);
   };
+  const copySource = () =>
+    gridRef.current ? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current) : null;
+  // the Advanced modules of the photo Copy Settings would copy, for its
+  // dialog. a grid photo is opened in the background, as copying it does
+  const readCopyModules = async (wanted: () => boolean): Promise<CopyModule[]> => {
+    const gridSource = copySource();
+    if (gridSource && isVideo(gridSource)) return [];
+    return engineTurn(async () => {
+      if (!wanted()) return [];
+      if (gridSource && !isRemote(gridSource) && (!session.current || !isOpen(gridSource))) {
+        let s: Session | null = null;
+        try {
+          await closePhotoNow();
+          s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
+          return copyModules(await commands.instances());
+        } finally { s?.abandon(); }
+      }
+      const s = session.current;
+      if (!s) return [];
+      await s.settled();
+      return isLive(s) ? copyModules(await commands.instances()) : [];
+    });
+  };
   const copySettings = async (on: Set<string>) => {
-    const gridSource = gridRef.current ? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current) : null;
+    const gridSource = copySource();
     if (gridSource && isVideo(gridSource)) return;
     await engineTurn(() => copySettingsNow(on, gridSource));
   };
@@ -7889,7 +8198,7 @@ export default function App() {
       try {
         await closePhotoNow();
         s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
-        const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
+        const advanced = copiesModules(on) ? await s.copyAdvanced() : undefined;
         const agx = await s.copyAgx();
         if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
         clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
@@ -7906,7 +8215,7 @@ export default function App() {
     if (!s) return;
     let advanced, agx;
     try {
-      advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
+      advanced = copiesModules(on) ? await s.copyAdvanced() : undefined;
       agx = await s.copyAgx();
       if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
       if (on.has("film")) await s.refreshFilmPackIdentity();
@@ -7998,8 +8307,10 @@ export default function App() {
   const stillOpen = (photo: { path: string; imgid: number | null }) =>
     isLive(session.current) && currentRef.current?.path === photo.path && currentRef.current.imgid === photo.imgid;
   // what Preferences gives a new photo, for a photo set up without the viewer
-  const newPhotoDefaults = () =>
-    newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current));
+  const newPhotoDefaults = () => ({
+    ...newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current)),
+    jpegCrop: loadNewPhotosJpegCrop(),
+  });
   const pasteSettings = async (previousClip?: Clip | (() => Clip | undefined), editingPreset?: {
     name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
   }) => {
@@ -8029,7 +8340,7 @@ export default function App() {
       try {
         if (hadSession) await pauseForPaste();
         const result = await runPaste(targets, frozen,
-          (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults), editingPreset?.options);
+          (done, total) => setPasting({ label: t("app.status.pasteProgress", { done, total }), done, total }), pasteSaved, (s, path) => preparePastePhoto(s, defaults, path), editingPreset?.options);
         if (result.token !== null) {
           if (editingPreset?.grid) {
             const gridUndo = gridPresetUndo.current;
@@ -8135,7 +8446,7 @@ export default function App() {
                                            toValues(PRESETS[film]), [], film === FILM_BW ? 1 : null));
             offUnmapped(s, NEG_OFF, NEG_OFF_UNMAPPED);
           },
-          prepare: s => preparePastePhoto(s, defaults),
+          prepare: (s, path) => preparePastePhoto(s, defaults, path),
           progress: (phase, done, total) => {
             if (rollCancelRef.current) return;
             const key = phase === "measure" ? "app.status.rollMeasuring" : phase === "balance" ? "app.status.rollBalancing" : "app.status.rollApplying";
@@ -8197,7 +8508,7 @@ export default function App() {
           const { sidecar_kept: _, ...r } = await commands.historyDiscard(target.imgid, token, await resetOptions(target.imgid, false));
           pasteSaved({ imgid: target.imgid, error: null, ...r });
           const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
-          try { await preparePastePhoto(s, defaults); }
+          try { await preparePastePhoto(s, defaults, target.path); }
           finally { await s.close(); }
           await commands.pasteBatch("commit", token, null);
         } catch (e) {
@@ -8274,7 +8585,7 @@ export default function App() {
       try {
         if (hadSession) await pauseForPaste();
         else await commands.closeImage();
-        const result = await runTransform(targets, how, (done, total) => setPasting({ label: t("app.status.transformProgress", { done, total }), done, total }), pasteSaved, s => preparePastePhoto(s, defaults));
+        const result = await runTransform(targets, how, (done, total) => setPasting({ label: t("app.status.transformProgress", { done, total }), done, total }), pasteSaved, (s, path) => preparePastePhoto(s, defaults, path));
         if (result.token !== null) {
           if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
           else void commands.pasteBatch("release", result.token, null).catch(() => {});
@@ -9054,6 +9365,7 @@ export default function App() {
   const [proof, setProof] = useState<Proof>(NO_PROOF);
   const proofRef = useRef(proof);
   proofRef.current = proof;
+  const proofInFlight = useRef(0);
   const printOpen = layout.right && !cropping && rightMode === "print";
   // choosing Cells leaves the grid, which covers the sheet; G brings it back to pick other photos
   const cellsChosen = printOpen && printSettings.layout === "cells";
@@ -9067,8 +9379,10 @@ export default function App() {
     // the badge names the profile, though the panel may not have listed them yet
     if (p.mode !== "off" && !printProfiles.some((q) => q.file === p.profile))
       commands.printProfiles().then(setPrintProfiles).catch(() => {});
-    applyProof(p).then((changed) => {
+    proofInFlight.current++;
+    applyProof(p).finally(() => { proofInFlight.current--; }).then((changed) => {
       if (proofRef.current === p) setProofApplied(p.mode === "off" ? "off" : `${p.mode}|${p.profile}|${p.intent}`);
+      if (changed) baseStale.current = true;
       if (!changed || proofRef.current !== p) return;
       session.current?.redraw();
       if (baModeRef.current !== "off") captureBefore();
@@ -9101,6 +9415,7 @@ export default function App() {
           const target = rawOverexposedRef.current;
           const r = await commands.rawoverexposed(target.enabled, target.mode, target.colorscheme, target.threshold);
           if (r.changed && session.current) {
+            baseStale.current = true;
             session.current.redraw();
             if (baModeRef.current !== "off") captureBefore();
           }
@@ -9857,9 +10172,11 @@ export default function App() {
       return true;
     }
     if (e.key === "Enter" && a.typed !== null) {
-      const v = parseTyped(c, a.typed);
+      // the bar's value: the slider's own, and the Look pad's share
+      const layer = shownLayer(c, session.current?.values ?? {});
+      const v = parseTyped(shownControl(c, layer), a.typed);
       setAdjust({ ...a, typed: null });
-      if (v !== null) change(c, v);
+      if (v !== null) change(c, ownValue(v, layer));
       return true;
     }
     return false;
@@ -10236,6 +10553,31 @@ export default function App() {
     document.addEventListener("pointerdown", outside, true);
     return () => document.removeEventListener("pointerdown", outside, true);
   }, [picking]);
+  // Heal's eyedroppers are put away as White Balance's is: a right-click on
+  // the photo, or a press anywhere off it. A press in the viewer beside the
+  // photo only cancels; one on a panel or button also does its normal action.
+  useEffect(() => {
+    if (!spotPick) return;
+    const cancel = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.("[data-spot-picker]")) return;
+      const v = viewer.current;
+      if (!v || !v.contains(target)) { setSpotPick(null); return; }
+      let on = false;
+      if (full.current && viewZ.current) {
+        const { sx, sy } = paneXY(e.clientX, e.clientY);
+        const { ix, iy } = imageAt(sx, sy);
+        on = ix >= 0 && ix <= 1 && iy >= 0 && iy <= 1;
+      }
+      // the middle button still pans
+      if (on && e.button !== 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSpotPick(null);
+    };
+    document.addEventListener("pointerdown", cancel, true);
+    return () => document.removeEventListener("pointerdown", cancel, true);
+  }, [spotPick]);
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (lineRef.current) return;
     if (!current || !viewZ.current) return;
@@ -10787,6 +11129,15 @@ export default function App() {
     };
     const actions: Record<ActionId, () => void> = {
       "stats": () => openStatsRef.current(),
+      // People in the grid's place; pressed again it goes back to the grid
+      "people": () => {
+        if (croppingRef.current) return;
+        if (gridRef.current && peopleState().on && !statsOpenRef.current) { setPeopleOn(false); return; }
+        setPeopleOn(true);
+        setGrid(true);
+      },
+      // the face boxes over the open photo
+      "faces": () => { if (facesAvailableRef.current && !gridRef.current) setShowFaces((v) => !v); },
       "perf-overlay": () => {
         setPerfHud(!perf.enabled);
         perf.enable(!perf.enabled);
@@ -10848,6 +11199,7 @@ export default function App() {
       "hide-panels": () => { hidePanels(["left", rightPanelRef.current]); },
       "grid": () => {
         if (statsOpenRef.current) setStatsOpen(false);
+        else if (gridRef.current && peopleState().on) setPeopleOn(false);
         else if (croppingRef.current) {
           leaveCrop(false);
           setGrid(true);
@@ -10935,6 +11287,14 @@ export default function App() {
         else if (e.key === "Tab" && t === document.body) { e.preventDefault(); run("hide-panels"); }
         return;
       }
+      // People has its own keys as well (PeopleView.tsx): these would act on the grid behind it
+      if (gridRef.current && peopleState().on && !(cmd(e) && (e.key === "," || e.code === "Slash"))) {
+        if (e.code === "KeyP" && e.shiftKey && !cmd(e) && !e.altKey && !e.repeat) { e.preventDefault(); run("people"); }
+        else if (e.code === "KeyG" && !cmd(e) && !e.altKey && !e.shiftKey && !e.repeat) run("grid");
+        else if (e.key === "Escape" && !e.defaultPrevented) setPeopleOn(false);
+        else if (e.key === "Tab" && t === document.body) { e.preventDefault(); run("hide-panels"); }
+        return;
+      }
       // Alt+1 to Alt+9 open the saved Find filters, by code as Option types characters on macOS
       // (a text field or a dialog having the keyboard is handled above)
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat) {
@@ -10958,11 +11318,19 @@ export default function App() {
         return;
       }
       if (e.code === "KeyP") {
+        if (e.shiftKey && !e.repeat && !croppingRef.current) { e.preventDefault(); run("people"); return; }
         const photo = !e.shiftKey && !e.repeat && !croppingRef.current ? keyPhoto() : null;
         if (photo && canMark(photo)) {
           e.preventDefault();
           togglePickRef.current(photo);
         }
+        return;
+      }
+      // Shift+F shows or hides the face boxes over the open photo
+      // (by the key's place, as Shift+P: the same key on every keyboard layout)
+      if (e.shiftKey && e.code === "KeyF" && !cmd(e) && !e.altKey && !previewRef.current && !gridRef.current && facesAvailableRef.current) {
+        e.preventDefault();
+        run("faces");
         return;
       }
       // the preview is for looking: F or Escape leaves it, and only the keys
@@ -11217,12 +11585,14 @@ export default function App() {
   const passing = useMemo(() => {
     const searchFilter = immich ? effectiveFilter(find, !!immichBase) : null;
     return images.filter((i) => searchFilter ? passesSearch(i, searchFilter) : passes(i, filter));
-  }, [images, immich, find, immichBase, filter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [images, immich, find, immichBase, filter, faceSetsVersion]);
   // an Auto Cull under review: the chip's photos only, a set's together with its best first
   const cull = useCull();
   const reviewing = grid && cull.plan !== null;
   // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
-  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown;
+  const fillHere = useMemo(() => runCovers(cull.fill?.ids, images), [cull.fill?.ids, images]);
+  const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown && fillHere;
   // the cover is the finished DNG, but a cull works on the original: its review
   // drops a set's other files, which would take a whole stack under a DNG
   const originalHeaded = reviewing || filling;
@@ -12268,7 +12638,7 @@ export default function App() {
       refreshPending={id => loader.current?.refreshPending(id) ?? false}
       prepare={async id => { if (session.current?.imgid === id) await session.current.saveForPreview(); }}
       onEdit={(i) => { setGrid(false); void openEntry(i); }} onMeta={(i, fields) => void setMeta(i.imgid, fields)}
-      onTogglePick={(photo) => void togglePick([photo])}
+      onTogglePick={(photos) => void togglePick(photos)}
       onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }}
       onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} closeSignal={lightboxClose} />}
     {grid && !statsOpen && cull.plan && <CullMenus />}
@@ -12356,6 +12726,9 @@ export default function App() {
                          }}
                          onAdd={(names) => void setPhotoKeywords(names, [])}
                          onRemove={(name) => void setPhotoKeywords([], [name])} />
+        {facesAvailable && <PeopleCard path={inspectedEntry && !isRemote(inspectedEntry) ? inspectedEntry.path : null}
+                                       open={leftOpen.has("people")} onToggle={(alt) => toggleLeft("people", alt)}
+                                       overlay={showFaces} onOverlay={setShowFaces} selected={faceSel} onSelect={setFaceSel} />}
         </div>
         {/* a card as Metadata and Keywording are, open until folded, and
             kept as it was left */}
@@ -12462,8 +12835,8 @@ export default function App() {
 
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
-      <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}`}>
-        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !rotateShown && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${cropping && cropReady && !preview && !guiding && !straightening && rotateUsable && (rotateShown || (!shiftHeld && !spaceHeld)) ? " crop-rotate" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
+      <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}${peopleOn ? " people-open" : ""}`}>
+        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && spotPick && !spaceHeld && !spaceDragging ? " spot-pointer-active" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !rotateShown && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${cropping && cropReady && !preview && !guiding && !straightening && rotateUsable && (rotateShown || (!shiftHeld && !spaceHeld)) ? " crop-rotate" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 // no second button starts anything while the photo is being turned
                 if (rotateRef.current) { e.stopPropagation(); return; }
@@ -12474,7 +12847,7 @@ export default function App() {
               onPointerCancel={() => { endRotate(); if (lineRef.current) clearStraighten(); }}
               onPointerLeave={() => { leaveProbe(); clearWbPointer(); }}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
-          {wbPointer && picking && !spaceHeld && !spaceDragging && (
+          {wbPointer && (picking || spotPick) && !spaceHeld && !spaceDragging && (
             // Physical pointer coordinates apply in every writing direction.
             // A compositor transform avoids repaint trails over the photo layers.
             <div className={`wb-pointer${wbPointer.flipX ? " flip-x" : ""}${wbPointer.flipY ? " flip-y" : ""}`}
@@ -12484,6 +12857,7 @@ export default function App() {
             </div>
           )}
           {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjustControl(adjust.id)?.id ?? adjust.id] ?? adjustControl(adjust.id)?.neutral ?? 0 : 0} values={values}
+                                                     layer={adjustControl(adjust.id) ? shownLayer(adjustControl(adjust.id)!, values) : 0}
                                                      typed={adjust.typed} usable={!!adjust.id && adjustUsable(adjust.id)} />}
           {adjust.on && adjust.id && <style>{`.panels [data-control-id="${adjustControl(adjust.id)?.id ?? adjust.id}"] { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }`}</style>}
           {sheet && (
@@ -12550,6 +12924,11 @@ export default function App() {
             {perfHud && current && <PerfHud onClose={() => { setPerfHud(false); perf.enable(false); }} />}
             <canvas ref={hoverCanvas} className={`hover-preview${(hoverShown === "tiles" && (tilesShown || (layout.left && leftOpen.has("editingPresets") && !cropping)))
                       || (hoverShown === "panel" && rightMode === "adjust" && !cropping) ? "" : " off"}`} />
+            {showFaces && facesAvailable && currentEntry && !grid && !cropping && !preview && full.current && (
+              <div className="mask-box face-box-layer" ref={faceBox}>
+                <FaceOverlay path={currentEntry.path} frame={`${full.current.w}x${full.current.h}:${historyRev}`} selected={faceSel} onSelect={setFaceSel} />
+              </div>
+            )}
             {masksMode && current && !cropping && !preview && full.current && (
               <div className="mask-box" ref={maskBox}>
                 <MaskOverlay boxRef={maskBox} image={full.current} region={shownRegion}
@@ -12735,18 +13114,15 @@ export default function App() {
                     density={st.params.density ?? 1}
                     hardness={st.params.hardness ?? 0}
                     points={gndPoints}
-                    onDragPoints={(pts, preserveRotation) => {
+                    onDragPoints={(pts, preserveRotation, gesture) => {
                       void s.graduatedndPoints(gndActive, "to_grad", pts.xa, pts.ya, pts.xb, pts.yb).then((res) => {
                         if (!res) return;
                         const edit: Record<string, number> = { offset: res.offset };
                         if (!preserveRotation) edit.rotation = res.rotation;
-                        // the drag records only at onCommit, and this can land after pointerup
-                        userEdits.current++;
+                        // before the change, or Undo would go back to the dragged line; one step a drag
+                        record([`${gndActive.op}#${gndActive.priority}:placement`], "Graduated density", gesture);
                         s.setFields(gndActive.op, gndActive.priority, edit, true);
                       });
-                    }}
-                    onCommit={() => {
-                      record([`${gndActive.op}#${gndActive.priority}:placement`], "Graduated density");
                     }}
                     onWheelAdjust={(field, val) => {
                       record([`${gndActive.op}#${gndActive.priority}:${field}`], "Graduated density");
@@ -13021,6 +13397,11 @@ export default function App() {
             {arranged ? <ReviewOverlays /> : grid && <ToastOverlay />}
           </div>
         </div>
+        {peopleOn && <div className="people-pane-slot"><div className="people-host">
+          <PeoplePane folder={folder}
+            onOpenPhoto={(p) => { setPeopleOn(false); setGrid(false); void openLaunched(p); }}
+            onOpenGrid={(p) => { changeFind(setPeople(find, { ...NO_PEOPLE, include: [{ source: "local", id: p.uid }] })); setPeopleOn(false); }} />
+        </div></div>}
         {statsOpen && <div className="stats-slot" style={floating.left && revealed.left ? { marginInlineStart: layout.leftWidth } : undefined}>
           <Suspense fallback={null}>
             <Statistics onAddFolders={() => void addFolder()} onClose={closeStats}
@@ -13217,9 +13598,10 @@ export default function App() {
                         raw={session.current?.raw ?? true} image={full.current} thumbMaps={thumbMaps}
                         onDelete={deleteMask}
                         onPeek={setPeekName} onRangeHover={hoverMaskRange}
-                        onRename={(from, to) => {
+                        onRename={(from, typed) => {
                           const s = session.current;
-                          if (!s) return;
+                          const to = fitMaskName(typed);
+                          if (!s || to === from) return;
                           if (s.masks.some((q) => q.name === to)) { setStatus(t("app.status.masksAlreadyNamed", { name: to })); return; }
                           record(["mask:rename"]);
                           s.renameMask(from, to);
@@ -13598,7 +13980,7 @@ export default function App() {
                        detailLoupe={p.id === "detail" || p.id === "denoise" ? renderLoupe(p.id) : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
-                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow } : undefined}
+                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow, resumeBase } : undefined}
                        toneTools={p.id === "basic" ? (
                          <div className="tone-tools">
                            <button className="btn small" disabled={!current || values.neg_on === 1}
@@ -13691,13 +14073,14 @@ export default function App() {
         <button className={`tool${importOpen ? " on" : ""}`} title={keys(t("app.rail.import"))} data-tour="import"
                 onClick={openImport}><ImportIcon /></button>
         {/* the library: the grid of the folder's photos, and back to the filmstrip */}
-        <button className={`tool library-toggle${grid && !statsOpen ? " on" : ""}`} data-tour="library"
-                title={t(grid && !statsOpen ? "library.toolbar.filmstrip" : "library.toolbar.grid")}
+        <button className={`tool library-toggle${grid && !statsOpen && !peopleOn ? " on" : ""}`} data-tour="library"
+                title={t(grid && !statsOpen && !peopleOn ? "library.toolbar.filmstrip" : "library.toolbar.grid")}
                 onContextMenu={canShowResultsMenu(immichBase, immich?.search) ? showResultsMenu : undefined}
                 onClick={() => {
                   const wasCropping = croppingRef.current;
                   if (wasCropping) leaveCrop(false);
                   if (statsOpen) setStatsOpen(false);
+                  else if (peopleOn) setPeopleOn(false);
                   else if (!wasCropping && grid && rightMode !== "print") leaveGridRef.current();
                   else {
                     if (rightMode === "print") setRightMode("adjust");
@@ -13705,6 +14088,11 @@ export default function App() {
                   }
                 }}>
           <LibraryIcon />
+        </button>
+        {/* People: the faces in the photos, in the grid's place; a dot while faces wait to be named */}
+        <button className={`tool${peopleOn ? " on" : ""}`} title={keys(t("app.rail.people"))} aria-pressed={peopleOn}
+                onClick={() => menuActionsRef.current["people"]?.()}>
+          <Users className="icon" size={20} strokeWidth={1.7} />{peopleBadge && <span className="rail-dot" aria-hidden="true" />}
         </button>
         <div className="rail-sep" />
         <div className="rail-group" data-tour="edit">
@@ -13900,7 +14288,7 @@ export default function App() {
     })()}
     <AgxPresetLoader ready={!!current} photo={current} onPick={(v) => change(controlById.get("profile")!, v)} onStatus={setStatus} />
     {prefsOpen && (
-      <PreferencesDialog tethering={tethering} omCamera={omCamera}
+      <PreferencesDialog onOpenPeople={() => menuActionsRef.current["people"]?.()} tethering={tethering} omCamera={omCamera}
                          omTransport={omTransport}
                          onOmTransport={(next) => { settings.set("immage.omTransport", next); setOmTransport(next); }}
                          onTethering={(enabled) => {
@@ -13974,7 +14362,7 @@ export default function App() {
     )}
     {touring && <Tour onClose={endTour} />}
     {dropping && <div className="drop-target"><span>{t("app.dropTarget")}</span></div>}
-    {copying && <CopyDialog onCopy={copySettings} onClose={() => setCopying(false)} />}
+    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules} onClose={() => setCopying(false)} />}
     {hdrMerging && <HdrDialog count={hdrMerging.length} onRun={(align) => runHdrMerge(hdrMerging, align)}
                               onClose={() => setHdrMerging(null)} />}
     {panoMerging && <PanoDialog photos={panoMerging}
@@ -14055,6 +14443,10 @@ export default function App() {
     )}
     {exporting && <ExportDialog current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : currentEntry} shown={shown.filter(localPhoto)} canUpscale={!!accel?.length}
                                 selected={shown.filter((i) => selection.has(i.imgid) && localPhoto(i))}
+                                unsavedRemoval={generativePreview && current && generativePreview.imgid === current.imgid ? {
+                                  imgid: current.imgid, name: baseName(current.path), update: !!removalCopy?.update,
+                                  onSave: generativeApply && !generativeBusy && !aiBusy ? () => void runGenerativeApply() : null,
+                                } : null}
                                 onClose={() => setExporting(false)} onKeywordsChanged={reloadKeywords} />}
     </div>
     </CheckerViewer.Provider>
@@ -14080,7 +14472,7 @@ const NEG_PICK_LABELS: Record<NegPick, string> = {
 };
 // the Library panel's foldable cards; each keeps its open state under
 // immage.<id>.open
-const LEFT_CARDS = ["editingPresets", "metadata", "keywording", "folders", "savedFilters", "history"] as const;
+const LEFT_CARDS = ["editingPresets", "metadata", "keywording", "people", "folders", "savedFilters", "history"] as const;
 type LeftCard = typeof LEFT_CARDS[number];
 const RIGHT_TITLES: Record<RightMode, string> = { adjust: t("app.panel.adjustments"), presets: t("app.panel.presets"), masks: t("app.panel.masks"), heal: t("app.panel.heal"),
                                                   zones: t("app.panel.zoneSystem"), film: t("app.panel.filmSimulation"), negative: t("app.panel.negative"),

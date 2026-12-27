@@ -90,8 +90,12 @@ const DRAFT_SKIP: Record<Preview, string[]> = {
 // from the raw. kept by module for the app's run, so its next drag starts
 // at the size it ended on
 const DRAFT_STEPS = [1, 0.7, 0.5];
+// no draft for this long ends a drag (settleDraftSize); a drag of fewer
+// timed frames than this says too little to resize the next one, unless each
+// took over this many times the target: a drag that slow has only a frame or two
+const DRAG_PAUSE_MS = 400, DRAG_MIN_FRAMES = 3, DRAG_FAR_OVER = 2;
 const draftSteps = new Map<string, number>();
-export type DraftLimits = { target: number; smallest: number };
+export type DraftLimits = { target: number; smallest: number; start?: number };
 
 // left out of the idle base, which lies under the sharp frame and feeds the
 // navigator and histogram: with a heavy edit Grain is 1.6 s of it and
@@ -1179,11 +1183,16 @@ export class Session {
 
   // nothing queued or rendering: the engine is free for other work
   get idle() {
-    return !this.busy && !this.dirty.size && !this.needRender && !this.needThumb && !this.needCopy && !this.needWarm
+    return !this.busy && !this.baseInFlight && this.idleButBase;
+  }
+  // nothing waits but a base render (and the engine call it is): the Look
+  // pad's first frames may stop it (stopBase) and have it asked for again
+  get idleButBase() {
+    return !this.dirty.size && !this.needRender && !this.needThumb && !this.needCopy && !this.needWarm
       && !this.fitView && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
       && !this.spotsPending && !this.spotsRefresh && !this.advancedDirty.size && !this.liquifyDirty.size
       && !this.liquifyStale.size && !this.customHslPending && !this.reshapeDue && !this.baselineEnd
-      && !this.baseInFlight && !this.modulePending.length && !this.resetModulesPending
+      && !this.modulePending.length && !this.resetModulesPending
       && !this.instancePending.length && !this.maskStatesPending.size && !this.maskResetPending.size;
   }
 
@@ -2890,8 +2899,13 @@ export class Session {
     }
 
     if (ops.length) this.draftKey = [...new Set(ops.map((op) => op.split("#")[0]))].sort().join();
+    // a pause in the drafts ends the drag: its frames now choose the next
+    // drag's size
+    const now = performance.now();
+    if (now - this.lastDraftAt > this.dragPause()) this.settleDraftSize();
+    this.lastDraftAt = now;
     const steps = DRAFT_STEPS.filter((k) => k >= this.draftLimits().smallest);
-    const k = steps[Math.min(draftSteps.get(this.draftKey) ?? 0, steps.length - 1)];
+    const k = steps[Math.min(draftSteps.get(this.draftKey) ?? this.draftLimits().start ?? 0, steps.length - 1)];
     perf.event("preview.decision", { reason:k === 1 ? "selected-draft-size" : "adaptive-draft-size", factor:k, modules:this.draftKey, target:this.draftLimits().target });
     if (k === 1) return view;
     const at = (v: number | undefined) => v === undefined ? undefined : Math.round(v * k);
@@ -2899,9 +2913,45 @@ export class Session {
              scale: view.scale === undefined ? undefined : view.scale * k };
   }
 
-  // a step down when a draft took longer than the target, and back up when
-  // the size above would take well under it. not on the first draft at a
-  // size, which ran from the raw, nor on one darktable found in its cache
+  // the drag's draft times, for the size of the next one. a drag keeps
+  // one size throughout: the pipe cache keys on the frame's size, so a
+  // change mid-drag ran the drag pipe from the raw (0.7 s for a 33 MP raw
+  // on the CPU), and a drag near the target flipped between two sizes,
+  // paying that on each flip
+  private dragMs: number[] = [];
+  private dragKey = "";
+  private lastDraftAt = 0;
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
+  // how long without a draft ends a drag: longer than the gap between two
+  // of its frames, which on the CPU is about 0.55 s for Exposure, so a slow
+  // frame is not taken for the drag's end
+  private dragPause() {
+    const last = this.dragMs.length ? this.dragMs[this.dragMs.length - 1] : 0;
+    return Math.max(DRAG_PAUSE_MS, 2.5 * last);
+  }
+  // a step down when the drag's median draft took longer than the target,
+  // and back up when the size above would take well under it
+  // true when the next drag's size changed
+  private settleDraftSize(): boolean {
+    clearTimeout(this.settleTimer);
+    const times = this.dragMs, key = this.dragKey;
+    this.dragMs = [];
+    if (!times.length) return false;
+    // of too few to have a middle one, the fastest, so a single stall is not
+    // taken for a slow slider
+    const few = times.length < DRAG_MIN_FRAMES;
+    const ms = [...times].sort((a, b) => a - b)[few ? 0 : Math.floor(times.length / 2)];
+    const { target, smallest, start } = this.draftLimits();
+    if (few && ms <= DRAG_FAR_OVER * target) return false;
+    const steps = DRAFT_STEPS.filter((k) => k >= smallest);
+    const i = Math.min(draftSteps.get(key) ?? start ?? 0, steps.length - 1);
+    if (ms > target && i < steps.length - 1) draftSteps.set(key, i + 1);
+    else if (i > 0 && ms * (steps[i - 1] / steps[i]) ** 2 < 0.8 * target) draftSteps.set(key, i - 1);
+    perf.event("preview.adaptation", { ms, frames:times.length, target, modules:key, previousStep:i, nextStep:draftSteps.get(key) ?? 0 });
+    return (draftSteps.get(key) ?? start ?? 0) !== i;
+  }
+  // a draft's time, kept for settleDraftSize. not the first draft at a
+  // size, which ran from the raw, nor one darktable found in its cache
   // (0 ms), as a drag back over values just shown does
   private draftTimed(f: Frame, edits: number) {
     if (f.view.detail) return;
@@ -2912,16 +2962,27 @@ export class Session {
       perf.event("preview.adaptation", { reason:first ? "first-frame-at-size" : !edits ? "no-edits" : "pipeline-cache-hit", ms, size });
       return;
     }
-    const { target, smallest } = this.draftLimits();
-    const steps = DRAFT_STEPS.filter((k) => k >= smallest);
-    const i = Math.min(draftSteps.get(this.draftKey) ?? 0, steps.length - 1);
-    if (ms > target && i < steps.length - 1) draftSteps.set(this.draftKey, i + 1);
-    else if (i > 0 && ms * (steps[i - 1] / steps[i]) ** 2 < 0.8 * target) draftSteps.set(this.draftKey, i - 1);
-    perf.event("preview.adaptation", { ms, target, modules:this.draftKey, previousStep:i, nextStep:draftSteps.get(this.draftKey) ?? 0 });
+    if (this.dragKey !== this.draftKey) { this.settleDraftSize(); this.dragKey = this.draftKey; }
+    this.dragMs.push(ms);
+    // once the drag ends, a new size is filled while the photo is idle, so
+    // the next drag's first frame does not run from the raw
+    this.scheduleSettle();
+  }
+  // a draft asked for since (a new drag of the same module begun before the
+  // pause was up) puts it off again, so its size does not change under it
+  private scheduleSettle() {
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      if (this.leaving || this.dead) return;
+      const quiet = performance.now() - this.lastDraftAt;
+      if (quiet < this.dragPause()) { this.scheduleSettle(); return; }
+      if (this.settleDraftSize()) this.warmDrafts();
+    }, this.dragPause());
   }
 
   // one drag frame, thrown away, once the photo is up: the engine's drag
   // pipe starts empty, and filling it made a drag's first frame some 250 ms
+  private warmedKey = "";
   warmDrafts() {
     this.needWarm = true;
     void this.pump();
@@ -2929,10 +2990,13 @@ export class Session {
   private needThumb = false;
   // a base is rendering, and nothing has asked it to stop yet: `stale` is
   // then set, and `wake` lets the pump go on without it
-  private base: { stale: boolean; wake: () => void; copy: number | null } | null = null;
+  private base: { stale: boolean; wake: () => void; copy: number | null; loupe: boolean } | null = null;
   // until the base's render is over, stopped or not
   private baseInFlight: Promise<void> | null = null;
   get baseRendering() { return !!this.base && !this.base.stale; }
+  // the same, but for the Detail loupe's picture, which renders there too:
+  // asking for the base again would not bring it back
+  get baseCanWait() { return this.baseRendering && !this.base!.loupe; }
   // a base in flight stopped, as an edit stops it, for work the user waits
   // on: true when one was, so the caller asks for it again after
   stopBase(): boolean {
@@ -2985,11 +3049,15 @@ export class Session {
                                   setStart: cycle?.setStart ?? t0, setEnd: t0, r0: t0,
                                   width: kept?.width ?? u(0), height: kept?.height ?? u(1) }, buf);
     if (kept) return { ...kept, view, ms: performance.now() - t0, trace };
-    return {
+    const frame: Frame = {
       width: u(0), height: u(1), fullWidth: u(2), fullHeight: u(3), x: u(4), y: u(5),
       view, pixels: new Uint8ClampedArray(buf, FRAME_HEAD), hash,
       ms: performance.now() - t0, trace,
     };
+    // the engine's own pixelpipe time (session_cmds.rs, render: the third
+    // f32 timing, after the six u32)
+    this.notePipeTime(frame, view, buf.byteLength >= FRAME_HEAD ? new DataView(buf).getFloat32(32, true) : 0);
+    return frame;
   }
 
   // full frames shown, by view and darktable's hash, oldest first. the
@@ -3072,10 +3140,51 @@ export class Session {
   // a copy and the window it is shown in come to twice its pixels; past
   // this a large raw keeps rendering its windows
   private static COPY_PIXELS = 64e6;
+  // the copy is made only when this engine would render it in about this
+  // long: an edit during it waits for the module under way, and on a slow
+  // machine (CPU only, a 42 MP raw: 81 s) one module took 10-30 s. a
+  // photo without a copy renders its zoomed windows, as one past
+  // COPY_PIXELS does. the release check sets it to Infinity
+  static copyBudgetMs = 8000;
+  // the same when edits run on a GPU, where the first frame's rate has the
+  // kernels' loading in it and puts a copy of a second or two past 8 s; a
+  // GPU slow enough to pass this one does hold up edits
+  static copyBudgetGpuMs = 30_000;
+  // App sets it to whether edits run on the CPU
+  onCpu: () => boolean = () => true;
+  // the engine's pixelpipe time per megapixel, the slowest seen for this
+  // photo (a render after an edit may redo only the modules after it, and
+  // underestimating brings back the long wait): of whole fitted frames, and
+  // of windows at 100% or more, which measure the copy's own cost and
+  // replace the fitted estimate once there is one. a fitted frame scales
+  // the image down early and so costs less per megapixel: on an i7-9750H
+  // without OpenCL a 3072 fit took 2.4 s/MP and the 42 MP copy 1.9 s/MP, a
+  // 1500 x 1000 fit 0.46 s/MP. 0: none yet
+  private fitMsPerMp = 0;
+  private fullMsPerMp = 0;
+  private notePipeTime(f: Frame, view: View, processMs: number) {
+    if (view.draft || view.detail || !f.width || !f.height || !(processMs > 0)) return;
+    const rate = processMs / ((f.width * f.height) / 1e6);
+    if (view.scale === undefined) this.fitMsPerMp = Math.max(this.fitMsPerMp, rate);
+    else if (view.scale >= 1) this.fullMsPerMp = Math.max(this.fullMsPerMp, rate);
+  }
+  // how long the engine would take for the whole image at this many
+  // pixels, or null before a frame has been timed
+  predictRenderMs(pixels: number): number | null {
+    const rate = this.fullMsPerMp || this.fitMsPerMp;
+    return rate ? (rate * pixels) / 1e6 : null;
+  }
 
   requestCopy(scale: number, full: { w: number; h: number }) {
     if (this.viewing || this.copy?.view.scale === scale || this.copyScale === scale) return;
-    if (Math.floor(full.w * scale) * Math.floor(full.h * scale) > Session.COPY_PIXELS) return;
+    const pixels = Math.floor(full.w * scale) * Math.floor(full.h * scale);
+    if (pixels > Session.COPY_PIXELS) return;
+    const predicted = this.predictRenderMs(pixels);
+    const cpu = this.onCpu();
+    if (predicted === null ? cpu : predicted > (cpu ? Session.copyBudgetMs : Session.copyBudgetGpuMs)) {
+      perf.event("copy.skipped", { predicted, pixels });
+      return;
+    }
     this.copyScale = scale;
     // the engine trims the box to the image at that scale
     this.copySize = { width: Math.ceil(full.w * scale), height: Math.ceil(full.h * scale) };
@@ -3087,6 +3196,13 @@ export class Session {
   // idle and kept as the frame that view shows: zooming back out is then
   // instant. the main pipe keeps its cache of the window shown
   private fitView: View | null = null;
+  // a fitted frame requestFit asked for is kept: the view can show it now
+  onFitKept?: () => void;
+  // a frame of the image as it is now is at hand for this view: showing it
+  // needs no render
+  hasFrame(view: View) {
+    return this.current.has(this.frameKey(view, false));
+  }
   requestFit(view: View) {
     if (this.viewing || this.current.has(this.frameKey(view, false))) return;
     this.fitView = view;
@@ -3115,7 +3231,7 @@ export class Session {
   private async idleRender(view: View, every: boolean, use: (f: Frame) => void, have: Frame[] = []) {
     let wake = () => {};
     const woken = new Promise<void>((r) => { wake = r; });
-    const run = { stale: false, wake, copy: every ? view.scale ?? null : null };
+    const run = { stale: false, wake, copy: every ? view.scale ?? null : null, loupe: !!view.loupe };
     this.base = run;
     const fillPreviewHidden = this.fillPreviewHidden;
     const done = this.renderView(view, "base", undefined, every, have)
@@ -3641,27 +3757,49 @@ export class Session {
         }
         if (!this.dirty.size && !this.needRender && this.needWarm) {
           this.needWarm = false;
-          const view = this.draftSize();
-          if (view) {
+          const asked = this.draftSize();
+          const view = asked && this.draftView(asked, []);
+          // once per drag size: the photo's first frames come before the
+          // window's layout settles (1635x1188, then 1635x1030), and a drag
+          // at another size than the one warmed starts from the raw again
+          // (1.1 s on an i7-9750H)
+          const key = view && this.frameKey(view, false);
+          if (view && key !== this.warmedKey) {
             const warm = await this.renderView(view, "view");
+            this.warmedKey = key!;
             perf.event("frame.notPresented", { ...warm.trace?.diagnostic, reason:"warmup-only" });
+          }
+          continue;
+        }
+        // the fitted frame before the base: editing on the CPU it is the
+        // sharp frame after a quick one (App's quickFit), which the user
+        // looks at; the base only lies under it
+        if (!this.dirty.size && !this.needRender && this.fitView) {
+          const view = this.fitView, key = this.frameKey(view, false);
+          this.fitView = null;
+          if (this.viewing || this.current.has(key)) continue;
+          end(job);
+          let kept: Frame | null = null;
+          await this.idleRender(view, true, (f) => {
+            if (!this.viewing && !this.current.has(key)) { this.keepFrame(key, f); kept = f; }
+          }, this.heldFor(key));
+          job = begin();
+          if (kept) {
+            // the whole image in a box at least the base's: it is the base
+            // too, which would render the same pixels again (3072 px both,
+            // 6.5 s on an i7-9750H)
+            const box = this.thumbSize();
+            if (this.needThumb && view.width >= box.width && view.height >= box.height) {
+              this.needThumb = false;
+              this.onThumb?.(kept);
+            }
+            this.onFitKept?.();
           }
           continue;
         }
         if (!this.dirty.size && !this.needRender && this.needThumb) {
           this.needThumb = false;
           await this.idleRender(this.thumbSize(), false, (thumb) => this.onThumb?.(thumb));
-          continue;
-        }
-        if (!this.dirty.size && !this.needRender && this.fitView) {
-          const view = this.fitView, key = this.frameKey(view, false);
-          this.fitView = null;
-          if (this.viewing || this.current.has(key)) continue;
-          end(job);
-          await this.idleRender(view, true, (f) => {
-            if (!this.viewing && !this.current.has(key)) this.keepFrame(key, f);
-          }, this.heldFor(key));
-          job = begin();
           continue;
         }
         if (!this.dirty.size && !this.needRender && this.needCopy) {
@@ -3824,6 +3962,8 @@ export class Session {
   }
 
   get abandoned() { return this.dead; }
+  // the photo is being left, or has been: its frames say nothing of the next
+  get left() { return this.leaving || this.gone; }
 
   // the engine restarted: this session's photo is not open in the new one,
   // so nothing more is sent for it, and closing it asks the engine nothing.
@@ -3866,8 +4006,16 @@ export class Session {
   }
 
   private async closeNow(confirmSave: boolean) {
+    clearTimeout(this.settleTimer);
     const epoch = this.readoutEpoch;
     this.leaving = true;
+    // a base or copy of the photo being left would hold the engine from
+    // the save and the next photo's open, and one asked for and not yet
+    // begun would start during the save
+    this.stopBase();
+    this.needCopy = false;
+    this.copyScale = null;
+    this.fitView = null;
     this.readoutEpoch = () => null;
     try {
       await this.finish(confirmSave, true);

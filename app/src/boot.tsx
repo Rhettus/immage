@@ -7,6 +7,7 @@ import { StrictMode, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { loadAgxProfiles } from "./agxProfiles";
 import App from "./App";
+import { applyFilledSliders } from "./filledSliders";
 import { loadThemes } from "./themes";
 import SelectMenu from "./SelectMenu";
 import { perf } from "./perf";
@@ -26,6 +27,7 @@ document.documentElement.classList.toggle("windows", navigator.userAgent.include
 logCspViolations();
 watchStalls();
 loadThemes();
+applyFilledSliders();
 startCameraBiasNotice();
 await loadAgxProfiles();
 

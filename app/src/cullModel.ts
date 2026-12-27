@@ -705,11 +705,11 @@ export const REVIEW_NONE: ReviewArg = { open: null, sets: new Map() };
 // the sections a review starts with folded: the user's work is in To review
 export const SECTIONS_FOLDED: readonly string[] = ["sec:done", "sec:singles"];
 export const SECTIONS: readonly string[] = ["sec:todo", ...SECTIONS_FOLDED];
-// a click on a section's header, by the panels' rule (App.tsx togglePanel): in Focus mode opening one folds the others and
-// Alt leaves them; without it Alt opens one alone
-export function toggleSection(collapsed: ReadonlySet<string>, key: string, focus: boolean, alt: boolean): Set<string> {
+// a click on a section's header folds or opens that section only, in Focus mode too: a photo is compared with, and dragged to,
+// the sets of another section (#168). Alt opens one alone, or folds it when it is alone already
+export function toggleSection(collapsed: ReadonlySet<string>, key: string, alt: boolean): Set<string> {
+  if (!alt) return toggleCollapsed(collapsed, key);
   const isOpen = !collapsed.has(key);
-  if (!(focus ? !alt && !isOpen : alt)) return toggleCollapsed(collapsed, key);
   const others = SECTIONS.filter((s) => s !== key), alone = isOpen && others.every((s) => collapsed.has(s));
   const next = new Set([...collapsed, ...others]);
   if (alone) next.add(key); else next.delete(key);
@@ -1426,3 +1426,7 @@ export function arrangeProvisional<T extends Item>(items: readonly T[], time: (i
   });
   return out;
 }
+
+// whether a cull that is measuring has photos in the list on show: another folder's grid is not its timeline
+export const runCovers = (ids: ReadonlySet<number> | undefined, list: readonly { imgid: number }[]): boolean =>
+  !!ids && list.some((i) => ids.has(i.imgid));

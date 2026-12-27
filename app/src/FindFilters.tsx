@@ -7,11 +7,13 @@
 // is open and the scrolling
 import { ChevronRight, X } from "lucide-react";
 import type { Named } from "./commands";
+import type { PersonRef } from "./facesFilter";
 import { bodyLabel, EXPOSURE_TABS, rangeOf, settingOn } from "./filter";
 import { settingOf, type CategoryKey, type Chip, type FindState, type Group } from "./findModel";
 import { chosen, dates, dimensionLabel, EXPOSURE_LABEL, SETTING_RANGE, gpsLabel, keyword, megapixelNumber, orientationLabel, rangeText, ratioLabel, textFieldLabel } from "./FindEditors";
 import { formatNumber, t } from "./i18n";
 import { LABEL_COLORS } from "./library";
+import { peopleState } from "./peopleStore";
 
 export const GROUP_TITLE: Record<Group, () => string> = {
   photo: () => t("library.find.group.photo"), camera: () => t("library.find.group.camera"),
@@ -88,7 +90,13 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
     }
     case "metadata": return v.noMetadataText ? t("library.find.noMetadataText") : v.textField && v.textQuery ? `${textFieldLabel(v.textField)} · ${v.textQuery}` : "";
     case "place": return [v.city, v.country].filter(Boolean).join(", ");
-    case "people": return chosen(list, nameOf(names.people));
+    case "people": {
+      const fx = v.people!, local = peopleState().data.people;
+      const nm = (r: PersonRef) => r.source === "local" ? local.find((p) => p.uid === r.id)?.name ?? "..." : nameOf(names.people)(r.id);
+      return [fx.include.length ? fx.include.map(nm).join(fx.together ? " + " : ", ") : "",
+              fx.exclude.length ? t("library.find.faces.not", { name: fx.exclude.map(nm).join(", ") }) : "",
+              fx.none ? t("library.find.faces.noPeopleRow") : "", fx.unnamed ? t("library.find.faces.unnamed") : ""].filter(Boolean).join(" · ");
+    }
     case "albums": return chosen(list, nameOf(names.albums));
     case "favorites": return t("library.filters.favorites");
   }

@@ -42,6 +42,11 @@ static void _channels_json(JsonBuilder *b, const GPtrArray *chans);
 // instances named "<name>" that carry the mask's adjustments. all of it is
 // ordinary darktable history, so stock darktable shows the same masks
 #define _MASK_PREFIX "immage: "
+// the longest name of a mask, in bytes (app/src/maskName.ts, MASK_NAME_BYTES).
+// darktable keeps 127 of a form's or instance's name, and the longest made
+// from a mask's is "immage channels: immage hsl: <name>#10000": a name cut
+// short there is not found again
+#define _MASK_NAME_BYTES 90
 
 // a client mask's name from its group's, or NULL for a group that is not one
 const char *masks_mask_name(const char *full)
@@ -349,7 +354,8 @@ static gboolean _holds_mask(const dt_masks_point_group_t *pt, const dt_masks_for
   if(pt->formid == root->formid) return TRUE;
   const dt_masks_form_t *f = dt_masks_get_from_id(&_s.dev, pt->formid);
   const size_t n = strlen(root->name);
-  return f && !strncmp(f->name, root->name, n) && !strncmp(f->name + n, " #", 2);
+  // a group is a mask of its own, whose name may well be "<name> #2"
+  return f && !(f->type & DT_MASKS_GROUP) && !strncmp(f->name, root->name, n) && !strncmp(f->name + n, " #", 2);
 }
 
 // the combined masks holding mask `root` in an older edit's way, as one of
@@ -1248,6 +1254,12 @@ static void _record_unused_mask(const dt_mask_id_t id)
 gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
 {
   dt_masks_form_t *grp = _mask_group(name);
+  // an edit made before this limit keeps its longer name
+  if(!grp && strlen(name) > _MASK_NAME_BYTES)
+  {
+    *err = g_strdup_printf("the mask name '%s' is too long", name);
+    return FALSE;
+  }
   // what a refused shape goes back to: the forms and, below, the members
   GHashTable *before = g_hash_table_new(NULL, NULL);
   for(GList *l = _s.dev.forms; l; l = g_list_next(l)) g_hash_table_add(before, l->data);
@@ -2978,8 +2990,12 @@ gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
       grp = NULL;
     }
 
+    // both instances are made before either is written: making one rebuilds the
+    // pipe, and dt_dev_pixelpipe_synch_all resets the blend parameters, with
+    // the mask, of an instance the history does not hold yet
     dt_iop_module_t *cb = _hsl_get_or_make("colorbalancergb", mask, slot, err);
-    if(!cb)
+    dt_iop_module_t *ch = cb && unif > 1e-6 ? _hsl_get_or_make("colorharmonizer", mask, slot, err) : NULL;
+    if(!cb || (unif > 1e-6 && !ch))
     {
       _free_unreached(old);
       return FALSE;
@@ -3021,15 +3037,8 @@ gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
     const gboolean has_adj = fabs(hue) > 1e-6 || fabs(sat) > 1e-6 || fabs(light) > 1e-6 || unif > 1e-6;
     cb->enabled = !muted && has_adj;
 
-    dt_iop_module_t *ch = NULL;
-    if(unif > 1e-6)
+    if(ch)
     {
-      ch = _hsl_get_or_make("colorharmonizer", mask, slot, err);
-      if(!ch)
-      {
-        _free_unreached(old);
-        return FALSE;
-      }
       if(!session_write_field(ch, "rule", 0.0, err)
          || !session_write_field(ch, "anchor_hue", ucs_hue, err)
          || !session_write_field(ch, "pull_strength", CLAMP(unif / 100.0, 0.0, 1.0), err)
@@ -3999,6 +4008,11 @@ gboolean masks_mask_rename(const char *name, const char *to, char **err)
   if(!to || !to[0] || _mask_group(to))
   {
     *err = g_strdup_printf("there is already a mask named '%s'", to ? to : "");
+    return FALSE;
+  }
+  if(strlen(to) > _MASK_NAME_BYTES)
+  {
+    *err = g_strdup_printf("the mask name '%s' is too long", to);
     return FALSE;
   }
   dt_masks_form_t *ranged = _ranges_group(grp);
@@ -6197,10 +6211,39 @@ gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect,
   return TRUE;
 }
 
+// a point (0-1) of the picture as its file shows it, turned by the EXIF
+// orientation and nothing else of the edit (what a face scan measures,
+// faces_service.rs), as a point of the shown image: the turn is undone as
+// flip.c's distort_backtransform does, a raw's sensor margins (rawprepare's
+// crop, which the scanned picture never had) are added back, and the point
+// goes from the input through every module, as Guided's lines do
+// (`_to_shown`), so flip's own turn, the crop, straighten and lens
+// corrections all move it
+static void _oriented_to_shown(const float x, const float y, float *ox, float *oy)
+{
+  const dt_image_t *img = &_s.dev.image_storage;
+  const dt_image_orientation_t o = dt_image_orientation(img);
+  float fx = x, fy = y;
+  if(o & ORIENTATION_SWAP_XY)
+  {
+    fx = y;
+    fy = x;
+  }
+  if(o & ORIENTATION_FLIP_X) fx = 1.0f - fx;
+  if(o & ORIENTATION_FLIP_Y) fy = 1.0f - fy;
+  if(dt_image_is_raw(img) && img->p_width > 0 && img->p_height > 0 && img->width > 0 && img->height > 0)
+  {
+    fx = (img->crop_x + fx * img->p_width) / (float)img->width;
+    fy = (img->crop_y + fy * img->p_height) / (float)img->height;
+  }
+  _to_shown(fx, fy, ox, oy);
+}
+
 // points (x, y pairs, 0-1) of the shown image as points of the input
 // image, before any distortion, or the reverse: where Guided's lines,
-// kept in the input, show
-void masks_points(JsonArray *pts, const gboolean to_shown, JsonBuilder *b)
+// kept in the input, show. `oriented`: the points are of the picture as its
+// file shows it (`_oriented_to_shown`), and go to the shown image
+void masks_points(JsonArray *pts, const gboolean to_shown, const gboolean oriented, JsonBuilder *b)
 {
   json_builder_set_member_name(b, "points");
   json_builder_begin_array(b);
@@ -6210,7 +6253,8 @@ void masks_points(JsonArray *pts, const gboolean to_shown, JsonBuilder *b)
     const float x = json_array_get_double_element(pts, 2 * k);
     const float y = json_array_get_double_element(pts, 2 * k + 1);
     float ox, oy;
-    if(to_shown) _to_shown(x, y, &ox, &oy);
+    if(oriented) _oriented_to_shown(x, y, &ox, &oy);
+    else if(to_shown) _to_shown(x, y, &ox, &oy);
     else _to_input(x, y, &ox, &oy);
     json_builder_add_double_value(b, ox);
     json_builder_add_double_value(b, oy);

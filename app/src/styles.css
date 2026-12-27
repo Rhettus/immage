@@ -642,39 +642,49 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 .slider.probed label { color: var(--text); }
 .slider.at-neutral .value { color: var(--text-3); }
-/* the Look pad's share (lookPadModel.ts): an orange knob where the pad takes
-   the slider and a bar to it from the slider's own knob, drawn in the track
-   so all three share its center line; the readout shows that value in orange.
-   the track grows to the thumb's height, transparent but for the 3px line,
-   and the thumb sits on it without its offset. the thumb's half width (6.5px)
-   keeps the knob and the bar ends under its center */
+/* marks drawn in a slider's track (Controls.tsx): with Filled sliders on
+   (filledSliders.ts) a short upright line across it at 0 (`zeroed`), and the
+   Look pad's bar (`layered`). the track grows to the thumb's height,
+   transparent but for its 3px line, and the thumb sits on it without its
+   offset; the thumb's half width (6.5px) keeps the marks under its center */
+.slider input[type="range"]:is(.zeroed, .layered) {
+  --zero-x: 0px;
+  --zero-line: linear-gradient(transparent, transparent);
+  --line: linear-gradient(var(--track), var(--track));
+  --layer-bar: linear-gradient(transparent, transparent);
+}
+.slider input[type="range"]:is(.zeroed, .layered).custom-track { --line: var(--track); }
+.slider input[type="range"].zeroed {
+  --zero-x: calc(6.5px + (100% - 13px) * var(--zero) - 0.5px);
+  --zero-line: linear-gradient(var(--text-3), var(--text-3));
+}
+.slider input[type="range"].zeroed:dir(rtl) { --zero-x: calc(100% - 6.5px - (100% - 13px) * var(--zero) - 0.5px); }
+.slider input[type="range"]:is(.zeroed, .layered)::-webkit-slider-runnable-track {
+  height: 13px;
+  border-radius: 0;
+  background:
+    var(--zero-line) var(--zero-x) center / 1px 9px no-repeat,
+    var(--layer-bar) center / 100% 3px no-repeat,
+    var(--line) center / 100% 3px no-repeat;
+}
+.slider input[type="range"]:is(.zeroed, .layered)::-webkit-slider-thumb { margin-top: 0; }
+/* the Look pad's share (lookPadModel.ts): the knob stands at the value the
+   photo gets, the slider's own plus the pad's, and moves as a plain
+   slider's does (Controls.tsx); the knob is orange (a ring, or filled with
+   Filled sliders on), with an orange bar from 0 to it and the readout in
+   orange. */
 .slider input[type="range"].layered {
-  --layer-at: calc(6.5px + (100% - 13px) * var(--layer-pos));
   --layer-bar: linear-gradient(90deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
                  var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
-  --layer-line: linear-gradient(var(--track), var(--track));
 }
-.slider input[type="range"].layered.custom-track { --layer-line: var(--track); }
 .slider input[type="range"].layered:dir(rtl) {
-  --layer-at: calc(100% - 6.5px - (100% - 13px) * var(--layer-pos));
   --layer-bar: linear-gradient(270deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
                  var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
 }
-.slider input[type="range"].layered::-webkit-slider-runnable-track {
-  height: 13px;
-  background:
-    radial-gradient(circle 6px at var(--layer-at) 50%, var(--look-layer) 5px, transparent 6px) no-repeat,
-    var(--layer-bar) center / 100% 4px no-repeat,
-    var(--layer-line) center / 100% 3px no-repeat;
-}
-.slider input[type="range"].layered::-webkit-slider-thumb { margin-top: 0; }
-/* the user's own value at its neutral: the orange knob is the one that
-   counts, so the ring at 0 is not drawn (it can still be dragged) */
-.slider.at-neutral input[type="range"].layered::-webkit-slider-thumb {
-  border-color: transparent; background: transparent; box-shadow: none;
-}
+.slider input[type="range"].layered:not(:disabled)::-webkit-slider-thumb { border-color: var(--look-layer); }
+:root[data-filled-sliders] .slider input[type="range"].layered:not(:disabled)::-webkit-slider-thumb { background: var(--look-layer); }
 .slider .value.layered, .slider.at-neutral .value.layered { color: var(--look-layer); }
-:root[data-scheme="light"] { --look-layer: #a65c00; }   /* 4.5:1 on light panels */
+:root[data-scheme="light"] { --look-layer: #a65c00; }   /* before applyTheme sets each theme's shade (lookLayerColor.ts) */
 /* in the adjustment cards a plain slider is one row: label, track, value */
 .adjust .slider.compact { grid-template-columns: 82px 1fr minmax(40px, auto); column-gap: 8px; margin: 0 0 3px; min-height: 24px; }
 .adjust .slider.compact > label { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -763,7 +773,8 @@ input[type="range"]::-webkit-slider-runnable-track {
 }
 /* a slider's own --track (inline style) replaces the neutral one */
 input[type="range"].custom-track::-webkit-slider-runnable-track { opacity: 0.9; }
-/* a ring, the track showing through it: a solid white thumb drew the eye */
+/* a ring, the track showing through it: a solid white thumb drew the eye.
+   Preferences' Filled sliders fills it (filledSliders.ts) */
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   box-sizing: border-box;
@@ -775,8 +786,10 @@ input[type="range"]::-webkit-slider-thumb {
   background: transparent;
   box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
 }
+:root[data-filled-sliders] input[type="range"]::-webkit-slider-thumb { background: var(--thumb); }
 input[type="range"]:disabled { cursor: default; }
 input[type="range"]:disabled::-webkit-slider-thumb { border-color: var(--ui-border-4a4a4a, #4a4a4a); box-shadow: none; }
+:root[data-filled-sliders] input[type="range"]:disabled::-webkit-slider-thumb { background: var(--ui-border-4a4a4a, #4a4a4a); }
 
 /* switches */
 .toggle {
@@ -1408,7 +1421,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .modal-body { padding: 0 18px 8px; overflow-y: auto; }
 .modal-body h3 { margin: 14px 0 8px; font-size: var(--fs-body); font-weight: 600; }
 .modal-body .row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
-.modal-body .row.copy-auto-wb { margin-inline-start: 20px; }
+.modal-body .row.copy-auto-wb, .modal-body .row.copy-module { margin-inline-start: 20px; }
+.modal-body .row.copy-module:not(.check), .modal-body .row.copy-module.blocked { color: var(--text-3); cursor: default; }
 .modal-body .row .k { width: 92px; flex: none; color: var(--text-2); }
 .modal-body .row.check { color: var(--text-2); cursor: pointer; }
 .modal-body .row input[type="range"] { flex: 1; }
@@ -1434,6 +1448,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .progress .bar { height: 100%; background: var(--accent); transition: width 0.2s; }
 .summary { margin: 8px 18px 0; color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
 .summary.error { color: var(--error); }
+.export-removal { margin-block-end: 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.export-removal > span { min-inline-size: 0; }
+.export-removal > .btn { flex: none; }
 .modal-body .hint { margin: 2px 0 8px 102px; color: var(--text-3); font-size: var(--fs-small); line-height: 1.45; }
 .modal-body .row.check.disabled { opacity: 0.45; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
@@ -1637,6 +1654,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .rail .tool { width: 34px; height: 34px; border-radius: 9px; }
 .rail .tool .icon { width: 19px; height: 19px; }
 .rail .tool.on { background: var(--inset); color: var(--accent); }
+/* a dot on a rail button: People has faces waiting for review */
+.rail .tool:has(> .rail-dot) { position: relative; }
+.rail .tool > .rail-dot { position: absolute; top: 5px; inset-inline-end: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); pointer-events: none; }
 .rail-fill { flex: 1; }
 .rail-group { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .rail-sep { flex: none; width: 20px; height: 1px; margin: 5px 0; background: var(--border, #333); }
@@ -1800,6 +1820,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .strip-slot.grid { z-index: 25; min-height: 0; background: var(--panel); }
 /* Statistics covers the grid and its toolbar, which work on photos it does not show */
 .stats-open > :not(.stats-slot) { visibility: hidden; } /* nor can Tab reach them */
+.people-open > :not(.people-pane-slot) { visibility: hidden; }
+.library-grid > .people-pane-slot { grid-area: 1 / 1 / 3 / 2; z-index: 26; position: relative; min-width: 0; overflow: hidden; background: var(--panel); border-radius: var(--radius-panel); }
 .library-grid > .stats-slot { grid-area: 1 / 1 / 3 / 2; z-index: 26; position: relative; min-width: 0; overflow: hidden; background: var(--panel); border-radius: var(--radius-panel); }
 /* as many columns as fit at the chosen size (--grid-column, from Filmstrip),
    each exactly that wide and the rows centered: stretched to fill the row,
@@ -1922,6 +1944,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .viewer.wb-picking canvas.layer { cursor: crosshair; }
 .viewer.wb-picking.wb-pointer-active canvas.layer { cursor: none; }
 .viewer.wb-picking.space-pan canvas.layer { cursor: grab; }
+.viewer.spot-pointer-active :is(.spot-svg.picking, .zone-object-box) { cursor: none; }
 .viewer.space-pan .wb-pointer { display: none; }
 /* Physical pointer coordinates in every writing direction. Move the follower
    on its own compositor layer, not through per-frame layout over the canvas. */
@@ -2514,9 +2537,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .heal-saved span { min-inline-size: 0; overflow-wrap: anywhere; }
 .heal-remove-tool .icon-label-icon { display: inline-flex; flex: none; }
 .heal-remove-tool .icon { inline-size: 14px; block-size: 14px; flex: none; }
-.segmented.heal-remove-mode { margin-block: 8px 0; }
-.heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
-.heal-generative-head .btn { flex: none; font-weight: 400; }
+.segmented.heal-remove-mode { margin-block: 8px; }
+.heal-group-head { padding-block-end: 0; }
+.heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; }
+.heal-generative-head > .btn { flex: none; font-weight: 400; }
 .heal-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .heal-row > span:first-child { flex: none; color: var(--text-2); min-inline-size: 64px; }
 .heal-swatch { flex: 1; block-size: 22px; border-radius: 4px; border: 1px solid var(--border, #444); }
@@ -2540,7 +2564,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .note-plain.warn { color: var(--warn); }
 
 /* Preferences: tabs down the left, a pane of cards on the right */
-.modal.prefs { width: 760px; height: min(560px, 86vh); display: flex; flex-direction: row; padding: 0; overflow: hidden; }
+.modal.prefs { width: min(860px, calc(100vw - 32px)); height: min(640px, 86vh); display: flex; flex-direction: row; padding: 0; overflow: hidden; }
 .modal.prefs:has(:is([data-pref-card="dxo-pureraw"], [data-pref-card="custom"])) { width: min(950px, calc(100vw - 32px)); }
 .prefs-tabs { flex: none; width: 196px; display: flex; flex-direction: column; gap: 2px; padding: 22px 12px;
               background: var(--window); border-right: 1px solid var(--inset, #262626); }
@@ -3118,6 +3142,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .pref-hint code { font-size: var(--fs-small); color: var(--text-2); word-break: break-all; }
 .pref-control { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
 .pref-control > .field, .pref-control > select { width: 100%; }
+/* a selector is as wide as its labels, and wraps before it cuts one off */
+.prefs-scroll .segmented:not(.stacker-segments) { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.prefs-scroll .segmented:not(.stacker-segments) button { flex: 1 0 auto; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
 .pref-inline { display: flex; align-items: center; gap: 8px; width: 100%; justify-content: flex-end; }
 :is([data-pref-card="helicon-focus"], [data-pref-card="macro-studio"], [data-pref-card="dxo-pureraw"], [data-pref-card="custom"]) .pref-label { flex-basis: 200px; }
 [data-pref-card="macro-studio"] .pref-label { flex-shrink: 1; min-inline-size: 0; overflow-wrap: anywhere; }

@@ -353,7 +353,33 @@ pub fn identity_of(e: &MountEntry, uuid_of: &dyn Fn(&str) -> Option<String>) -> 
     }
 }
 
+/// The UUID of the volume mounted from `device`. macOS numbers its device nodes anew when a drive
+/// is plugged in, so the node alone can be another drive's next time.
+#[cfg(target_os = "macos")]
+pub fn system_uuid_of(device: &str) -> Option<String> {
+    #[repr(C, packed(4))]
+    struct Reply {
+        length: u32,
+        uuid: [u8; 16],
+    }
+    let (_, at, _, _) = crate::volumes::mounts().into_iter().find(|(source, _, _, local)| *local && source == device)?;
+    let at = std::ffi::CString::new(at).ok()?;
+    let mut ask: libc::attrlist = unsafe { std::mem::zeroed() };
+    ask.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
+    ask.volattr = libc::ATTR_VOL_INFO | libc::ATTR_VOL_UUID;
+    let mut reply = Reply { length: 0, uuid: [0; 16] };
+    let size = std::mem::size_of::<Reply>();
+    let done = unsafe { libc::getattrlist(at.as_ptr(), (&raw mut ask).cast(), (&raw mut reply).cast(), size, 0) };
+    let (length, uuid) = (reply.length, reply.uuid);
+    // a file system without UUIDs fails, or gives none
+    if done != 0 || (length as usize) < size || uuid == [0; 16] {
+        return None;
+    }
+    Some(uuid::Uuid::from_bytes(uuid).to_string())
+}
+
 /// The device's file system UUID from `/dev/disk/by-uuid`.
+#[cfg(not(target_os = "macos"))]
 pub fn system_uuid_of(device: &str) -> Option<String> {
     let real = std::fs::canonicalize(device).ok()?;
     for entry in std::fs::read_dir("/dev/disk/by-uuid").ok()?.flatten() {
@@ -999,7 +1025,7 @@ pub struct SourceStatus {
 }
 
 /// Brings every source up to date with the mount table: a pending source whose
-/// volume has appeared learns its identity; a volume mounted somewhere else is
+/// volume has appeared learns its identity, as does one known by its device node; a volume mounted somewhere else is
 /// relinked with one UPDATE. Returns each source's availability.
 pub fn reconcile(db: &CatalogDb, table: &MountTable, uuid_of: &dyn Fn(&str) -> Option<String>) -> Result<Vec<SourceStatus>, String> {
     let sources = list_sources(&db.read().map_err(|e| e.to_string())?)?;
@@ -1027,6 +1053,18 @@ pub fn reconcile(db: &CatalogDb, table: &MountTable, uuid_of: &dyn Fn(&str) -> O
                 s.host_hash = id.host_hash;
                 s.share = id.share;
                 s.rel_root = rel;
+            }
+        }
+        if let Some(device) = s.volume_key.strip_prefix("dev:") {
+            // from before its drive's UUID was read (macOS): taken while the drive is where it was,
+            // on the node it had
+            let here = s.mount_path.as_deref().and_then(|p| table.real_at_point(p)).filter(|e| e.source == device);
+            if let Some(id) = here.map(|e| identity_of(e, uuid_of)).filter(|id| id.key.starts_with("uuid:")) {
+                let (sid, key) = (s.id, id.key.clone());
+                db.exec(move |c| {
+                    c.execute("UPDATE sources SET volume_key=?2 WHERE id=?1", params![sid, key]).map(|_| ()).map_err(|e| e.to_string())
+                })?;
+                s.volume_key = id.key;
             }
         }
         let a = availability(table, &s, uuid_of);
@@ -1540,5 +1578,47 @@ mod tests {
         assert_eq!(get_source(&db.read().unwrap(), 1).unwrap().unwrap().mount_path.as_deref(), Some("/mnt/old"));
         relink(&db, 1, Path::new("/mnt/new"), false, &table, &only_a).unwrap();
         assert_eq!(get_source(&db.read().unwrap(), 1).unwrap().unwrap().mount_path.as_deref(), Some("/mnt/new"));
+    }
+
+    /// A mount table as macOS gives it: device nodes, no `/dev/disk/by-uuid`.
+    fn mac(mounts: &[(&str, &str)]) -> MountTable {
+        let entries = mounts.iter().enumerate().map(|(i, (source, at))| MountEntry {
+            mount_id: i as u32 + 1,
+            parent_id: 0,
+            root: "/".into(),
+            mount_point: (*at).into(),
+            options: "local".into(),
+            fs_type: "apfs".into(),
+            source: (*source).into(),
+            super_options: String::new(),
+        }).collect();
+        MountTable { entries }
+    }
+
+    #[test]
+    fn a_mac_drive_known_by_its_device_node_takes_its_uuid_and_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+        db.exec(|c| {
+            c.execute(
+                "INSERT INTO sources(name,kind,volume_key,mount_path,rel_root,created_at) VALUES('T7','drive','dev:/dev/disk4s1','/Volumes/T7','Photos',1)",
+                [],
+            ).map(|_| ()).map_err(|e| e.to_string())
+        }).unwrap();
+        let uuid = |d: &str| match d { "/dev/disk4s1" => Some("T7".to_string()), _ => Some("OTHER".to_string()) };
+        let now = |t: &MountTable, u: &dyn Fn(&str) -> Option<String>| {
+            let s = reconcile(&db, t, u).unwrap().remove(0);
+            (s.source.volume_key, matches!(s.availability, Availability::Online { .. }))
+        };
+        // another drive has the node: not this source's
+        assert_eq!(now(&mac(&[("/dev/disk4s1", "/Volumes/Other")]), &|_| Some("OTHER".into())), ("dev:/dev/disk4s1".into(), false));
+        // where it was, on the node it had
+        assert_eq!(now(&mac(&[("/dev/disk4s1", "/Volumes/T7")]), &uuid), ("uuid:T7".into(), true));
+        // on another node and at another path it is still that drive, and the drive on its old node is not
+        let moved = mac(&[("/dev/disk4s1", "/Volumes/T7"), ("/dev/disk6s1", "/Volumes/T7 1")]);
+        let swapped = |d: &str| match d { "/dev/disk6s1" => Some("T7".to_string()), _ => Some("OTHER".to_string()) };
+        let s = reconcile(&db, &moved, &swapped).unwrap().remove(0);
+        assert!(matches!(&s.availability, Availability::Online { abs_root, .. } if abs_root == "/Volumes/T7 1/Photos"), "{:?}", s.availability);
+        assert_eq!(now(&mac(&[("/dev/disk4s1", "/Volumes/T7")]), &|_| Some("OTHER".into())).1, false);
     }
 }

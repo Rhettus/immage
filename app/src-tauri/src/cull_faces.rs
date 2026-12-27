@@ -24,7 +24,7 @@ const STRIDES: [u32; 3] = [8, 16, 32];
 
 /// A face counts as a subject when it is at least this share of the largest face's area: a group of people
 /// is judged on all of them, a passer-by in the background is not.
-const FELLOW_FACE: f32 = 0.5;
+pub const FELLOW_FACE: f32 = 0.5;
 /// The face box includes forehead, hair and neck margin; the ellipse inside it keeps to skin and features.
 const INNER: f32 = 0.85;
 

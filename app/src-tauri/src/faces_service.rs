@@ -48,7 +48,7 @@ const UNLOAD_AFTER: Duration = Duration::from_secs(20);
 const FOLDER_LIMIT: usize = 100_000;
 
 /// What the page is told, as events `faces-progress` and `faces-changed` (main.rs sends them).
-#[derive(Clone, Debug, serde::Serialize, specta::Type)]
+#[derive(Clone, Debug, Default, serde::Serialize, specta::Type)]
 pub struct FacesProgress {
     pub scanned: u64,
     pub pending: Option<u32>,
@@ -129,6 +129,20 @@ pub struct Control {
     store: Arc<FaceStore>,
     wake: Arc<AtomicBool>,
 }
+/// Whether People may scan: the pack is installed, People is on and not stopped, and this computer's settings record
+/// the consent.
+/// The one test for every scan, whichever way it was asked for (the library, a folder, a reprocess, a restart).
+/// It reads the settings file: a loop over many files asks it once and `Models::scanning` for each file.
+pub fn may_scan(models: &Models, runtime: &Path) -> bool {
+    !models.paused() && may_ask(models, runtime)
+}
+/// Whether a folder may be put in the scan's queue: as `may_scan`, but also while People is stopped. The folder then
+/// waits for Resume, rather than being forgotten.
+pub fn may_ask(models: &Models, runtime: &Path) -> bool {
+    use crate::analysis_settings::{analysis_consent_key, AnalysisId};
+    models.installed() && models.enabled() && crate::settings::read_key(runtime, analysis_consent_key(AnalysisId::Faces)).is_some()
+}
+
 /// A folder asked for once: (folder, with subfolders, a network folder is allowed).
 pub type Requested = (PathBuf, bool, bool);
 const FOLDERS_KEY: &str = "folders";
@@ -170,16 +184,23 @@ pub fn skipped_network_sources(runtime: &Path, snapshot: MountSnapshot) -> u32 {
     library_selection(runtime)["folders"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).filter(|f| policy.blocked(Path::new(f))).count() as u32
 }
 
-fn persist_folders(store: &FaceStore, queue: &VecDeque<Requested>) {
-    persist_list(store, FOLDERS_KEY, queue);
+/// `Control::forget_folders` for a service that is not running: the saved queue only.
+pub fn forget_saved_folders(store: &FaceStore) {
+    let e = store.epoch();
+    persist_folders(store, &VecDeque::new(), e);
+    persist_list(store, KNOWN_KEY, &VecDeque::new(), e);
+}
+
+fn persist_folders(store: &FaceStore, queue: &VecDeque<Requested>, epoch: u64) {
+    persist_list(store, FOLDERS_KEY, queue, epoch);
 }
 /// Folders ever asked for (kept after their scan finished): a change of model or detection size scans them again.
 const KNOWN_KEY: &str = "folders_known";
-fn remember_folder(store: &FaceStore, entry: &Requested) {
+fn remember_folder(store: &FaceStore, entry: &Requested, epoch: u64) {
     let mut known = known_folders(store);
     if !known.contains(entry) {
         known.push_back(entry.clone());
-        persist_list(store, KNOWN_KEY, &known);
+        persist_list(store, KNOWN_KEY, &known, epoch);
     }
 }
 fn known_folders(store: &FaceStore) -> VecDeque<Requested> {
@@ -189,8 +210,9 @@ fn known_folders(store: &FaceStore) -> VecDeque<Requested> {
 pub fn requeue_known(store: &FaceStore, queue: &mut VecDeque<Requested>) -> usize {
     let before = queue.len();
     let mut known = known_folders(store);
-    if known.is_empty() {
-        // folders scanned before they were recorded: where the scanned photos are (never a network share, as asked before)
+    if store.meta_get(KNOWN_KEY).ok().flatten().is_none() {
+        // folders scanned before they were recorded (the key was never written; forgetting writes an empty list): where
+        // the scanned photos are (never a network share, as asked before)
         known = store.scanned_roots().unwrap_or_default().into_iter().map(|p| (PathBuf::from(p), true, false)).filter(|(p, _, _)| p.is_absolute()).collect();
     }
     for k in known {
@@ -198,12 +220,13 @@ pub fn requeue_known(store: &FaceStore, queue: &mut VecDeque<Requested>) -> usiz
             queue.push_back(k);
         }
     }
-    persist_folders(store, queue);
+    persist_folders(store, queue, store.epoch());
     queue.len() - before
 }
-fn persist_list(store: &FaceStore, key: &str, queue: &VecDeque<Requested>) {
+// (refused when the face data was deleted or replaced since `epoch`: a folder asked for before is not written back)
+fn persist_list(store: &FaceStore, key: &str, queue: &VecDeque<Requested>, epoch: u64) {
     let list: Vec<(&str, bool, bool)> = queue.iter().filter_map(|(p, s, n)| p.to_str().map(|p| (p, *s, *n))).collect();
-    let _ = store.meta_set(key, &serde_json::to_string(&list).unwrap_or_default());
+    let _ = store.meta_set_at(epoch, key, &serde_json::to_string(&list).unwrap_or_default());
 }
 fn load_folders(store: &FaceStore) -> VecDeque<Requested> {
     load_list(store, FOLDERS_KEY)
@@ -299,15 +322,32 @@ impl Control {
         self.urgent.store(true, Ordering::Release);
         self.dirty.store(true, Ordering::Release);
     }
+    /// No folder is waiting to be scanned any more, here or after a restart: People was turned off or its data
+    /// deleted. A scan in progress stops at its next photo (`may_scan`).
+    pub fn forget_folders(&self) {
+        // saved under the queue's lock (lock order: `folders`, then the store's connection; nothing takes them the
+        // other way), so a folder queued at the same moment cannot be saved after this
+        let mut q = self.folders.lock().unwrap();
+        q.clear();
+        // the folders asked for before are not asked for again either (`wake` puts the known ones back)
+        forget_saved_folders(&self.store);
+    }
     /// Scans one folder once (with its subfolders when asked), in addition to the library, or instead of
     /// it when `faces.scope` is "folder". The request survives a restart.
-    pub fn scan_folder(&self, folder: PathBuf, subfolders: bool, allow_network: bool) {
+    /// `allowed` is asked under the queue's lock: turning People off clears the queue after the switch (pack_cmds.rs
+    /// `analysis_set`), so a folder is either queued before that clear or refused. Returns whether it was queued.
+    pub fn scan_folder(&self, folder: PathBuf, subfolders: bool, allow_network: bool, allowed: impl Fn() -> bool) -> bool {
+        let epoch = self.store.epoch();
         let mut q = self.folders.lock().unwrap();
-        remember_folder(&self.store, &(folder.clone(), subfolders, allow_network));
-        if !q.iter().any(|(p, s, n)| *p == folder && *s == subfolders && *n == allow_network) {
-            q.push_back((folder, subfolders, allow_network));
-            persist_folders(&self.store, &q);
+        if !allowed() {
+            return false;
         }
+        if !q.iter().any(|(p, s, n)| *p == folder && *s == subfolders && *n == allow_network) {
+            q.push_back((folder.clone(), subfolders, allow_network));
+        }
+        remember_folder(&self.store, &(folder, subfolders, allow_network), epoch);
+        persist_folders(&self.store, &q, epoch);
+        true
     }
 }
 impl Drop for Control {
@@ -471,7 +511,7 @@ impl Service {
         fm::version_for(&self.runtime, self.models.recognizer(&self.runtime))
     }
 
-    fn failed(&self, path: &str, version: &str, generation: u64, f: Failure) {
+    fn failed(&self, path: &str, version: &str, generation: u64, epoch: u64, f: Failure) {
         match f.kind {
             Kind::Transient => {}
             Kind::Systemic(reason) => {
@@ -485,7 +525,7 @@ impl Service {
                 let tries = self.ledger.fail(path, version, now_ms());
                 if tries >= MAX_PHOTO_TRIES {
                     // remembered, so the photo is not offered again until its file or the model changes
-                    let _ = self.store.put_failure(path, version, &self.model_version(), "failed", &f.msg);
+                    let _ = self.store.put_failure_at(epoch, path, version, &self.model_version(), "failed", &f.msg);
                     eprintln!("faces {path}: given up: {}", f.msg);
                 }
             }
@@ -500,7 +540,7 @@ impl Service {
             let p = &self.progress;
             let installed = self.models.installed();
             let enabled = self.models.enabled();
-            let explicit = !self.folders.lock().unwrap().is_empty();
+            let allowed = may_scan(&self.models, &self.runtime);
             let woken = self.wake.swap(false, Ordering::AcqRel);
             if woken {
                 self.cursor.store(0, Ordering::Release);
@@ -510,7 +550,7 @@ impl Service {
             }
             p.installed.store(installed, Ordering::Release);
             p.enabled.store(enabled, Ordering::Release);
-            if installed && (enabled || explicit) {
+            if allowed {
                 if matches!(self.health.gate(now_ms()), Gate::Go) && last_scan.is_none_or(|t| t.elapsed() >= SCAN_EVERY) {
                     last_scan = Some(Instant::now());
                     let next = self.clone();
@@ -555,7 +595,7 @@ impl Service {
                 eprintln!("faces: orientation fix finished: {} faces turned, named faces found again {kept}, not found again {lost}", self.rot_turned.1.load(Ordering::Acquire));
                 self.rot_turned.0.store(0, Ordering::Release);
             }
-            self.maybe_unload(installed && (enabled || explicit));
+            self.maybe_unload(allowed);
             if woken || (last_emit.elapsed() >= Duration::from_secs(2) && (p.running.load(Ordering::Acquire) > 0 || p.count_requested())) {
                 last_emit = Instant::now();
                 (self.emit)(FacesEvent::Progress(FacesProgress {
@@ -645,8 +685,10 @@ impl Service {
         let copy = path.clone();
         let queued = self.queue.submit(format!("faces:photo:{path}"), move |job| {
             let generation = next.health.generation();
-            if let Err(f) = next.analyze(&path, &fingerprint, &job) {
-                next.failed(&path, &fingerprint, generation, f);
+            // the face data as it was when this photo started: deleted meanwhile, nothing of the photo is written
+            let epoch = next.store.epoch();
+            if let Err(f) = next.analyze(&path, &fingerprint, &job, epoch) {
+                next.failed(&path, &fingerprint, generation, epoch, f);
             }
             next.inflight.lock().unwrap().remove(&path);
         });
@@ -657,6 +699,11 @@ impl Service {
     }
 
     fn scan(self: &Arc<Self>, job: &Job) -> Result<(), String> {
+        // what the face data was when this pass began: its folder bookkeeping is not written into data deleted since
+        let epoch = self.store.epoch();
+        if !may_scan(&self.models, &self.runtime) {
+            return Ok(());
+        }
         if self.defer_to_cli.load(Ordering::Acquire) && cli_scanning(&self.runtime) {
             return Ok(());
         }
@@ -678,7 +725,7 @@ impl Service {
                 after.clear();
             }
             for path in &batch {
-                if job.cancelled() || self.stop.load(Ordering::Acquire) {
+                if job.cancelled() || self.stop.load(Ordering::Acquire) || !self.models.scanning() {
                     return Ok(());
                 }
                 after = path.clone();
@@ -703,12 +750,12 @@ impl Service {
             if policy.blocked(&folder) {
                 let mut q = self.folders.lock().unwrap();
                 q.retain(|f| *f != (folder.clone(), recursive, network));
-                persist_folders(&self.store, &q);
+                persist_folders(&self.store, &q, epoch);
                 return Ok(());
             }
             let mut offered = false;
             for p in photos_under(&folder, FOLDER_LIMIT, recursive, &|d| policy.blocked(d)) {
-                if job.cancelled() || self.stop.load(Ordering::Acquire) {
+                if job.cancelled() || self.stop.load(Ordering::Acquire) || !self.models.scanning() {
                     return Ok(());
                 }
                 let Some(path) = p.to_str().map(str::to_string) else { continue };
@@ -725,11 +772,11 @@ impl Service {
                 }
             }
             // done once nothing is left to offer and the photos handed to the worker are stored
-            if !offered && self.inflight.lock().unwrap().is_empty() {
+            if !offered && self.inflight.lock().unwrap().is_empty() && self.models.scanning() {
                 let mut q = self.folders.lock().unwrap();
-                remember_folder(&self.store, &(folder.clone(), recursive, network));
                 q.retain(|f| *f != (folder.clone(), recursive, network));
-                persist_folders(&self.store, &q);
+                remember_folder(&self.store, &(folder.clone(), recursive, network), epoch);
+                persist_folders(&self.store, &q, epoch);
             }
             return Ok(());
         }
@@ -777,6 +824,7 @@ impl Service {
     /// displayed frame (boxes and landmarks) and marks the photo stale, so the scan finds them again there and its overlap
     /// matching keeps names, states, covers and answers. A few photos per pass, never a network path that is not allowed.
     fn migrate_rotation(&self, job: &Job, policy: &NetPolicy) {
+        let epoch = self.store.epoch();
         let after = self.rot_cursor.lock().unwrap().clone();
         let Ok(batch) = self.store.rotation_pending(&after, 8) else { return };
         if batch.is_empty() {
@@ -791,13 +839,14 @@ impl Service {
             *self.rot_cursor.lock().unwrap() = path.clone();
             let p = Path::new(path);
             if !is_raw_file(p) {
-                let _ = self.store.mark_rotated(path);
+                let _ = self.store.mark_rotated_at(epoch, path);
                 continue;
             }
             if policy.blocked(p) || !crate::volumes::answering(p) {
                 continue;
             }
-            match migrate_photo(&self.store, p, &self.runtime.join("faces-crops")) {
+            let crops = crate::faces_cmds::crop_dir(&self.runtime.join("faces-crops"), &self.store.instance().unwrap_or_default());
+            match migrate_photo(&self.store, p, &crops, epoch) {
                 Ok(Migrated::Turned(n)) => {
                     self.rot_turned.0.fetch_add(1, Ordering::AcqRel);
                     self.rot_turned.1.fetch_add(n as u64, Ordering::AcqRel);
@@ -865,9 +914,9 @@ impl Service {
         Ok(faces)
     }
 
-    fn analyze(&self, path: &str, fingerprint: &str, job: &Job) -> Result<(), Failure> {
+    fn analyze(&self, path: &str, fingerprint: &str, job: &Job, epoch: u64) -> Result<(), Failure> {
         let explicit = !self.folders.lock().unwrap().is_empty();
-        if job.cancelled() || self.stop.load(Ordering::Acquire) || !(self.models.enabled() || explicit) {
+        if job.cancelled() || self.stop.load(Ordering::Acquire) || !may_scan(&self.models, &self.runtime) {
             return Ok(());
         }
         // before anything touches the file: a network share nobody allowed is never read
@@ -903,7 +952,7 @@ impl Service {
             return Ok(());
         }
         let n = faces.len() as u64;
-        match job.commit(|| self.store.put_scan(path, fingerprint, &self.model_version(), rgb.width(), rgb.height(), &faces, companion.as_deref())) {
+        match job.commit(|| self.store.put_scan_at(epoch, path, fingerprint, &self.model_version(), rgb.width(), rgb.height(), &faces, companion.as_deref())) {
             Some(r) => r.map(|_| ())?,
             None => return Ok(()),
         }
@@ -920,11 +969,12 @@ impl Service {
 
     /// Suggests a person for each unnamed face that resembles one, then groups the rest.
     fn reanalyze(&self) -> Result<(), String> {
+        let epoch = self.store.epoch();
         let r = self.models.recognizer(&self.runtime);
         let model = fm::version_for(&self.runtime, r);
         let decisions = Decisions { joined: self.store.face_links()?, apart: self.store.groups_not_same()? };
         let (suggestions, groups) = analysis(&self.store.exemplars(&model)?, &self.store.unnamed(&model)?, &fm::thresholds_for(r, fm::wanted_strictness(&self.runtime)), &Params::default(), &decisions);
-        self.store.set_analysis(&suggestions, &groups)
+        self.store.set_analysis_at(epoch, &suggestions, &groups)
     }
 }
 
@@ -1006,16 +1056,16 @@ pub enum Migrated {
 
 /// One RAW photo of the orientation migration: its stored faces are turned by what its old scan of the preview lacked, the cached
 /// pictures of those faces are dropped (they show the old frame) and the photo is marked stale for the re-scan.
-pub fn migrate_photo(store: &FaceStore, path: &Path, crops: &Path) -> Result<Migrated, String> {
+pub fn migrate_photo(store: &FaceStore, path: &Path, crops: &Path, epoch: u64) -> Result<Migrated, String> {
     let name = path.to_str().ok_or("not a text path")?;
     match analysis_image::missing_turn(path) {
         None => Ok(Migrated::Later),
         Some(1) => {
-            store.mark_rotated(name)?;
+            store.mark_rotated_at(epoch, name)?;
             Ok(Migrated::Unchanged)
         }
         Some(turn) => {
-            let ids = store.rotate_photo(name, turn)?;
+            let ids = store.rotate_photo_at(epoch, name, turn)?;
             if let Ok(read) = std::fs::read_dir(crops) {
                 for e in read.flatten() {
                     let file = e.file_name().to_string_lossy().into_owned();
@@ -1119,6 +1169,44 @@ pub fn analysis(exemplars: &[(i64, i64, Vec<f32>)], unnamed: &[Unnamed], th: &fm
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stopped_scan_still_takes_folders_and_one_turned_off_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, runtime) = (dir.path().join("faces"), dir.path());
+        let models = Models::new(root.clone(), dir.path().join("eyes"));
+        std::fs::create_dir_all(crate::packs::PackStore::new(&fm::SPEC, root).final_dir()).unwrap();
+        assert!(models.installed());
+        models.enabled_flag().store(true, Ordering::Release);
+        assert!(!may_ask(&models, runtime) && !may_scan(&models, runtime), "no consent recorded here");
+        crate::settings::Settings::load(runtime).set("ai.faces.analysis_consent", "1700000000").unwrap();
+        assert!(may_ask(&models, runtime) && may_scan(&models, runtime) && models.scanning());
+        models.set_paused(true);
+        assert!(may_ask(&models, runtime), "a folder asked for while stopped waits for Resume");
+        assert!(!may_scan(&models, runtime) && !models.scanning());
+        models.enabled_flag().store(false, Ordering::Release);
+        models.set_paused(false);
+        assert!(!may_ask(&models, runtime) && !may_scan(&models, runtime) && !models.scanning());
+    }
+
+    #[test]
+    fn forgetting_the_folders_also_forgets_those_asked_for_before() {
+        let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
+        let mut q: VecDeque<Requested> = VecDeque::new();
+        q.push_back((PathBuf::from("/photos/a"), true, false));
+        remember_folder(&store, &q[0].clone(), store.epoch());
+        persist_folders(&store, &q, store.epoch());
+        assert_eq!(load_folders(&store).len(), 1);
+        assert_eq!(known_folders(&store).len(), 1);
+        forget_saved_folders(&store);
+        assert!(load_folders(&store).is_empty());
+        assert!(known_folders(&store).is_empty(), "a later wake would put them back otherwise");
+        // photos scanned there before are not taken for folders asked for once the list was forgotten
+        store.put_scan("/photos/a/1.jpg", "fp", "m", 100, 100, &[], None).unwrap();
+        let mut queue = VecDeque::new();
+        requeue_known(&store, &mut queue);
+        assert!(queue.is_empty());
+    }
+
     use super::*;
 
     fn unit(v: Vec<f32>) -> Vec<f32> {
@@ -1161,7 +1249,7 @@ mod tests {
         let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
         assert!(load_folders(&store).is_empty());
         let q: VecDeque<Requested> = [(PathBuf::from("/a"), true, false), (PathBuf::from("/b c"), false, true)].into();
-        persist_folders(&store, &q);
+        persist_folders(&store, &q, store.epoch());
         assert_eq!(load_folders(&store), q);
         store.meta_set(FOLDERS_KEY, "not json").unwrap();
         assert!(load_folders(&store).is_empty());
@@ -1296,8 +1384,8 @@ mod tests {
         // folders asked for are remembered once their scan is done
         let mut q2 = VecDeque::new();
         let store2 = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
-        remember_folder(&store2, &(PathBuf::from("/x"), false, true));
-        remember_folder(&store2, &(PathBuf::from("/x"), false, true));
+        remember_folder(&store2, &(PathBuf::from("/x"), false, true), store2.epoch());
+        remember_folder(&store2, &(PathBuf::from("/x"), false, true), store2.epoch());
         assert_eq!(requeue_known(&store2, &mut q2), 1);
         assert_eq!(q2[0], (PathBuf::from("/x"), false, true));
         assert_eq!(load_folders(&store2).len(), 1, "and the queue is kept across a restart");
@@ -1362,16 +1450,16 @@ mod tests {
         }
         store.db().unwrap().execute("DELETE FROM rot_done", []).unwrap();
         std::fs::write(crops.join(format!("{}-96.jpg", ids[0])), b"old picture").unwrap();
-        assert_eq!(migrate_photo(&store, &sideways, &crops).unwrap(), Migrated::Turned(1));
+        assert_eq!(migrate_photo(&store, &sideways, &crops, store.epoch()).unwrap(), Migrated::Turned(1));
         assert!(!crops.join(format!("{}-96.jpg", ids[0])).exists(), "the old picture of a turned face is dropped");
-        assert_eq!(migrate_photo(&store, &upright, &crops).unwrap(), Migrated::Unchanged);
+        assert_eq!(migrate_photo(&store, &upright, &crops, store.epoch()).unwrap(), Migrated::Unchanged);
         assert!(!store.is_current(sideways.to_str().unwrap(), "fp", "m1").unwrap() && store.is_current(upright.to_str().unwrap(), "fp", "m1").unwrap(), "only the turned photo is scanned again");
         assert_eq!(store.rotation_pending("", 10).unwrap().len(), 0);
         // a file that is not there now is tried again later, and stays pending
         let gone = dir.path().join("c.arw");
         store.put_scan(gone.to_str().unwrap(), "fp", "m1", 1024, 683, &[face(0.2)], None).unwrap();
         store.db().unwrap().execute("DELETE FROM rot_done WHERE path LIKE '%c.arw'", []).unwrap();
-        assert_eq!(migrate_photo(&store, &gone, &crops).unwrap(), Migrated::Later);
+        assert_eq!(migrate_photo(&store, &gone, &crops, store.epoch()).unwrap(), Migrated::Later);
         assert_eq!(store.rotation_pending("", 10).unwrap().len(), 1);
         assert!(is_raw_file(&sideways) && !is_raw_file(Path::new("/x/a.jpg")));
     }

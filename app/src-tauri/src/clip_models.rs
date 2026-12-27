@@ -239,6 +239,8 @@ impl Models {
         assets: &[Asset],
         mut fetch: impl FnMut(&Asset, &Path) -> Result<(), String>,
     ) -> Result<(), String> {
+        // one install runs at a time (`install`), so these are of one that never ended
+        remove_leftovers(leftovers(&self.root));
         let final_dir = self.root.join(REVISION);
         if verify_package(&final_dir, assets).is_ok() {
             write_engine_manifest(&final_dir)?;
@@ -278,6 +280,24 @@ impl Models {
         })();
         let _ = std::fs::remove_dir_all(&staging);
         result
+    }
+}
+/// What a download that never ended (Immage quit or crashed) and a replaced damaged
+/// package left in `root`; each can hold a whole package.
+pub(crate) fn leftovers(root: &Path) -> Vec<PathBuf> {
+    let Ok(read) = std::fs::read_dir(root) else { return Vec::new() };
+    read.flatten()
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with(".download-") || name.starts_with(".invalid-")
+        })
+        .map(|e| e.path())
+        .collect()
+}
+pub(crate) fn remove_leftovers(dirs: Vec<PathBuf>) {
+    for dir in dirs {
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 fn write_engine_manifest(root: &Path) -> Result<(), String> {
@@ -678,5 +698,20 @@ mod tests {
                 "onnxRuntimeOverride": ort_path.as_ref().map(|p| p.display().to_string()),
             })
         );
+    }
+
+    #[test]
+    fn an_install_removes_what_a_stopped_one_left() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [".download-old", ".invalid-old"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+            std::fs::write(dir.path().join(name).join("part"), "junk").unwrap();
+        }
+        let models = Models::new(dir.path().into());
+        models
+            .install_with(&[SHA, GIT], |_, path| std::fs::write(path, "abc").map_err(|e| e.to_string()))
+            .unwrap();
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, vec![std::ffi::OsString::from(REVISION)]);
     }
 }

@@ -755,6 +755,61 @@ test('batch reset closes the active photo in the engine before discarding histor
   await batch('release', dropped.token);
 }));
 
+// custom colors are read with the pipe alone, which a paste onto an edited photo goes without
+test('an empty list of custom colors clears those of an edited photo', {timeout:120000}, async () => fixture(async ({images}) => {
+  const color={id:1,ucsHue:0.6,fulcrum:0.18,hue:0,saturation:40,lightness:20,uniformity:0,hidden:false,range:null};
+  const s=await open(images[1]);s.setCustomHsl([color]);await s.close();
+  const had=await open(images[1]);assert.equal(had.customHsl.length,1);await had.close();
+  const asked=[];sent.hook=(cmd,args)=>{if(cmd==='open_image')asked.push(args.editOnly);};
+  const result=await runPaste([images[1],images[2]],{values:{exposure:1},customHsl:[]},()=>{},()=>{});
+  sent.hook=null;
+  assert.equal(result.error,null);
+  assert.equal(asked.at(-1),'any','a photo without custom colors is still opened for its edit alone');
+  const cleared=await open(images[1]);assert.equal(cleared.values.exposure,1);assert.deepEqual(cleared.customHsl,[]);await cleared.close();
+  await batch('release',result.token);
+}));
+
+// #177: making the Uniformity instance cleared the mask of the color's other one
+test('a pasted custom color with Uniformity keeps its range', {timeout:120000}, async () => fixture(async ({images}) => {
+  const range=hue=>({type:'color',hue,width:0.05,feather:0.04,chroma:0.05});
+  const color=(id,hue,uniformity)=>({id,ucsHue:hue,fulcrum:0.18,hue:20,saturation:30,lightness:10,uniformity,hidden:false,range:range(hue)});
+  const colors=[color(1,0.63,50),color(2,0.07,0),color(3,0.11,30)];
+  const masked=async(i,scope,ops)=>{
+    const s=await open(i);
+    const {instances}=await request({cmd:'instances'});
+    const own=instances.filter(m=>['colorbalancergb','colorharmonizer'].includes(m.op)&&scope(m.name));
+    assert.equal(own.length,ops);
+    for(const m of own)assert.equal(m.masked,true,`${m.op} ${m.name} has no mask`);
+    await s.close();
+  };
+  const result=await runPaste([images[1]],{values:{exposure:1},customHsl:colors},()=>{},()=>{});
+  assert.equal(result.error,null);
+  await masked(images[1],n=>n.startsWith('immage hsl '),5);
+  await batch('release',result.token);
+  // and in a mask of its own
+  const shape={type:'ellipse',x:0.5,y:0.5,rx:0.2,ry:0.2,rotation:0,feather:0.1};
+  const s=await open(images[2]);
+  await request({cmd:'mask',name:'Sky',shapes:[shape]});
+  await request({cmd:'hsl_custom',mask:'Sky',colors});
+  const {instances}=await request({cmd:'instances'});
+  const own=instances.filter(m=>/#hsl\d+$/.test(m.name));
+  assert.equal(own.length,5);
+  for(const m of own)assert.equal(m.masked,true,`${m.op} ${m.name} has no mask`);
+  await s.close();
+}));
+
+test('a film simulation pasted onto a converted negative turns the conversion off', {timeout:120000}, async () => fixture(async ({images}) => {
+  const s=await open(images[1]);s.setMany([['neg_on',1]]);await s.close();
+  const result=await runPaste([images[1]],{values:{sf_on:1}},()=>{},()=>{});
+  assert.equal(result.error,null);
+  const film=await open(images[1]);assert.deepEqual([film.values.sf_on,film.values.neg_on],[1,0]);await film.close();
+  await batch('release',result.token);
+  const back=await runPaste([images[1]],{values:{neg_on:1}},()=>{},()=>{});
+  assert.equal(back.error,null);
+  const negative=await open(images[1]);assert.deepEqual([negative.values.sf_on,negative.values.neg_on],[0,1]);await negative.close();
+  await batch('release',back.token);
+}));
+
 // A photo already edited is pasted onto without its raw decoded or a pipe
 // (runPaste's editOnlyMode, session.c _open_edit_only). Its saved edit must
 // be the one a full open saves: two copies edited alike, one pasted onto

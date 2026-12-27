@@ -136,6 +136,29 @@ export const gridKey = (i: number, j: number) => `${i},${j}`;
 export const mapOrder = (): [number, number][] =>
   [[1, 1], [0, 0], [2, 0], [0, 2], [2, 2], [1, 0], [0, 1], [2, 1], [1, 2]];
 
+// the frames around the dot at (x, y) first, nearest first, then the rest
+// in mapOrder: after an edit the part of the pad the dot is on is the look
+// in use, and the far parts can wait. `near` of them make the first batch
+export const NEAR_FRAMES = 4;
+export function mapOrderFrom(x: number, y: number): [number, number][] {
+  const { i, j, fx, fy } = blendAt(x, y);
+  const around: [[number, number], number][] = [
+    [[i, j], (1 - fx) * (1 - fy)], [[i + 1, j], fx * (1 - fy)], [[i, j + 1], (1 - fx) * fy], [[i + 1, j + 1], fx * fy]];
+  const first = around.sort((a, b) => b[1] - a[1]).map(([ij]) => ij);
+  const has = (p: [number, number]) => first.some(([a, b]) => a === p[0] && b === p[1]);
+  return [...first, ...mapOrder().filter((p) => !has(p))];
+}
+
+// which of the map's frames to render again: `edits` is the edit each was
+// rendered with. a slider moved while they rendered leaves some with the edit
+// before it and some with the one after, side by side; those not of the
+// edit now are brought up to it. frames all of one edit stay, though sliders
+// have moved since: the map does not follow each move
+export function mixedFrames(edits: Map<string, string>, now: string): string[] {
+  if (new Set(edits.values()).size < 2) return [];
+  return [...edits].filter(([, e]) => e !== now).map(([k]) => k);
+}
+
 // the four frames around (x, y) and their weights: the top-start one is
 // (i, j); fx toward i + 1, fy toward j + 1
 export function blendAt(x: number, y: number): { i: number; j: number; fx: number; fy: number } {

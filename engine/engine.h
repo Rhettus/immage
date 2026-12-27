@@ -674,7 +674,7 @@ gboolean masks_channelmixerrgb_pick(dt_iop_module_t *target, const float area[4]
 gboolean masks_monochrome_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect, JsonBuilder *b,
                        char **err);
-void masks_points(JsonArray *pts, const gboolean to_shown, JsonBuilder *b);
+void masks_points(JsonArray *pts, const gboolean to_shown, const gboolean oriented, JsonBuilder *b);
 gboolean masks_tone_key(JsonBuilder *b, char **err);
 gboolean masks_range_map(JsonArray *ranges, const int width, const int height, const _stage_t stage,
                          const char *mask, const char *out, char **err);

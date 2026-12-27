@@ -190,12 +190,14 @@ pub(crate) fn validate_vector(values: &[f32]) -> Result<(), String> {
     }
     Ok(())
 }
+/// `raw`, kept for the photo at `path`. The path inside it is where the photo was when it was
+/// read: its drive can be mounted somewhere else since, or its source relinked.
 pub(crate) fn cached_image(raw: &str, path: &str, version: u32) -> Option<LibraryImage> {
     let mut value: serde_json::Value = serde_json::from_str(raw).ok()?;
     value.as_object_mut()?.insert("imgid".into(), serde_json::json!(0));
-    let image: LibraryImage = serde_json::from_value(value).ok()?;
-    (image.path == path
-        && image.version == version
+    let mut image: LibraryImage = serde_json::from_value(value).ok()?;
+    image.path = path.into();
+    (image.version == version
         && Path::new(path).file_name().and_then(|p| p.to_str()) == Some(image.filename.as_str()))
         .then_some(image)
 }
@@ -1196,5 +1198,28 @@ mod tests {
         let page = retrieve(&f.cache, &args, &f.roots, &f.hidden, None, || false).unwrap();
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].variant_id, Some(f.a.id.to_string()));
+    }
+
+    #[test]
+    fn photos_of_a_drive_mounted_elsewhere_are_still_found() {
+        let f = fixture();
+        let old = f._dir.path().to_string_lossy().into_owned();
+        let new = "/media/elsewhere";
+        rusqlite::Connection::open(f._dir.path().join("cache.sqlite")).unwrap()
+            .execute("UPDATE sources SET mount_path=replace(mount_path,?1,?2)", [old.as_str(), new]).unwrap();
+        let roots: Vec<_> = f.roots.iter().map(|r| Path::new(new).join(r.strip_prefix(&old).unwrap())).collect();
+        let args = LocalSearchArgs { mode: "filename".into(), text: "a.jpg".into(), ..Default::default() };
+        let page = retrieve(&f.cache, &args, &roots, &[], None, || false).unwrap();
+        let paths: Vec<_> = page.items.iter().map(|i| i.image.path.as_str()).collect();
+        assert_eq!(paths, ["/media/elsewhere/photos/a.jpg", "/media/elsewhere/photos/a.jpg"]);
+    }
+
+    #[test]
+    fn a_cached_image_takes_the_path_of_its_row() {
+        let f = fixture();
+        let raw = f.cache.metadata(f.a.id).unwrap().unwrap();
+        assert_eq!(cached_image(&raw, "/new/a.jpg", 0).unwrap().path, "/new/a.jpg");
+        assert!(cached_image(&raw, "/new/b.jpg", 0).is_none());
+        assert!(cached_image(&raw, "/new/a.jpg", 1).is_none());
     }
 }

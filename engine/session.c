@@ -3726,9 +3726,14 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err)
     // the preview backbuffer, which the caller still needs to write out.
     dt_dev_pixelpipe_cleanup_nodes(&_s.pipe);
     if(_s.ppipe_ok) dt_dev_pixelpipe_cleanup_nodes(&_s.ppipe);
-    session_follower_cleanup(&_s.drag);
-    session_follower_cleanup(&_s.base);
-    session_follower_cleanup(&_s.check);
+    // the followers drop their nodes only, as the main pipe does, and keep
+    // their caches: they rebuild the nodes at their next frame (the iop_gen
+    // bump below, session_follower_ready), and pieces the preview did not
+    // touch keep their hashes. destroying them made the first drag frame
+    // after the Look pad's map run from the raw (1.1 s on an i7-9750H)
+    if(_s.drag.ok) dt_dev_pixelpipe_cleanup_nodes(&_s.drag.pipe);
+    if(_s.base.ok) dt_dev_pixelpipe_cleanup_nodes(&_s.base.pipe);
+    if(_s.check.ok) dt_dev_pixelpipe_cleanup_nodes(&_s.check.pipe);
     for(GList *l = _s.dev.iop; l; l = g_list_next(l))
       if(!g_list_find(saved_iop, l->data))
       {

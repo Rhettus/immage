@@ -18,7 +18,7 @@ export type ActionId =
   | "crop" | "heal" | "wb-picker"
   | "rate-0" | "rate-1" | "rate-2" | "rate-3" | "rate-4" | "rate-5"
   | "label-red" | "label-yellow" | "label-green" | "label-blue" | "reject" | "auto-cull"
-  | "zoom-in" | "zoom-out" | "zoom-toggle" | "fullscreen-preview" | "culling-preview" | "grid" | "before-after" | "compare"
+  | "zoom-in" | "zoom-out" | "zoom-toggle" | "fullscreen-preview" | "culling-preview" | "grid" | "people" | "faces" | "before-after" | "compare"
   | "stats" | "hide-panels" | "clipping" | "raw-overexposed" | "next-scope" | "info-overlay" | "canvas" | "soft-proof" | "perf-overlay"
   | "shortcuts" | "user-guide" | "support-bundle" | "about";
 
@@ -41,7 +41,7 @@ export const ACTION_IDS: readonly ActionId[] = [
   "crop", "heal", "wb-picker",
   "rate-0", "rate-1", "rate-2", "rate-3", "rate-4", "rate-5",
   "label-red", "label-yellow", "label-green", "label-blue", "reject", "auto-cull",
-  "zoom-in", "zoom-out", "zoom-toggle", "fullscreen-preview", "culling-preview", "grid", "before-after", "compare",
+  "zoom-in", "zoom-out", "zoom-toggle", "fullscreen-preview", "culling-preview", "grid", "people", "faces", "before-after", "compare",
   "stats", "hide-panels", "clipping", "raw-overexposed", "next-scope", "info-overlay", "canvas", "soft-proof", "perf-overlay",
   "shortcuts", "user-guide", "support-bundle", "about",
 ];
@@ -122,6 +122,8 @@ export const MENUS: Menu[] = [
       item("fullscreen-preview", t("menu.fullscreen-preview"), "F"),
       item("culling-preview", t("menu.culling-preview"), "F"),
       item("grid", t("menu.grid"), "G"),
+      item("people", t("menu.people"), "⇧P"),
+      item("faces", t("menu.faces"), "⇧F"),
       item("before-after", t("menu.before-after"), "Y"),
       item("compare", t("menu.compare"), "C"), sep(),
       item("stats", t("menu.stats")), sep(),
@@ -199,6 +201,7 @@ export function disabledViewActions(grid: boolean, hasPhoto: boolean, hasCulling
   // Auto Cull needs listed photos on this computer, and runs one cull at a time
   if (!grid || !cull.photos || cull.running) disabled.add("auto-cull");
   if (!preview && (grid || !hasPhoto)) disabled.add("fullscreen-preview");
+  if (grid || !hasPhoto) disabled.add("faces");
   if (grid || !hasPhoto) {
     for (const id of ["zoom-toggle", "before-after", "clipping", "next-scope", "info-overlay", "canvas", "soft-proof"] as const) {
       disabled.add(id);

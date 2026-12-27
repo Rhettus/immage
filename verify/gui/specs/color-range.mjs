@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { click, reveal, inspect, openTool, rangeSelector, undoRedo } from '../support/controls.mjs';
 import { textButton, openMaskGroup } from '../support/scenario.mjs';
+import { meanError } from '../support/cards.mjs';
 import { until, pause } from '../support/webdriver.mjs';
 import { startup, settledPhoto } from './smoke.mjs';
 
@@ -27,8 +28,11 @@ async function type(t, id, value, cancel = false) {
   await t.driver.keys(...String(value));
   await until(() => t.driver.observe(overlay), 'overlay during numeric editing');
   await t.driver.keys(cancel ? '\uE00C' : '\uE007');
-  if (!cancel) await until(async () => Math.abs(+(await t.driver.observe(inspect, rangeSelector(id))).value - value) < .11, `${id} typed value`);
+  if (!cancel) await until(async () => Math.abs(await committed(t, id) - value) < .11, `${id} typed value`);
 }
+// Minimum Chroma's track is uneven: its input holds a position, so its value is read from the readout
+const shown = (t, id) => t.driver.observe(s => parseFloat(document.querySelector(`[data-control-id="${s}"] .value`)?.textContent), id);
+const committed = async (t, id) => id === 'r_cc' ? shown(t, id) : +(await t.driver.observe(inspect, rangeSelector(id))).value;
 async function leave(t) {
   await click(t, '.masks-panel h3.fold');
   await until(async () => !await t.driver.observe(overlay), 'temporary overlay clears');
@@ -48,7 +52,7 @@ export async function colorRange(t) {
   for (const id of ids) {
     const s = await reveal(t, rangeSelector(id));
     const at = v => ({x:s.bounds.x+8+(s.bounds.width-16)*(v-s.min)/(s.max-s.min),y:s.y});
-    const target = id === 'r_cc' ? 1 : Math.min(s.max - s.step, +s.value + (s.max-s.min)*.05);
+    const target = id === 'r_cc' ? 215 : Math.min(s.max - s.step, +s.value + (s.max-s.min)*.05);
     await t.driver.drag(at(+s.value), at(target));
     await until(async () => Math.abs(+(await t.driver.observe(inspect, rangeSelector(id))).value - +s.value) >= s.step, `${id} pointer edit`);
     await until(() => t.driver.observe(overlay), `${id} pointer overlay`);
@@ -56,11 +60,12 @@ export async function colorRange(t) {
     await t.driver.point(at(current).x, s.y);
     await t.driver.keys('\uE014');
     await until(() => t.driver.observe(overlay), `${id} keyboard overlay`);
-    const before = +(await t.driver.observe(inspect, rangeSelector(id))).value;
+    const before = await committed(t, id);
+    if (id === 'r_cc') assert(before > .5 && before < 2, `a fifth of the track is a low minimum chroma, not ${before}`);
     const typed = id === 'r_ch' ? 240 : id === 'r_cw' ? 80 : id === 'r_cc' ? 0 : 30;
     await type(t, id, typed);
     await type(t, id, 17, true);
-    assert(Math.abs(+(await t.driver.observe(inspect, rangeSelector(id))).value - typed) < .11, 'Escape preserves committed value');
+    assert(Math.abs(await committed(t, id) - typed) < .11, 'Escape preserves committed value');
     t.measure({name:id, before, typed});
     await t.evidence(id);
   }
@@ -88,7 +93,10 @@ export async function colorRange(t) {
   await startup(t);
   await settings(t);
   for (const id of ids) assert.equal((await t.driver.observe(inspect, rangeSelector(id))).value, saved[id], `${id} survives restart`);
-  assert.equal((await settledPhoto(t)).hash, rendered.hash, 'saved masked render survives restart');
+  const restored = await settledPhoto(t);
+  const brief = ({ width, height, hash, quick, working }) => ({ width, height, hash, quick, working });
+  t.measure({ name: 'restart', rendered: brief(rendered), restored: brief(restored), meanAbsoluteError: meanError(restored, rendered) });
+  assert.equal(restored.hash, rendered.hash, 'saved masked render survives restart');
   // Overlay toggle remains on after temporary adjustment ends.
   await t.driver.keys('o');
   await until(() => t.driver.observe(overlay), 'persistent overlay on');

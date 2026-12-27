@@ -245,3 +245,12 @@ test('weeks: a row per year, short gaps filled, long ones closed, months at thei
   assert.deepEqual(months, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
   assert.deepEqual(A.weekNow(new Date(2024, 11, 31)), { year: 2024, week: 51 });
 });
+
+test('Open in grid from a chart row keeps the other filters', () => {
+  let s = M.setValues(M.initialState(3), 'years', [2024]);
+  s = M.setValues(M.setOnlyTop(s, true), 'makers', ['nikon']);
+  const row = M.withFilter(s, { makers: ['canon'] });
+  assert.deepEqual(row.filter, { minRating: 3, onlyTop: true, years: [2024], makers: ['canon'] });
+  assert.deepEqual(keys(row).sort(), ['makers:canon', 'onlyTop', 'years']);
+  assert.equal(M.withFilter(s), s);
+});

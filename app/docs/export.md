@@ -180,3 +180,7 @@ progress message shows **preparing AI Denoise** and its percentage meanwhile:
 from under a minute for a 32 MP raw with a GPU to a few minutes on the CPU. The
 preview starts preparing its photo when the dialog opens, and shows the denoise
 once it is ready.
+
+A generative removal that you have not saved is not in the export. The dialog
+shows a note when this applies to a photo you export. See
+[Export a photo with a removal](heal.md#export-a-photo-with-a-removal).

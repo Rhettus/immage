@@ -280,14 +280,28 @@ fn sidecar_ms(target: &CullTarget) -> Option<i64> {
     modified.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as i64)
 }
 
-/// the photo's capture time from the engine's `meta`; the photo is already imported for its preview
-fn capture_time(app: &AppHandle, target: &CullTarget, modified_ms: i64) -> Option<i64> {
+/// the photo's capture time from the engine's `meta`; the photo is already imported for its preview.
+/// Err when the engine could not say, which is not the same as a photo without a time (Ok(None))
+fn capture_time(app: &AppHandle, target: &CullTarget, modified_ms: i64) -> Result<Option<i64>, String> {
     let state = app.state::<AppState>();
     let imgid = state.tagged.cached_photo(&target.path, target.version);
     let tag = state.tagged.tag();
-    let reply = state.tagged.request(tag, json!({ "cmd": "meta", "imgid": imgid, "path": target.path })).ok()?;
+    let reply = state.tagged.request(tag, json!({ "cmd": "meta", "imgid": imgid, "path": target.path }))?;
     let exif = &reply["image"]["exif"];
-    parse_capture(exif["capture_time_raw"].as_str().unwrap_or(""), exif["datetime"].as_str().unwrap_or(""), modified_ms)
+    if !exif.is_object() {
+        return Err("no metadata in the reply".into());
+    }
+    Ok(parse_capture(exif["capture_time_raw"].as_str().unwrap_or(""), exif["datetime"].as_str().unwrap_or(""), modified_ms))
+}
+
+const ASK_AGAIN: i64 = -1;
+/// The capture time to use and the sidecar stamp to cache with it. A failed request keeps the time known
+/// before, and a stamp no sidecar has: `gather` then asks again on the next run.
+fn time_and_stamp(got: Result<Option<i64>, String>, before: Option<i64>, sidecar: Option<i64>) -> (Option<i64>, Option<i64>) {
+    match got {
+        Ok(captured) => (captured.or(before), sidecar),
+        Err(_) => (before, Some(ASK_AGAIN)),
+    }
 }
 
 /// One photo's CLIP embedding from its analysis preview, on the engine's serial CPU worker.
@@ -452,7 +466,7 @@ fn share_embedding(cache: &crate::search_cache::SearchCache, target: &CullTarget
 /// Smart search's cache nor the cull's own has). `stop` is checked before each long step.
 #[allow(clippy::too_many_arguments)]
 fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64, modified_ms: i64, want_clip: bool, subject: SubjectPlan, embed_failed: &AtomicUsize, subject_failed: &AtomicUsize, stop: &dyn Fn() -> bool) -> Result<Gathered, String> {
-    let sidecar = sidecar_ms(target);
+    let mut sidecar = sidecar_ms(target);
     let hit = store.and_then(|s| s.cached(target, size, modified_ms)).and_then(|cached| {
         let same_sidecar = cached.sidecar_ms == sidecar;
         cached.into_features().map(|(features, captured)| (features, captured, same_sidecar))
@@ -468,7 +482,8 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
         Some((features, captured, true)) => (features, captured),
         // the photo is the one measured, but its capture time may have been corrected since
         Some((features, captured, false)) => {
-            let captured = capture_time(app, target, modified_ms).or(captured);
+            let (captured, stamp) = time_and_stamp(capture_time(app, target, modified_ms), captured, sidecar);
+            sidecar = stamp;
             if let Some(store) = store {
                 let _ = store.cache_put(target, size, modified_ms, &Cached::of(&features, captured, sidecar));
             }
@@ -480,7 +495,8 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
             }
             let image = load_preview(app, target)?;
             let features = features_of(&image);
-            let captured = capture_time(app, target, modified_ms);
+            let (captured, stamp) = time_and_stamp(capture_time(app, target, modified_ms), None, sidecar);
+            sidecar = stamp;
             // a cache that cannot be written only costs the next run its speed
             if let Some(store) = store {
                 let _ = store.cache_put(target, size, modified_ms, &Cached::of(&features, captured, sidecar));
@@ -1165,6 +1181,21 @@ impl Library for EngineLibrary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_capture_time_the_engine_could_not_give_is_asked_for_again() {
+        // `gather` asks again when the cached stamp is not the sidecar's own
+        for sidecar in [None, Some(1_700_000_000_000)] {
+            assert_eq!(time_and_stamp(Ok(Some(5)), None, sidecar), (Some(5), sidecar));
+            assert_eq!(time_and_stamp(Ok(None), None, sidecar), (None, sidecar), "a photo without a time is not asked for again");
+            let (captured, stamp) = time_and_stamp(Err("the engine stopped".into()), None, sidecar);
+            assert_eq!(captured, None);
+            assert_ne!(stamp, sidecar);
+            let (captured, stamp) = time_and_stamp(Err("the engine stopped".into()), Some(5), sidecar);
+            assert_eq!(captured, Some(5), "the time known before is kept");
+            assert_ne!(stamp, sidecar);
+        }
+    }
 
     #[test]
     fn progress_events_carry_the_photos_full_path_and_its_name() {

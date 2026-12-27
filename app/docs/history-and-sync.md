@@ -153,12 +153,31 @@ remembered. Only checked groups change; other edits stay as they are.
   available.
 - **Masks** replaces the target's masks and recalculates AI selections for
   each photo. See [Copying AI masks](masks.md#copying-ai-masks-between-photos).
-- **Advanced modules** copies changed module instances and their on/off state.
-  For modules that Basic also controls, it copies the settings that Basic does
-  not show. Transform settings also need **Transform** checked. Sigmoid settings
-  also need **Profile** checked. Lens data and white balance stay with each
-  photo.
-  Camera-specific settings and modules with drawn masks are not copied.
+- **Advanced modules** copies the modules you changed in Advanced mode that
+  Basic does not show, and whether they are on. The dialog lists them. Clear a
+  module to leave it out. Immage remembers this for each kind of module.
+  Modules with drawn masks and camera-specific modules are listed but cannot be
+  copied.
+- Each group also copies the
+  [settings changed in Advanced mode](#settings-changed-in-advanced-mode) on its
+  modules.
+
+### Settings changed in Advanced mode
+
+Each group copies the Advanced mode settings of its modules. For example,
+**Profiled Denoise** copies the mode, strength and curves you set on the
+**Denoise (profiled)** card. You do not need to check **Advanced modules**.
+
+- Some modules belong to several groups. Color balance rgb is used by **Tone**,
+  **Presence** and **Color Grading**. Checking any of these groups copies the
+  settings that Basic does not show. Sliders in unchecked groups stay as they
+  are on the other photo.
+- The channel mixer in Color calibration is copied with **White Balance** or
+  **Advanced modules**.
+- Sigmoid settings are copied with **Profile**.
+- Lens data and white balance measured from the photo stay with each photo.
+
+### What a paste changes
 
 A photo without an edit gets its New Photos defaults before the copied settings
 are applied. Virtual copies are separate targets. RAW/JPEG partners are not

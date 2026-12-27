@@ -44,6 +44,10 @@ and Linux. **All builds are alpha; bugs are expected.**
   rename, move, and [find](app/docs/library.md#find) photos and videos, with
   optional Smart search, [Library Index](app/docs/library-index.md), and
   [Statistics](app/docs/statistics.md).
+- **Find the people in your photos** (Preview) with [People](app/docs/people.md):
+  it finds and groups the faces on your computer, you name them, then find
+  photos by who is in them. It is off until you turn it on, and the face data
+  never leaves your computer.
 - **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull) to detect
   sharpness, group bursts, and review side by side.
 - **Work with your NAS and Immich** using

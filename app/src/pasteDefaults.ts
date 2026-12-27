@@ -8,10 +8,12 @@ import { AUTO_TONE_IDS, autoExposure, autoTone } from "./autoTone";
 import { lookCentered, lookHeld } from "./lookPadModel";
 import { DEFAULT_TRANSITION, parseZones } from "./zones";
 import { presetValues, type Preset } from "./Presets";
-import { loadAutoToneNew, loadExposureCompNew, loadNewPhotosLensMethod, loadNewPhotosNonRaw, loadNewPhotosProfile, loadUndoCameraBias } from "./profileDefault";
+import { loadAutoToneNew, loadExposureCompNew, loadNewPhotosLensMethod, loadNewPhotosNonRaw, loadNewPhotosProfile, jpegCrop, loadUndoCameraBias } from "./profileDefault";
 
 export type PasteDefaults = {
   profile: number; compensation: number; undoBias?: boolean; auto: boolean; lensMethod?: number;
+  // crop a raw like the camera JPEG beside it
+  jpegCrop?: boolean;
   preset: { values: Values; customHsl?: CustomHslColor[]; rawOnly?: boolean; nonRaw?: boolean } | null;
 };
 // what Preferences gives a new photo, with `preset` its new-photos preset;
@@ -91,10 +93,16 @@ export function newPhotoLensMethod(s: Session, method: number | undefined): numb
   return method;
 }
 
+// a new raw's crop at the aspect of its camera JPEG, whose size is `size`; null: none
+export function jpegCropValues(s: Session, size: [number, number] | null): Values | null {
+  const fit = size && jpegCrop(s.context.sensorWidth, s.context.sensorHeight, size[0], size[1], (s.context.orientation & 4) !== 0);
+  return fit && { crop_l: fit.l, crop_t: fit.t, crop_r: fit.r, crop_b: fit.b, crop_rd: fit.rd, crop_rn: fit.rn };
+}
+
 // Establish the same new-photo baseline as opening it in the viewer. A batch
 // calls it in the paste's own session, then takes the photo's undo snapshot
 // again (runPaste). Never change an existing saved edit.
-export async function preparePastePhoto(s: Session, defaults: PasteDefaults) {
+export async function preparePastePhoto(s: Session, defaults: PasteDefaults, path?: string) {
   if (s.wasEdited) return;
   const values: Values = s.toneMappable ? { tm_mode: TM_AGX } : {};
   // darktable undoes the camera's exposure bias on a new raw; Immage keeps it
@@ -119,6 +127,10 @@ export async function preparePastePhoto(s: Session, defaults: PasteDefaults) {
   }
   const lens = newPhotoLensMethod(s, defaults.lensMethod);
   if (lens !== null) { s.setMany([["lens_method", lens]]); await s.settled(); }
+  if (s.raw && defaults.jpegCrop && path) {
+    const crop = jpegCropValues(s, await commands.pairedJpegSize(path).catch(() => null));
+    if (crop) { s.setMany(Object.entries(crop)); await s.settled(); }
+  }
   if (s.raw && defaults.auto) {
     // without the Look pad, as App's Auto; its position goes back at the end
     const look = lookHeld(s.values);

@@ -39,6 +39,8 @@ pub struct Xmp {
     pub history_end: Option<i64>,
     /// Whether the history holds an operation beyond the automatic ones.
     pub edited: Option<bool>,
+    /// Written by darktable, which leaves out a list that is empty: no labels means none.
+    pub darktable: bool,
 }
 
 fn local(name: &str) -> &str {
@@ -239,6 +241,7 @@ pub fn parse(data: &[u8]) -> Option<Xmp> {
         let attrs = attributes(attrs);
         let is_li = local(name) == "li";
         let in_history = stack.iter().any(|a| local(&a.name) == "history");
+        x.darktable |= name.starts_with("darktable:") || attrs.iter().any(|(k, _)| k.starts_with("darktable:"));
         for (k, v) in &attrs {
             match local(k) {
                 "Rating" if is_xmp_ns(k) => {

@@ -120,9 +120,11 @@ static GMutex _ai_cache_lock;
 static gint64 _ai_used = 0, _ai_released = 0;
 
 // an AI selection, as the main loop hands it to the AI thread
+typedef struct _ai_wait_t _ai_wait_t;
 typedef struct _ai_job_t
 {
   gint64 tag;
+  _ai_wait_t *wait;  // the main loop waits for it: a request without a tag
   gboolean sweep;    // not a selection: dt_dtdata_sweep(imgid), queued by ai_sweep() on the page's dtdata_sweep
   gboolean tag_req;  // the request has a tag: the AI thread runs it
   JsonObject *req;
@@ -1232,6 +1234,19 @@ static GMutex _ai_pool_lock;
 // (BiRefNet's is within a run's own variation), and their last results
 // stay, so the same photo needs no model at all
 #define _AI_IDLE_US (30 * G_USEC_PER_SEC)
+// test only (IMMAGE_TEST_AI_IDLE_MS): a shorter _AI_IDLE_US
+static gint64 _ai_idle_us(void)
+{
+  static gsize once = 0;
+  static gint64 us = _AI_IDLE_US;
+  if(g_once_init_enter(&once))
+  {
+    const char *ms = g_getenv("IMMAGE_TEST_AI_IDLE_MS");
+    if(ms) us = g_ascii_strtoll(ms, NULL, 10) * 1000;
+    g_once_init_leave(&once, 1);
+  }
+  return us;
+}
 static _ai_job_t _ai_release_job;
 static gint _ai_release_queued = 0;
 
@@ -1240,7 +1255,7 @@ static gint _ai_release_queued = 0;
 static void _ai_release(void)
 {
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  const gboolean idle = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= _AI_IDLE_US;
+  const gboolean idle = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= _ai_idle_us();
   if(idle)
   {
     _ai_released = _ai_used;
@@ -1272,7 +1287,7 @@ gpointer ai_idle_watch(gpointer data)
   {
     g_usleep(5 * G_USEC_PER_SEC);
     eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-    const gboolean due = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= _AI_IDLE_US;
+    const gboolean due = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= _ai_idle_us();
     eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
     eng_lock(&_ai_pool_lock, ENG_LOCK_POOL);
     const gboolean running = ai_pool != NULL;
@@ -1282,6 +1297,17 @@ gpointer ai_idle_watch(gpointer data)
     if(!running) return NULL;
   }
 }
+
+// a selection without a tag: where the AI thread leaves its answer for the main
+// loop, which waits for it (ai_select). `lock` is taken alone
+struct _ai_wait_t
+{
+  GMutex lock;
+  GCond cond;
+  gboolean done, ok;
+  JsonBuilder *b;
+  char **err;
+};
 
 void ai_run(gpointer data, gpointer user_data)
 {
@@ -1303,6 +1329,18 @@ void ai_run(gpointer data, gpointer user_data)
     dt_image_full_path(job->imgid, path, sizeof(path), &from_cache);
     if(path[0] && !drives_path_held(path)) dt_dtdata_sweep(job->imgid);
     g_free(job);
+    return;
+  }
+  if(job->wait)
+  {
+    _ai_wait_t *wait = job->wait;
+    const gboolean ok = _ai_do(job, wait->b, wait->err);
+    _ai_job_free(job);
+    g_mutex_lock(&wait->lock);
+    wait->ok = ok;
+    wait->done = TRUE;
+    g_cond_signal(&wait->cond);
+    g_mutex_unlock(&wait->lock);
     return;
   }
   FILE *out = user_data;
@@ -1357,7 +1395,10 @@ void ai_wait(void)
 
 // ai_object, ai_mask or ai_depth. with a `tag`, the model runs on the AI
 // thread and this replies at once; the selection's reply then comes with
-// the tag
+// the tag. without one the model runs there too, and this waits for it: the
+// AI thread alone uses and frees the models, so _ai_release cannot free one
+// that is running. it never waits on the main loop, which holds no engine
+// lock here
 gboolean ai_select(JsonObject *req, JsonBuilder *b, char **err)
 {
   _ai_job_t *job = _ai_job(req, err);
@@ -1370,11 +1411,13 @@ gboolean ai_select(JsonObject *req, JsonBuilder *b, char **err)
     *err = g_strdup("a face mask needs a tag");
     return FALSE;
   }
-  if(!job->tag)
+  _ai_wait_t wait = { .b = b, .err = err };
+  const gboolean waits = !job->tag;
+  if(waits)
   {
-    const gboolean ok = _ai_do(job, b, err);
-    _ai_job_free(job);
-    return ok;
+    g_mutex_init(&wait.lock);
+    g_cond_init(&wait.cond);
+    job->wait = &wait;
   }
   eng_lock(&_ai_pool_lock, ENG_LOCK_POOL);
   const gboolean queued = ai_pool != NULL;
@@ -1384,9 +1427,17 @@ gboolean ai_select(JsonObject *req, JsonBuilder *b, char **err)
   {
     _ai_job_free(job);
     *err = g_strdup("the engine is stopping");
-    return FALSE;
   }
-  return TRUE;
+  if(waits)
+  {
+    g_mutex_lock(&wait.lock);
+    while(queued && !wait.done) g_cond_wait(&wait.cond, &wait.lock);
+    g_mutex_unlock(&wait.lock);
+    g_mutex_clear(&wait.lock);
+    g_cond_clear(&wait.cond);
+    return wait.ok;
+  }
+  return queued;
 }
 
 // ------------------------------------------------------------- AI denoise

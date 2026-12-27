@@ -21,6 +21,7 @@ import { shutter } from "./exportTokens";
 import { RangeSlider } from "./RangeSlider";
 import type { ImmichSearch } from "./immich";
 import { formatDate, formatNumber, t } from "./i18n";
+import { PeopleEditor } from "./FindFaces";
 
 // values to tick, any of them, with how many photos have each; a long list
 // scrolls in its own box (CSS) and gets a box to find one in. Past MOST_USED
@@ -529,6 +530,8 @@ export type EditorProps = {
   images: ImageEntry[];
   local: boolean;        // this computer's photos are searched
   server: boolean;       // the server's pickers stand in for the folder's lists
+  immich?: boolean;      // Immich is searched
+  faces?: boolean;       // People is on
   people: Named[]; tags: Named[]; albums: Named[];
   // Search in = All folders: the library's lists, which stand in for what the
   // loaded photos hold; `busy` while newer ones are on their way
@@ -538,7 +541,7 @@ export type EditorProps = {
 
 // the editor of one category; the facets it lists are worked out here, so
 // only the one open is
-export function FilterEditor({ cat, state, send, images, local, server, people, tags, albums, library, busy = false }: EditorProps) {
+export function FilterEditor({ cat, state, send, images, local, server, immich = false, faces = false, people, tags, albums, library, busy = false }: EditorProps) {
   const { search: s, filter: f } = state;
   const patchSearch = (p: Partial<ImmichSearch>) => send({ ...state, search: { ...s, ...p } });
   const patchFilter = (p: Partial<Filter>, now = true) => send({ ...state, filter: { ...f, ...p } }, now);
@@ -651,7 +654,7 @@ export function FilterEditor({ cat, state, send, images, local, server, people, 
     case "place":
       return <Place v={s} set={patchSearch} />;
     case "people":
-      return ids(people, s.personIds, (personIds) => patchSearch({ personIds }), t("library.filters.noPeople"));
+      return <PeopleEditor state={state} send={send} local={faces && local} immich={immich} immichPeople={people} />;
     case "albums":
       return ids(albums, s.albumIds, (albumIds) => patchSearch({ albumIds }), t("library.filters.noAlbums"));
     case "favorites":

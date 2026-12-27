@@ -17,25 +17,17 @@ mod catalog_meta;
 mod catalog_meta_iso;
 mod catalog_meta_tiff;
 mod catalog_meta_xmp;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_cluster;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_cmds;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+#[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
 mod faces_culling;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_detect;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+#[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
 mod faces_eyes;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_models;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_service;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod people;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_store;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod tags_health;
 mod clip_models;
 mod packs;
@@ -149,7 +141,7 @@ mod video_transport;
 use cache::Caches;
 use engine::{BaseCancel, Engine, Tagged, Timing};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -411,9 +403,11 @@ fn main() {
     ));
     tauri::async_runtime::set(runtime.handle().clone());
     // the first argument naming a file or folder; macOS adds -psn_... to apps it starts
+    // the AppImage's AppRun moves to its own folder; a relative path is the caller's
+    let caller = PathBuf::from(std::env::var_os("IMMAGE_CWD").unwrap_or_default());
     let arg = std::env::args_os().skip(1)
         .filter(|a| !a.to_string_lossy().starts_with('-'))
-        .find_map(|a| launch_path(Path::new(&a)));
+        .find_map(|a| launch_path(&caller.join(a)));
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -579,6 +573,11 @@ fn main() {
             let engine_link = engine.link();
             let events = app.handle().clone();
             engine_link.set_events(move |event| { let _ = events.emit("engine-state", event); });
+            // listed now, before a download can start: what is removed is an earlier run's
+            let left = clip_models::leftovers(&model_dirs::clip(&runtime));
+            if !left.is_empty() {
+                std::thread::spawn(move || clip_models::remove_leftovers(left));
+            }
             let clip_models = Arc::new(clip_models::Models::new(model_dirs::clip(&runtime)));
             // model packs (Preferences > General > AI models): Faces, with its optional eye model
             let faces_models = Arc::new(faces_models::Models::new(model_dirs::faces(&runtime), model_dirs::faces_eyes(&runtime)));

@@ -96,8 +96,9 @@ test('copied Advanced settings leave the target its unticked groups, framing and
   s.setFields('ashift', 0, { aspect: 1.3 });
   s.setFields('lens', 0, { focal: 77, cor_dist_ft: 1.4 });
   await s.settled();
-  const only = await clipOf(s, new Set(['advanced']));
-  assert.equal(only.advanced.some((c) => c.op === 'ashift'), false, 'Transform unticked');
+  assert.equal((await clipOf(s, new Set(['advanced']))).advanced, undefined, 'Advanced modules alone takes no module Basic controls');
+  const only = await clipOf(s, new Set(['lens']));
+  assert.deepEqual(only.advanced.map((c) => c.op), ['lens'], 'Tone and Transform unticked');
   assert.equal((await clipOf(s)).advanced.some((c) => c.op === 'ashift'), true, 'Transform ticked');
   const lens = only.advanced.find((c) => c.op === 'lens');
   assert.equal(lens.fields.cor_dist_ft > 1.3, true);
@@ -109,13 +110,77 @@ test('copied Advanced settings leave the target its unticked groups, framing and
   assert.equal(r.error, null);
   s = await open(target);
   assert.ok(Math.abs(s.values.exposure + 0.4) < 1e-3, 'Tone unticked keeps the target exposure');
-  const { exposure } = (await commands.getParams({ exposure: ['compensate_hilite_pres'] })).modules;
-  assert.equal(exposure.params.compensate_hilite_pres, 0);
+  const got = (await commands.getParams({ exposure: ['compensate_hilite_pres', 'deflicker_percentile'], lens: ['cor_dist_ft'] })).modules;
+  assert.equal(got.exposure.params.compensate_hilite_pres, 1, 'Tone unticked keeps its hidden settings too');
+  assert.ok(near(got.exposure.params.deflicker_percentile, 70));
+  assert.ok(near(got.lens.params.cor_dist_ft, 1.4));
   await s.close();
   await commands.closeImage();
   await restorePaste(r.token, 'undo');
   s = await open(target);
-  assert.equal((await commands.getParams({ exposure: ['compensate_hilite_pres'] })).modules.exposure.params.compensate_hilite_pres, 1, 'undone');
+  assert.ok(near((await commands.getParams({ lens: ['cor_dist_ft'] })).modules.lens.params.cor_dist_ft, 1), 'undone');
   await s.close();
   await batch('release', r.token, null);
+}));
+
+// #176: the group that shows a module's sliders carries its Advanced settings,
+// with Advanced modules unticked, onto a photo that has its own as well
+test('Profiled Denoise alone copies the whole module', { timeout: 240000 }, async () => fixture(async ({ dir }) => {
+  const source = await rawPhoto(dir, 'source.dng'), target = await rawPhoto(dir, 'target.dng');
+  const F = ['mode', 'strength', 'shadows', 'bias', 'scattering', 'radius', 'y[4][0]', 'y[4][3]', 'y[5][2]'];
+  const read = async () => { const m = (await commands.getParams({ denoiseprofile: F })).modules.denoiseprofile; return [m.enabled, ...F.map((f) => m.params[f])]; };
+  let s = await open(target);
+  s.endBaseline(); s.setMany([['exposure', -0.4]]); await s.settled();
+  s.setFields('denoiseprofile', 0, { mode: 1, strength: 0.6, bias: -2 }); await s.close();
+  s = await open(target); const before = await read(); await s.close();
+  for (const [basic, fields] of [
+    [[], { strength: 1.7 }],
+    [[['nr_luminance', 40], ['nr_color', 60]], { mode: 0, scattering: 0.4, radius: 3, strength: 1.7 }],
+    [[['nr_luminance', 40]], { 'y[4][0]': 0.9, 'y[4][3]': 0.1, shadows: 1.6, bias: 3 }],
+  ]) {
+    s = await open(source); s.endBaseline();
+    s.setMany([['exposure', 1], ...basic]); await s.settled();
+    s.setFields('denoiseprofile', 0, fields); await s.settled();
+    const want = await read(), clip = await clipOf(s, new Set(['detail:Profiled Denoise']));
+    s.setModuleState({ op: 'denoiseprofile', priority: 0 }, { reset: true }); await s.close();
+    const r = await runPaste([target], clip, () => {}, () => {});
+    assert.equal(r.error, null);
+    s = await open(target);
+    const got = await read();
+    assert.equal(got[0], want[0]);
+    want.forEach((v, i) => i && assert.ok(near(v, got[i]), `${F[i - 1]}: ${v} pasted as ${got[i]}`));
+    assert.ok(Math.abs(s.values.exposure + 0.4) < 1e-3, 'Tone unticked');
+    await s.close(); await commands.closeImage();
+    await restorePaste(r.token, 'undo'); await batch('release', r.token, null);
+    s = await open(target);
+    (await read()).forEach((v, i) => i ? assert.ok(near(v, before[i]), `undo ${F[i - 1]}`) : assert.equal(v, before[0]));
+    await s.close();
+  }
+}));
+
+// a module two groups share: hidden settings go with either, a slider's own
+// setting only with its group
+test('one group of a shared module leaves the other group\'s settings', { timeout: 240000 }, async () => fixture(async ({ dir }) => {
+  const source = await rawPhoto(dir, 'source.dng'), target = await rawPhoto(dir, 'target.dng');
+  let s = await open(target);
+  s.endBaseline(); s.setMany([['vibrance', 5], ['cg_shadows_sat', 20]]); await s.close();
+  s = await open(target);
+  const F = ['shadows_C', 'global_C', 'white_fulcrum', 'vibrance'];
+  const read = async () => { const m = (await commands.getParams({ colorbalancergb: F })).modules.colorbalancergb; return { enabled: m.enabled, ...m.params }; };
+  const mine = await read(); await s.close();
+  s = await open(source);
+  s.endBaseline(); s.setMany([['vibrance', 30]]); await s.settled();
+  // past what Color Grading's slider can say, so the copy holds it as a field
+  s.setFields('colorbalancergb', 0, { white_fulcrum: 1.5, global_C: 0.9 }); await s.settled();
+  const theirs = await read();
+  const clip = await clipOf(s, new Set(['basic:Presence']));
+  await s.close();
+  const r = await runPaste([target], clip, () => {}, () => {});
+  assert.equal(r.error, null);
+  s = await open(target); const got = await read(); await s.close();
+  assert.equal(got.enabled, true);
+  assert.ok(near(got.white_fulcrum, theirs.white_fulcrum), 'hidden settings');
+  assert.ok(near(got.vibrance, theirs.vibrance), 'Presence');
+  assert.ok(near(got.shadows_C, mine.shadows_C) && near(got.global_C, mine.global_C), 'Color Grading stays');
+  await commands.closeImage(); await batch('release', r.token, null);
 }));

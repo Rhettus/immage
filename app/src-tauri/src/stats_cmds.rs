@@ -210,6 +210,21 @@ fn watch(app: &AppHandle) {
     });
 }
 
+/// `library`: the photos known in the whole library; `indexed` and `unindexed`: those of the chosen folder and dates.
+fn coverage_state(no_roots: bool, library: u32, indexed: u32, unindexed: u32, pending: u32, paused: bool) -> CoverageState {
+    if no_roots {
+        CoverageState::NoRoots
+    } else if library == 0 && indexed == 0 && unindexed == 0 {
+        CoverageState::Empty
+    } else if paused && (pending > 0 || unindexed > 0) {
+        CoverageState::Paused
+    } else if pending > 0 || unindexed > 0 {
+        CoverageState::Indexing
+    } else {
+        CoverageState::Ready
+    }
+}
+
 fn coverage(app: &AppHandle, built: Option<&Built>, scoped: Option<&stats::Scoped>, lib: &Library) -> Coverage {
     let state = app.state::<AppState>();
     let paused = state.analysis_queue.status().paused;
@@ -241,17 +256,8 @@ fn coverage(app: &AppHandle, built: Option<&Built>, scoped: Option<&stats::Scope
     pending_roots.sort_by(|a, b| b.pending.cmp(&a.pending).then(a.folder.cmp(&b.folder)));
     pending_roots.truncate(5);
     let unindexed = total.saturating_sub(indexed);
-    let state = if lib.roots.is_empty() {
-        CoverageState::NoRoots
-    } else if indexed == 0 && unindexed == 0 {
-        CoverageState::Empty
-    } else if paused && (pending > 0 || unindexed > 0) {
-        CoverageState::Paused
-    } else if pending > 0 || unindexed > 0 {
-        CoverageState::Indexing
-    } else {
-        CoverageState::Ready
-    };
+    let library = built.map_or(total, |b| (b.index.rows.len() as u32) + b.index.unindexed.iter().map(|(_, n)| n).sum::<u32>());
+    let state = coverage_state(lib.roots.is_empty(), library, indexed, unindexed, pending, paused);
     Coverage {
         indexed,
         total: (!lib.roots.is_empty()).then_some(total),
@@ -548,4 +554,20 @@ pub async fn stats_coverage(app: AppHandle) -> Result<Coverage, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_choice_with_no_photos_is_not_a_library_that_was_never_read() {
+        assert!(matches!(coverage_state(true, 0, 0, 0, 0, false), CoverageState::NoRoots));
+        assert!(matches!(coverage_state(false, 0, 0, 0, 3, false), CoverageState::Empty));
+        // dates or a folder without photos, in a library that has some
+        assert!(matches!(coverage_state(false, 40, 0, 0, 0, false), CoverageState::Ready));
+        assert!(matches!(coverage_state(false, 40, 0, 0, 3, false), CoverageState::Indexing));
+        assert!(matches!(coverage_state(false, 40, 0, 0, 3, true), CoverageState::Paused));
+        assert!(matches!(coverage_state(false, 40, 40, 0, 0, false), CoverageState::Ready));
+    }
 }

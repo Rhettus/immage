@@ -34,9 +34,8 @@ gboolean looks_is_look(const dt_iop_module_t *m)
   return g_str_has_prefix(m->multi_name, _LOOK_PREFIX);
 }
 
-// the style in a .dtstyle file, imported into the library's styles under
-// its own name; the name's last "|" segment is how it is shown
-GList *looks_style_items(const char *path, gchar **label, char **err)
+// the name of the style in a .dtstyle file, or NULL with an error
+static gchar *_style_file_name(const char *path, char **err)
 {
   gchar *text = NULL;
   if(!g_file_get_contents(path, &text, NULL, NULL))
@@ -57,7 +56,15 @@ GList *looks_style_items(const char *path, gchar **label, char **err)
   g_free(name);
   name = g_strjoinv("&", amp);
   g_strfreev(amp);
+  return name;
+}
 
+// the style in a .dtstyle file, imported into the library's styles under
+// its own name; the name's last "|" segment is how it is shown
+GList *looks_style_items(const char *path, gchar **label, char **err)
+{
+  gchar *name = _style_file_name(path, err);
+  if(!name) return NULL;
   if(!dt_styles_exists(name)) dt_styles_import_from_file(path);
   GList *items = dt_styles_exists(name) ? dt_styles_get_item_list(name, FALSE, NO_IMGID, FALSE) : NULL;
   if(!items) *err = g_strdup_printf("could not load the style in '%s'", path);
@@ -196,8 +203,14 @@ gboolean looks_agx_presets(JsonObject *req, JsonBuilder *b, char **err)
 
   if(file && (g_str_has_suffix(file, ".dtstyle") || g_str_has_suffix(file, ".xml")))
   {
-    gchar *label = NULL;
+    gchar *label = NULL, *style = _style_file_name(file, err);
+    if(!style) return FALSE;
+    // the file picked, not a style of its name read before; nor is it kept,
+    // where it would stand in for a look of that name
+    dt_styles_delete_by_name_adv(style, FALSE, FALSE);
     GList *items = looks_style_items(file, &label, err);
+    dt_styles_delete_by_name_adv(style, FALSE, FALSE);
+    g_free(style);
     if(!items) { g_free(label); return FALSE; }
     for(GList *l = items; l; l = g_list_next(l))
     {

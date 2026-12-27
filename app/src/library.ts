@@ -74,6 +74,8 @@ export type Known = Omit<ImageEntry, "imgid">;
 export const PICK_KEYWORD = "Pick";
 export const isPicked = (photo: Pick<ImageEntry, "keywords">) => photo.keywords?.includes(PICK_KEYWORD) ?? false;
 // a known image's thumbnail in the ThumbLoader, until it has an imgid
+// a thumbnail shown before its photo was listed, found to be current
+const SAME_THUMB = Symbol("same thumbnail");
 export const knownKey = (i: Known) => `${i.version ?? 0}:${i.path}`;
 
 export { LABEL_COLORS } from "./starRating";
@@ -412,7 +414,7 @@ async function fetchMorfPhotoThumb(path: string, edge: number | null = null): Pr
 // the thumbnail last made of the file, found by its path alone, which on
 // a network share is quicker than looking at the file; it may be of the file
 // as it was, so it stands in until fetchCachedThumb() or the engine says
-async function fetchKnownThumb(key: string, size: number, morfphoto: boolean): Promise<ImageBitmap | null> {
+export async function fetchKnownThumb(key: string, size: number, morfphoto: boolean): Promise<ImageBitmap | null> {
   const at = key.indexOf(":");
   const buf = await commands.thumbKnown(key.slice(at + 1), Number(key.slice(0, at)), size, morfphoto);
   return buf.byteLength ? createImageBitmap(new Blob([buf], { type: "image/jpeg" })) : null;
@@ -470,6 +472,40 @@ export class ThumbLoader {
   private inFlight = 0;
   private rendering = new Set<Id>();
   private wake: (() => void) | null = null;
+  // the photo in the editor is being worked on: only thumbnails on screen
+  // and those asked for first are fetched, the rest of the folder waits.
+  // on a computer rendering on its CPU, the engine's thumbnail threads took
+  // the cores the photo's own render needed, and every thumbnail that
+  // arrived was work for the page
+  private held = false;
+  holdOffscreen(on: boolean) {
+    if (this.held === on) return;
+    this.held = on;
+    this.progressed();
+    this.poke();
+    if (!on) void this.run();
+  }
+  get holding() { return this.held; }
+  // the photo opening in the editor: its own thumbnail waits for the
+  // engine until its first frame is up, which it would only slow down, and
+  // which then stands in for it (App's standInThumb)
+  private deferredPath: string | null = null;
+  deferEngine(path: string | null) {
+    if (this.deferredPath === path) return;
+    this.deferredPath = path;
+    this.poke();
+    if (path === null) void this.run();
+  }
+  // the defer of this photo's open is over, unless a later open set another
+  undefer(path: string) {
+    if (this.deferredPath === path) this.deferEngine(null);
+  }
+  // run() sleeping for want of work it may do wakes to look again
+  private poke() {
+    const wake = this.wake;
+    this.wake = null;
+    wake?.();
+  }
   // edited images whose cached thumbnail is out of date; it stays on show
   // until the fresh one is ready, so the filmstrip does not flicker
   private stale = new Set<number>();
@@ -623,6 +659,7 @@ export class ThumbLoader {
   show(ids: Id[], on: boolean) {
     for (const id of ids) {
       if (on) {
+        if (this.held && !this.visible.has(id)) this.poke();
         this.visible.add(id);
         this.seen.set(id, ++this.clock);
       } else {
@@ -662,8 +699,11 @@ export class ThumbLoader {
   }
 
   // the image was edited: render a fresh thumbnail once edits have paused
-  // for a while, as each one is a full render on the shared engine
-  invalidate(imgid: number) {
+  // for a while, as each one is a full render on the shared engine.
+  // `stand`: the edit as the editor shows it, shown until then, which lets
+  // the render wait longer (`delay`) without an old thumbnail in view
+  invalidate(imgid: number, stand?: ImageBitmap, delay = 2000) {
+    if (stand) this.keep(imgid, stand);
     window.clearTimeout(this.refreshTimers.get(imgid));
     this.refreshTimers.set(imgid, window.setTimeout(() => {
       this.refreshTimers.delete(imgid);
@@ -671,7 +711,7 @@ export class ThumbLoader {
       this.stale.add(imgid);
       this.toEngineFirst(imgid);
       void this.run();
-    }, 2000));
+    }, delay));
   }
 
   // how many of the folder's thumbnails are ready, of how many
@@ -683,6 +723,9 @@ export class ThumbLoader {
   refreshing() { return this.refreshTimers.size > 0 || this.stale.size > 0 || this.rendering.size > 0; }
   // the same for one photo: its edit's refresh is waiting or under way
   refreshPending(imgid: number) { return this.refreshTimers.has(imgid) || this.stale.has(imgid) || this.rendering.has(imgid); }
+
+  // its refresh is waiting for its time, not begun
+  refreshWaiting(imgid: number) { return this.refreshTimers.has(imgid); }
 
   clear() {
     this.generation++;
@@ -709,6 +752,7 @@ export class ThumbLoader {
     this.refreshTimers.clear();
     [...this.watchers.keys()].forEach((id) => this.changed(id));
     this.progressed();
+    this.poke();
   }
 
   // up to eight from `from` still to be looked for on disk, with their
@@ -743,7 +787,9 @@ export class ThumbLoader {
   // the first of `ids` in `set`, letting go of urgent ones queued nowhere
   private firstIn<T extends Id>(ids: Iterable<Id>, set: Set<T>, prune = false): T | undefined {
     for (const id of ids) {
-      if (set.has(id as T) && !this.rendering.has(id)) return id as T;
+      if (set.has(id as T) && !this.rendering.has(id)
+          && !(this.deferredPath !== null && (set as Set<Id>) === this.toEngine && typeof id === "number"
+               && this.entryOf(id)?.path === this.deferredPath)) return id as T;
       if (prune && !this.toDisk.has(id) && !(typeof id === "number" && this.toEngine.has(id))) this.urgent.delete(id);
     }
     return undefined;
@@ -791,7 +837,9 @@ export class ThumbLoader {
   }
 
   private async run() {
-    if (this.running) return;
+    // asleep with nothing it might do (held, or an open's thumbnail put off):
+    // what was queued since may be on screen
+    if (this.running) { this.poke(); return; }
     this.running = true;
     try {
       while (this.toDisk.size || this.toEngine.size) {
@@ -803,12 +851,18 @@ export class ThumbLoader {
         let id = disk.length ? undefined : this.firstIn(this.visible, this.toEngine);
         if (!disk.length && id === undefined) {
           disk = this.nextOnDisk(this.urgent);
-          if (!disk.length) disk = this.nextOnDisk(this.toDisk);
+          if (!disk.length && !this.held) disk = this.nextOnDisk(this.toDisk);
         }
         if (disk.length) {
           const generation = this.generation;
-          const got = await Promise.all(disk.map(async ([id, entry]) => {
+          const got = await Promise.all(disk.map(async ([id, entry]): Promise<ImageBitmap | null | typeof SAME_THUMB> => {
             try {
+              // shown from the folder's snapshot until listed: the same file
+              // as the listing names needs no second read and decode. not one
+              // that may be the Accelerator's, which shows no local edit
+              if (entry && typeof id === "number" && this.unverified.has(id) && this.cache.has(id) && !this.stale.has(id) && !serverThumb(entry)
+                  && !this.knownServerThumbs.has(knownKey(entry))
+                  && await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, THUMB_SIZE).catch(() => false)) return SAME_THUMB;
               if (entry) {
                 return serverThumb(entry)
                   ? await fetchMorfPhotoThumb(entry.path) ?? await fetchKnownThumb(knownKey(entry), THUMB_SIZE, false)
@@ -824,6 +878,15 @@ export class ThumbLoader {
           let any = false;
           disk.forEach(([id], k) => {
             const bitmap = got[k];
+            if (bitmap === SAME_THUMB) {
+              this.unverified.delete(id as number);
+              // edited during the check: the engine renders it again
+              if (this.stale.has(id as number)) { this.toEngine.add(id as number); any = true; return; }
+              if (this.asked.has(id as number)) this.done.add(id as number);
+              this.queueUpgrade(id as number);
+              any = true;
+              return;
+            }
             // a known thumbnail is the disk's or none; the engine has no imgid for it
             if (typeof id === "string") {
               // its image was read meanwhile, and has it from the disk or the engine
@@ -844,9 +907,11 @@ export class ThumbLoader {
           await new Promise<void>((r) => { this.wake = r; });
           continue;
         }
-        id ??= this.firstIn(this.urgent, this.toEngine, true) ?? this.firstIn(this.toEngine, this.toEngine);
+        id ??= this.firstIn(this.urgent, this.toEngine, true) ?? (this.held ? undefined : this.firstIn(this.toEngine, this.toEngine));
         if (id === undefined) {
-          if (this.toEngine.size) await new Promise<void>((r) => { this.wake = r; });
+          // held, the rest of the folder waits for holdOffscreen(false), a
+          // cell coming on screen or a request asked first
+          if (this.toEngine.size || this.held) await new Promise<void>((r) => { this.wake = r; });
           continue;
         }
         this.toEngine.delete(id);

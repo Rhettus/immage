@@ -24,8 +24,22 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   the face scan, the store (`faces.sqlite`, biometric, kept only in the app's data folder), grouping, the
   `faces_*` commands and the stored eye verdicts. Auto Cull uses `faces_service::detect_faces`, `faces_eyes`'s
   eye crops and verdict rule and `faces_cmds::load_picture`. Nothing here runs at start-up: `faces.sqlite` and
-  the scan service open on first use (`people.rs`), the `faces_*` commands are not registered, and this build has no
-  control for the Faces analysis switch (the People view is not part of it), so nothing is scanned or stored.
+  the scan service open on first use (`people.rs`), when People asks through a `faces_*` command, and nothing is
+  scanned or stored until the user turns People on and consents in the People view. `faces_eye_state` and
+  `faces_eyes_for` (closed eyes in Find) are not registered yet.
+- Who may scan: `faces_service::may_scan` (pack, switch, this computer's consent, not stopped) allows a pass;
+  `Models::scanning` is the same from memory, asked before each file. `may_ask` leaves the stop out: a folder asked
+  for while People is stopped is queued and waits for Resume. `analysis_set` ends a stop when it turns People on.
+- Find's `people` filter is answered by each source for itself. Immich gets its own people as `personIds` with
+  `personAny` (`facesFilter.ts` `immichPeople`), and its results are not checked against the local path sets
+  (`filter.ts` `passes`). Local searches never get Immich's ids (`immich.ts` `localSearchArgs`).
+- `faces.scope` (settings, written by the page) is "catalog" (the Library's folders, `library_selection`) or
+  "folder" (only folders given to `faces_scan_folder` / `faces_scan_folder_with`, kept across a restart in
+  faces.sqlite). Network shares are left out unless the user allowed them (`faces.network_sources`). Crops reach
+  the page as bytes (`faces_crop_bytes`). Backup's `faces` component copies the live database with SQLite's
+  online backup (`faces_store::snapshot_to`) and restores into it (`check_backup`, `restore_into`).
+- The page: `peopleStore.ts` is the one door to the `faces_*` commands (`PeopleApi`, so the harness
+  `app/harness/people.html` runs on fixtures); see People in [code-map.md](code-map.md).
 - `analysis_image.rs`: a small decoded picture of a photo without the pixel pipeline (the JPEG, or a RAW's
   embedded preview turned to the displayed orientation). It reads RAW headers with `catalog_meta*.rs`, the
   bounded, read-only EXIF/TIFF/ISO-BMFF extractor, which has no other user here.

@@ -7,6 +7,7 @@ The **Adjustments** panel holds develop controls in standard order. Sliders driv
 ## Working with sliders
 
 - **Drag** a slider or click its track to set a value. Hold **Shift** (or right-click) for fine adjustment.
+- To fill the slider knobs and mark 0 on the track, turn on [**Filled sliders**](preferences.md#change-the-workspace).
 - **Ctrl+click** (Windows/Linux) or **Command+click** (macOS) on an active slider row switches to Advanced mode and highlights that module.
 - **Double-click** a slider or its name to reset it. Double-click the number to type an exact value (`Enter` to set, `Esc` to cancel).
 - **Scroll** over a slider to nudge it (enable **Scroll adjusts sliders** in **Preferences › General**).
@@ -133,8 +134,8 @@ If you delete the preset that new raw photos use, new raw photos go back to **Ag
 Set the photo's overall look by moving one dot, instead of several sliders.
 
 1. Open **Adjustments**, expand **Basic**, and select the **Look** tab at the top of it. The **Look** pad is under **Treatment**.
-2. Look at the pad. It shows your photo divided into nine parts, and each part has the look that part of the pad gives. The top left part is the brightest and softest, and the bottom right part is the darkest and sharpest. The pad fills in a few seconds after you open a photo or change an edit. While it fills in, **Preparing live preview** at the bottom of the pad counts the nine looks.
-3. Drag the dot toward the look you want. Up is **Bright**, down is **Dark**, right is **Sharp** and left is **Soft**. For a bright, clear landscape, drag up and to the right. Once the pad's surface has filled in, the photo follows the dot while you drag. When you release the dot, Immage renders the photo with the exact look.
+2. Look at the pad. It shows your photo divided into nine parts, and each part has the look that part of the pad gives. The top left part is the brightest and softest, and the bottom right part is the darkest and sharpest. The pad fills in a few seconds after you open a photo, starting with the parts around the dot. While it fills in, **Preparing live preview** at the bottom of the pad counts the nine looks. Moving a slider does not fill the pad in again, so the pad's pictures can differ a little from the photo after you change other sliders. A new crop, rotation, **Treatment** or **Strength** fills it in again.
+3. Drag the dot toward the look you want. Up is **Bright**, down is **Dark**, right is **Sharp** and left is **Soft**. For a bright, clear landscape, drag up and to the right. Once the pad's surface has filled in, the photo follows the dot while you drag. After you move another slider, the photo updates at each move of the dot instead, which can be slower on a computer without a GPU. When you release the dot, Immage renders the photo with the exact look.
 4. Check the photo. A line from the center of the pad to the dot shows how far you pulled, and the dashed lines mark the center. The labels around the pad show the amount, for example **Bright 62** and **Sharp 30**.
 5. If the corners are too strong or not strong enough for this photo, drag **Strength** under the pad. At 100% the pad has its normal effect. Lower it toward 50% for a gentler look, or raise it up to 200% for a bolder one. The pad's surface fills in again at the new strength.
 
@@ -142,7 +143,9 @@ Moves near the center are subtle, and the corners are strong. Hold **⌥** (Opti
 
 The **Sliders** tab shows Basic without the pad and **Main colors**. The pad's edit still applies there: a note at the top names it, and **Show** opens the **Look** tab. Immage remembers the tab you last used.
 
-The pad works on top of your sliders. It does not move them. **Auto** sets the sliders for the photo without the pad, and the pad's look stays on top of the result. A slider that the pad changes shows an orange dot on its track where the pad takes it, with an orange bar from your own value. When your own value is 0, only the orange dot shows. The number beside the slider shows that value in orange. You can still set every slider yourself. The pad affects **Exposure**, **Contrast**, **Highlights**, **Shadows**, **Whites**, **Blacks**, the **Clarity** and **Texture** details, **Dehaze**, **Vibrance**, **Saturation**, and, toward **Dark**, a vignette.
+The pad works on top of your sliders. It keeps your own values. **Auto** sets the sliders for the photo without the pad, and the pad's look stays on top of the result. A slider that the pad changes has an orange knob at the value the photo gets, with an orange bar from 0 to the knob. The number beside the slider shows that value in orange. Point at the slider's track or number to see your own value and the pad's part. The pad affects **Exposure**, **Contrast**, **Highlights**, **Shadows**, **Whites**, **Blacks**, the **Clarity** and **Texture** details, **Dehaze**, **Vibrance**, **Saturation**, and, toward **Dark**, a vignette.
+
+You can still set every slider yourself. Drag the orange knob like any slider. The pad's part stays the same, and your own value changes. Double-click the track to set your own value back to its default. The pad's part stays. The track can reach past the slider's usual end to make room for the pad's part.
 
 The pad position is saved with the photo. **Copy Settings** copies it as **Look pad**, and presets can include it. The pad is not available on a converted negative.
 

@@ -99,6 +99,13 @@ export const decimalPoint = (text: string): string => text.replace(",", ".");
 // the number in the value editor's text, whatever unit or sign stands beside it
 export const typedNumber = (text: string): number => parseFloat(decimalPoint(text).replace(/[^0-9.+-]/g, ""));
 
+// what leaving the value editor sets, with `opened` the text it opened with; null for nothing.
+// text left alone sets nothing: the value can be finer than its text, or past the slider's range
+export function editedValue(c: Control, opened: string, text: string): number | null {
+  const typed = typedNumber(text);
+  return text !== opened && Number.isFinite(typed) ? typedValue(c, typed) : null;
+}
+
 // the value a typed number sets: back from shown units, on the step, and
 // within the hard limits when the control has them
 export function typedValue(c: Control, shown: number): number {

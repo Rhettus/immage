@@ -6,10 +6,12 @@ appdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export APPDIR="$appdir"
 mode=${IMMAGE_WEBKIT:-auto}
 # The command line (cli.rs, wanted) opens no webview: skip the choice and its
-# message. AppRun.bundled changes the working folder, so pass on the caller's.
+# message. AppRun.bundled changes the working folder, so pass on the caller's,
+# for a photo to open too. Keep the words in step with cli.rs, wanted.
+export IMMAGE_CWD="$PWD"
 cli=no
-case "${1:-}" in backup|--help|-h|--version|--json|--yes|--overwrite|--only|--only=*)
-    cli=yes; mode=bundled; export IMMAGE_CWD="$PWD";; esac
+case "${1:-}" in backup|process|presets|mcp|--help|-h|--version|--json|--yes|--overwrite|--only|--only=*)
+    cli=yes; mode=bundled;; esac
 case "$mode" in auto|system|bundled) ;; *)
     echo "Immage: IMMAGE_WEBKIT must be auto, system or bundled" >&2; exit 2;; esac
 

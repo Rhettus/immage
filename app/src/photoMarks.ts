@@ -64,6 +64,17 @@ export function summarizeMarks(photos: readonly ImageEntry[]) {
 }
 export type MarkSummary = ReturnType<typeof summarizeMarks>;
 
+// what a mark on one file of a collapsed stack writes: `fields` are the shown file's new values, `mates` the
+// stack's other files
+export function stackEdits(shown: ImageEntry, mates: readonly ImageEntry[], fields: Partial<ImageEntry>) {
+  const { labels, ...rest } = fields;
+  // a label takes only the colors it changed along: the other files keep the ones they have
+  const changed = labels === undefined ? 0 : labels ^ shown.labels;
+  return [{ photo: shown, fields }, ...mates.map((photo) => ({
+    photo, fields: labels === undefined ? rest : { ...rest, labels: (photo.labels & ~changed) | (labels & changed) },
+  }))];
+}
+
 export function markEdits(photos: readonly ImageEntry[], mark: Exclude<PhotoMark, { type: "pick" }>) {
   const patch: (photo: ImageEntry) => Partial<ImageEntry> = (() => {
     switch (mark.type) {

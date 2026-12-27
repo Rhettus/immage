@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
 import type { CullDecision, CullEditResult, CullHistory, CullPlan, CullSet, CullUnfinished } from "./bindings";
 import { byKey, CULL_VIEW_KEY, decisionKey, defaultCollapsed, finishAfter, openAfter, parseView, sectionOf, SECTIONS, SECTIONS_FOLDED, setNumbers, toggleCollapsed, toggleSection, undoEntry, withEdit,
   type ApplyProgress, type CullChip, type CullProgress, type CullView, type Finish } from "./cullModel";
-import { FOCUS_MODE_KEY, settings } from "./settings";
+import { settings } from "./settings";
 
 export type CullState = {
   plan: CullPlan | null;
@@ -116,18 +116,17 @@ export function setView(view: CullView) {
   try { settings.set(CULL_VIEW_KEY, view); } catch { /* not kept */ }
   setCull({ view });
 }
-const focusMode = () => { try { return settings.get(FOCUS_MODE_KEY) !== "0"; } catch { return true; } };
 // `alt`: the header was clicked with Alt, which counts for the three sections only
 export const toggleFold = (key: string, alt = false) => {
   if (!SECTIONS.includes(key)) { setCull({ collapsed: toggleCollapsed(state.collapsed, key) }); return; }
-  foldSections(toggleSection(state.collapsed, key, focusMode(), alt));
+  foldSections(toggleSection(state.collapsed, key, alt));
 };
 const foldSections = (collapsed: Set<string>) => {
   // a set folded away with its section is no longer the open one: Confirm and a drop would act on it unseen
   const hidden = state.open !== null && collapsed.has(sectionOf(state.sets.get(state.open)?.reviewed ?? false));
   setCull({ collapsed, ...(hidden ? { open: null } : {}) });
 };
-// a section opened under a drag, beside the others whatever Focus mode says, and folded again after it
+// a section opened under a drag, beside the others, and folded again after it
 export const springSection = (key: string, open: boolean) => {
   if (state.collapsed.has(key) === open) foldSections(toggleCollapsed(state.collapsed, key));
 };

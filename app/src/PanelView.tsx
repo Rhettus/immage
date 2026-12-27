@@ -31,12 +31,13 @@ import { channelCurve, isIdentity, curve as paramCurve } from "./tonecurve";
 import { detailRows, isAdvancedControl } from "./DetailControls";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { panelValues, peekIds } from "./panelValues";
+import { loadClosedSections, toggleClosedSection } from "./layoutPrefs";
 import { settings } from "./settings";
 import type { ImageEntry } from "./library";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
-import { LookPad, lookMapKey, lookText } from "./LookPad";
+import { LookPad, lookMapKey, lookText, editKey } from "./LookPad";
 import { lookLayer, LOOK_STRENGTH, LOOK_X, LOOK_Y } from "./lookPadModel";
 
 // Reset on the Look section: the pad back to its center at 100%, and the
@@ -149,7 +150,7 @@ export type PanelProps = {
   colorValues?: Values;
   // the Look pad's live drag over the photo (App): the long side the photo
   // is shown at, and the blend to show there (null: back to the render)
-  lookView?: { size: number; show: (frame: HTMLCanvasElement | null) => void };
+  lookView?: { size: number; show: (frame: HTMLCanvasElement | null) => void; resumeBase: () => void };
 };
 
 // the values Basic's Colors squares read: the HSL sliders, Profile and
@@ -235,7 +236,8 @@ export function PanelView(props: PanelProps) {
   const onPreview = useLiveEvent(props.onPreview);
   const lookShow = useLiveEvent((frame: HTMLCanvasElement | null) => props.lookView?.show(frame));
   const lookSize = props.lookView?.size ?? 0;
-  const lookView = useMemo(() => ({ size: lookSize, show: lookShow }), [lookSize, lookShow]);
+  const lookResume = useLiveEvent(() => props.lookView?.resumeBase());
+  const lookView = useMemo(() => ({ size: lookSize, show: lookShow, resumeBase: lookResume }), [lookSize, lookShow, lookResume]);
   const auto = useLiveEvent(() => props.onAuto?.());
   const option = useLiveEvent((preview: OptionPreview | null) => props.onOptionPreview?.(preview));
   const onTurn = useLiveEvent((how: Turn) => props.onTurn?.(how));
@@ -552,8 +554,10 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                     : null;
                   // the Look pad draws both of its controls
                   if (c.id === "look_x") return <LookPad key="look-pad" x={values.look_x ?? 0} y={values.look_y ?? 0}
+                    edit={editKey(values)}
                     session={session} mapKey={lookKey ?? ""} visible={open && !closed.has(`${p.id}/${s.title}`)}
                     viewSize={lookView?.size ?? 0} onShow={(f) => lookView?.show(f)} onLive={setLookLive}
+                    resumeBase={() => lookView?.resumeBase()}
                     disabled={disabled || !controlUsable(c, values, session?.raw)}
                     onChange={(entries, gesture) => onChangeMany(entries, fieldText(s.title), gesture)} />;
                   if (c.id === "look_y") return null;
@@ -671,19 +675,6 @@ export function loadBasicView(): BasicView {
 }
 function storeBasicView(v: BasicView) {
   try { settings.set(BASIC_VIEW_KEY, v); } catch { /* not kept */ }
-}
-
-// the sections folded shut, "<panel id>/<section title>", kept between sessions
-export const CLOSED_SECTIONS_KEY = "immage.sections.closed";
-export function loadClosedSections(): Set<string> {
-  try { return new Set(JSON.parse(settings.get(CLOSED_SECTIONS_KEY) ?? "[]")); } catch { return new Set(); }
-}
-// read again before writing: every card keeps its own copy
-export function toggleClosedSection(key: string): Set<string> {
-  const closed = loadClosedSections();
-  if (!closed.delete(key)) closed.add(key);
-  try { settings.set(CLOSED_SECTIONS_KEY, JSON.stringify([...closed])); } catch { /* not kept */ }
-  return closed;
 }
 
 // a frame with no color in it: a black and white look's tile. a toned
