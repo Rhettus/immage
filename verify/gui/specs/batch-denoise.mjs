@@ -420,6 +420,12 @@ function checkHistoryCarryOver(t, stem, srcHistory, dstHistory) {
     const d = dst.find(x => x.operation === e.operation && x.multiPriority === e.multiPriority);
     assert(d, `${stem}: ${key} carries over to the denoised DNG`);
     assert.equal(d.enabled, e.enabled, `${stem}: ${key} keeps its enabled state`);
+    // mask_manager is only the marker darktable keeps the drawn shapes under: it has
+    // no settings or blending, and the import fills its empty fields with defaults
+    if (e.operation === 'mask_manager') {
+      assert.match(e.params + d.params, /^0*$/, `${stem}: ${key} holds no settings`);
+      continue;
+    }
     assert.equal(d.params, e.params, `${stem}: ${key} params carry over verbatim`);
     assert.equal(d.blendopParams, e.blendopParams, `${stem}: ${key} blend/mask data carries over verbatim`);
   }
@@ -546,14 +552,20 @@ export async function batchDenoise(t) {
       assert(after && groupsKey(activeGroups(historyOf(after))) === groupsKey(srcActive),
         'the source sidecar is unchanged by the batch');
     } else {
-      // the unedited second RAW: no structural requirement beyond contiguity,
-      // and none of the first photo's edits may appear
-      const secondSource = await settledHistory(t, `${src.name}.xmp`, () => true, `${stem} source sidecar`);
-      checkHistoryCarryOver(t, stem, secondSource, dstHistory);
-      for (const e of dstHistory.entries)
-        assert(![...firstExpected.values()].some(x => x.operation === e.operation
-          && x.multiPriority === e.multiPriority && x.params === e.params),
-        `${stem}: no edit of the first photo leaked into the unedited second DNG (${e.operation})`);
+      // the unedited second RAW: it has no sidecar, before the batch or after it,
+      // so there is no structural requirement beyond contiguity, and none of the
+      // first photo's edits may appear
+      assert.equal(await sidecarText(t, `${src.name}.xmp`), null, `${stem}: the batch leaves an unedited source without a sidecar`);
+      assert.deepEqual(dstHistory.entries.map(e => e.num), dstHistory.entries.map((_, i) => i),
+        `${stem}: the denoised history is contiguous from 0`);
+      assert.equal(dstHistory.end, dstHistory.entries.length, `${stem}: history_end matches the stack`);
+      // the edits this case makes. both files are copies of one RAW, so the
+      // modules set up for the camera are the same in both
+      const edits = [...firstExpected.values()].filter(x => ['exposure', 'flip', 'mask_manager'].includes(x.operation));
+      assert(edits.length >= 3, `the first photo has its Exposure, flip and mask: ${edits.map(x => x.operation)}`);
+      for (const x of edits)
+        assert(!dstHistory.entries.some(e => x.operation === e.operation && x.multiPriority === e.multiPriority && x.params === e.params),
+          `${stem}: no edit of the first photo leaked into the unedited second DNG (${x.operation})`);
       t.measure({ name: `${stem}-history`, denoised: dstHistory.entries.map(e => `${e.operation}#${e.multiPriority}`),
         historyEnd: dstHistory.end });
     }
@@ -572,12 +584,12 @@ export async function sharedEnhanceRaw(t) {
   const sourceHash = (await readFile(join(t.fixtureDir, source))).toString('base64');
   const tile = name => `.filmstrip.grid .thumb[title^="${name}"]`;
 
-  // Start in Edit and use Detail's Denoise… action. The separate batch case
+  // Start in Edit and use the Denoise panel's Denoise… action. The separate batch case
   // covers Library context-menu input; keeping a right-click out of this
   // sequence avoids WebKitWebDriver's known stuck secondary-button state
   // before the real Heal brush gesture below.
   await settledPhoto(t);
-  await panel(t, 'detail');
+  await panel(t, 'denoise');
   await textButton(t, '.denoise-tools', 'Denoise…');
   const amount = await reveal(t, '.modal.denoise #denoise-amount');
   const amountAt = value => ({
@@ -614,7 +626,7 @@ export async function sharedEnhanceRaw(t) {
   await settledPhoto(t);
   assert.equal(sameDngIdentity.title, derivative, `the editor is on ${derivative}`);
 
-  await panel(t, 'detail');
+  await panel(t, 'denoise');
   await textButton(t, '.denoise-tools', 'Denoise…');
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
     '.modal.denoise #denoise-amount') === '40', 'the enhanced DNG displays its saved Amount of 40');
@@ -787,12 +799,12 @@ export async function sharedEnhanceRaw(t) {
   await until(() => t.driver.observe(() => !document.querySelector('button[aria-label="Undo removal 1"]')),
     'undo removes the only applied removal');
   assert((await t.fixtureFiles()).includes(derivative), 'undo keeps the denoised shared DNG in place');
-  await panel(t, 'detail');
+  await panel(t, 'denoise');
   await textButton(t, '.denoise-tools', 'Denoise…');
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
     '.modal.denoise #denoise-amount') === '55', 'undo keeps the updated denoise Amount');
   await textButton(t, '.modal.denoise', 'Cancel');
-  await panel(t, 'detail');
+  await panel(t, 'denoise');
   await textButton(t, '.denoise-tools', 'Denoise…');
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
     '.modal.denoise #denoise-amount') === '55', 'the restored DNG still has Amount 55');
