@@ -48,7 +48,7 @@ export async function colorRange(t) {
   for (const id of ids) {
     const s = await reveal(t, rangeSelector(id));
     const at = v => ({x:s.bounds.x+8+(s.bounds.width-16)*(v-s.min)/(s.max-s.min),y:s.y});
-    const target = id === 'r_cc' ? 1 : Math.min(s.max - s.step, +s.value + (s.max-s.min)*.05);
+    const target = Math.min(s.max - s.step, +s.value + (s.max-s.min)*(id === 'r_cc' ? .1 : .05));
     await t.driver.drag(at(+s.value), at(target));
     await until(async () => Math.abs(+(await t.driver.observe(inspect, rangeSelector(id))).value - +s.value) >= s.step, `${id} pointer edit`);
     await until(() => t.driver.observe(overlay), `${id} pointer overlay`);

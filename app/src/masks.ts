@@ -7,7 +7,7 @@
 // width), which the engine turns into darktable's drawn masks
 import type { CustomHslColor } from "./bindings";
 import type { ModuleState, Refine } from "./commands";
-import { LOCAL_CONTROLS, type Params, type Values } from "./manifest";
+import { LOCAL_CONTROLS, type Control, type Params, type Values } from "./manifest";
 import { fitMaskName, MASK_NAME_BYTES } from "./maskName";
 
 type Mode = { mode?: "add" | "subtract" };
@@ -134,6 +134,27 @@ export const sampledRange = (kind: "luminance" | "color", v: { ev: number; hue: 
                              half = 1): LuminanceRange | ColorRange => kind === "luminance"
   ? { type: "luminance", lo: v.ev - half, hi: v.ev + half, feather: 1 }
   : { type: "color", hue: v.hue, width: 0.04, feather: 0.04, chroma: v.chroma * 0.5 };
+
+// Minimum Chroma slider (scene chroma * 1000) used by Color Range masks,
+// Custom HSL and Fill & Blur. Usable scene chroma values mostly sit in 0..10
+// (and often 0..1), so a logarithmic track gives fine control near 0 while
+// still reaching 100+ smoothly. With knee 0.5 and 250 track steps, dv/dp at 0
+// is > 0.01 so every single arrow-key step moves cleanly by at least 0.01.
+const CHROMA_KNEE = 0.5;
+const CHROMA_TRACK = 250;
+export function minChromaControl(id: string, label: string, chroma: number): Control {
+  const max = Math.max(100, Math.ceil(chroma * 1000));
+  const span = Math.log1p(max / CHROMA_KNEE);
+  return {
+    id, label, min: 0, max, step: 0.01, neutral: 2,
+    format: (v) => (v < 10 ? v.toFixed(2) : v.toFixed(1)),
+    slider: {
+      min: 0, max: CHROMA_TRACK, step: 1,
+      toPos: (v) => (v <= 0 ? 0 : (CHROMA_TRACK * Math.log1p(Math.min(max, v) / CHROMA_KNEE)) / span),
+      fromPos: (p) => (p <= 0 ? 0 : Math.min(max, Number((CHROMA_KNEE * Math.expm1((p / CHROMA_TRACK) * span)).toFixed(2)))),
+    },
+  };
+}
 
 // the selected mask after someone else changed the list: a renamed one keeps
 // its place, so a name gone from a place where a new one stands is followed;

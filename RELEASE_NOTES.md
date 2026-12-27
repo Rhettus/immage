@@ -87,6 +87,10 @@ Improvements
   highlights) so look-alike sets remain visible and filterable in the Library
   after culling. Both options are remembered for the next Apply and are
   reversed by Undo. Suggested by @fourdogslong (#181).
+- **Finer Minimum Chroma slider:** The **Minimum Chroma** slider in Color Range
+  masks, Custom HSL / Color, and Fill & Blur now uses a finer scale near 0
+  (0.01 precision, with 0–1 spanning about a fifth of the track) while still
+  reaching high chroma values smoothly. Reported by @fourdogslong (#182).
 - **Preferences search:** Type in the search box at the top of **Preferences**
   (or press Cmd+F / Ctrl+F) to find settings across all tabs. Select a result
   to jump straight to its tab and highlight the setting.

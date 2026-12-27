@@ -23,7 +23,7 @@ registerHooks({
     return { format: 'module', source: transformSync(path, readFileSync(path, 'utf8')).code, shortCircuit: true };
   },
 });
-const { rangeChannels } = await import('../app/src/masks.ts');
+const { minChromaControl, rangeChannels } = await import('../app/src/masks.ts');
 test('color bands have ordered markers across hue wrap and broad feathered widths', () => {
   for (const hue of [0, .001, .2, .5, .8, .999, 1])
     for (const width of [.005, .04, .135, .3, .45])
@@ -43,4 +43,24 @@ test('minimum chroma sets a soft floor and zero includes neutral pixels', () => 
     assert(Math.abs(p[1]-chroma)<1e-10);
     assert.equal(p[2],p[3]);
   }
+});
+
+test('minimum chroma slider gives fine resolution near zero with strictly increasing steps', () => {
+  const c = minChromaControl('r_cc', 'Minimum Chroma', 0.002);
+  const s = c.slider;
+  assert.ok(s, 'uses a non-linear track');
+  assert.equal(s.toPos(0), 0);
+  assert.equal(s.fromPos(0), 0);
+  assert.equal(s.fromPos(s.max), c.max);
+  // 0..1 gets ~20% of the track instead of 1%
+  assert.ok(s.toPos(1) / s.max >= 0.18, `expected >= 18% of track for 0..1, got ${s.toPos(1) / s.max}`);
+  // Every single track step strictly increases the value so arrow keys never stall
+  let prev = s.fromPos(0);
+  for (let p = 1; p <= s.max; p++) {
+    const next = s.fromPos(p);
+    assert.ok(next > prev, `step ${p} stalled at ${next}`);
+    prev = next;
+  }
+  assert.equal(c.format(0.25), '0.25');
+  assert.equal(c.format(12.3), '12.3');
 });

@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { Eye } from "lucide-react";
 import type { Control } from "./manifest";
-import { channelActive, rangeChannels, type ColorRange, type ParametricRange, type Range } from "./masks";
+import { channelActive, minChromaControl, rangeChannels, type ColorRange, type ParametricRange, type Range } from "./masks";
 import { DROPPER, ParametricEditor } from "./ParametricEditor";
 import { t } from "./i18n";
 import { SegmentedControl } from "./SegmentedControl";
@@ -119,9 +119,7 @@ export function ColorRangeSection({
           {renderSlider({ id: `${idPrefix}_hue_range`, label: t("fields.text.Hue Range"), min: 0, max: 100, step: 1,
                           neutral: (0.04 - 0.005) / 0.00445, format: pct },
                         (activeColor.width - 0.005) / 0.00445, (v) => onChange([{ ...activeColor, width: 0.005 + v * 0.00445 }]))}
-          {renderSlider({ id: `${idPrefix}_chroma`, label: t("fields.text.Minimum Chroma"), min: 0,
-                          max: Math.max(100, Math.ceil(activeColor.chroma * 1000)), step: 0.1, neutral: 2,
-                          format: (v) => v.toFixed(1) },
+          {renderSlider(minChromaControl(`${idPrefix}_chroma`, t("fields.text.Minimum Chroma"), activeColor.chroma),
                         activeColor.chroma * 1000, (v) => onChange([{ ...activeColor, chroma: v / 1000 }]))}
           {renderSlider({ id: `${idPrefix}_smooth`, label: t("fields.text.Smoothness"), min: 0, max: 100, step: 1, neutral: 19,
                           format: pct },

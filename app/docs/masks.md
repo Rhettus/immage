@@ -219,5 +219,5 @@ If an AI tool repeatedly fails to load its model on Linux:
 ## Adjusting a color range
 
 Select a color component after picking a color to adjust **Hue**, **Hue Range**,
-**Smoothness**, and **Minimum Chroma** (scene chroma × 1000). The overlay appears
-automatically during adjustment.
+**Smoothness**, and **Minimum Chroma** (scene chroma × 1000, with finer steps
+near 0). The overlay appears automatically during adjustment.
