@@ -27,6 +27,9 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   the scan service open on first use (`people.rs`), when People asks through a `faces_*` command, and nothing is
   scanned or stored until the user turns People on and consents in the People view. `faces_eye_state` and
   `faces_eyes_for` (closed eyes in Find) are not registered yet.
+- Who may scan: `faces_service::may_scan` (pack, switch, this computer's consent, not stopped) allows a pass;
+  `Models::scanning` is the same from memory, asked before each file. `may_ask` leaves the stop out: a folder asked
+  for while People is stopped is queued and waits for Resume. `analysis_set` ends a stop when it turns People on.
 - Find's `people` filter is answered by each source for itself. Immich gets its own people as `personIds` with
   `personAny` (`facesFilter.ts` `immichPeople`), and its results are not checked against the local path sets
   (`filter.ts` `passes`). Local searches never get Immich's ids (`immich.ts` `localSearchArgs`).

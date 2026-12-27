@@ -168,7 +168,10 @@ pub async fn analysis_set(
             }
             settings.set(ai::enabled_key(id), if enabled { "1" } else { "0" })?;
             ai.faces.enabled_flag().store(enabled, Ordering::Release);
-            if !enabled {
+            if enabled {
+                // a Stop from before it was turned off does not outlast it
+                ai.faces.set_paused(false);
+            } else {
                 // off means off: no folder stays queued to start when People is on again, or after a restart
                 match ai.people.started() {
                     Some(service) => service.forget_folders(),

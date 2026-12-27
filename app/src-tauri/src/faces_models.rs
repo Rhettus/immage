@@ -321,6 +321,10 @@ impl Models {
     pub fn paused(&self) -> bool {
         self.paused.load(Ordering::Acquire)
     }
+    /// People is on and not stopped, from memory: what a scan already allowed (`may_scan`) asks before each file.
+    pub fn scanning(&self) -> bool {
+        self.enabled() && !self.paused()
+    }
     pub fn set_paused(&self, paused: bool) {
         self.paused.store(paused, Ordering::Release);
     }

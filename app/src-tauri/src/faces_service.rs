@@ -132,9 +132,15 @@ pub struct Control {
 /// Whether People may scan: the pack is installed, People is on and not stopped, and this computer's settings record
 /// the consent.
 /// The one test for every scan, whichever way it was asked for (the library, a folder, a reprocess, a restart).
+/// It reads the settings file: a loop over many files asks it once and `Models::scanning` for each file.
 pub fn may_scan(models: &Models, runtime: &Path) -> bool {
+    !models.paused() && may_ask(models, runtime)
+}
+/// Whether a folder may be put in the scan's queue: as `may_scan`, but also while People is stopped. The folder then
+/// waits for Resume, rather than being forgotten.
+pub fn may_ask(models: &Models, runtime: &Path) -> bool {
     use crate::analysis_settings::{analysis_consent_key, AnalysisId};
-    models.installed() && models.enabled() && !models.paused() && crate::settings::read_key(runtime, analysis_consent_key(AnalysisId::Faces)).is_some()
+    models.installed() && models.enabled() && crate::settings::read_key(runtime, analysis_consent_key(AnalysisId::Faces)).is_some()
 }
 
 /// A folder asked for once: (folder, with subfolders, a network folder is allowed).
@@ -695,6 +701,9 @@ impl Service {
     fn scan(self: &Arc<Self>, job: &Job) -> Result<(), String> {
         // what the face data was when this pass began: its folder bookkeeping is not written into data deleted since
         let epoch = self.store.epoch();
+        if !may_scan(&self.models, &self.runtime) {
+            return Ok(());
+        }
         if self.defer_to_cli.load(Ordering::Acquire) && cli_scanning(&self.runtime) {
             return Ok(());
         }
@@ -716,7 +725,7 @@ impl Service {
                 after.clear();
             }
             for path in &batch {
-                if job.cancelled() || self.stop.load(Ordering::Acquire) || !may_scan(&self.models, &self.runtime) {
+                if job.cancelled() || self.stop.load(Ordering::Acquire) || !self.models.scanning() {
                     return Ok(());
                 }
                 after = path.clone();
@@ -746,7 +755,7 @@ impl Service {
             }
             let mut offered = false;
             for p in photos_under(&folder, FOLDER_LIMIT, recursive, &|d| policy.blocked(d)) {
-                if job.cancelled() || self.stop.load(Ordering::Acquire) || !may_scan(&self.models, &self.runtime) {
+                if job.cancelled() || self.stop.load(Ordering::Acquire) || !self.models.scanning() {
                     return Ok(());
                 }
                 let Some(path) = p.to_str().map(str::to_string) else { continue };
@@ -763,7 +772,7 @@ impl Service {
                 }
             }
             // done once nothing is left to offer and the photos handed to the worker are stored
-            if !offered && self.inflight.lock().unwrap().is_empty() && may_scan(&self.models, &self.runtime) {
+            if !offered && self.inflight.lock().unwrap().is_empty() && self.models.scanning() {
                 let mut q = self.folders.lock().unwrap();
                 q.retain(|f| *f != (folder.clone(), recursive, network));
                 remember_folder(&self.store, &(folder.clone(), recursive, network), epoch);
@@ -1160,6 +1169,25 @@ pub fn analysis(exemplars: &[(i64, i64, Vec<f32>)], unnamed: &[Unnamed], th: &fm
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stopped_scan_still_takes_folders_and_one_turned_off_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, runtime) = (dir.path().join("faces"), dir.path());
+        let models = Models::new(root.clone(), dir.path().join("eyes"));
+        std::fs::create_dir_all(crate::packs::PackStore::new(&fm::SPEC, root).final_dir()).unwrap();
+        assert!(models.installed());
+        models.enabled_flag().store(true, Ordering::Release);
+        assert!(!may_ask(&models, runtime) && !may_scan(&models, runtime), "no consent recorded here");
+        crate::settings::Settings::load(runtime).set("ai.faces.analysis_consent", "1700000000").unwrap();
+        assert!(may_ask(&models, runtime) && may_scan(&models, runtime) && models.scanning());
+        models.set_paused(true);
+        assert!(may_ask(&models, runtime), "a folder asked for while stopped waits for Resume");
+        assert!(!may_scan(&models, runtime) && !models.scanning());
+        models.enabled_flag().store(false, Ordering::Release);
+        models.set_paused(false);
+        assert!(!may_ask(&models, runtime) && !may_scan(&models, runtime) && !models.scanning());
+    }
+
     #[test]
     fn forgetting_the_folders_also_forgets_those_asked_for_before() {
         let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();

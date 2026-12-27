@@ -191,8 +191,9 @@ fn scan_folder(ai: &AiState, path: String, subfolders: bool, allow_network: bool
     if !ai.faces.installed() {
         return Err("Install the Faces model first".into());
     }
-    // a scan is asked for only while People is on, with its consent recorded here (faces_service.rs `may_scan`)
-    if !crate::faces_service::may_scan(&ai.faces, &ai.faces_runtime) {
+    // a scan is asked for only while People is on, with its consent recorded here (faces_service.rs `may_ask`);
+    // stopped, the folder waits for Resume
+    if !crate::faces_service::may_ask(&ai.faces, &ai.faces_runtime) {
         return Err("Turn People on first".into());
     }
     let folder = PathBuf::from(path);
@@ -204,7 +205,7 @@ fn scan_folder(ai: &AiState, path: String, subfolders: bool, allow_network: bool
     if !folder.is_dir() {
         return Err("Choose a folder".into());
     }
-    let allowed = || crate::faces_service::may_scan(&ai.faces, &ai.faces_runtime);
+    let allowed = || crate::faces_service::may_ask(&ai.faces, &ai.faces_runtime);
     if !ai.people.service()?.scan_folder(folder, subfolders, allow_network, allowed) {
         return Err("Turn People on first".into());
     }
