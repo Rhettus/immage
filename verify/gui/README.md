@@ -119,6 +119,11 @@ are historical and do not validate these final binaries. External
 `darktable-cli` rendering was not available, so that compatibility check
 remains unrun.
 
+The `removal-inplace` case covers **Generative remove** in place on the RAW
+itself. It runs alone, needs a configured Bayer RAW, `build/ai-models/lama`,
+`build/ai-models/rawdenoise-nind` and ONNX Runtime, and stages its own second
+copy of the photo. It passed a live run on 2026-12-27 (Canon CR2).
+
 The JPEG cases require the exact `app/sample/stairs-to-mountain.jpg` fixture.
 The RAW case requires the exact calibrated `PC160631.ORF` (SHA-256
 `5fc43fcad2c871e43284fe0134acf91eae2525f1f898f5bc1da8ad1859aa702d`) and a

@@ -21,6 +21,10 @@ the photo with its noise. When darktable saves the photo, it removes AI Denoise
 from the edits. To use a denoised photo in darktable, save a
 [denoised DNG](adjustments.md#ai-denoise) instead. DNG is the default.
 
+[Generative removals made in place](heal.md#remove-in-place) are the same:
+darktable shows the photo with the removed objects, and drops the removals when
+it saves the photo.
+
 ## Immage information in sidecars
 
 Immage stores settings in XMP sidecars. Keep unfamiliar sidecar entries when

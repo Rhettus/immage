@@ -6,7 +6,7 @@
 // module Simple has no map for), counted per Adjustments group
 import type { Instance, ModuleState, SchemaField } from "./commands";
 import { LAYOUTS, shows } from "./advancedLayout";
-import { mapsFor } from "./manifest";
+import { mapsFor, REMOVAL_OP } from "./manifest";
 
 type Inst = Pick<Instance, "op" | "priority" | "name" | "hand_edited" | "enabled" | "changed" | "owner">;
 
@@ -34,14 +34,14 @@ export function advancedEdits<T extends Inst>(list: T[]) {
 // those darktable's own copy leaves out (per-camera, hidden, deprecated:
 // `copyable`) and those with a drawn mask, whose shapes are this photo's
 export const advancedCopies = (list: Instance[]) =>
-  list.filter((i) => i.owner === null && i.changed && i.copyable && !i.masked && !simpleShows(i));
+  list.filter((i) => i.owner === null && i.changed && i.copyable && i.op !== REMOVAL_OP && !i.masked && !simpleShows(i));
 
 // what the Copy Settings dialog lists under Advanced modules: one row for each
 // kind of module advancedCopies takes, with its instances' names, and one for
 // each it cannot take, with the reason. white balance and orientation are
 // left out, as their own groups say what happens to them
 export type CopyModule = { op: string; title: string; labels: string[]; blocked?: "masked" | "camera" };
-const SAID_ELSEWHERE = new Set(["temperature", "flip", "lens"]);
+const SAID_ELSEWHERE = new Set(["temperature", "flip", "lens", REMOVAL_OP]);
 export function copyModules(list: Instance[]): CopyModule[] {
   const rows = new Map<string, CopyModule>();
   for (const i of list) {

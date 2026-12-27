@@ -8,15 +8,16 @@
 // settings afterwards. Fields come from the engine's schema: an unknown path,
 // a value past its limits or a name the enum lacks refuses the whole call.
 import { LAYOUTS, editOf, shows } from "../advancedLayout";
-import { TONE_MAPPER_OPS } from "../manifest";
+import { TONE_MAPPER_OPS, REMOVAL_OP } from "../manifest";
 import { IN_PLACE_REFUSED, inPlaceAllowed } from "../denoiseMode";
 import { commands, type Instance, type ModuleSchema, type SchemaField } from "../commands";
 import type { Session } from "../session";
 import type { Ctx } from "./tools";
 
 // the cards that edit more than numbers in a module's fields: spots and warps
-// are shapes, and a raster file is one the photo's own sidecar holds
-const DENIED = new Set(["liquify", "retouch", "rasterfile"]);
+// are shapes, a raster file is one the photo's own sidecar holds, and removals
+// made in place are pixels only the Heal panel makes
+const DENIED = new Set(["liquify", "retouch", "rasterfile", REMOVAL_OP]);
 const WHOLE = new Set(["bool", "char", "int8", "uint8", "short", "ushort", "int", "uint", "long", "ulong", "enum"]);
 const NUMBER = new Set([...WHOLE, "float", "double"]);
 // arrays past this many elements (curves, tables) are left to the module's own tools

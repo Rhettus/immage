@@ -6,7 +6,7 @@
 // only mark their module dirty, and the next round sends the latest values once
 
 import { AGX_FIELDS, boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, localControlById, localFields, localMaps, mapOf, mapsFor,
-         mapsWith, MASK_MODULE_CHOICES, MODULE_CHOICES, modules, CONVERSIONS, conversionsOn, forcedChoice, moduleName, NO_TM_CHOICES,
+         mapsWith, MASK_MODULE_CHOICES, MODULE_CHOICES, modules, CONVERSIONS, conversionsOn, forcedChoice, moduleName, NO_TM_CHOICES, REMOVAL_OP,
          TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnPath, turnRect, type ImageContext,
          MASK_MODULES, type ModuleChoice, type ModuleMap, type Params, type Turn, type Values } from "./manifest";
 import { loadModuleChoice } from "./moduleChoice";
@@ -21,7 +21,7 @@ import { advancedCopies, basicCopies, pasteTarget, photoField, schemaPaths, type
 import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import type { Preview } from "./Preferences";
 import type { ColorBalanceMaskPreview, CustomHslColor, LiquifyNode, LiquifyState } from "./bindings";
-import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type NoiseProfile, type OrderEntry, type OrderModule, type Value } from "./commands";
+import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type NoiseProfile, type OrderEntry, type OrderModule, type Value, type InPlaceRemoval, type RemoveInplaceReply } from "./commands";
 
 // one Advanced card's instance: its darktable fields as the client has them
 export type AdvancedState = { op: string; priority: number; enabled: boolean; params: Params; defaults: Params; noiseProfiles?: NoiseProfile[] };
@@ -293,6 +293,8 @@ export class Session {
   // every instance asked for, at once: moduleStates follows only the replies
   touched = new Set<string>();
   onModules: (() => void) | null = null;
+  // the removals made in place have changed: applied, undone, redone or reset
+  onRemoval: (() => void) | null = null;
   // per tool, the module values that held edits when the photo opened, and
   // the module chosen then: those edits stay flagged only while it is shown
   usedModules: Record<string, number[]> = {};
@@ -2214,6 +2216,59 @@ export class Session {
     return info;
   }
 
+  // whether the photo has removals made in place: the module as last changed
+  // here, else as the history it opened with left it
+  get hasRemovals() {
+    return this.moduleStates.get(`${REMOVAL_OP}#0`)?.enabled
+      ?? this.history.filter((h) => h.op === REMOVAL_OP).at(-1)?.enabled ?? false;
+  }
+
+  // Generative removal in place (the airemove module, priority 0). `job`
+  // fills the photo and writes its pixels on the engine's export thread, which
+  // holds up no edit; only the restoring of the state it replies is serialized
+  // with the other direct edits. false: the reply was dropped, because `still`
+  // says the photo was left or its removals changed while the job ran
+  async removalEdit(job: () => Promise<RemoveInplaceReply>, still: () => boolean, record?: () => void): Promise<boolean> {
+    const before = await this.direct(() => this.removalState());
+    const reply = await job();
+    if (this.closing || this.gone || !still()) return false;
+    return this.direct(() => this.applyRemoval(before, reply, still, record));
+  }
+  private async removalState(): Promise<ModuleState> {
+    this.flushEdits();
+    await this.settled();
+    return (await commands.moduleState(REMOVAL_OP, 0, null, null, null, null)).now;
+  }
+  private async applyRemoval(before: ModuleState, reply: RemoveInplaceReply, still: () => boolean, record?: () => void) {
+    const was = await this.removalState();
+    // `was` of the reply is "" for a photo that had no removals when the job
+    // began, which an undo just before it can make so
+    if (!still() || was.enabled !== before.enabled || was.params !== before.params
+        || (reply.was ? reply.was !== was.params : was.enabled)) return false;
+    const { now } = await commands.moduleState(REMOVAL_OP, 0, null, null, reply.state, null);
+    if (this.dead) return false;
+    const key = `${REMOVAL_OP}#0`;
+    this.touched.add(key);
+    if (!this.modulesOpened.has(key)) this.modulesOpened.set(key, was);
+    this.moduleStates.set(key, was);
+    record?.();
+    this.moduleStates.set(key, now);
+    this.needRender = true;
+    if (!this.before) this.markUnsaved();
+    this.changed();
+    void this.pump();
+    this.onRemoval?.();
+    return true;
+  }
+
+  // the boxes and masks of the removals the open photo has now; none while the
+  // module is off
+  async inPlaceRemovals(path: string): Promise<InPlaceRemoval[]> {
+    const now = await this.direct(() => this.removalState());
+    if (!now.enabled) return [];
+    return (await commands.removalMasks(this.imgid, path, now.params)).removals;
+  }
+
   // darktable fields of an instance, as one card edit sets them (editOf in
   // advancedLayout.ts); an edit switches the module on, as in darktable
   changesFields(op: string, priority: number, params: Params) {
@@ -3333,7 +3388,8 @@ export class Session {
         if (this.resetModulesPending) {
           this.resetModulesPending = false;
           const seen = new Set<string>();
-          for (const h of this.history) {
+          const removal = { op: REMOVAL_OP, priority: 0 };
+          for (const h of [...this.history, ...(this.touched.has(`${REMOVAL_OP}#0`) ? [removal] : [])]) {
             const priority = h.priority;
             if (priority == null) continue;
             const key = instanceKey(h);
@@ -3345,6 +3401,7 @@ export class Session {
             this.touched.add(key);
             if (!this.modulesOpened.has(key)) this.modulesOpened.set(key, r.was);
             this.moduleStates.set(key, r.now);
+            if (h.op === REMOVAL_OP) this.onRemoval?.();
           }
           this.foreign.clear();
           for (const m of modules) if (!this.skipToneMapper(m.op)) this.dirty.add(m.op);
@@ -3585,6 +3642,7 @@ export class Session {
           this.changed();
           if (!this.modulesOpened.has(key)) this.modulesOpened.set(key, r.was);
           this.moduleStates.set(key, r.now);
+          if (op === REMOVAL_OP) this.onRemoval?.();
           // darktable relabels an instance from its preset, and an undo
           // restores the label with it
           if (req.preset !== undefined || restore) {

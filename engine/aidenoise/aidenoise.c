@@ -45,7 +45,7 @@
 // module's functions (iop_api.h): a dllexport here would stop MinGW
 // exporting the rest, and darktable would skip the module
 #pragma GCC visibility push(default)
-dt_aidenoise_hooks_t dt_aidenoise_hooks = { NULL, NULL };
+dt_aidenoise_hooks_t dt_aidenoise_hooks = { NULL, NULL, NULL };
 #pragma GCC visibility pop
 
 DT_MODULE_INTROSPECTION(1, dt_iop_aidenoise_params_t)
@@ -153,11 +153,38 @@ static inline float _plane_weight(const dt_aidenoise_plane_t *pl, const float x,
   return CLAMP(d / DT_AIDENOISE_FEATHER, 0.0f, 1.0f);
 }
 
+// boxes the plane is not to be used in, and where the output starts on the
+// sensor they are measured on
+typedef struct _skip_t
+{
+  const int32_t *box;
+  int count, left, top;
+} _skip_t;
+
+// how far the network reads from a photosite, and over how many more the
+// plane fades back in around a box
+#define SKIP_REACH 40
+#define SKIP_FADE 16
+
+static inline float _skip_weight(const _skip_t *s, const int x, const int y)
+{
+  float w = 1.0f;
+  for(int k = 0; k < s->count; k++)
+  {
+    const int32_t *b = s->box + 4 * k;
+    const int dx = MAX(b[0] - s->left - x, x - (b[0] - s->left + b[2] - 1));
+    const int dy = MAX(b[1] - s->top - y, y - (b[1] - s->top + b[3] - 1));
+    w = fminf(w, CLAMP((float)(MAX(dx, dy) - SKIP_REACH) / SKIP_FADE, 0.0f, 1.0f));
+  }
+  return w;
+}
+
 // a mosaic's photosite (x, y) as the plane has it, mixed with its input
 // value `in` by the weight
-static inline float _plane_at(const dt_aidenoise_plane_t *pl, const int x, const int y, const float in)
+static inline float _plane_at(const dt_aidenoise_plane_t *pl, const _skip_t *s, const int x, const int y,
+                              const float in)
 {
-  const float w = _plane_weight(pl, x, y);
+  const float w = _plane_weight(pl, x, y) * (s->count ? _skip_weight(s, x, y) : 1.0f);
   if(w <= 0.0f) return in;
   const float p = pl->data[(size_t)(y - pl->y) * pl->width + x - pl->x] * (1.0f / DT_AIDENOISE_PLANE_SCALE);
   return in + w * (p - in);
@@ -302,6 +329,10 @@ void process(dt_iop_module_t *self,
   const int dx = roi_out->x - roi_in->x, dy = roi_out->y - roi_in->y;
   const float amount = d->amount, detail = d->detail;
 
+  // the plane is as large as rawprepare's output, which starts at the photo's crop
+  _skip_t skip = { .left = piece->pipe->image.crop_x, .top = piece->pipe->image.crop_y };
+  if(dt_aidenoise_hooks.skip) skip.count = dt_aidenoise_hooks.skip(plane, piece->pipe, &skip.box);
+
   // the difference after the square root, for the texture to put back
   float *texture = NULL;
   if(detail > 0.0f && (texture = dt_alloc_align_float((size_t)iw * ih)))
@@ -313,7 +344,7 @@ void process(dt_iop_module_t *self,
       float *const trow = texture + (size_t)r * iw;
       for(int c = 0; c < iw; c++)
         trow[c] = dt_aidenoise_vst(irow[c])
-                  - dt_aidenoise_vst(_plane_at(plane, c + roi_in->x, r + roi_in->y, irow[c]));
+                  - dt_aidenoise_vst(_plane_at(plane, &skip, c + roi_in->x, r + roi_in->y, irow[c]));
     }
     dwt_denoise(texture, iw, ih, DT_AIDENOISE_BANDS, plane->threshold);
     // each photosite has one colour, so texture kept per photosite comes
@@ -353,7 +384,7 @@ void process(dt_iop_module_t *self,
     for(int c = 0; c < roi_out->width; c++)
     {
       const int ic = c + dx;
-      const float p = _plane_at(plane, ic + roi_in->x, ir + roi_in->y, irow[ic]);
+      const float p = _plane_at(plane, &skip, ic + roi_in->x, ir + roi_in->y, irow[ic]);
       const float denoised
         = trow ? dt_aidenoise_ivst(dt_aidenoise_vst(p) + detail * trow[ic]) : p;
       orow[c] = irow[ic] + amount * (denoised - irow[ic]);

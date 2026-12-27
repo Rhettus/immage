@@ -74,6 +74,8 @@ const DIRECT = {
   pasteAdvanced: (s) => s.pasteAdvanced([{ op: 'exposure', priority: 0, name: '', state: { enabled: true } }]),
   rasterfileEdit: (s) => s.rasterfileEdit(0, 'clear'),
   compressHistory: (s) => s.compressHistory(),
+  removalEdit: (s) => s.removalEdit(async () => ({ was: '', state: { enabled: false, params: '', blend: null }, count: 0 }), () => true),
+  inPlaceRemovals: (s) => s.inPlaceRemovals('/x'),
 };
 const READS = {
   copyAdvanced: (s) => s.copyAdvanced(), copyAgx: (s) => s.copyAgx(), refreshMaskStates: (s) => s.refreshMaskStates(),
@@ -109,7 +111,7 @@ const NOT_EDITS = new Set([
   'requestLoupe', 'draftView', 'draftTimed', 'warmDrafts', 'stopBase', 'requestThumb', 'renderView',
   'frameKey', 'keepFrame', 'trimFrames', 'heldFor', 'changed', 'requestCopy', 'requestFit', 'cut',
   'idleRender', 'pumpTyped', 'pump', 'scheduleSave', 'saveFailed', 'saveNow', 'settledAndSaved',
-  'compressHistoryNow', 'abandon', 'closeNow', 'finish',
+  'removalState', 'applyRemoval', 'compressHistoryNow', 'abandon', 'closeNow', 'finish',
 ]);
 const state = (s) => JSON.stringify([s.values, s.masks, s.spots, s.layers, s.customHsl, s.look, s.lookAmount,
   [...s.advanced], [...s.liquify], [...s.moduleStates], s.baseline]);

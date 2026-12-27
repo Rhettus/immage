@@ -53,7 +53,8 @@ const generativeRemove = selectedCases.includes('generative-remove');
 const generativeRaw = selectedCases.includes('generative-remove-raw');
 const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
 const sharedEnhanceRawCase = selectedCases.includes('shared-enhance-raw');
-const generativeOrt = generativeCase || sharedEnhanceRawCase
+const removalInPlaceCase = selectedCases.includes('removal-inplace');
+const generativeOrt = generativeCase || sharedEnhanceRawCase || removalInPlaceCase
   ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
   : null;
 if (exportFallback && !selectedCases.includes('export-dng'))
@@ -560,6 +561,28 @@ try {
     } catch (error) {
       throw new Blocked(`aidenoise-mode needs the pinned rawdenoise-nind model in build/ai-models/: ${error.message}`);
     }
+  }
+  if (removalInPlaceCase) {
+    const ext = extname(copiedFixture);
+    if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))
+      throw new Blocked('removal-inplace needs a configured Bayer RAW fixture');
+    const { cp } = await import('node:fs/promises');
+    const models = { 'rawdenoise-nind': ['config.json', 'model_bayer.onnx'], lama: ['config.json', 'model.onnx'] };
+    for (const [model, files] of Object.entries(models)) {
+      const source = join(root, 'build/ai-models', model);
+      try {
+        for (const file of files) await access(join(source, file), constants.R_OK);
+        await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model),
+          { recursive: true, dereference: true });
+      } catch (error) {
+        throw new Blocked(`removal-inplace needs ${model} in build/ai-models (${files.join(', ')}): ${error.message}`);
+      }
+    }
+    try { await access(generativeOrt, constants.R_OK); }
+    catch (error) { throw new Blocked(`removal-inplace needs ONNX Runtime at ${generativeOrt}: ${error.message}`); }
+    // the case switches to this copy and back, and previews on it in DNG mode
+    await copyFile(copiedFixture, join(fixtures, `removal-second${ext}`));
+    report.removalInPlaceFixture = { extension: ext, second: `removal-second${ext}`, models: Object.keys(models), onnxRuntime: generativeOrt };
   }
   if (selectedCases.includes('shared-enhance-raw')) {
     const ext = extname(copiedFixture);

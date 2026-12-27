@@ -655,7 +655,7 @@ static void _png_chunk(GByteArray *png, const char *type, const uint8_t *data, c
 }
 
 // the box of `mask` as an 8-bit gray PNG, in base64, or NULL
-static gchar *_mask_png(const uint8_t *mask, const int stride, const int x, const int y, const int w,
+gchar *enhance_mask_png(const uint8_t *mask, const int stride, const int x, const int y, const int w,
                         const int h)
 {
   const size_t raw_size = (size_t)(w + 1) * h;
@@ -710,7 +710,7 @@ static gboolean _add_removal(JsonObject *recipe, const uint8_t *mask, const int 
     *err = g_strdup("the mask covers nothing to remove");
     return FALSE;
   }
-  gchar *png = _mask_png(mask, w, x0, y0, x1 - x0, y1 - y0);
+  gchar *png = enhance_mask_png(mask, w, x0, y0, x1 - x0, y1 - y0);
   if(!png)
   {
     *err = g_strdup("out of memory for the removal's mask");

@@ -237,6 +237,20 @@ pub struct LamaRemoveReply {
     pub infer_ms: f64,
 }
 
+// one removal made in place: its box [x, y, width, height] on the sensor grid
+// and the box's mask, a PNG in base64
+#[derive(Serialize, Deserialize, Type)]
+pub struct InPlaceRemoval {
+    #[serde(rename = "box")]
+    pub bounds: [u32; 4],
+    pub mask: String,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct RemovalMasksReply {
+    pub removals: Vec<InPlaceRemoval>,
+}
+
 // a generative removal Apply's derivative: the new file the engine wrote
 // beside the source, the library row it imported it as, and whether the
 // photo was edited while the job ran. `stale`, or the hold-time and current

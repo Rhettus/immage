@@ -617,24 +617,78 @@ static struct
   .threshold = 1.0f,
 };
 
+// Immage's own darktable modules, by the edit each makes: plugins the engine
+// loads itself (session_plugin_load)
+static const struct { const char *op, *name, *edit; } _plugins[]
+  = { { "airemove", "removal in place", "a generative removal" },
+      { "aidenoise", "AI Denoise", "an AI Denoise edit" } };
+
 // whether the saved history of photo `imgid`, or with NO_IMGID of any photo,
-// has an AI Denoise edit this engine cannot read: Immage's own module
-// (engine/aidenoise) did not load. every load of a photo's history rewrites
-// it (develop.c, dt_dev_read_history_ext), leaving out the entries of
-// modules darktable does not know, so opening, a thumbnail or an export
-// would drop the edit: each asks here first. every other photo works
-gboolean session_aidenoise_unreadable(const dt_imgid_t imgid)
+// has an edit this engine cannot read, as the module that makes it did not
+// load. every load of a photo's history rewrites it (develop.c,
+// dt_dev_read_history_ext), leaving out the entries of modules darktable does
+// not know, so opening, a thumbnail or an export would drop the edit: each
+// asks here first. every other photo works
+gboolean session_plugin_unreadable(const dt_imgid_t imgid, char **err)
 {
-  if(dt_iop_get_module_so("aidenoise")) return FALSE;
-  sqlite3_stmt *stmt;
-  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
-                              "SELECT 1 FROM main.history"
-                              " WHERE (?1 = -1 OR imgid = ?1) AND operation = 'aidenoise' LIMIT 1",
-                              -1, &stmt, NULL);
-  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, dt_is_valid_imgid(imgid) ? imgid : -1);
-  const gboolean found = sqlite3_step(stmt) == SQLITE_ROW;
-  sqlite3_finalize(stmt);
-  return found;
+  for(size_t k = 0; k < G_N_ELEMENTS(_plugins); k++)
+  {
+    if(dt_iop_get_module_so(_plugins[k].op)) continue;
+    sqlite3_stmt *stmt;
+    DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                                "SELECT 1 FROM main.history"
+                                " WHERE (?1 = -1 OR imgid = ?1) AND operation = ?2 LIMIT 1",
+                                -1, &stmt, NULL);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, dt_is_valid_imgid(imgid) ? imgid : -1);
+    DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 2, _plugins[k].op, -1, SQLITE_STATIC);
+    const gboolean found = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    if(!found) continue;
+    if(err) *err = g_strdup_printf("this photo has %s, and the %s module did not load",
+                                      _plugins[k].edit, _plugins[k].name);
+    return TRUE;
+  }
+  return FALSE;
+}
+
+// darktable's own module loader (imageop.c), which no header declares
+int dt_iop_load_module_so(void *m, const char *libname, const char *module_name);
+
+// Immage's modules are plugins in a folder darktable does not scan:
+// <plugins>/immage. darktable will not start with a module its order tables do
+// not place, so each is loaded here, once darktable runs, and placed in the
+// default order right after rawprepare; the one loaded last is first. a
+// photo's own order gets it on the photo's first edit with it (_order_add)
+dt_iop_module_so_t *session_plugin_load(const char *op)
+{
+  char dir[PATH_MAX] = { 0 };
+  dt_loc_get_plugindir(dir, sizeof(dir));
+  gchar *where = g_build_filename(dir, "plugins", "immage", NULL);
+  // named as darktable names its modules (common/module.c), which
+  // g_module_build_path does not on macOS
+  gchar *lib = g_strdup_printf("%s%s%s%s%s", where, G_DIR_SEPARATOR_S, SHARED_MODULE_PREFIX, op,
+                               SHARED_MODULE_SUFFIX);
+  g_free(where);
+  dt_iop_module_so_t *so = calloc(1, sizeof(dt_iop_module_so_t));
+  if(!so || dt_iop_load_module_so(so, lib, op))
+  {
+    for(size_t k = 0; k < G_N_ELEMENTS(_plugins); k++)
+      if(!strcmp(op, _plugins[k].op))
+        dt_print(DT_DEBUG_ALWAYS, "[%s] cannot load %s: %s renders nothing", op, lib, _plugins[k].name);
+    free(so);
+    g_free(lib);
+    return NULL;
+  }
+  g_free(lib);
+  darktable.iop = g_list_append(darktable.iop, so);
+  GList *prev = dt_ioppr_get_iop_order_link(darktable.iop_order_list, "rawprepare", 0);
+  if(prev && !dt_ioppr_get_iop_order_link(darktable.iop_order_list, op, 0))
+  {
+    dt_iop_order_entry_t *e = calloc(1, sizeof(dt_iop_order_entry_t));
+    g_strlcpy(e->operation, op, sizeof(e->operation));
+    darktable.iop_order_list = g_list_insert_before(darktable.iop_order_list, g_list_next(prev), e);
+  }
+  return so;
 }
 
 // `version` picks one of the file's versions by imgid, and any other value
@@ -664,11 +718,8 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
   library_refresh_changed(imgid);
   _hold_open(imgid);
 
-  if(session_aidenoise_unreadable(imgid))
-  {
-    *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load: not opening it, so as not to lose the edit");
-    return FALSE;
-  }
+  // not opened, so as not to lose the edit
+  if(session_plugin_unreadable(imgid, err)) return FALSE;
   g_atomic_int_set(&_open_imgid, imgid);
 
 #ifdef HAVE_AI
@@ -1208,16 +1259,21 @@ static gboolean _place(dt_iop_module_t *mod, const char *after, const char *befo
   return TRUE;
 }
 
-// a module darktable's order tables do not know, Immage's own aidenoise
-// (engine/aidenoise), joins the photo's order on its first edit, right after
-// `after_op`: darktable keeps that order with the photo as a custom one, so
-// its history is read back. TRUE when it was added
-static gboolean _order_add(dt_iop_module_t *mod, const char *after_op)
+// a module darktable's order tables do not know, one of Immage's own, joins
+// the photo's order on its first edit, right after rawprepare: darktable keeps
+// that order with the photo as a custom one, so its history is read back. the
+// denoise goes after the removals, whose samples it must see. TRUE when it
+// was added
+static gboolean _order_add(dt_iop_module_t *mod)
 {
-  if(strcmp(mod->op, "aidenoise")
+  gboolean own = FALSE;
+  for(size_t k = 0; k < G_N_ELEMENTS(_plugins); k++) own |= !strcmp(mod->op, _plugins[k].op);
+  if(!own
      || dt_ioppr_get_iop_order_link(_s.dev.iop_order_list, mod->op, mod->multi_priority))
     return FALSE;
-  GList *prev = dt_ioppr_get_iop_order_link(_s.dev.iop_order_list, after_op, 0);
+  GList *prev = strcmp(mod->op, "aidenoise") ? NULL
+                                             : dt_ioppr_get_iop_order_link(_s.dev.iop_order_list, "airemove", 0);
+  if(!prev) prev = dt_ioppr_get_iop_order_link(_s.dev.iop_order_list, "rawprepare", 0);
   if(!prev) return FALSE;
   dt_iop_order_entry_t *e = calloc(1, sizeof(dt_iop_order_entry_t));
   g_strlcpy(e->operation, mod->op, sizeof(e->operation));
@@ -1267,7 +1323,7 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
   if(mod->blend_params) memcpy(&was_blend, mod->blend_params, sizeof(was_blend));
   const gboolean was_enabled = mod->enabled;
 
-  gboolean moved = _order_add(mod, "rawprepare");
+  gboolean moved = _order_add(mod);
   if(!_place(mod, after, before, &moved, err)) return FALSE;
 
   // one of color calibration's illuminant controls edited alone
@@ -1907,8 +1963,9 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
   g_free(was);
   if(!same)
   {
+    const gboolean moved = _order_add(mod);
     dt_dev_add_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
-    session_changed(DT_DEV_PIPE_TOP_CHANGED);
+    session_changed(moved ? DT_DEV_PIPE_REMOVE : DT_DEV_PIPE_TOP_CHANGED);
     // here, not _CMD_EDITS in main.c: the command is also used only to read
     _s.unsaved = TRUE;
   }

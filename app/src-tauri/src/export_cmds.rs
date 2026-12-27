@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
-use crate::typed_export::{EnhanceApplyReply, EnhanceChange, EnhanceRecipe, ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
+use crate::typed_session::RemoveInplaceReply;
+use crate::typed_export::{EnhanceApplyReply, EnhanceChange, EnhanceRecipe, ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, RemovalMasksReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
@@ -253,6 +254,63 @@ pub(crate) async fn lama_remove(app: AppHandle, state: State<'_, AppState>, job:
     }).await;
     let reply = result?;
     serde_json::from_value(reply).map_err(|e| format!("lama_remove: unexpected reply: {e}"))
+}
+
+// Generative removal in place: the engine fills the open photo on its export
+// thread from a held snapshot, as lama_remove does, and writes the pixels to
+// the photo's .dtdata. `mask` adds a removal, `undo` takes out that number.
+// The reply's `state` is restored by the page with module_state: the engine
+// never writes the history
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn remove_inplace(app: AppHandle, state: State<'_, AppState>, job: u64, imgid: i64,
+                                   path: String, mask: Option<LamaRemoveMask>, undo: Option<u32>)
+                                   -> Result<RemoveInplaceReply, String> {
+    let mut req = json!({ "cmd": "remove_inplace", "imgid": imgid });
+    match (mask, undo) {
+        (Some(mask), None) => req["mask"] = json!(mask),
+        (None, Some(undo)) => req["undo"] = json!(undo),
+        _ => return Err("remove_inplace takes a mask or a removal to undo".into()),
+    }
+    let dir = Path::new(&path).parent().map(Path::to_path_buf)
+        .ok_or_else(|| "the photo has no folder".to_string())?;
+    // the .dtdata is beside the photo: behind the volume deadline, before
+    // export_hold flushes and snapshots
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::volumes::answering(&dir) { Ok(()) }
+        else { Err(format!("not-answering:{}", dir.display())) }
+    }).await.map_err(|e| e.to_string())??;
+
+    state.request("remove_inplace", json!({
+        "cmd": "export_hold", "job": job, "imgids": [imgid],
+    }))?;
+    let t = state.tagged.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || merge(app, t, job, req))
+        .await.map_err(|e| e.to_string()).and_then(|r| r);
+    let t = state.tagged.clone();
+    let tag = t.tag();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        t.request(tag, json!({ "cmd": "export_release", "job": job }))
+    }).await;
+    serde_json::from_value(result?).map_err(|e| format!("remove_inplace: unexpected reply: {e}"))
+}
+
+// the boxes and masks of the removals `params` (an airemove instance's, base64)
+// holds, read on a thumbnail thread
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn removal_masks(state: State<'_, AppState>, imgid: i64, path: String, params: String)
+                                  -> Result<RemovalMasksReply, String> {
+    let t = state.tagged.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !crate::volumes::answering(Path::new(&path)) {
+            return Err(engine::not_answering(&path));
+        }
+        let tag = t.tag();
+        let reply = t.request(tag, json!({ "cmd": "removal_masks", "imgid": imgid, "params": params,
+                                           "foreground": true }))?;
+        serde_json::from_value(reply).map_err(|e| format!("removal_masks: unexpected reply: {e}"))
+    }).await.map_err(|e| e.to_string())?
 }
 
 // the most a file name may hold on the filesystems Immage writes to; a

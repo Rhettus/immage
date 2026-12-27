@@ -260,6 +260,8 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::export_cmds::pano_preview,
         crate::export_cmds::pano_can_merge,
         crate::export_cmds::lama_remove,
+        crate::export_cmds::remove_inplace,
+        crate::export_cmds::removal_masks,
         crate::export_cmds::lama_apply,
         crate::export_cmds::enhance_apply,
         crate::export_cmds::enhance_recipe,

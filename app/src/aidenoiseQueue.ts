@@ -166,6 +166,14 @@ export function retry(imgid: number) {
   pump();
 }
 
+// the photo's removals made in place changed, so its plane is another one: a
+// running prepare starts over, and a known state is asked for again. one the
+// user stopped stays stopped
+export function renew(imgid: number) {
+  if (running === imgid) end({ kind: "waiting" });
+  else if (planeState(imgid).kind !== "stopped") forget(imgid);
+}
+
 // while a DNG is denoised the photos here wait, the running one included
 export function hold(on: boolean) {
   held = on;

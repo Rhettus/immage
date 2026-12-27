@@ -543,7 +543,10 @@ static gboolean _cmd_print(JsonObject *req, JsonBuilder *b, char **err)
   }
   const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
   if(_s.open && _s.imgid == imgid && !_s.before) dt_dev_write_history_ext(&_s.dev, imgid);
-  if(!print_image(imgid, req, b, err)) return FALSE;
+  if(!removals_pin(imgid, err)) return FALSE;
+  const gboolean ok = print_image(imgid, req, b, err);
+  removals_unpin(imgid);
+  if(!ok) return FALSE;
   return TRUE;
 }
 
@@ -803,6 +806,14 @@ static gboolean _cmd_lama_apply(JsonObject *req, JsonBuilder *b, char **err)
 {
   (void)req; (void)b;
   *err = g_strdup("lama_apply requires a tagged export request");
+  return FALSE;
+}
+
+// remove_inplace runs on the export thread only, removal_masks on a thumbnail
+// thread (removals.c)
+static gboolean _cmd_removal(JsonObject *req, JsonBuilder *b, char **err)
+{
+  *err = g_strdup("remove_inplace and removal_masks need a tag");
   return FALSE;
 }
 
@@ -2347,6 +2358,8 @@ static const eng_cmd_t _commands[] =
   { "lama_identity_check", _cmd_lama_identity_check, 0 },
   { "lama_apply", _cmd_lama_apply, 0 },
   { "lama_apply_check", _cmd_lama_apply_check, 0 },
+  { "remove_inplace", _cmd_removal, 0 },
+  { "removal_masks", _cmd_removal, 0 },
   { "enhance_check", _cmd_enhance, 0 },
   { "enhance_apply", _cmd_enhance, 0 },
   { "enhance_recipe", _cmd_enhance, 0 },
@@ -2725,7 +2738,8 @@ static gpointer _read_requests(gpointer data)
           faces_queue(parser); parser = NULL; taken = TRUE;
         }
         else if((!g_strcmp0(cmd, "thumb") || !g_strcmp0(cmd, "analysis_preview")
-                 || !g_strcmp0(cmd, "meta") || !g_strcmp0(cmd, "enhance_recipe"))
+                 || !g_strcmp0(cmd, "meta") || !g_strcmp0(cmd, "enhance_recipe")
+                 || !g_strcmp0(cmd, "removal_masks"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] %s %.*s\n", cmd, (int)strcspn(line->str, "\r\n"), line->str);
@@ -2742,14 +2756,15 @@ static gpointer _read_requests(gpointer data)
                  || !g_strcmp0(cmd, "pano_preview") || !g_strcmp0(cmd, "roundtrip_test")
                  || !g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_identity_check")
                  || !g_strcmp0(cmd, "lama_apply") || !g_strcmp0(cmd, "lama_apply_check")
-                 || !g_strcmp0(cmd, "enhance_check") || !g_strcmp0(cmd, "enhance_apply"))
+                 || !g_strcmp0(cmd, "enhance_check") || !g_strcmp0(cmd, "enhance_apply")
+                 || !g_strcmp0(cmd, "remove_inplace"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] export %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
           if(export_queue(parser))
           {
             if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_apply")
-               || !g_strcmp0(cmd, "enhance_apply"))
+               || !g_strcmp0(cmd, "enhance_apply") || !g_strcmp0(cmd, "remove_inplace"))
               lama_remove_activity();
             parser = NULL;
           }
@@ -2904,6 +2919,10 @@ int main(int argc, char **argv)
 #ifdef HAVE_AI
   ai_denoise_pool = g_thread_pool_new(ai_denoise_run, out, 1, TRUE, NULL);
   ai_planes_init();
+#endif
+  // after aidenoise, to be placed before it
+  removals_init();
+#ifdef HAVE_AI
   ai_pool = g_thread_pool_new(ai_run, out, 1, FALSE, NULL);
   g_thread_unref(g_thread_new("ai idle", ai_idle_watch, NULL));
   g_thread_unref(g_thread_new("lama idle", export_lama_idle_watch, NULL));

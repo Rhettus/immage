@@ -267,15 +267,19 @@ These break silently, and are the reason this page has a checklist:
   without a word. Every photo then fails to open with "module '...' not in
   the pipe" (#125). `app/scripts/bundle_engine_windows.sh` now fails the
   Windows build when a module exports no `dt_module_dt_version`.
-- **AI Denoise renders nothing, or the engine will not start.** The
-  `aidenoise` module (`engine/aidenoise/`) is built against darktable's
-  internal module API and loaded by `ai_planes_init` with
-  `dt_iop_load_module_so`, which no header declares; `_order_add` in
-  session.c inserts it in a photo's order. A changed module API fails the
+- **AI Denoise or a removal in place renders nothing.** The `aidenoise`
+  and `airemove` modules (`engine/aidenoise/`, `engine/airemove/`) are built
+  against darktable's internal module API and loaded by `session_plugin_load`
+  with `dt_iop_load_module_so`, which no header declares; `_order_add` in
+  session.c inserts them in a photo's order. A changed module API fails the
   build; a changed loader or order list may fail only at run time, and
-  then the engine log has "[aidenoise] cannot load", and photos
-  with AI Denoise edits are refused rather than lose them. Run
-  `verify/aidenoise-inplace.py`. Then open a photo, turn AI Denoise on, prepare, save, close and reopen it, and check
+  then the engine log has "[aidenoise] cannot load" or "[airemove] cannot
+  load", and photos with those edits are refused rather than lose them.
+  `engine/removals.c` and `engine/lama_baseline.c` also read the start of
+  rawprepare's piece data (margins, `sub`, `div`, `rdiv`): compare it with
+  `dt_iop_rawprepare_data_t` in the new `src/iop/rawprepare.c`, and the
+  arithmetic of its `process` with airemove.c's. Run
+  `verify/aidenoise-inplace.py` and `verify/removal-inplace.py`. Then open a photo, turn AI Denoise on, prepare, save, close and reopen it, and check
   the render changes and the edit is still there.
 - **Old edits load differently.** A newer darktable reads older params
   through each module's `legacy_params()`, so this direction is usually

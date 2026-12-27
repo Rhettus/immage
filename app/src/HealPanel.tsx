@@ -10,7 +10,7 @@ import { Check, Plus, RotateCcw } from "lucide-react";
 import { TOOL_ICONS } from "./MasksPanel";
 import { RemoveButton } from "./RemoveButton";
 import { keys } from "./keys";
-import type { EnhanceRemoval } from "./bindings";
+import type { EnhanceRemoval, InPlaceRemoval } from "./bindings";
 import type { Control } from "./manifest";
 import { DROPPER } from "./ParametricEditor";
 import { FillSection } from "./FillSection";
@@ -40,7 +40,8 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
                             layers, activeLayer, onActiveLayer, onAddLayer, onRemoveLayer,
                             onGenerativeRemove, generativeBusy, generativePreview, modelInstalled, aiBusy,
                             removeTool, onRemoveTool, removeErase, onRemoveErase, hasRemoval, removalObjects, removeFinding, removalCopy, removalSaved, onClearRemoval, coveringSpots, onDeleteCovering,
-                            onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying, appliedRemovals, undoDisabled, onUndoRemoval }: {
+                            onDismissGenerative, onOpenModelPreferences, onApply, canApply, generativeApplying, appliedRemovals, undoDisabled, onUndoRemoval,
+                            inPlace, inPlaceRemovals, onUndoInPlace }: {
   tool: SpotTool; spots: Spot[]; selection: number[]; onSelect: (index: number) => void; show: ShowSpots; visualize: number | null; disabled: boolean;
   showOverlay: boolean;
   onShowOverlay: (show: boolean) => void;
@@ -75,6 +76,9 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   undoDisabled: boolean;
   onUndoRemoval: (id: string) => void;
   generativeApplying: boolean;              // the Apply job is on the engine's export thread
+  inPlace?: boolean;                        // Remove edits the photo at once: no preview, no file
+  inPlaceRemovals?: InPlaceRemoval[];       // the photo's own, listed after the DNG's
+  onUndoInPlace?: (index: number) => void;
   picking: "color" | "range" | null;        // the eyedropper that is on, for a spot's color or the color range
   renderSlider: (c: Control, value: number, onChange: (v: number) => void) => React.ReactNode;
   onTool: (t: SpotTool) => void;
@@ -186,6 +190,11 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
         {removeTool && <> {t(`fields.heal.generative.${removeTool}More`)}</>}
       </>
     : removeTool ? t(`fields.heal.generative.${removeTool}Hint`) : null;
+  // the removals in the enhanced DNG, then those made in place on this photo
+  const applied = [
+    ...(appliedRemovals ?? []).map((r) => ({ key: r.id, mask: r.mask, undo: () => onUndoRemoval(r.id) })),
+    ...(inPlaceRemovals ?? []).map((r, k) => ({ key: `live:${k}`, mask: r.mask, undo: () => onUndoInPlace?.(k) })),
+  ];
   const pct = (v: number) => `${Math.round(v)}`;
   const sizeSlider = (id: string) => renderSlider({ id, label: t("fields.heal.size"), min: 0.2, max: 20, step: 0.1, neutral: 3,
                                                     format: (v) => `${v.toFixed(1)}%` }, size * 100, (v) => set({ size: v / 100 }));
@@ -443,9 +452,12 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             <span>{t("fields.heal.generative.saved", { name: removalSaved })}</span></p>
         )}
         {removalNote && <p className="note-plain" role="status">{removalNote}</p>}
+        {inPlace && !generativePreview && (removeTool || hasRemoval) && (
+          <p className="note-plain">{t("fields.heal.generative.inPlaceNote")}</p>
+        )}
         {/* one button, whose label is always the next step */}
         <button type="button" className="btn primary heal-go" data-heal-go={generativePreview ? "save" : "remove"}
-                title={!generativePreview ? t("fields.heal.generative.removeHint") : removalCopy?.update ? undefined : t("fields.heal.generative.applyHint")}
+                title={!generativePreview ? t(inPlace ? "fields.heal.generative.inPlaceHint" : "fields.heal.generative.removeHint") : removalCopy?.update ? undefined : t("fields.heal.generative.applyHint")}
                 disabled={disabled || generativeBusy || (generativePreview ? !canApply : aiBusy || !hasRemoval)}
                 onClick={() => {
                   if (!generativePreview) onGenerativeRemove();
@@ -453,7 +465,7 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
                   else if (performance.now() - previewSince.current > 500) onApply();
                 }}>
           {generativeBusy && !removeFinding && <span className="assistant-spinner" aria-hidden="true" />}
-          {generativeApplying ? t("fields.heal.generative.saving")
+          {generativeApplying && !inPlace ? t("fields.heal.generative.saving")
             : generativeBusy && !removeFinding ? t("fields.heal.generative.busy")
             : generativePreview ? t(removalCopy?.update ? "fields.heal.generative.update" : "fields.heal.generative.save")
             : !hasRemoval ? t("fields.heal.generative.remove")
@@ -473,22 +485,22 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             )}
           </>
         )}
-        {!!appliedRemovals?.length && (
+        {!!applied.length && (
           <>
             <div className="heal-sub">{t("app.enhance.removals")}</div>
             <div className="heal-layers">
-              {appliedRemovals.map((removal, index) => {
+              {applied.map((removal, index) => {
                 const number = formatNumber(index + 1);
                 return (
-                  <div key={removal.id} onMouseEnter={() => setPeekRemoval(removal.id)}
+                  <div key={removal.key} onMouseEnter={() => setPeekRemoval(removal.key)}
                        onMouseLeave={() => setPeekRemoval(null)}
-                       onFocus={() => setPeekRemoval(removal.id)} onBlur={() => setPeekRemoval(null)}>
+                       onFocus={() => setPeekRemoval(removal.key)} onBlur={() => setPeekRemoval(null)}>
                     <div className="heal-layer" tabIndex={0}>
                       <span className="heal-layer-kind">{t("app.enhance.removal", { number })}</span>
                       <RemoveButton label={t("app.enhance.undoRemoval", { number })}
-                                    disabled={disabled || undoDisabled} onClick={() => onUndoRemoval(removal.id)} />
+                                    disabled={disabled || undoDisabled} onClick={removal.undo} />
                     </div>
-                    {peekRemoval === removal.id && <img className="heal-removal-mask"
+                    {peekRemoval === removal.key && <img className="heal-removal-mask"
                       src={`data:image/png;base64,${removal.mask}`} alt={t("app.enhance.removalMask", { number })} />}
                   </div>
                 );

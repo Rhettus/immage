@@ -26,7 +26,7 @@ import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { customStem, DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
 import { runExport } from "./background";
 import { unwant, usePlane, want } from "./aidenoiseQueue";
-import { exportSummary } from "./exportResult";
+import { outputErrorText, exportSummary } from "./exportResult";
 import {
   BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, restChoice, type ConflictChoice, withSupport, exportOptionsFor, colorOptionsFor,
   canHdr, colorSpaces, hdrMode, isHdr, withHdrMode, clampPeak, PQ_PEAK_MIN, PQ_PEAK_MAX, type ColorSpace, type HdrMode, frameFor, hasQuality, readShared, sharedFile, loadPresets, presetsFailure, loadSettings,
@@ -548,7 +548,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, unsavedRemo
         setPreview({ url, key: previewKey });
         setPreviewError(null);
       } catch (e) {
-        if (seq === previewSeq.current) setPreviewError(String(e));
+        if (seq === previewSeq.current) setPreviewError(outputErrorText(e));
       }
     }, 400);
     return () => window.clearTimeout(t);

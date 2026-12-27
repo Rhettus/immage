@@ -59,6 +59,10 @@ typedef struct dt_aidenoise_hooks_t
 {
   const dt_aidenoise_plane_t *(*acquire)(dt_imgid_t imgid, int width, int height, const void *pipe);
   void (*release)(const dt_aidenoise_plane_t *plane);
+  // the boxes (x, y, w, h each, on the whole sensor) where `plane` still
+  // shows what `pipe` has removed (engine/airemove), so the module leaves its
+  // input alone there; their number, 0 for a plane made without it
+  int (*skip)(const dt_aidenoise_plane_t *plane, const void *pipe, const int32_t **boxes);
 } dt_aidenoise_hooks_t;
 
 // defined in the module (aidenoise.c): the module is Immage's own darktable

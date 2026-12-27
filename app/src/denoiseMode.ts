@@ -4,8 +4,8 @@
 import type { Clip } from "./CopySettings";
 import { settings } from "./settings";
 
-// how AI Denoise works, for all photos: a denoised DNG beside the raw, the
-// default, or the edit in place. darktable has no such module: it renders a
+// how AI Denoise and Generative remove work, for all photos: a DNG beside the
+// raw, the default, or the edit in place. darktable has no such modules: it renders a
 // photo without the edit and drops it from the sidecar it saves. so only the
 // user turns it on, past a warning that says so (InPlaceDialog,
 // AiDenoiseMode.tsx), and nothing else that would put the edit on a photo (a
@@ -18,6 +18,12 @@ const emit = () => listeners.forEach((l) => l());
 
 export const loadDenoiseMode = (): DenoiseMode => (settings.get(MODE_KEY) === "inplace" ? "inplace" : "dng");
 export const inPlaceAllowed = () => loadDenoiseMode() === "inplace";
+// Generative remove follows the same choice, but only on a raw: a JPEG or
+// another photo keeps its preview and saved copy (HealPanel.tsx). a raw that
+// already has removals in place gets the next ones there too, whatever the
+// choice: a removal saved in a file below them would be covered by them
+export const removesInPlace = (mode: DenoiseMode, raw: boolean, hasRemovals = false) =>
+  raw && (mode === "inplace" || hasRemovals);
 
 // the warning, while it is open. "paste" words it for settings that hold the
 // edit: refusing them there leaves the edit out
@@ -52,7 +58,7 @@ export function chooseDenoiseMode(mode: DenoiseMode) {
 
 // why the assistant or the command line may not (mcp/tools.ts, cli/main.ts)
 export const IN_PLACE_REFUSED = "AI Denoise in place is off in Immage: darktable and other apps do not show it. "
-  + "The user turns it on with In place, in Preferences > General > AI Denoise";
+  + "The user turns it on with In place, in Preferences > General > AI Denoise and Generative remove";
 
 const OP = "aidenoise";
 const isOp = (m: { op: string }) => m.op === OP;

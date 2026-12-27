@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { loadCullLearn } from "./cullLearn";
 import { commands, type CullPlan, type CullScope, type CullSettings, type ExportReply } from "./commands";
 import { formatNumber, t } from "./i18n";
-import { engineText } from "./engineState";
+import { outputErrorText } from "./exportResult";
 import { cullState, endFill, markMeasured, setCull, setFillJob } from "./cullStore";
 import { addMark, applyNext, applyStart, finishOf, type ApplyEvent, type ApplyKind, type FinishKind } from "./cullModel";
 import { askNotifyPermission, notifyCullEnded, type NotifyApi } from "./cullNotify";
@@ -76,7 +76,7 @@ const track = async <R,>(id: number, run: () => Promise<R>, summarize: (r: R) =>
       return null;
     }
     // an engine that exited meanwhile is restarted; the rest of the job is not resumed
-    update(id, { summary: `${failed}: ${engineText(e)}`, failed: true });
+    update(id, { summary: `${failed}: ${outputErrorText(e)}`, failed: true });
     return null;
   }
 };

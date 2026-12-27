@@ -172,9 +172,10 @@ Remove noise as an edit on the photo, without a new file.
 its noise. If you save the photo in darktable, AI Denoise is removed from its
 edits. Use a DNG file for a photo you share with other apps.
 
-1. In **Preferences › General › Workspace**, find **AI Denoise** and select
-   **In place**. Read the message, then select **Turn on in place**. This
-   applies to all photos until you select **DNG file** again.
+1. In **Preferences › General › Workspace**, find **AI Denoise and Generative
+   remove** and select **In place**. Read the message, then select **Turn on in
+   place**. This applies to all photos until you select **DNG file** again, and
+   to [Generative remove](heal.md#remove-in-place) too.
 2. Open a photo. In **Detail › AI Denoise**, turn on **Enable**. Immage
    prepares the photo in the background, and you can keep editing. If you are
    zoomed in, the part in view is denoised first. The line under the switch says **Ready** when the whole photo is done.
@@ -211,11 +212,15 @@ one first.
 
 #### In place with other enhancements
 
-- **Generative removal**: the removal preview shows the photo without the
-  in-place denoise. The DNG it saves keeps the edit, and Immage prepares the
+- **Generative removal in place**: the photo keeps both edits. After a removal
+  or its undo, Immage prepares the photo again.
+- **Generative removal to a DNG**: the removal preview shows the photo without
+  the in-place denoise. The DNG it saves keeps the edit, and Immage prepares the
   DNG when you open it.
 - **Denoise to a DNG**: the DNG's own pixels are denoised, so Immage turns
-  the in-place edit off on the DNG. The RAW keeps its edit.
+  the in-place edit off on the DNG. The RAW keeps its edit. A DNG made from a
+  photo with [removals in place](heal.md#remove-in-place) keeps the original
+  grain in the filled areas.
 
 ## Lens Corrections
 

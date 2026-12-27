@@ -62,7 +62,7 @@ hdr_merge history history_discard hsl_custom import instance instances keywords 
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
-remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
+removal_masks remove_copy remove_inplace render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
 spektra_packs spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets xmp_read
 unpack upright version zones
 '''.split())
@@ -224,6 +224,8 @@ def anywhere(img):
         R('lama_apply', imgid=0, rects=[], label='lama_apply untagged rejected'),
         R('lama_apply_check', label='lama_apply_check untagged rejected'),
         R('enhance_apply', label='enhance_apply untagged rejected'),
+        R('remove_inplace', label='remove_inplace untagged rejected'),
+        R('removal_masks', label='removal_masks untagged rejected'),
         R('roundtrip_test', label='roundtrip_test no path'),
     ]
 
@@ -461,6 +463,8 @@ def tagged(img):
         T('enhance_recipe', label='enhance_recipe tagged no path'),
         T('enhance_recipe', path='{tmp}/no-photo.tif', label='enhance_recipe tagged not an enhanced DNG'),
         T('enhance_apply', job=9, imgid=img, label='enhance_apply tagged no hold'),
+        T('remove_inplace', job=9, imgid=img, rects=[], label='remove_inplace tagged no hold'),
+        T('removal_masks', imgid=img, params='', label='removal_masks tagged none'),
         T('roundtrip_test', label='roundtrip_test tagged no path'),
         T('print', imgid=0, page=PAGE, label='print tagged no target'),
         T('hdr_merge', imgids=[], label='hdr_merge tagged none'),
@@ -1798,6 +1802,11 @@ class Run:
         untagged = self.results['3 open / lama_remove untagged rejected']['replies'][0]
         assert not untagged['ok'] and untagged['error'] == 'lama_remove requires a tagged export request', untagged
         no_hold = self.results['3 open / lama_remove tagged no hold']['replies'][0]
+        assert not no_hold['ok'] and no_hold['error'] == 'the removal was not asked for this photo', no_hold
+        for name in ('remove_inplace', 'removal_masks'):
+            untagged = self.results[f'3 open / {name} untagged rejected']['replies'][0]
+            assert not untagged['ok'] and untagged['error'].endswith('need a tag'), untagged
+        no_hold = self.results['3 open / remove_inplace tagged no hold']['replies'][0]
         assert not no_hold['ok'] and no_hold['error'] == 'the removal was not asked for this photo', no_hold
         untagged_identity = self.results['3 open / lama_identity_check untagged rejected']['replies'][0]
         assert not untagged_identity['ok'] and untagged_identity['error'] == 'lama_identity_check requires a tagged export request', untagged_identity

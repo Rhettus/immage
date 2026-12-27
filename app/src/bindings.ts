@@ -386,6 +386,8 @@ export const commands = {
 	panoPreview: (job: number, imgids: number[], projection: string) => __TAURI_INVOKE<PanoPreview>("pano_preview", { job, imgids, projection }),
 	panoCanMerge: () => __TAURI_INVOKE<boolean>("pano_can_merge"),
 	lamaRemove: (job: number, imgid: number, path: string, rects: ([(number | null), (number | null), (number | null), (number | null)])[], maxEdge: number | null, mask: LamaRemoveMask | null) => __TAURI_INVOKE<LamaRemoveReply>("lama_remove", { job, imgid, path, rects, maxEdge, mask }),
+	removeInplace: (job: number, imgid: number, path: string, mask: LamaRemoveMask | null, undo: number | null) => __TAURI_INVOKE<RemoveInplaceReply>("remove_inplace", { job, imgid, path, mask, undo }),
+	removalMasks: (imgid: number, path: string, params: string) => __TAURI_INVOKE<RemovalMasksReply>("removal_masks", { imgid, path, params }),
 	lamaApply: (job: number, imgid: number, path: string, mask: LamaRemoveMask, request: number) => __TAURI_INVOKE<LamaApplyReply>("lama_apply", { job, imgid, path, mask, request }),
 	enhanceApply: (job: number, imgid: number, path: string, change: EnhanceChange, request: number) => __TAURI_INVOKE<EnhanceApplyReply>("enhance_apply", { job, imgid, path, change, request }),
 	enhanceRecipe: (path: string) => __TAURI_INVOKE<EnhanceRecipe | null>("enhance_recipe", { path }),
@@ -2081,6 +2083,11 @@ export type HslCustomReply = {
 	colors: CustomHslColor[],
 };
 
+export type InPlaceRemoval = {
+	box: [number, number, number, number],
+	mask: string,
+};
+
 export type Insight = {
 	id: InsightId,
 	params: { [key in string]: ParamValue },
@@ -3352,6 +3359,16 @@ export type Refine = {
 export type RelinkCheck = {
 	sample_matched: number,
 	of: number,
+};
+
+export type RemovalMasksReply = {
+	removals: InPlaceRemoval[],
+};
+
+export type RemoveInplaceReply = {
+	was: string,
+	state: ModuleState,
+	count: number,
 };
 
 export type RemovePreview = {

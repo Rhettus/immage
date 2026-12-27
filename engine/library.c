@@ -495,13 +495,13 @@ static gboolean _blobs_name(const char *query, const dt_imgid_t imgid, const cha
   return found;
 }
 
-// the entries of a photo's .dtdata its saved edit does not name go: masks that
-// were replaced. darktable's dt_dtdata_sweep does nothing under
+// the entries of a photo's .dtdata its saved edit does not name go: masks and
+// removals that were replaced. darktable's dt_dtdata_sweep does nothing under
 // Immage's "never" (main.c), which there says that the sidecar may be older
 // than the library. so this asks for a photo that is not open, whose undo
 // steps are gone, and whose sidecar and .dtdata are as this engine left them.
 // on the AI thread (ai.c, ai_sweep). session_dtdata_lock keeps out whatever
-// else writes entries: a mask, a save's compress, a paste
+// else writes entries: a mask or removal, a save's compress, a paste
 void library_dtdata_sweep(const dt_imgid_t imgid)
 {
   if(library_no_sidecars) return;
@@ -1236,7 +1236,7 @@ static dt_imgid_t _real_version(const dt_imgid_t imgid)
 dt_imgid_t library_snapshot(const dt_imgid_t imgid)
 {
   static gint made = 0;
-  if(session_aidenoise_unreadable(imgid)) return NO_IMGID;
+  if(session_plugin_unreadable(imgid, NULL)) return NO_IMGID;
   const dt_imgid_t snap = dt_image_duplicate_with_version(imgid, _SNAPSHOT_VERSION + g_atomic_int_add(&made, 1));
   if(!dt_is_valid_imgid(snap)) return NO_IMGID;
   dt_history_copy_and_paste_on_image(imgid, snap, FALSE, NULL, TRUE, TRUE, FALSE);
@@ -1654,11 +1654,7 @@ gboolean library_copy(const dt_imgid_t src, JsonBuilder *b, char **err)
     *err = g_strdup("no such image");
     return FALSE;
   }
-  if(session_aidenoise_unreadable(src))
-  {
-    *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load");
-    return FALSE;
-  }
+  if(session_plugin_unreadable(src, err)) return FALSE;
   // the copy starts from the edit as the client sees it
   if(_s.open && _s.imgid == src && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
   // an unedited original has no sidecar yet. without one, the next import
@@ -3137,11 +3133,7 @@ gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean pr
     if(*err) return FALSE;
   }
 
-  if(session_aidenoise_unreadable(imgid))
-  {
-    *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load");
-    return FALSE;
-  }
+  if(session_plugin_unreadable(imgid, err)) return FALSE;
 
   // Size zero requests native-resolution inspection independently of the editor.
   if(size == 0)
@@ -3324,6 +3316,8 @@ void library_thumb_run(gpointer data, gpointer user_data)
   gboolean answered = FALSE;
   if(!g_strcmp0(cmd, "enhance_recipe"))
     ok = enhance_recipe_run(req, b, &err);
+  else if(!g_strcmp0(cmd, "removal_masks"))
+    ok = removals_masks_run(req, b, &err);
   else if(metadata)
   {
     if(dt_is_valid_imgid(imgid) && dt_image_exists(imgid))

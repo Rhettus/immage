@@ -72,6 +72,16 @@ pub struct ModuleState {
     pub blend: Option<String>,
 }
 
+// a removal made or undone in place: the module's raw state after it, and the
+// parameters the job started from (`was`, "" when the photo had none), so the
+// page restores `state` only on a photo that still has them
+#[derive(Serialize, Deserialize, Type)]
+pub struct RemoveInplaceReply {
+    pub was: String,
+    pub state: ModuleState,
+    pub count: u32,
+}
+
 // a state to put an instance back to: one an earlier reply gave, or the
 // string "opened" for the state it had when the photo opened
 #[derive(Serialize, Deserialize, Type)]

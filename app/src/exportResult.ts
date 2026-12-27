@@ -7,6 +7,11 @@ import type { ExportReply } from "./commands";
 import { engineText } from "./engineState";
 import { formatNumber, t } from "./i18n";
 
+// an output's error as the user reads it. an export or print of a photo whose
+// saved removal pixels cannot be read is stopped with "removal_missing"
+export const outputErrorText = (message: unknown) =>
+  String(message) === "removal_missing" ? t("app.status.removalMissing") : engineText(message);
+
 // the folders the files were written to, each once
 export function writtenFolders(written: readonly string[]): string[] {
   return [...new Set(written.map((p) => {
@@ -18,7 +23,7 @@ export function writtenFolders(written: readonly string[]): string[] {
 
 export function exportSummary(r: ExportReply, total: number, album: string): string {
   const failed = r.failed.length
-    ? [t("dialogs.export.result.failed", { n: r.failed.length, number: formatNumber(r.failed.length), error: engineText(r.failed[0].error) })] : [];
+    ? [t("dialogs.export.result.failed", { n: r.failed.length, number: formatNumber(r.failed.length), error: outputErrorText(r.failed[0].error) })] : [];
   const stopped = r.cancelled;
   if (r.uploaded != null) {
     const counts = { written: formatNumber(r.uploaded), total: formatNumber(total), album };

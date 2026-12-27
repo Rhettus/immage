@@ -74,7 +74,7 @@ Use **Import theme…**, **Export**, or **Delete** (built-in themes stay). See [
 ### Choose how generated photos open
 
 - **Open generated photos**: Opens HDR merge, panorama, AI Denoise, positive export, or first plugin result for editing.
-- **AI Denoise**: **DNG file** (default) saves a denoised copy beside each RAW. **In place** denoises as an edit, with no file. darktable and other apps do not show an in-place denoise, so Immage asks first. See [Denoise in place](adjustments.md#denoise-in-place).
+- **AI Denoise and Generative remove**: **DNG file** (default) saves the result in a new file. **In place** denoises, and removes objects from a RAW, as edits on the photo, with no new file. darktable and other apps do not show these edits, so Immage asks first. See [Denoise in place](adjustments.md#denoise-in-place) and [Remove in place](heal.md#remove-in-place).
 - **Generated positive format**: Choose lossless 16-bit float DNG (default) or 32-bit float TIFF for **Export to Library** in Negative and Film Simulation.
 - **Warn before converting a negative**: Shows Basic tools turned off by conversion.
 

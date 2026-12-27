@@ -1575,7 +1575,7 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   return TRUE;
 }
 
-gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err)
+static gboolean _export(const dt_imgid_t imgid, JsonObject *req, char **err)
 {
   const char *out = json_object_get_string_member_with_default(req, "out", NULL);
   if(!out || !dt_is_valid_imgid(imgid))
@@ -1591,11 +1591,7 @@ gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err)
     *err = g_strdup("no such image");
     return FALSE;
   }
-  if(session_aidenoise_unreadable(imgid))
-  {
-    *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load");
-    return FALSE;
-  }
+  if(session_plugin_unreadable(imgid, err)) return FALSE;
   // a transient preview goes to shared memory, not to `out`
   if(json_object_get_boolean_member_with_default(req, "transient", FALSE))
     return _export_write(imgid, req, out, out, err);
@@ -1625,6 +1621,14 @@ gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err)
   }
   if(!ok) g_unlink(part);
   g_free(part);
+  return ok;
+}
+
+gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err)
+{
+  if(!removals_pin(imgid, err)) return FALSE;
+  const gboolean ok = _export(imgid, req, err);
+  removals_unpin(imgid);
   return ok;
 }
 
@@ -2206,11 +2210,18 @@ static dt_imgid_t _sheet_take(gpointer ctx, const dt_imgid_t imgid)
   // the snapshot is a new id, so its pixels are read afresh, but it copies
   // the photo's EXIF (size, orientation) from the library
   library_refresh_changed(imgid);
-  return session_hold_take(((_sheet_ctx_t *)ctx)->job, imgid);
+  const dt_imgid_t snap = session_hold_take(((_sheet_ctx_t *)ctx)->job, imgid);
+  // a sheet must not show what was removed; the sheet then stops
+  char *err = NULL;
+  if(!dt_is_valid_imgid(snap) || removals_pin(snap, &err)) return snap;
+  g_free(err);
+  library_snapshot_remove(snap);
+  return NO_IMGID;
 }
 
 static void _sheet_release(gpointer ctx, const dt_imgid_t snap)
 {
+  removals_unpin(snap);
   library_snapshot_remove(snap);
 }
 
@@ -2309,6 +2320,31 @@ void export_run(gpointer data, gpointer user_data)
     engine_trim_memory();
     lama_remove_activity();
   }
+  else if(!g_strcmp0(cmd, "remove_inplace"))
+  {
+    // the job's snapshot of the photo, as lama_apply
+    lama_remove_activity();
+    engine_background_yield();
+    const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
+    library_refresh_changed(imgid);
+    const dt_imgid_t snap = session_hold_take(job, imgid);
+    if(dt_is_valid_imgid(snap))
+    {
+      json_object_set_int_member(req, "source_imgid", imgid);
+      json_object_set_int_member(req, "imgid", snap);
+      ok = removals_run(req, b, &err);
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_FULL);
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_F);
+      library_snapshot_remove(snap);
+    }
+    else
+    {
+      err = g_strdup("the removal was not asked for this photo");
+      ok = FALSE;
+    }
+    engine_trim_memory();
+    lama_remove_activity();
+  }
   else if(!g_strcmp0(cmd, "enhance_apply"))
   {
     lama_remove_activity();
@@ -2357,7 +2393,10 @@ void export_run(gpointer data, gpointer user_data)
     library_refresh_changed(json_object_get_int_member_with_default(req, "imgid", 0));
     const dt_imgid_t snap = session_hold_take(job, json_object_get_int_member_with_default(req, "imgid", 0));
     if(dt_is_valid_imgid(snap) && !g_strcmp0(cmd, "print"))
-      ok = print_image(snap, req, b, &err);
+    {
+      ok = removals_pin(snap, &err) && print_image(snap, req, b, &err);
+      removals_unpin(snap);
+    }
     else if(dt_is_valid_imgid(snap))
     {
       ok = export_export(snap, req, &err);

@@ -2507,8 +2507,14 @@ export const mapsFor = (op: string) => modules.filter((m) => m.op === op);
 // every map a control drives: most drive one, the tone mapper's two
 export const mapsWith = (id: string) => modules.filter((m) => m.controls.includes(id));
 
+// Immage's module holding a photo's removals made in place (engine/airemove).
+// they are that photo's pixels: nothing carries them to another, and only the
+// Heal panel changes them
+export const REMOVAL_OP = "airemove";
+
 // darktable's names for the modules, as its darkroom lists them
 const MODULE_NAMES: Record<string, string> = {
+  airemove: "generative remove",
   atrous: "contrast equalizer", agx: "AgX", ashift: "rotate and perspective", bilat: "local contrast", channelmixerrgb: "color calibration",
   cacorrectrgb: "chromatic aberrations", colorbalancergb: "color balance rgb", colorequal: "color equalizer",
   contrastntexture: "contrast & texture", crop: "crop", demosaic: "demosaic", negadoctor: "negadoctor", spektrafilm: "spektrafilm",

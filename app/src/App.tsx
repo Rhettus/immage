@@ -6,7 +6,7 @@ import { type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { FOLDER_PATTERN, folderPath } from "./exportTokens";
 import { FolderEdits } from "./folderEdits";
 import { useAgxProfiles } from "./agxProfiles";
-import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalanceProfile, moduleName, TM_AGX, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS } from "./manifest";
+import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalanceProfile, moduleName, REMOVAL_OP, TM_AGX, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS } from "./manifest";
 
 
 
@@ -128,6 +128,8 @@ import { AiDenoiseStatus } from "./AiDenoiseStatus";
 import { InPlaceDialog, useDenoiseMode } from "./AiDenoiseMode";
 import * as aidenoiseQueue from "./aidenoiseQueue";
 import * as denoiseModeStore from "./denoiseMode";
+import { outputErrorText } from "./exportResult";
+import { removesInPlace } from "./denoiseMode";
 import { HdrDialog } from "./HdrDialog";
 import { PanoDialog, type Projection } from "./PanoDialog";
 import { Tour } from "./Tour";
@@ -239,7 +241,7 @@ import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
 import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
-import { commands, type CaptureProgress, type FilmPackIdentity, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions } from "./commands";
+import { commands, type CaptureProgress, type FilmPackIdentity, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions, type InPlaceRemoval } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
 const gphotoDeviceKey = ({ model, port }: GphotoDevice) => JSON.stringify([model, port]);
 import { OmPreview } from "./OmPreview";
@@ -1872,8 +1874,15 @@ export default function App() {
   }, [current, enhanceRevision]);
   const [denoiseRunning, setDenoiseRunning] = useState(false);
   const denoiseRunningRef = useRef(false);
-  // AI Denoise: a DNG beside the raw, or the edit in place (AiDenoiseMode.tsx)
+  // AI Denoise and Generative remove: a DNG beside the raw, or the edit in
+  // place (AiDenoiseMode.tsx)
   const denoiseMode = useDenoiseMode();
+  // the open photo's removals made in place, read again after each change
+  const [liveRemovals, setLiveRemovals] = useState<{ owner: Session; list: InPlaceRemoval[] } | null>(null);
+  const [removalRevision, setRemovalRevision] = useState(0);
+  // a raw the engine cannot edit in place, as one without a sensor mosaic:
+  // Generative remove saves a copy of it, as of a JPEG
+  const [copyOnly, setCopyOnly] = useState<Session | null>(null);
   const [batchDenoise, setBatchDenoise] = useState<{ preview: ImageEntry; photos: ImageEntry[]; skipped: number } | null>(null);
   // the brackets Merge to HDR's dialog is asking about
   const [hdrMerging, setHdrMerging] = useState<ImageEntry[] | null>(null);
@@ -2315,6 +2324,89 @@ export default function App() {
         setGenerativeBusy(false);
         setGenerativeApplying(false);
       }
+    }
+  };
+
+  useEffect(() => {
+    const s = session.current;
+    // also without Heal for a photo that has some, to say when they are missing
+    if (!(healMode || s?.hasRemovals) || !current || !s || s.imgid !== current.imgid || !s.raw) return;
+    let active = true;
+    void s.inPlaceRemovals(current.path).then((list) => {
+      if (active) setLiveRemovals({ owner: s, list });
+    }, (error) => {
+      if (!active || session.current !== s) return;
+      setLiveRemovals({ owner: s, list: [] });
+      // a photo being left refuses the read, which is no fault
+      if (String(error).includes("removal_missing")) setStatus(t("app.status.removalMissing"));
+    });
+    return () => { active = false; };
+  }, [healMode, current, removalRevision]);
+  // Generative remove in place: Remove, and the undo of one removal, are each
+  // one History step on the photo, with no preview and no file
+  const runInPlaceRemoval = async (undoIndex: number | null) => {
+    const owner = session.current, photo = currentRef.current, image = full.current;
+    if (!owner || !photo || !image || aiBusy || generativeActive.current
+        || (undoIndex === null && !removeShapes.length)) return;
+    leaveBefore();
+    generativeActive.current = true;
+    const run = ++generativeRun.current;
+    generativeRequest.current++;
+    setGenerativePreview(null);
+    setGenerativeApply(null);
+    setGenerativeBusy(true);
+    setGenerativeApplying(true);
+    let asCopy = false;
+    try {
+      // Paint the busy state before rasterizing and waiting on the engine.
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+      if (session.current !== owner) return;
+      const mask = undoIndex === null
+        ? removalRaster(removeShapes, lamaPreviewEdge(image, viewZ.current), image.w, image.h) : null;
+      if (undoIndex === null && !mask) { setStatus(t("fields.heal.generative.nothing")); return; }
+      const title = undoIndex === null ? t("fields.heal.generative.title") : t("app.enhance.undo");
+      const applied = await runMerge(title, 1, async (job) => {
+        try {
+          return { done: await owner.removalEdit(
+            () => commands.removeInplace(job, owner.imgid, photo.path, mask, undoIndex),
+            () => session.current === owner,
+            () => record([`removal:${performance.now()}`],
+              undoIndex === null ? title : t("fields.heal.generative.restored"))) };
+        } catch (error) {
+          const code = String(error);
+          if (code.startsWith("unsupported:")) {
+            if (undoIndex !== null) throw t("app.aidenoise.unsupported");
+            asCopy = true;
+            return { done: false };
+          }
+          if (code === "removal_limit") throw t("app.status.removalLimit");
+          if (code === "removal_gone") {
+            setRemovalRevision((n) => n + 1);
+            throw t("app.status.removalGone");
+          }
+          if (isLamaModelUnavailable(code)) throw t("app.status.healModelMissing");
+          throw enhanceError(error);
+        }
+      }, ({ done }) => {
+        if (asCopy) return { text: title, ok: true };
+        if (!done) setStatus(t("app.status.removalDropped"));
+        return done ? { text: t(undoIndex === null ? "fields.heal.generative.removed" : "fields.heal.generative.restored"), ok: true }
+          : { text: t("app.status.removalDropped"), ok: false };
+      }, t("fields.heal.generative.applyFailed"));
+      if (applied?.done && undoIndex === null && session.current === owner && generativeRun.current === run) {
+        setRemoveSteps([]);
+        setRemoveSaved(null);
+      }
+    } finally {
+      if (generativeRun.current === run) {
+        generativeActive.current = false;
+        setGenerativeBusy(false);
+        setGenerativeApplying(false);
+      }
+    }
+    if (asCopy && session.current === owner && generativeRun.current === run) {
+      setCopyOnly(owner);
+      await runGenerativeRemove();
     }
   };
 
@@ -7826,10 +7918,16 @@ export default function App() {
         setValues({ ...s.values });
         setHistoryRev((n) => n + 1);
       };
+      s.onRemoval = () => {
+        // the plane of the removals it had is not this photo's any more
+        aidenoiseQueue.renew(s.imgid);
+        if (session.current === s) setRemovalRevision((n) => n + 1);
+      };
       if (reload && pasteUndoSession.current) s.inheritUndo(pasteUndoSession.current);
       const prevSession = session.current;
       wbTarget.current = null;
       session.current = s;
+      setRemovalRevision((n) => n + 1);
       if (moduleAreaPick.current) {
         setWbPicking(false);
         wbDrag.current = null;
@@ -8132,7 +8230,9 @@ export default function App() {
       if (now && JSON.stringify(want ?? null) === JSON.stringify(now)) continue;
       // an Advanced card's instance may be missing from the history read at
       // open; any other key is restored only from that history, as before
-      const h = s.history.find((x) => instanceKey(x) === key) ?? s.advanced.get(key);
+      // a removal made in place in this session has neither
+      const h = s.history.find((x) => instanceKey(x) === key) ?? s.advanced.get(key)
+        ?? (key === `${REMOVAL_OP}#0` ? { op: REMOVAL_OP, priority: 0 } : undefined);
       if (h) s.setModuleState(h, { restore: want ?? "opened" });
     }
     s.restoreAdvanced(target.advanced, rewritten, target.customAgx, restoreColorBalance ? target.colorBalance : undefined, target.liquify);
@@ -9536,7 +9636,7 @@ export default function App() {
       setPrintProfiles(await commands.printProfiles());
       setPrintSettings({ ...printSettings, profile: added.file });
     } catch (e) {
-      setPrintNote({ text: String(e), error: true });
+      setPrintNote({ text: outputErrorText(e), error: true });
     }
   };
   const printNow = async () => {
@@ -9565,7 +9665,7 @@ export default function App() {
       const where = printers?.find((p) => p.name === settings.printer)?.description ?? settings.printer;
       setPrintNote({ text: pdf ? `Saved ${done.pdf}` : `Sent to ${where}.`, error: false });
     } catch (e) {
-      setPrintNote({ text: String(e), error: true });
+      setPrintNote({ text: outputErrorText(e), error: true });
     } finally {
       setPrintBusy(false);
     }
@@ -9595,7 +9695,7 @@ export default function App() {
         (r) => r ? { text: text(r), ok: true } : null, "Print failed");
       if (done) setPrintNote({ text: text(done), error: false });
     } catch (e) {
-      setPrintNote({ text: String(e), error: true });
+      setPrintNote({ text: outputErrorText(e), error: true });
     } finally {
       setPrintBusy(false);
     }
@@ -13696,7 +13796,10 @@ export default function App() {
             <HealPanel key={current?.imgid ?? current?.path} tool={spotTool} spots={spots} selection={spotSelection} onSelect={(index) => { setRemoveToolState(null); toggleSpotSelection(index); }} show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} disabled={!current || generativeBusy}
                        fill={spotFill} picking={spotPick} onFill={editFill} onPick={(pick) => { setRemoveToolState(null); setSpotPick(pick); }}
                        layers={spotLayers} activeLayer={activeLayer} onAddLayer={addLayer} onRemoveLayer={removeLayer}
-                       onGenerativeRemove={() => void runGenerativeRemove()}
+                       onGenerativeRemove={() => void (removesInPlace(denoiseMode, !!session.current?.raw && session.current !== copyOnly, session.current?.hasRemovals)
+                         ? runInPlaceRemoval(null) : runGenerativeRemove())}
+                       inPlace={removesInPlace(denoiseMode, !!session.current?.raw && session.current !== copyOnly, session.current?.hasRemovals)}
+                       inPlaceRemovals={liveRemovals && liveRemovals.owner === session.current ? liveRemovals.list : undefined} onUndoInPlace={(index) => void runInPlaceRemoval(index)}
                        generativeBusy={generativeBusy} generativePreview={!!generativePreview}
                        modelInstalled={lamaModelInstalled} aiBusy={aiBusy}
                        removeTool={removeTool} onRemoveTool={setRemoveTool}

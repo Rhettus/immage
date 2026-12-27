@@ -138,6 +138,8 @@ Copy Settings includes profile, treatment, white balance, tone, presence,
 curves, color, detail, lens corrections, transform, effects, crop, look, masks
 and advanced modules. **Crop** and **Masks** start unchecked. Your choices are
 remembered. Only checked groups change; other edits stay as they are.
+[Removals made in place](heal.md#remove-in-place) are never copied: they belong
+to one photo.
 
 - **Profile** copies the Basic profile and tone mapper where supported. If you
   changed AgX in Advanced mode, all of its settings are copied.

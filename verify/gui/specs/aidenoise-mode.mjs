@@ -53,7 +53,7 @@ export async function aidenoiseMode(t) {
   assert.equal(chosen(s), 'DNG file', 'DNG files are the default');
   await choose(t, 2);
   s = await until(async () => { const x = await look(t); return x.dialog && x; }, 'the warning');
-  assert.match(s.dialog, /darktable and other apps cannot show this edit/);
+  assert.match(s.dialog, /darktable and other apps cannot show these edits/);
   assert.equal(s.focus, 'Keep DNG files');
   assert(s.fits, 'the warning fits in the window');
   await t.evidence('warning');

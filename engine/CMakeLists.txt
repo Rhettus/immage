@@ -8,7 +8,7 @@ find_package(JPEG REQUIRED)
 find_package(ZLIB REQUIRED)
 pkg_check_modules(JSON_GLIB REQUIRED json-glib-1.0)
 
-add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c removal_finish.c ort_lama.c recipe.cc enhance.c)
+add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c removal_finish.c removals.c ort_lama.c recipe.cc enhance.c)
 
 # Keep the compatibility repair buildable before moving the darktable pin.
 file(STRINGS "${CMAKE_SOURCE_DIR}/src/develop/blend.h" IMMAGE_STYLE_BLEND_READER
@@ -157,29 +157,32 @@ if(IMMAGE_STYLE_BLEND_READER)
                          RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
 endif()
 
-# AI Denoise's darktable module, Immage's own plugin rather than a change to
-# darktable: built as darktable builds its modules (src/iop/CMakeLists.txt,
-# add_iop), with darktable's introspection
-set(_aidn_src "${CMAKE_CURRENT_SOURCE_DIR}/aidenoise/aidenoise.c")
-set(_aidn_intro "${CMAKE_CURRENT_BINARY_DIR}/introspection_aidenoise.c")
-add_custom_command(
-  DEPENDS ${_aidn_src} ${CMAKE_SOURCE_DIR}/src/common/introspection.h ${CMAKE_SOURCE_DIR}/tools/introspection/ast.pm
-  OUTPUT ${_aidn_intro}
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tools/introspection/
-  COMMAND ${perl_BIN} ${CMAKE_SOURCE_DIR}/tools/introspection/parser.pl ${CMAKE_SOURCE_DIR}/src/ ${_aidn_src} ${_aidn_intro})
-set_source_files_properties(${_aidn_src} PROPERTIES LANGUAGE "")
-add_library(aidenoise MODULE ${_aidn_intro} ${_aidn_src})
-target_include_directories(aidenoise PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/aidenoise" "${DARKTABLE_BINDIR}")
-target_compile_options(aidenoise PRIVATE "SHELL:-include common/module_api.h" "SHELL:-include iop/iop_api.h")
-target_link_libraries(aidenoise lib_darktable)
-# in a folder of its own: darktable stops at startup on a module in its
-# plugins folder that its order tables do not place, so the engine loads this
-# one itself once darktable runs (ai.c, ai_planes_init)
-set_target_properties(aidenoise PROPERTIES
-  LIBRARY_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:rawprepare>/immage
-  INSTALL_RPATH ${RPATH_ORIGIN}/../..)
-install(TARGETS aidenoise DESTINATION ${CMAKE_INSTALL_LIBDIR}/darktable/plugins/immage COMPONENT DTApplication)
-add_dependencies(darktable-engine aidenoise)
+# Immage's own darktable modules, plugins rather than a change to darktable:
+# AI Denoise in place (aidenoise) and generative removals in place (airemove).
+# built as darktable builds its modules (src/iop/CMakeLists.txt, add_iop),
+# with darktable's introspection
+foreach(_plugin aidenoise airemove)
+  set(_src "${CMAKE_CURRENT_SOURCE_DIR}/${_plugin}/${_plugin}.c")
+  set(_intro "${CMAKE_CURRENT_BINARY_DIR}/introspection_${_plugin}.c")
+  add_custom_command(
+    DEPENDS ${_src} ${CMAKE_SOURCE_DIR}/src/common/introspection.h ${CMAKE_SOURCE_DIR}/tools/introspection/ast.pm
+    OUTPUT ${_intro}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tools/introspection/
+    COMMAND ${perl_BIN} ${CMAKE_SOURCE_DIR}/tools/introspection/parser.pl ${CMAKE_SOURCE_DIR}/src/ ${_src} ${_intro})
+  set_source_files_properties(${_src} PROPERTIES LANGUAGE "")
+  add_library(${_plugin} MODULE ${_intro} ${_src})
+  target_include_directories(${_plugin} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/${_plugin}" "${DARKTABLE_BINDIR}")
+  target_compile_options(${_plugin} PRIVATE "SHELL:-include common/module_api.h" "SHELL:-include iop/iop_api.h")
+  target_link_libraries(${_plugin} lib_darktable)
+  # in a folder of its own: darktable stops at startup on a module in its
+  # plugins folder that its order tables do not place, so the engine loads
+  # these itself once darktable runs (session.c, session_plugin_load)
+  set_target_properties(${_plugin} PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:rawprepare>/immage
+    INSTALL_RPATH ${RPATH_ORIGIN}/../..)
+  install(TARGETS ${_plugin} DESTINATION ${CMAKE_INSTALL_LIBDIR}/darktable/plugins/immage COMPONENT DTApplication)
+  add_dependencies(darktable-engine ${_plugin})
+endforeach()
 
 # calls ai_denoise_cfa on a raw and writes the result as a DNG, for
 # verify/xtrans-denoise.py. the engine's own sources, with its main() renamed

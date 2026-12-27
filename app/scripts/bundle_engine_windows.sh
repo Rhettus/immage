@@ -35,9 +35,12 @@ cp "$prefix"/etc/ssl/certs/ca-bundle.crt "$dst/share/curl/curl-ca-bundle.crt"
 python3 -I "$root/app/scripts/fetch_lensfun_db.py" "$root/build/lensfun-db"
 cp -r "$root/build/lensfun-db" "$dst/share/lensfun"
 
-# Immage's own AI Denoise module (engine/aidenoise): without it the engine
-# will not start on a library with AI Denoise edits (main.c)
-[ -f "$dst/lib/darktable/plugins/immage/libaidenoise.dll" ] || { echo "no AI Denoise module in the bundle"; exit 1; }
+# Immage's own modules, AI Denoise and generative removal in place
+# (engine/aidenoise, engine/airemove): without one, photos with its edits do
+# not open (session.c, session_plugin_unreadable)
+for name in aidenoise airemove; do
+  [ -f "$dst/lib/darktable/plugins/immage/lib$name.dll" ] || { echo "no $name module in the bundle"; exit 1; }
+done
 
 # darktable loads a module only if it finds dt_module_dt_version in it
 # (src/common/module_api.h) and skips it silently otherwise. one dllexport in

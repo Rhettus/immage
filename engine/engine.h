@@ -30,6 +30,7 @@
 #include "common/datetime.h"
 #include "common/debug.h"
 #include "common/dtdata.h"
+#include "airemove/airemove_patch.h"
 #include "common/file_location.h"
 #include "common/film.h"
 #include "common/history.h"
@@ -275,11 +276,11 @@ typedef enum _stage_t
 //   3  hold            per-job photo snapshots
 //   4  dtdata          the open photo's .dtdata while a history compress
 //                      sweeps and restores it (session.c, _compress_history)
-//                      and while the AI thread writes an entry (ai.c,
-//                      _pixels_json), a paste copies them (session.c,
-//                      _paste_put_edit) or the unused go (library.c,
-//                      library_dtdata_sweep): outer to darktable's own dtdata
-//                      lock and its lock of the image
+//                      and while the AI thread or a removal in place writes
+//                      an entry (ai.c, _pixels_json; removals.c, _store),
+//                      a paste copies them (session.c, _paste_put_edit) or
+//                      the unused go (library.c, library_dtdata_sweep): outer
+//                      to darktable's own dtdata lock and its lock of the image
 //   5  format_conf     darktable format conf keys around get_params
 //   6  ai_load         AI provider conf while a model loads (slow)
 //   7  ai_cache        segmentation and mask caches
@@ -588,7 +589,9 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);
 gboolean session_save(char **err);
 // from any thread: the open photo, from before its edit is read
 gboolean session_is_open(const dt_imgid_t imgid);
-gboolean session_aidenoise_unreadable(const dt_imgid_t imgid);
+gboolean session_plugin_unreadable(const dt_imgid_t imgid, char **err);
+// one of Immage's own darktable modules (engine/aidenoise, engine/airemove), loaded; NULL when it cannot be
+dt_iop_module_so_t *session_plugin_load(const char *op);
 // `force_sidecar`: write the sidecar and sweep the .dtdata for this save although
 // library_no_sidecars is on (the MCP server's save_edits)
 gboolean session_save_ex(char **err, const gboolean force_sidecar);
@@ -821,6 +824,23 @@ gboolean enhance_check_run(JsonObject *req, JsonBuilder *b, char **err);
 gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
 // a shared DNG's recipe for the page; reads files only, for a thumbnail thread
 gboolean enhance_recipe_run(JsonObject *req, JsonBuilder *b, char **err);
+// a box of a mask as an 8-bit gray PNG in base64, or NULL
+gchar *enhance_mask_png(const uint8_t *mask, const int stride, const int x, const int y, const int w, const int h);
+
+// removals.c: generative removals made in place (engine/airemove)
+void removals_init(void);
+// this thread's pipes see the photo with nothing removed
+void removals_hide(const gboolean hide);
+const dt_airemove_patch_t *removals_acquire(const dt_imgid_t imgid, const dt_airemove_params_t *p);
+void removals_release(const dt_airemove_patch_t *patch);
+const dt_airemove_params_t *removals_of_pipe(const dt_dev_pixelpipe_t *pipe);
+gboolean removals_of_open(dt_airemove_params_t *p);
+gboolean removals_of_image(const dt_imgid_t imgid, dt_airemove_params_t *p);
+gboolean removals_pin(const dt_imgid_t imgid, char **err);
+void removals_unpin(const dt_imgid_t imgid);
+gboolean removals_put(const dt_imgid_t imgid, const dt_airemove_params_t *p, float *raw, const int w, const int h);
+gboolean removals_run(JsonObject *req, JsonBuilder *b, char **err);
+gboolean removals_masks_run(JsonObject *req, JsonBuilder *b, char **err);
 // Headless known-pixel identity-inference probe; not a production edit path.
 gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err);
 gboolean lama_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
