@@ -41,7 +41,7 @@ import { captureMillis, type CaptureTimeEntry } from "./captureTime";
 import { Fragment, lazy, Profiler, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gridEntries } from "./statsGrid";
 import { showStatsFolder, useStatsFolder } from "./statsStore";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { Channel } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -85,7 +85,7 @@ import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -134,7 +134,7 @@ import { cameraBiasNoticeDone, cameraBiasNoticePending, shotBias } from "./camer
 import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
-import { loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
+import { setCpuEdits, editsOnCpu, loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
@@ -252,6 +252,8 @@ import { SectionStatus } from "./SectionStatus";
 import { RemoveButton } from "./RemoveButton";
 
 const MAX_PREVIEW = 2560;
+// a sharp fitted frame predicted slower than this settles in two steps (quickFit)
+const QUICK_FIT_MS = 700;
 
 const OTHER_MENUS = forPlatform(MENUS, false);
 // what a layer keeps of its frame to be placed (framePlace)
@@ -750,6 +752,25 @@ export default function App() {
   const [statsOpen, setStatsOpen] = useState(false);
   const statsOpenRef = useRef(false);
   statsOpenRef.current = statsOpen;
+  // a photo in the editor: the folder's other thumbnails wait while it is
+  // worked on (ThumbLoader.holdOffscreen), those on screen load as ever, and
+  // the rest load once the photo has been idle 10 s. reads in-memory state
+  // only, once a second
+  const holdKey = !grid && current ? current.path : null;
+  useEffect(() => {
+    const l = loader.current;
+    if (!l || holdKey === null) return;
+    let idleSince = 0;
+    const tick = () => {
+      const now = performance.now();
+      if (!session.current?.idle) idleSince = 0;
+      else idleSince ||= now;
+      l.holdOffscreen(!idleSince || now - idleSince < 10_000);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => { window.clearInterval(timer); l.holdOffscreen(false); };
+  }, [holdKey]);
   // People (the faces in the photos) also takes the grid's place, while `grid` is and Statistics is not;
   // the face boxes over the open photo, and the face picked in them or the Library card
   const peopleFlag = usePeopleOn();
@@ -3513,7 +3534,12 @@ export default function App() {
       const s = session.current;
       if (!s) return;
       if (!s.idle) { scheduleBase(400); return; }
-      if (baseStale.current || baseLowRes.current) s.requestThumb();
+      if (!(baseStale.current || baseLowRes.current)) return;
+      // a quick fitted frame on show: its sharp one is the base too
+      // (Session's fitted job), and the base alone leaves Grain and Diffuse
+      // out, so it cannot be the sharp one
+      if (zoomRef.current === "fit" && quickFit()) s.requestFit(settledFit());
+      else s.requestThumb();
     }, delay);
   };
   // the whole image at the zoom's scale (100% above it), once the base and
@@ -3528,6 +3554,8 @@ export default function App() {
       if (!s || !f || anim.current.raf) return;
       if (!s.idle) { scheduleCopy(400); return; }
       if (centeredZoom(zoomRef.current)) {
+        // a quick fitted frame on show: its sharp one first
+        if (zoomRef.current === "fit" && quickFit()) s.requestFit(settledFit());
         // a photo that fits at 100% already shows every pixel
         if (fitScale() < 1) s.requestCopy(1, f);
         return;
@@ -3540,6 +3568,56 @@ export default function App() {
   // overlay the user waits on stops it (Session.stopBase), and asks for it
   // again once its own request is in
   const resumeBase = () => { scheduleBase(0); scheduleCopy(0); };
+  // the open photo's filmstrip thumbnail, from the whole edited image the
+  // editor holds (the base canvas) once its renders are in: the engine's
+  // own thumbnail is a render from the raw (2 to 4 s of CPU on an
+  // i7-9750H), done once the photo has been left alone for a while
+  const STAND_IN_EDGE = 480, ENGINE_THUMB_AFTER_MS = 20_000;
+  // false when there was no picture to take
+  const standInThumb = async (s: Session, edited: boolean): Promise<boolean> => {
+    try { await s.settled(); } catch { return false; }
+    // the base canvas of this edit: a save comes 600 ms after it, and the
+    // base it is drawn from later (4 s on the CPU), so until then the canvas
+    // still holds the edit before, which neither the filmstrip nor the next
+    // open should show
+    for (let waited = 0; baseStale.current || baseLowRes.current; waited += 250) {
+      if (waited >= 30_000 || session.current !== s) return false;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const bc = baseCanvas.current, l = loader.current;
+    if (!bc?.width || !bc.height || !l || session.current !== s || s.comparing) return false;
+    // the engine draws the raw overexposure marks and the soft proof into the
+    // editor's frames; neither belongs in a thumbnail or an opening picture.
+    // turning one on or off makes the base stale, so the base on hand has
+    // neither once both are off
+    if ((rawOverexposedRef.current.enabled && s.raw) || rawOverexposedInFlight.current
+        || proofRef.current.mode !== "off" || proofInFlight.current) return false;
+    const k = Math.min(1, STAND_IN_EDGE / Math.max(bc.width, bc.height));
+    const bitmap = await createImageBitmap(bc, { resizeWidth: Math.max(1, Math.round(bc.width * k)),
+      resizeHeight: Math.max(1, Math.round(bc.height * k)), resizeQuality: "medium" }).catch(() => null);
+    if (!bitmap) return false;
+    if (session.current !== s || s.comparing) { bitmap.close(); return false; }
+    l.invalidate(s.imgid, bitmap, ENGINE_THUMB_AFTER_MS);
+    if (edited) void keepOpeningPreview(s, bc);
+    return true;
+  };
+  // the edited photo's picture for its next open (showOpening), from the
+  // settled base, at most the opening picture's size
+  const OPENING_EDGE = 2048;
+  const keepOpeningPreview = async (s: Session, bc: HTMLCanvasElement) => {
+    const at = currentRef.current;
+    if (!at || at.imgid !== s.imgid) return;
+    const version = imagesRef.current.find((i) => i.imgid === s.imgid)?.version ?? 0;
+    const k = Math.min(1, OPENING_EDGE / Math.max(bc.width, bc.height));
+    const off = new OffscreenCanvas(Math.max(1, Math.round(bc.width * k)), Math.max(1, Math.round(bc.height * k)));
+    const g = off.getContext("2d");
+    if (!g) return;
+    g.drawImage(bc, 0, 0, off.width, off.height);
+    const blob = await off.convertToBlob({ type: "image/jpeg", quality: 0.88 }).catch(() => null);
+    if (!blob || session.current !== s) return;
+    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+    await commands.openingPreviewPut(at.path, version, bytes).catch(() => {});
+  };
   const MARGIN = 16; // CSS pixels around a fitted image
   // the vignette's guides, while its panel is open and it does something,
   // and Grain, which shares the panel, was not the last thing changed
@@ -3644,6 +3722,39 @@ export default function App() {
     return renderDimensions(w - m, h - m, MAX_PREVIEW);
   };
   const settledFit = (): View => settledFitView(fitView(), loadPreview(), settledScale());
+  // editing on the CPU, a fitted photo settles in two steps when its sharp
+  // frame would be slow: first at the window's size in points (a quarter of
+  // a Retina screen's pixels, and on other screens the window's own pixels
+  // rather than the 3072 px box), then the sharp frame on the base pipe once the editor is
+  // idle (scheduleCopy's requestFit), shown as soon as it is kept. null:
+  // the sharp frame is in hand, or quick enough, or there is no gain
+  // the quick frame shows the edit: its sharp one (seconds of CPU, all of
+  // it given up to the next edit) waits for a pause in editing, unless an
+  // Auto or a white balance pick is waiting to measure the base
+  const SHARP_AFTER_MS = 4000;
+  const sharpLater = () => zoomRef.current === "fit" && !!quickFit() && !autoPending.current.waiting
+    && !tonePending.current && !wbTarget.current;
+  const quickFit = (): View | null => {
+    // while a photo opens, session.current is still the one before, whose
+    // frame of the same size is not this photo's
+    const s = session.current?.left ? null : session.current, f = full.current;
+    if (!editsOnCpu()) return null;
+    const dpr = window.devicePixelRatio || 1;
+    const sharp = settledFit();
+    const v = fitView(), quick = { width: Math.round(v.width / dpr), height: Math.round(v.height / dpr) };
+    // worth it only when the sharp frame has at least twice the pixels: the
+    // 3072 px box is well past the window on a screen of 1 or 2 pixels a point
+    if (sharp.width * sharp.height < 2 * quick.width * quick.height) return null;
+    // no session yet: a photo's first frame, asked for while it opens
+    if (s?.hasFrame(sharp)) return null;
+    // before the photo's size is known (its first frame), no rate either
+    if (s && f) {
+      const k = Math.min(1, sharp.width / f.w, sharp.height / f.h);
+      const ms = s.predictRenderMs(f.w * k * f.h * k);
+      if (ms !== null && ms < QUICK_FIT_MS) return null;
+    }
+    return quick;
+  };
   // the view at k times the full frame's size each way, k < 1 a drag's
   // during a zoom that renders ahead (animateTo), the view it ends on
   const viewAt = (k: number, draft = false): View => {
@@ -3655,7 +3766,7 @@ export default function App() {
     if (zoom === "fit" || !f) {
       const { width, height } = fitView();
       if (k === 1) {
-        return draft ? settledFitView(fitView(), loadPreview(), settledScale(), false) : settledFit();
+        return draft ? settledFitView(fitView(), loadPreview(), settledScale(), false) : quickFit() ?? settledFit();
       }
       return { width: Math.round(width * k), height: Math.round(height * k), draft: true };
     }
@@ -4064,13 +4175,15 @@ export default function App() {
       baseLowRes.current = loadPreview() !== "performance"
         && (f.width + 1 < Math.floor(f.fullWidth * scale)
           || f.height + 1 < Math.floor(f.fullHeight * scale));
-      scheduleBase(500);
+      scheduleBase(sharpLater() ? SHARP_AFTER_MS : 500);
     } else if (f.view.scale === undefined) {
       updateHistogram(f);
     } else if (baseStale.current) {
       scheduleBase(300);
     }
-    if (!f.before) scheduleCopy(600);
+    if (!f.before) scheduleCopy(sharpLater() ? SHARP_AFTER_MS : 600);
+    // the drag pipe warmed at the view's size now (once per size, Session)
+    if (!f.before && !f.view.draft) session.current?.warmDrafts();
     if (performance.now() >= keepStatusUntil.current) setStatus("");
   }, []);
   // timed for the performance overlay
@@ -4806,7 +4919,11 @@ export default function App() {
         // a refresh's photos are on show already
         if (last && !again) {
           known = last;
+          knownRef.current = last;
           loader.current!.requestKnown(byCaptureTime(known), syncedThumbnails);
+          // the last read's photos, from the cache: enough to show the window
+          if (known.length) signalReady();
+          if (known.length) onKnown.current?.(known);
         }
         if (all) {
           files = all;
@@ -5780,6 +5897,20 @@ export default function App() {
   // it rather than after the whole folder. a photo that does not open
   // leaves its folder's grid, and a folder that cannot be read the grid of
   // the last one read that can, rather than an empty viewer
+  // once the window has something of the user's to show (the last folder's
+  // grid from the cached listing, before the engine has darktable's ids for
+  // its photos): the splash hands over without waiting
+  // for the engine to start (Splash.tsx), and the photos fill in from there
+  const mainReady = useRef(false);
+  const signalReady = () => {
+    if (mainReady.current) return;
+    mainReady.current = true;
+    // a moment for React to commit the grid; not an animation frame, which
+    // a hidden window (the main one is, until the handover) never runs
+    setTimeout(() => { void emitTo("splash", "main-ready").catch(() => {}); }, 50);
+  };
+  // the startup restore's turn at the cached listing (restoreLast)
+  const onKnown = useRef<((known: Known[]) => void) | null>(null);
   const restoreLast = async (lib: Library) => {
     // Browse immediately; only a rendered photo can replace this startup
     // grid. An open can fail after setting current, or before its first frame.
@@ -5791,7 +5922,29 @@ export default function App() {
       const pick = (list: ImageEntry[]) => list.find((i) => i.path === want && (i.version ?? 0) === (lib.version ?? 0))
         ?? list.find((i) => i.path === want && !i.copy);
       const opened: { p: Promise<boolean> | null } = { p: null };
+      // the editor as soon as the photo's opening picture shows, from the
+      // cached listing, rather than after darktable's first frame: the
+      // engine opens it by its file, and takes its id from there
+      let early = false;
+      const leaveGrid = () => {
+        if (shownGen.current !== gen || !currentRef.current || currentRef.current.path !== want) return;
+        autoGrid.current = true;
+        setGrid(false);
+      };
+      onKnown.current = (known) => {
+        onKnown.current = null;
+        // the listing of a folder picked meanwhile is not this restore's
+        if (shownGen.current !== gen) return;
+        if (!want || (lib.version ?? 0) !== 0 || opened.p || currentRef.current) return;
+        if (!known.some((k) => k.path === want && !k.copy && (k.version ?? 0) === 0)) return;
+        early = true;
+        openingDrawn.current = () => { openingDrawn.current = null; leaveGrid(); };
+        // by the id the listing will give it, so the open photo is its cell
+        opened.p = commands.photoId(want, 0).catch(() => null)
+          .then((id) => openFile(want, id, false, leaveGrid));
+      };
       const tryOpen = (list: ImageEntry[]) => {
+        if (list.length) signalReady();
         // not over a photo picked while the folder is read
         const last = want && !opened.p && !currentRef.current ? pick(list) : undefined;
         if (last) opened.p = openFile(last.path, last.imgid, false, () => {
@@ -5800,14 +5953,20 @@ export default function App() {
           setGrid(false);
         });
       };
+      // `gen` is read by the callbacks above only once this has set it
+      // eslint-disable-next-line prefer-const
+      let gen: number;
       const shown = showFolder(dir, false, tryOpen, lib.current ?? undefined);
-      const gen = shownGen.current;
+      gen = shownGen.current;
       const list = await shown;
+      onKnown.current = null;
       // another folder or photo was opened meanwhile, and stays
       if (shownGen.current !== gen) return;
       if (!list) continue;
       tryOpen(list);
       if (opened.p && await opened.p) return;
+      // an early open that failed left the grid: back to it
+      if (early && shownGen.current === gen) { openingDrawn.current = null; autoGrid.current = true; setGrid(true); }
       if (lib.current && dir !== lib.current) setStatus(t("app.status.couldNotReadFolder", { old: lib.current, current: dir }));
       return;
     }
@@ -7217,7 +7376,7 @@ export default function App() {
   const frameOwner = useRef<object | null>(null);
   // the new photo's grid or filmstrip thumbnail, fitted, in place of the last
   // photo until its first frame arrives; blank when it has none
-  const showOpening = (id: number | null) => {
+  const showOpening = (id: number | null, path?: string) => {
     resetCanvases();
     showHover(null, () => null, false);
     for (const layer of [baseCanvas, clipBase, copyCanvas, clipSharp, beforeCanvas, hoverCanvas]) {
@@ -7226,17 +7385,63 @@ export default function App() {
     beforeMeta.current = null;
     setLoupeShown(false);
     if (loupeCanvas.current) loupeCanvas.current.style.display = "none";
-    const thumb = id !== null ? loader.current?.get(id) : undefined, sc = canvas.current;
+    const sc = canvas.current;
     if (!sc) return;
     sc.width = 0;
+    const entry: Known | undefined = (id !== null ? imagesRef.current.find((i) => i.imgid === id) : undefined)
+      ?? (path ? imagesRef.current.find((i) => i.path === path && !i.copy) ?? knownRef.current.find((k) => k.path === path && !k.copy) : undefined);
+    // the filmstrip's thumbnail at once, by id or, before darktable has
+    // one (Immage starting), by the cached listing's key
+    const thumb = id !== null ? loader.current?.get(id) : entry ? loader.current?.get(knownKey(entry)) : undefined;
+    if (thumb?.width) drawOpening(thumb);
+    if (!path) return;
+    // then a sharper one, without the engine (seconds from a first frame,
+    // more while darktable starts): an unedited RAW's embedded camera
+    // preview, or an edited photo's own picture as its edits were last
+    // saved (keepOpeningPreview); else the filmstrip's thumbnail from disk
+    const version = entry?.version ?? 0, owner = frameOwner.current;
+    const still = () => frameOwner.current === owner && firstPainted.current !== owner;
+    void (async () => {
+      const jpeg = await commands.openingPreview(path, version, !!entry?.edited).catch(() => new ArrayBuffer(0));
+      let b = jpeg.byteLength ? await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" })).catch(() => null) : null;
+      if (!b && !thumb?.width) b = await fetchCachedThumb({ path, version } as ImageEntry, OPENING_THUMB).catch(() => null);
+      // last, the thumbnail last made of it, which may be of an earlier edit
+      if (!b && !thumb?.width) b = await fetchKnownThumb(`${version}:${path}`, OPENING_THUMB, false).catch(() => null);
+      if (!b) return;
+      if (!still()) { b.close(); return; }
+      // the startup restore shows the editor for it first: the grid's
+      // viewer has no size to draw into. a moment for the layout, by timer
+      // (the window may still be hidden, where animation frames never run)
+      const leave = openingDrawn.current;
+      if (leave) {
+        leave();
+        for (let i = 0; i < 20 && still() && !drawOpening(b); i++) await new Promise((r) => setTimeout(r, 25));
+      } else drawOpening(b);
+      b.close();
+    })();
+  };
+  // the filmstrip's thumbnail size (library.ts, THUMB_SIZE), which names
+  // its entries in the disk cache
+  const OPENING_THUMB = 240;
+  // the open whose first frame has painted (an opening picture arriving
+  // after it is dropped), the last folder read's photos from its cache, and
+  // what to do once an opening picture shows (the startup restore leaves
+  // the grid for it)
+  const firstPainted = useRef<object | null>(null);
+  const knownRef = useRef<Known[]>([]);
+  const openingDrawn = useRef<(() => void) | null>(null);
+  // false when the viewer has no room yet
+  const drawOpening = (thumb: ImageBitmap) => {
+    const sc = canvas.current;
     const dpr = window.devicePixelRatio || 1, { w, h } = viewport(), m = 2 * MARGIN * dpr;
-    if (!thumb?.width || w <= m || h <= m) return;
+    if (!sc || !thumb.width || w <= m || h <= m) return false;
     const z = Math.min((w - m) / thumb.width, (h - m) / thumb.height);
     sc.width = thumb.width;
     sc.height = thumb.height;
     sc.getContext("2d")!.drawImage(thumb, 0, 0);
     placeCanvas(sc, thumb.width, thumb.height,
       { x: (w - z * thumb.width) / 2, y: (h - z * thumb.height) / 2, k: z }, dpr);
+    return true;
   };
   // `imgid` picks one of the file's versions (a virtual copy); without it,
   // the original. false when it did not open
@@ -7265,6 +7470,10 @@ export default function App() {
       }
       lastOpened.current = false;
       return lastOpened.current = await openFileNow(path, imgid, !!refresh, onFirstFrame, remote, keepTethering);
+    }).then((ok) => {
+      // an open that failed or was replaced leaves no first frame to wait for
+      if (!ok || gen !== openGen.current) loader.current?.undefer(path);
+      return ok;
     }).finally(() => { opensAsked.current--; });
   };
   const openFileNow = async (path: string, imgid: number | null = null, reload = false,
@@ -7285,7 +7494,8 @@ export default function App() {
     // are dropped: only the frames of this open may paint from here on
     const token = {}, previousOwner = frameOwner.current;
     frameOwner.current = token;
-    if (!reload) showOpening(remote?.previewId ?? originalId(path));
+    if (!reload) showOpening(remote?.previewId ?? originalId(path), remote ? undefined : path);
+    if (!reload) loader.current?.deferEngine(path);
     // an edit made from here on was meant for the photo being opened
     session.current?.hold();
     const restoreViewer = () => {
@@ -7402,10 +7612,12 @@ export default function App() {
       setCopyOn(false);
       overviewHash.current = null;
       baseStale.current = true;
-      if (reload) showOpening(id);
+      if (reload) showOpening(id, path);
       const s = await timeTunerWork("Photo open", () => track(Session.open(path, id, currentView, (f) => {
         if (frameOwner.current !== token) return;
         drawFrame(f);
+        firstPainted.current = token;
+        loader.current?.deferEngine(null);
         editedPreviews.release();
         const ready = onFirstFrame;
         onFirstFrame = undefined;
@@ -7420,6 +7632,8 @@ export default function App() {
         ?? (await commands.meta(s.imgid)).image;
       setOpenCell(entry);
       saveLibrary({ image: path, version: imagesRef.current.find((i) => i.imgid === s.imgid)?.version ?? 0 });
+      // the sharp fitted frame after a quick one is in: show it (no render)
+      s.onFitKept = () => { if (session.current === s && !dragging.current) s.requestRender(); };
       s.onThumb = (f) => {
         if (frameOwner.current !== token) return;
         perf.drawStart(f.trace);
@@ -7479,7 +7693,13 @@ export default function App() {
       s.exactView = () => {
         const a = anim.current;
         const zoom = a.raf && a.end ? a.zoom : zoomRef.current;
-        return zoom === "fit" || !full.current ? settledFit() : viewAt(fullDraftK(), true);
+        // a detail drag at fit on the CPU is not drawn at full detail: the
+        // sharp 3072 px frame took 9.5 s for each move of Dehaze on an
+        // i7-9750H
+        if (zoom !== "fit" && full.current) return viewAt(fullDraftK(), true);
+        // null: the drag uses ordinary drafts. on the CPU even the window's
+        // size took 2.4 s a frame for Texture; its release draws the quick fit
+        return editsOnCpu() ? null : settledFit();
       };
       s.detailView = () => {
         if (gridRef.current || !loupeEnabledRef.current || beforeRef.current || baModeRef.current !== "off" || !full.current) return null;
@@ -7492,14 +7712,40 @@ export default function App() {
           y: Math.round(Math.max(0, Math.min(f.h - height, pos.y * f.h - height / 2))) };
       };
       s.frameBudget = () => loadFrameCacheMb() * 1048576;
+      s.onCpu = editsOnCpu;
       s.draftSize = () => ({ ...viewAt(draftK(), true), draft: true });
-      s.draftLimits = () => ({ target: loadDraftTarget(), smallest: loadBalancedPreviewSize() === 1 ? 1 : loadDraftSmallest() });
+      // editing on the CPU a drag starts at the smallest draft the profile
+      // allows (the step is clamped to it): Exposure took about 0.55 s a
+      // frame at the middle size on an i7-9750H, 0.3 s at the smallest. a
+      // slider found faster draws larger from its next drag on
+      s.draftLimits = () => ({ target: loadDraftTarget(), smallest: loadBalancedPreviewSize() === 1 ? 1 : loadDraftSmallest(),
+                               start: editsOnCpu() && loadBalancedPreviewSize() !== 1 ? 2 : 0 });
+      // whether edits run on the CPU, for Balanced's smallest draft; a GPU
+      // crash moves them there for the rest of the run
+      // as Preferences' GPU status reads it: the GPU only with Edit on the
+      // GPU on, no crash since, and OpenCL running with a device not disabled
+      void Promise.all([commands.gpuEdits(), commands.openclStatus()])
+        .then(([g, cl]) => setCpuEdits(!g.running || g.cpu_fallback || cl.stopped || !cl.running
+                                       || !cl.devices.some((d) => !d.disabled)))
+        .catch(() => {});
       s.warmDrafts();
       // a saved edit makes the filmstrip's thumbnail stale; undone back to
       // where it started, the photo reads unedited again
       s.onSaved = (edited) => {
         setSaveError(null);
-        loader.current!.invalidate(s.imgid);
+        // the editor's frame stands in for the thumbnail meanwhile. without
+        // one (the next photo opened first) the old thumbnail is on show,
+        // so the engine's comes at its usual time, unless it is under way
+        // or its folder has gone
+        loader.current!.invalidate(s.imgid, undefined, ENGINE_THUMB_AFTER_MS);
+        void standInThumb(s, edited).then(async (stood) => {
+          if (stood) return;
+          const waiting = () => !!loader.current?.refreshWaiting(s.imgid);
+          // still open (the raw overexposure marks are on, say): the render
+          // would compete with the next edit, so it keeps its later time
+          while (session.current === s && waiting()) await new Promise((r) => setTimeout(r, 500));
+          if (session.current !== s && waiting()) loader.current!.invalidate(s.imgid);
+        });
         patchImage(s.imgid, { edited });
         void syncEditedKeywords(s.imgid, edited);
         if (edited) void fillEditedMeta(s.imgid);
@@ -9080,6 +9326,7 @@ export default function App() {
   const [proof, setProof] = useState<Proof>(NO_PROOF);
   const proofRef = useRef(proof);
   proofRef.current = proof;
+  const proofInFlight = useRef(0);
   const printOpen = layout.right && !cropping && rightMode === "print";
   // choosing Cells leaves the grid, which covers the sheet; G brings it back to pick other photos
   const cellsChosen = printOpen && printSettings.layout === "cells";
@@ -9093,8 +9340,10 @@ export default function App() {
     // the badge names the profile, though the panel may not have listed them yet
     if (p.mode !== "off" && !printProfiles.some((q) => q.file === p.profile))
       commands.printProfiles().then(setPrintProfiles).catch(() => {});
-    applyProof(p).then((changed) => {
+    proofInFlight.current++;
+    applyProof(p).finally(() => { proofInFlight.current--; }).then((changed) => {
       if (proofRef.current === p) setProofApplied(p.mode === "off" ? "off" : `${p.mode}|${p.profile}|${p.intent}`);
+      if (changed) baseStale.current = true;
       if (!changed || proofRef.current !== p) return;
       session.current?.redraw();
       if (baModeRef.current !== "off") captureBefore();
@@ -9127,6 +9376,7 @@ export default function App() {
           const target = rawOverexposedRef.current;
           const r = await commands.rawoverexposed(target.enabled, target.mode, target.colorscheme, target.threshold);
           if (r.changed && session.current) {
+            baseStale.current = true;
             session.current.redraw();
             if (baModeRef.current !== "off") captureBefore();
           }
@@ -13683,7 +13933,7 @@ export default function App() {
                        detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
-                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow } : undefined}
+                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow, resumeBase } : undefined}
                        toneTools={p.id === "basic" ? (
                          <div className="tone-tools">
                            <button className="btn small" disabled={!current || values.neg_on === 1}

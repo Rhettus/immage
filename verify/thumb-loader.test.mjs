@@ -307,3 +307,105 @@ test('requestDisplaySize(): upgrades visible thumbnail to next tier and skips up
   assert.ok(!sizesAsked.includes('engine:1200'), 'scrolled-away tile must not run engine upgrade');
   loader.clear();
 });
+
+test('holdOffscreen: only on-screen and asked-first thumbnails load; a cell coming on screen wakes it; release loads the rest', async () => {
+  const entries = new Map([1, 2, 3, 4, 5].map((id) => [id, entry(id)]));
+  const fetched = [];
+  globalThis.__invoke = async (cmd, args) => {
+    if (cmd === 'thumb_cached') { fetched.push(`disk:${args.path.match(/IMG_(\d+)/)[1]}`); return args.path.endsWith('5.RAF') ? new ArrayBuffer(0) : jpegThumb(240, 160); }
+    if (cmd === 'thumb') { fetched.push(`engine:${args.imgid}`); return rawThumb(240, 160); }
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const loader = new ThumbLoader((id) => entries.get(id), () => 10_000_000);
+  loader.holdOffscreen(true);
+  assert.equal(loader.holding, true);
+  loader.show([1], true);
+  loader.request([1, 2, 3, 4, 5]);
+  loader.request([1], true);
+  await flush(40);
+  assert.ok(loader.get(1), 'the visible cell loads while held');
+  for (const id of [2, 3, 4, 5]) assert.equal(loader.get(id), undefined, `off-screen ${id} waits while held`);
+  // scrolled into view, asked first as the filmstrip does
+  loader.show([3], true);
+  loader.request([3], true);
+  await flush(40);
+  assert.ok(loader.get(3), 'a cell coming on screen loads while held');
+  assert.equal(loader.get(2), undefined);
+  loader.holdOffscreen(false);
+  await flush(60);
+  for (const id of [2, 4, 5]) assert.ok(loader.get(id), `released, ${id} loads`);
+  assert.ok(fetched.includes('engine:5'), 'a disk miss goes to the engine once released');
+  assert.deepEqual(loader.progress(), { done: 5, total: 5 });
+  loader.clear();
+});
+
+test('holdOffscreen: clear() while held leaves no sleeping loop behind', async () => {
+  const entries = new Map([1, 2].map((id) => [id, entry(id)]));
+  globalThis.__invoke = async (cmd) => {
+    if (cmd === 'thumb_cached') return jpegThumb(240, 160);
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const loader = new ThumbLoader((id) => entries.get(id), () => 10_000_000);
+  loader.holdOffscreen(true);
+  loader.request([1, 2]);
+  await flush(20);
+  loader.clear();
+  loader.holdOffscreen(false);
+  loader.request([2]);
+  await flush(40);
+  assert.ok(loader.get(2), 'after clear and release, a request still loads');
+  loader.clear();
+});
+
+test('holdOffscreen: an edit\'s refresh and a larger size on screen load while held', async () => {
+  const entries = new Map([1, 2].map((id) => [id, entry(id)]));
+  const engine = [];
+  globalThis.__invoke = async (cmd, args) => {
+    if (cmd === 'thumb_cached') return args.size > 240 ? new ArrayBuffer(0) : jpegThumb(240, 160);
+    if (cmd === 'thumb') { engine.push(`${args.imgid}:${args.size}`); return rawThumb(args.size, 160); }
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const loader = new ThumbLoader((id) => entries.get(id), () => 100_000_000);
+  loader.holdOffscreen(true);
+  loader.show([1], true);
+  loader.request([1, 2]);
+  await flush(40);
+  assert.ok(loader.get(1));
+  // the loop sleeps now: 2 is off screen and held
+  assert.equal(loader.get(2), undefined);
+  loader.requestDisplaySize(1, 600);
+  await flush(40);
+  assert.ok(engine.includes('1:900'), `the larger size: ${engine}`);
+  engine.length = 0;
+  assert.equal(loader.refreshWaiting(1), false);
+  loader.invalidate(1, undefined, 5);
+  assert.equal(loader.refreshWaiting(1), true);
+  await flush(60);
+  assert.ok(engine.some((e) => e.startsWith('1:')), `the refresh: ${engine}`);
+  assert.equal(loader.refreshWaiting(1), false);
+  assert.equal(loader.get(2), undefined, 'off screen still waits');
+  loader.clear();
+  loader.holdOffscreen(false);
+});
+
+test('the Accelerator\'s picture of a photo edited since gives way to the local thumbnail', async () => {
+  const listed = entry(1, 'IMG_1.RAF', { edited: true });
+  const known = { ...entry(1), morfphotoPreview: true };
+  const asked = [];
+  globalThis.__invoke = async (cmd, args) => {
+    asked.push(cmd);
+    if (cmd === 'thumb_known') return jpegThumb(200, 100);
+    if (cmd === 'thumb_known_current') return true;
+    if (cmd === 'thumb_cached') return jpegThumb(240, 160);
+    throw new Error(`unexpected ${cmd} ${args.path}`);
+  };
+  for (const [synced, width] of [[true, 240], [false, 200]]) {
+    const loader = new ThumbLoader((id) => id === 1 ? listed : undefined, () => 10_000_000);
+    loader.requestKnown([known], synced);
+    await flush(30);
+    loader.request([1]);
+    await flush(30);
+    assert.equal(loader.get(1)?.width, width, `synced ${synced}: ${asked}`);
+    loader.clear();
+  }
+});

@@ -171,9 +171,42 @@ Improvements
 
 Performance
 
+- **Slower computers:** Immage no longer prepares a full-size copy of a photo in
+  the background when that would take too long. Before, on a computer without a
+  usable graphics card, a 42 MP photo kept Immage busy for more than a minute
+  after it opened, and edits waited. Zooming in now
+  renders the part you look at.
+- **Editing in a large folder:** While you edit a photo, Immage loads only the
+  thumbnails you can see in the filmstrip. The rest of the folder loads after
+  you pause for a few seconds, or when you open the grid. Before, the whole
+  folder loaded at once and slowed editing.
 - **High-resolution RAW photos:** Immage uses much less memory while you pause
   on a large photo. Before, a 50 MP photo could use more than 7 GB, which could
   fill the memory of a computer with 16 GB or less.
+- **Sharp photo sooner without a GPU:** When Immage edits on the CPU, the photo
+  shows the result of a change at the window's size first, and then at full
+  detail a moment later. This helps most on a Retina screen. Opening a photo
+  is quicker in the same way.
+- **First slider move after previews:** Moving a slider after the preset
+  previews (or other previews) were drawn no longer makes Immage start the
+  photo again from the raw file.
+- **Sliders without a GPU:** When Immage edits on the CPU, the **Balanced**
+  preview profile now starts each drag with a smaller preview and keeps the
+  same size for the whole drag, so the photo keeps up with the slider. The
+  full-detail photo comes back when you release. **Smaller drafts for slow
+  sliders** in **Preferences** still sets this yourself.
+- **Starting Immage:** The photo you had open appears as soon as the window
+  does, from a preview Immage keeps, or from the camera's own preview inside
+  the RAW file. The editable photo replaces it when it is ready.
+- **Thumbnails:** When a folder opens, thumbnails already on screen are no
+  longer read from the disk a second time.
+- **Look pad:** The pad's pictures no longer render again each time you move a
+  slider, unless they are still being made. After you open a photo, the parts of the pad around the dot come
+  first, and on a computer without a GPU the rest follow once you pause.
+- **Texture, Clarity, Dehaze, Noise Reduction and Grain without a GPU:** These
+  sliders now show the photo while you drag and settle soon after you release.
+  Before, each move could take several seconds, and the photo did not change
+  until then.
 
 Bug fixes
 

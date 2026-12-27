@@ -6,7 +6,10 @@
 // starts. Immage's version and commit show at once (main.rs, build), to
 // tell builds apart before the engine is up. the main window starts hidden
 // (tauri.conf.json); `about` answers only once the engine does (main.rs,
-// about), so its reply is the sign to show the main window and close this one
+// about), so its reply is the sign to show the main window and close this
+// one, unless the main window says sooner that it has the last folder to
+// show from Immage's own caches (`main-ready`, App.tsx): darktable's own
+// start is seconds of plug-in loading that the photos do not need to wait for
 import { ready, settings } from "./settings";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,6 +19,7 @@ import "./styles.css";
 import splashUrl from "./splash.jpg";
 import { logCspViolations } from "./cspLog";
 import { commands } from "./commands";
+import { listen } from "@tauri-apps/api/event";
 
 logCspViolations();
 
@@ -82,16 +86,21 @@ function Splash() {
   useEffect(() => {
     const shown = Date.now();
     const tick = setInterval(() => setElapsed(Date.now() - shown), 100);
+    // the time to the handover, which the bar fills against next time
+    let handed = false;
+    const handOver = () => {
+      if (handed) return;
+      handed = true;
+      clearInterval(tick);
+      try { settings.set(STARTUP_KEY, String(Date.now() - shown)); } catch { /* not kept */ }
+      setTimeout(finish, Math.max(0, MIN_SHOWN_MS - (Date.now() - shown)));
+    };
+    const off = listen("main-ready", handOver);
     commands.about()
-      .then((a) => {
-        clearInterval(tick);
-        try { settings.set(STARTUP_KEY, String(Date.now() - shown)); } catch { /* not kept */ }
-        setAbout(a);
-        setTimeout(finish, Math.max(0, MIN_SHOWN_MS - (Date.now() - shown)));
-      })
+      .then((a) => { setAbout(a); handOver(); })
       // the app stays usable without the versions; say why, then get out of the way
-      .catch((e) => { clearInterval(tick); setProblem(String(e)); setTimeout(finish, 3000); });
-    return () => clearInterval(tick);
+      .catch((e) => { if (handed) return; handed = true; clearInterval(tick); setProblem(String(e)); setTimeout(finish, 3000); });
+    return () => { clearInterval(tick); void off.then((f) => f()); };
   }, []);
 
   const done = about ? 1 : fraction(elapsed, expected);

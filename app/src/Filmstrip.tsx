@@ -1007,7 +1007,8 @@ export function ThumbProgress({ loader }: { loader: ThumbLoader }) {
     return () => { off(); window.clearTimeout(timer); };
   }, [loader]);
   const progress = loader.progress();
-  return progress.done < progress.total ? <ActivityBar what={t("library.filmstrip.loading")} done={progress.done} total={progress.total} /> : null;
+  // held while a photo is edited: the rest of the folder is not loading
+  return progress.done < progress.total && !loader.holding ? <ActivityBar what={t("library.filmstrip.loading")} done={progress.done} total={progress.total} /> : null;
 }
 
 // the image's thumbnail as the loader has it, redrawn when that changes
