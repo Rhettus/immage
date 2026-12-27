@@ -103,8 +103,8 @@ one first.
 - Bayer and Fujifilm X-Trans RAWs are supported. Other sensors show **Not
   available for this camera's sensor**.
 - The first use downloads a model: 55 MB for non-RAW photos, 10 MB more for Fujifilm RAWs.
-- Prepared photos use space in Immage's cache, about 80 MB for a 40 MP photo.
-  Set the limit in **Preferences › Performance › Cache**.
+- Prepared photos use space in Immage's cache, about 80 MB for a 40 MP RAW
+  and 240 MB for a 40 MP JPEG or other non-RAW photo. Set the limit in **Preferences › Performance › Cache**.
 
 #### In place with other enhancements
 
