@@ -141,7 +141,7 @@ test('Profiled Denoise alone copies the whole module', { timeout: 240000 }, asyn
     s = await open(source); s.endBaseline();
     s.setMany([['exposure', 1], ...basic]); await s.settled();
     s.setFields('denoiseprofile', 0, fields); await s.settled();
-    const want = await read(), clip = await clipOf(s, new Set(['detail:Profiled Denoise']));
+    const want = await read(), clip = await clipOf(s, new Set(['denoise:Profiled Denoise']));
     s.setModuleState({ op: 'denoiseprofile', priority: 0 }, { reset: true }); await s.close();
     const r = await runPaste([target], clip, () => {}, () => {});
     assert.equal(r.error, null);

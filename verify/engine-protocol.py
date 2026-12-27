@@ -183,7 +183,8 @@ def anywhere(img):
         R('prefetch', imgids=[0, 0], label='prefetch list'),
         R('meta', imgid=0, label='meta unknown'),
         R('aidenoise_status', imgids=[0], label='aidenoise_status unknown'),
-        R('aidenoise_prepare', imgid=0, tag=1, label='aidenoise_prepare unknown'),
+        # not 0, which is the open photo: that one is prepared, and answers later
+        R('aidenoise_prepare', imgid=987654, tag=1, label='aidenoise_prepare unknown'),
         R('aidenoise_cache', label='aidenoise_cache'),
         R('aidenoise_cancel', label='aidenoise_cancel idle'),
         R('keywords_set', imgid=0, add=['x'], label='keywords_set unknown'),
