@@ -173,3 +173,7 @@ Choose **Current image**, **Selected (N)**, or **All shown (N)**.
 1. Set destination and options.
 2. Select photos and click **Export**.
 3. Check the progress message or click **Stop** to cancel. Edits are locked at export start.
+
+A generative removal that you have not saved is not in the export. The dialog
+shows a note when this applies to a photo you export. See
+[Export a photo with a removal](heal.md#export-a-photo-with-a-removal).

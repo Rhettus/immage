@@ -4909,6 +4909,7 @@
   "dialogs.print.immageConvertsColors": "Immage converts the colors for this profile. Turn color management off in the printer's own settings, and choose the paper the profile was made for.",
   "dialogs.print.driverConvertsColors": "The printer's driver converts the colors, from sRGB.",
   "dialogs.export.title": "Export",
+  "dialogs.export.unsavedRemoval": "The removal on {name} is a preview. It is not saved, so this export leaves it out.",
   "dialogs.export.destination": "Destination",
   "dialogs.export.fileName": "File Name",
   "dialogs.export.formatSize": "Format & Size",

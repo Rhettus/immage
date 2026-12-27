@@ -131,10 +131,13 @@ function presetIcon(p: ExportPreset): LucideIcon {
 const presetName = (p: { id: string; name: string; builtin?: boolean }) =>
   p.builtin ? t(`dialogs.export.builtin.${p.id.slice("builtin:".length)}`) : p.name;
 
-export function ExportDialog({ current, selected, shown, canUpscale, onClose, onKeywordsChanged }: {
+export function ExportDialog({ current, selected, shown, canUpscale, unsavedRemoval, onClose, onKeywordsChanged }: {
   current: ImageEntry | null;
   selected: ImageEntry[];                 // the filmstrip's selection, in its order
   shown: ImageEntry[]; canUpscale: boolean; onClose: () => void;
+  // a generative removal shown on the open photo but not saved, which no
+  // export can include; saving is null while it cannot start
+  unsavedRemoval?: { imgid: number; name: string; update: boolean; onSave: (() => void) | null } | null;
   onKeywordsChanged?: () => void;         // the export added keywords to the originals
 }) {
   // with several photos selected the dialog starts on them, as Lightroom's
@@ -1128,6 +1131,14 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
           </div>
         </div>
 
+        {unsavedRemoval && items.some((i) => i.imgid === unsavedRemoval.imgid) && (
+          <div className="summary export-removal" role="status">
+            <span>{t("dialogs.export.unsavedRemoval", { name: unsavedRemoval.name })}</span>
+            <button type="button" className="btn small" disabled={busy || !unsavedRemoval.onSave}
+                    onClick={() => { onClose(); unsavedRemoval.onSave?.(); }}>
+              {t(unsavedRemoval.update ? "fields.heal.generative.update" : "fields.heal.generative.save")}</button>
+          </div>
+        )}
         {note && busy && <div className="summary">{note}</div>}
         {error && <div className="summary error">{error}</div>}
 

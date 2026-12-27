@@ -158,6 +158,10 @@ Improvements
 - **Fill's eyedropper:** The pointer is now an eyedropper while you pick a color
   from the photo, as with **White Balance**. Right-click the photo, or click
   outside it, to stop without a pick. Suggested by @cjoliprsf (#180).
+- **Export and Generative remove:** **Export** now tells you when a removal is
+  only a preview, because the exported file does not include it. Save the
+  enhanced copy from the same dialog, then export that copy. Suggested by
+  @cjoliprsf (#180).
 - **Export:** The message after an export now has a button that shows the files
   in Finder, Explorer or your file manager. When **Export** is not available
   yet, a note beside it says what is missing, such as a folder. **Chosen

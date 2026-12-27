@@ -14129,6 +14129,10 @@ export default function App() {
     )}
     {exporting && <ExportDialog current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : currentEntry} shown={shown.filter(localPhoto)} canUpscale={!!accel?.length}
                                 selected={shown.filter((i) => selection.has(i.imgid) && localPhoto(i))}
+                                unsavedRemoval={generativePreview && current && generativePreview.imgid === current.imgid ? {
+                                  imgid: current.imgid, name: baseName(current.path), update: !!removalCopy?.update,
+                                  onSave: generativeApply && !generativeBusy && !aiBusy ? () => void runGenerativeApply() : null,
+                                } : null}
                                 onClose={() => setExporting(false)} onKeywordsChanged={reloadKeywords} />}
     </div>
     </CheckerViewer.Provider>

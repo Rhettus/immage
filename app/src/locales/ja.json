@@ -4919,6 +4919,7 @@
   "dialogs.print.immageConvertsColors": "Immageはこのプロファイルに合わせて色を変換します。プリンター自体の設定でカラーマネジメントをオフにし、プロファイルの作成に使用された用紙を選択してください。",
   "dialogs.print.driverConvertsColors": "プリンタードライバーがsRGBから色を変換します。",
   "dialogs.export.title": "書き出し",
+  "dialogs.export.unsavedRemoval": "{name} の除去はプレビューです。保存されていないため、この書き出しには含まれません。",
   "dialogs.export.destination": "保存先",
   "dialogs.export.fileName": "ファイル名",
   "dialogs.export.formatSize": "形式とサイズ",

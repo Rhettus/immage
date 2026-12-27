@@ -89,6 +89,18 @@ The removal brush does not make a Heal spot. Previews run up to 2048 px on the
 long edge and never modify your saved edit, sidecar, or original. Changing the
 photo's edit clears the preview.
 
+### Export a photo with a removal
+
+An export does not include a preview. Save the removal first.
+
+1. Click **Save enhanced copy** or **Update enhanced copy**.
+2. Open the enhanced copy, if Immage does not open it for you.
+3. Export the enhanced copy.
+
+If you open **Export** while the preview shows, a note says that the export
+leaves the removal out. The button beside the note saves the removal and closes
+the **Export** dialog.
+
 ### Large areas
 
 The saved photo has the same fill as the preview. AI fills a large area at a

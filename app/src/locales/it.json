@@ -4646,6 +4646,7 @@
   "dialogs.print.immageConvertsColors": "Immage converte i colori per questo profilo. Disattiva la gestione colore nelle impostazioni della stampante e scegli la carta per cui il profilo è stato creato.",
   "dialogs.print.driverConvertsColors": "Il driver della stampante converte i colori, da sRGB.",
   "dialogs.export.title": "Esporta",
+  "dialogs.export.unsavedRemoval": "La rimozione su {name} è un'anteprima. Non è salvata, quindi questa esportazione non la include.",
   "dialogs.export.destination": "Destinazione",
   "dialogs.export.fileName": "Nome file",
   "dialogs.export.formatSize": "Formato e dimensione",

@@ -4646,6 +4646,7 @@
   "dialogs.print.immageConvertsColors": "O Immage converte as cores para este perfil. Desative o gerenciamento de cores nas configurações da própria impressora e escolha o papel para o qual o perfil foi feito.",
   "dialogs.print.driverConvertsColors": "O driver da impressora converte as cores, a partir de sRGB.",
   "dialogs.export.title": "Exportar",
+  "dialogs.export.unsavedRemoval": "A remoção em {name} é uma pré-visualização. Não está guardada, por isso esta exportação não a inclui.",
   "dialogs.export.destination": "Destino",
   "dialogs.export.fileName": "Nome do arquivo",
   "dialogs.export.formatSize": "Formato e tamanho",

@@ -4907,6 +4907,7 @@
   "dialogs.print.immageConvertsColors": "Immage konvertiert die Farben für dieses Profil. Schalten Sie das Farbmanagement in den eigenen Einstellungen des Druckers aus und wählen Sie das Papier, für das das Profil erstellt wurde.",
   "dialogs.print.driverConvertsColors": "Der Druckertreiber konvertiert die Farben aus sRGB.",
   "dialogs.export.title": "Exportieren",
+  "dialogs.export.unsavedRemoval": "Die Entfernung in {name} ist nur eine Vorschau. Sie ist nicht gespeichert und fehlt deshalb in diesem Export.",
   "dialogs.export.destination": "Ziel",
   "dialogs.export.fileName": "Dateiname",
   "dialogs.export.formatSize": "Format & Größe",

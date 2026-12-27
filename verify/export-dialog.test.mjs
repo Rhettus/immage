@@ -2,7 +2,8 @@
 // Copyright (C) 2026 the Immage authors
 // Engine-free tests for ExportDialog.tsx: preset application (preserving
 // personal destination), request building in run(), conflict="ask" short-reply
-// error and per-file/apply-all resolution, and upscale model ensure.
+// error and per-file/apply-all resolution, upscale model ensure, and the note
+// about a removal that is not saved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -279,4 +280,41 @@ test('run() ensures upscale model before exporting when upscale is enabled', asy
   assert.ok(exportIdx > ensureIdx, 'ai_model_ensure must run before export_images');
   assert.equal(calls[exportIdx][1].options.upscale, 2);
   ui.unmount();
+});
+
+test('an unsaved removal is noted when its photo is exported, and can be saved from the dialog', async () => {
+  saveSettings({ ...DEFAULTS, dir: '/exports', sourceFolder: false });
+  invokeHandler = async (cmd) => (cmd === 'export_presets_load' ? '[]' : cmd === 'keywords' ? [] : {});
+  const p1 = photo(1, 'A.RAF'), p2 = photo(2, 'B.RAF');
+  const order = [];
+  const open = (current, unsavedRemoval) => mount({ current, selected: [current], shown: [p1, p2], canUpscale: false, unsavedRemoval,
+                                                    onClose: () => order.push('close') });
+  const line = (ui) => ui.all().find((n) => String(n.props?.className).includes('export-removal'));
+  const removal = { imgid: 1, name: 'A.RAF', update: false, onSave: () => order.push('save') };
+
+  const ui = open(p1, removal);
+  await flush();
+  assert.match(textOf(line(ui)), /A\.RAF.*leaves it out/);
+  const save = nodes(line(ui)).find((n) => n.type === 'button');
+  assert.equal(textOf(save), 'Save enhanced copy');
+  save.props.onClick();
+  assert.deepEqual(order, ['close', 'save']);
+  ui.unmount();
+
+  const other = open(p2, removal);
+  await flush();
+  assert.equal(line(other), undefined, 'another photo is exported');
+  other.unmount();
+
+  const none = open(p1, null);
+  await flush();
+  assert.equal(line(none), undefined, 'nothing is unsaved');
+  none.unmount();
+
+  const working = open(p1, { ...removal, update: true, onSave: null });
+  await flush();
+  const button = nodes(line(working)).find((n) => n.type === 'button');
+  assert.equal(textOf(button), 'Update enhanced copy');
+  assert.equal(button.props.disabled, true, 'a save cannot start while other work runs');
+  working.unmount();
 });
