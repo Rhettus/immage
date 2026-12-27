@@ -35,6 +35,9 @@ async function copyAdvanced(t) {
   await click(t, '[data-copy-group="advanced"]');
   const ticked = await t.driver.observe(() => [...document.querySelectorAll('.copy-settings [data-copy-group]:checked')].map(e => e.getAttribute('data-copy-group')));
   assert.deepEqual(ticked, ['advanced'], `only Advanced modules ticked: ${ticked}`);
+  // the photo's own Advanced modules are listed, read after the dialog shows
+  const row = '.copy-settings [data-copy-module="lowpass"]';
+  await until(() => t.driver.observe(s => document.querySelector(s)?.checked === true, row), 'Lowpass listed and ticked');
   await t.evidence('copy-advanced');
   await textButton(t, '.copy-settings .modal-foot', 'Copy');
   await until(() => t.driver.observe(() => !document.querySelector('.copy-settings')), 'Copy Settings closed');
@@ -127,6 +130,24 @@ export async function advancedSync(t) {
     await panel(t, 'detail');
     assert.equal(await until(async () => { const n = await lowpassCards(t); return n > 0 && n; }, 'lowpass card on the target'), 1, 'one lowpass card after two pastes');
     await t.evidence('sync-done');
+
+    // 6. in the grid, the dialog lists the selected photo's modules, not the
+    // open one's: it is read in the background, and Cancel leaves the grid
+    // working and a photo to go back to
+    const grid = '.filmstrip.grid', other = `${grid} .thumb[data-imgid]:not([title=${JSON.stringify(TARGET)}])`;
+    const has = s => t.driver.observe(q => !!document.querySelector(q), s);
+    await t.driver.keys('g');
+    await until(() => has(other), 'the source photo in the grid');
+    await click(t, other);
+    await click(t, '[data-action="copy-settings"]');
+    await until(() => has('.copy-settings [data-copy-module="lowpass"]'), 'the grid photo\'s Lowpass listed', 30000);
+    assert.equal(await has('.copy-settings [data-copy-module]:disabled'), false, 'no module of it is greyed');
+    await t.evidence('copy-grid');
+    await textButton(t, '.copy-settings .modal-foot', 'Cancel');
+    await until(async () => !await has('.copy-settings'), 'Copy Settings closed');
+    await t.driver.keys('g');
+    await until(async () => !await has(grid), 'back in the editor');
+    await settledPhoto(t);
   } finally {
     try {
       const now = await t.driver.observe(() => !!document.querySelector('.advanced-search'));

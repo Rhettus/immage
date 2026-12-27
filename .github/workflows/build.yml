@@ -130,6 +130,7 @@ jobs:
             verify/mcp-film.test.mjs \
             verify/film-panel-steps.test.mjs \
             verify/film-packs.test.mjs \
+            verify/copy-modules.test.mjs \
             verify/mcp-masks.test.mjs \
             verify/mcp-tools.test.mjs \
             verify/mcp-helpers.test.mjs \

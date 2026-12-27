@@ -1776,7 +1776,11 @@ def copy_settings():
               'Capture Sharpening','Sharpening','Profiled Denoise','Lens Corrections','Transform','Post-Crop Vignetting',
               'Grain','Crop','Negative','Film Simulation','Look','Advanced modules','Masks')
     return dialog('audit-copy','Copy Settings','Copy',
-        '<div class="dialog-checks">'+''.join(check(label,i<16) for i,label in enumerate(labels))+'</div>',
+        '<div class="dialog-checks">'+''.join('<div>'+check(label,i<16 or label=='Advanced modules')
+            # the photo's own Advanced modules, one that cannot be copied greyed
+            + ('<div class="dialog-check-sub">'+check('Lowpass',True)+check('Exposure 1',True)
+               + '<label class="row check"><input type="checkbox" disabled> Highpass (not copied: drawn mask)</label></div>'
+               if label=='Advanced modules' else '')+'</div>' for i,label in enumerate(labels))+'</div>',
         head='<div class="sample-actions"><button class="btn small" data-check-dialog="all">Check All</button>'
              '<button class="btn small" data-check-dialog="none">Check None</button></div>')
 

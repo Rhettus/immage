@@ -863,6 +863,8 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 .modal-foot-left { margin-inline-end: auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--text-2); }
 .modal-foot-left .segmented button { white-space: nowrap; }
 .dialog-checks { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 14px; }
+.dialog-check-sub { margin-inline-start: 20px; }
+.dialog-check-sub .row:has(:disabled) { color: var(--text-3); cursor: default; }
 .shortcut-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .shortcut-row[hidden] { display: none; }
 .bundle-preview { min-height: 235px; margin: 8px 0; padding: 12px; background: var(--inset); border-radius: 6px; overflow: auto; }

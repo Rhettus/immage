@@ -17,7 +17,7 @@ import { LiquifyOverlay } from "./LiquifyOverlay";
 import { finishLiquifyPath, getLiquifyUi, resetLiquifyUi, setLiquifyTool } from "./liquify";
 import type { LiquifyState } from "./commands";
 import { resolveGlobalJump, resolveMaskJump, type GlobalJumpTarget, type MaskJumpTarget } from "./advancedJump";
-import { advancedEdits } from "./advancedEdits";
+import { advancedEdits, copyModules, type CopyModule } from "./advancedEdits";
 import { LAYOUTS } from "./advancedLayout";
 import { EditingPresets, type EditingPresetEntry } from "./EditingPresets";
 import { presetLabel } from "./presetName";
@@ -122,7 +122,7 @@ import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTe
 
 
 import { ExportDialog } from "./ExportDialog";
-import { CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
+import { copiesModules, CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
 import { DenoiseDialog } from "./DenoiseDialog";
 import { HdrDialog } from "./HdrDialog";
 import { PanoDialog, type Projection } from "./PanoDialog";
@@ -7309,9 +7309,9 @@ export default function App() {
         const o = session.current;
         await Promise.allSettled([...pendingEdits.current]);
         if (!o.abandoned) {
-          // Advanced modules only when Copy Settings ticks them: one more
-          // engine read on the way to the next photo
-          const advanced = loadCopyGroups().has("advanced") ? await o.copyAdvanced().catch(() => undefined) : undefined;
+          // module settings only when Copy Settings ticks a group with any:
+          // one more engine read on the way to the next photo
+          const advanced = copiesModules(loadCopyGroups()) ? await o.copyAdvanced().catch(() => undefined) : undefined;
           const agx = await o.copyAgx().catch(() => undefined);
           if (o.masks.length) await o.refreshMaskStates().catch(() => undefined);
           await o.refreshFilmPackIdentity().catch(() => undefined);
@@ -7844,8 +7844,31 @@ export default function App() {
     });
     if (!target.some((t) => t.name === maskSel)) setMaskSel(target[0]?.name ?? null);
   };
+  const copySource = () =>
+    gridRef.current ? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current) : null;
+  // the Advanced modules of the photo Copy Settings would copy, for its
+  // dialog. a grid photo is opened in the background, as copying it does
+  const readCopyModules = async (wanted: () => boolean): Promise<CopyModule[]> => {
+    const gridSource = copySource();
+    if (gridSource && isVideo(gridSource)) return [];
+    return engineTurn(async () => {
+      if (!wanted()) return [];
+      if (gridSource && !isRemote(gridSource) && (!session.current || !isOpen(gridSource))) {
+        let s: Session | null = null;
+        try {
+          await closePhotoNow();
+          s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
+          return copyModules(await commands.instances());
+        } finally { s?.abandon(); }
+      }
+      const s = session.current;
+      if (!s) return [];
+      await s.settled();
+      return isLive(s) ? copyModules(await commands.instances()) : [];
+    });
+  };
   const copySettings = async (on: Set<string>) => {
-    const gridSource = gridRef.current ? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current) : null;
+    const gridSource = copySource();
     if (gridSource && isVideo(gridSource)) return;
     await engineTurn(() => copySettingsNow(on, gridSource));
   };
@@ -7857,7 +7880,7 @@ export default function App() {
       try {
         await closePhotoNow();
         s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
-        const advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
+        const advanced = copiesModules(on) ? await s.copyAdvanced() : undefined;
         const agx = await s.copyAgx();
         if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
         clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
@@ -7874,7 +7897,7 @@ export default function App() {
     if (!s) return;
     let advanced, agx;
     try {
-      advanced = on.has("advanced") ? await s.copyAdvanced() : undefined;
+      advanced = copiesModules(on) ? await s.copyAdvanced() : undefined;
       agx = await s.copyAgx();
       if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
       if (on.has("film")) await s.refreshFilmPackIdentity();
@@ -13921,7 +13944,7 @@ export default function App() {
     )}
     {touring && <Tour onClose={endTour} />}
     {dropping && <div className="drop-target"><span>{t("app.dropTarget")}</span></div>}
-    {copying && <CopyDialog onCopy={copySettings} onClose={() => setCopying(false)} />}
+    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules} onClose={() => setCopying(false)} />}
     {hdrMerging && <HdrDialog count={hdrMerging.length} onRun={(align) => runHdrMerge(hdrMerging, align)}
                               onClose={() => setHdrMerging(null)} />}
     {panoMerging && <PanoDialog photos={panoMerging}

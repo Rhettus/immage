@@ -52,6 +52,11 @@ Improvements
   A slider that the Look pad changes then has one orange knob at the value the
   photo gets, and you drag it like any slider. The setting is off by default.
   Thanks to Satyajit Sarangi.
+- **Copy Settings and Advanced mode:** Each group in **Copy Settings** now also
+  copies what you changed on its modules in Advanced mode. **Profiled Denoise**
+  copies the whole module, for example, without **Advanced modules** checked.
+  **Advanced modules** now lists the photo's other changed modules, so you can
+  leave one out. Suggested by @fourdogslong (#176).
 - **Preferences search:** Type in the search box at the top of **Preferences**
   (or press Cmd+F / Ctrl+F) to find settings across all tabs. Select a result
   to jump straight to its tab and highlight the setting.
