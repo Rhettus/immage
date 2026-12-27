@@ -484,7 +484,7 @@ jobs:
           pacboy: >-
             cc:p cmake:p ninja:p ccache:p libxslt:p python-jsonschema:p curl:p drmingw:p exiv2:p
             cc-libs:p gettext:p gtk3:p imath:p iso-codes:p lcms2:p lensfun:p libarchive:p
-            libavif:p libheif:p libjpeg-turbo:p libjxl:p libpng:p libraw:p librsvg:p libtiff:p
+            libavif:p libheif:p libjpeg-turbo:p libjxl:p libpng:p librsvg:p libtiff:p
             libwebp:p libxml2:p omp:p openexr:p openjpeg2:p potrace:p pugixml:p sqlite3:p zlib:p
             json-glib:p
       # restore and save as separate steps: actions/cache only saves when the
