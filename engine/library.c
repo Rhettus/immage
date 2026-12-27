@@ -399,11 +399,47 @@ done:
 // main loop. TRUE means it failed, as darktable's
 gboolean library_no_sidecars = FALSE;
 
+// the sidecars this engine wrote whole, by photo, as they were then with the
+// .dtdata beside them: the files' sizes and times, and the .xmp's path. only
+// such a photo's .dtdata is swept (library_dtdata_sweep). `_written_lock` is a
+// leaf, held over no file work
+static GMutex _written_lock;
+static gboolean _any_history(const dt_imgid_t imgid);
+static GHashTable *_written = NULL;
+
+static gchar *_file_stamp(const dt_imgid_t imgid, const char *path)
+{
+  GStatBuf st, data = { 0 };
+  if(g_stat(path, &st)) return NULL;
+  char dtdata[PATH_MAX] = { 0 };
+  dt_dtdata_path(imgid, dtdata, sizeof(dtdata));
+  if(!dtdata[0] || g_stat(dtdata, &data)) memset(&data, 0, sizeof(data));
+  return g_strdup_printf("%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT " %s",
+                         (gint64)st.st_size, (gint64)st.st_mtime, (gint64)data.st_size, (gint64)data.st_mtime, path);
+}
+
+// `path` NULL: the photo's sidecar no longer says what the library does
+static void _written_set(const dt_imgid_t imgid, const char *path)
+{
+  gchar *stamp = path ? _file_stamp(imgid, path) : NULL;
+  g_mutex_lock(&_written_lock);
+  if(!_written) _written = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+  if(stamp) g_hash_table_replace(_written, GINT_TO_POINTER(imgid), stamp);
+  else g_hash_table_remove(_written, GINT_TO_POINTER(imgid));
+  g_mutex_unlock(&_written_lock);
+}
+
+void library_sidecar_behind(const dt_imgid_t imgid)
+{
+  _written_set(imgid, NULL);
+}
+
 static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean location_changed,
                                         const gboolean force)
 {
   if(library_no_sidecars && !force) return FALSE;
   if(!dt_is_valid_imgid(imgid)) return TRUE;
+  library_sidecar_behind(imgid);
   char filename[PATH_MAX] = { 0 };
   gboolean from_cache = FALSE;
   dt_image_full_path(imgid, filename, sizeof(filename), &from_cache);
@@ -416,6 +452,7 @@ static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean l
   dt_image_path_append_version(imgid, filename, sizeof(filename));
   g_strlcat(filename, ".xmp", sizeof(filename));
   if(_write_xmp_whole(imgid, filename, location_changed)) return TRUE;
+  _written_set(imgid, filename);
   sqlite3_stmt *stmt;
   DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
                               "UPDATE main.images SET write_timestamp = STRFTIME('%s', 'now') WHERE id = ?1",
@@ -435,6 +472,73 @@ gboolean library_write_sidecar(const dt_imgid_t imgid)
 gboolean library_write_sidecar_forced(const dt_imgid_t imgid, const gboolean force)
 {
   return _write_sidecar_location(imgid, FALSE, force);
+}
+
+// whether any blob the statement gives, in any column, holds `name`: params
+// and mask points are stored as they are in memory, so an entry a module of
+// any version refers to is found by its name, which is a hash
+static gboolean _blobs_name(const char *query, const dt_imgid_t imgid, const char *name)
+{
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db), query, -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  const size_t len = strlen(name);
+  gboolean found = FALSE;
+  while(!found && sqlite3_step(stmt) == SQLITE_ROW)
+    for(int c = 0; !found && c < sqlite3_column_count(stmt); c++)
+    {
+      const char *blob = sqlite3_column_blob(stmt, c);
+      const int size = sqlite3_column_bytes(stmt, c);
+      for(int k = 0; blob && !found && k + (int)len <= size; k++) found = !memcmp(blob + k, name, len);
+    }
+  sqlite3_finalize(stmt);
+  return found;
+}
+
+// the entries of a photo's .dtdata its saved edit does not name go: masks that
+// were replaced. darktable's dt_dtdata_sweep does nothing under
+// Immage's "never" (main.c), which there says that the sidecar may be older
+// than the library. so this asks for a photo that is not open, whose undo
+// steps are gone, and whose sidecar and .dtdata are as this engine left them.
+// on the AI thread (ai.c, ai_sweep). session_dtdata_lock keeps out whatever
+// else writes entries: a mask, a save's compress, a paste
+void library_dtdata_sweep(const dt_imgid_t imgid)
+{
+  if(library_no_sidecars) return;
+  char data[PATH_MAX] = { 0 };
+  dt_dtdata_path(imgid, data, sizeof(data));
+  if(!data[0] || drives_path_held(data)) return;
+  g_mutex_lock(&_written_lock);
+  gchar *stamp = g_strdup(_written ? g_hash_table_lookup(_written, GINT_TO_POINTER(imgid)) : NULL);
+  g_mutex_unlock(&_written_lock);
+  if(!stamp) return;
+
+  eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  // a render of the photo rewrites its history rows (develop.c,
+  // dt_dev_read_history_ext) under this, and they are not all there meanwhile
+  dt_lock_image(imgid);
+  gchar *now = _file_stamp(imgid, strchr(stamp, ' ') + 1);
+  // opened again since, an edit made there may name what the library does not yet
+  if(!g_strcmp0(stamp, now) && !session_is_open(imgid) && _any_history(imgid))
+  {
+    GList *keep = NULL;
+    GList *entries = dt_dtdata_file_list_entries(data);
+    for(GList *l = entries; l; l = g_list_next(l))
+      if(_blobs_name("SELECT op_params, blendop_params FROM main.history WHERE imgid = ?1", imgid, l->data)
+         || _blobs_name("SELECT points FROM main.masks_history WHERE imgid = ?1", imgid, l->data)
+         || _blobs_name("SELECT op_params, blendop_params FROM memory.snapshot_history WHERE imgid = ?1", imgid, l->data)
+         || _blobs_name("SELECT points FROM memory.snapshot_masks_history WHERE imgid = ?1", imgid, l->data))
+        keep = g_list_prepend(keep, l->data);
+    // the kinds Immage writes; another program's stay
+    if(entries && g_list_length(keep) < g_list_length(entries))
+      dt_dtdata_file_sweep(data, keep, 1u << DT_DTDATA_KIND_MASK | 1u << DT_DTDATA_KIND_PATCH);
+    g_list_free(keep);
+    g_list_free_full(entries, g_free);
+  }
+  dt_unlock_image(imgid);
+  eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  g_free(now);
+  g_free(stamp);
 }
 
 static GMutex _import_lock;
@@ -471,6 +575,8 @@ gboolean library_xmp_read(const dt_imgid_t imgid, const char *path, char **err)
   // its history would be written over the one read here
   if(_s.open && _s.imgid == imgid) session_close_session();
   dt_image_t *image = dt_image_cache_get(imgid, 'w');
+  // the photo's own sidecar has another edit from here on
+  library_sidecar_behind(imgid);
   const gboolean failed = !image || dt_exif_xmp_read(image, path, TRUE);
   if(image) dt_image_cache_write_release(image, DT_IMAGE_CACHE_RELAXED);
   if(failed || !_any_history(imgid))

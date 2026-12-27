@@ -76,9 +76,20 @@ void session_follower_cleanup(dt_engine_follower_t *f)
   f->pending = DT_DEV_PIPE_UNCHANGED;
 }
 
+// _s.imgid for other threads, and set before the photo's edit is read
+static gint _open_imgid = 0;
+
+gboolean session_is_open(const dt_imgid_t imgid)
+{
+  return g_atomic_int_get(&_open_imgid) == imgid;
+}
+
 void session_close_session(void)
 {
   if(!_s.open) return;
+  // left without a save: an export may have put its edit in the library
+  if(_s.unsaved) library_sidecar_behind(_s.imgid);
+  g_atomic_int_set(&_open_imgid, 0);
 #ifdef HAVE_AI
   ai_denoise_forget();
 #endif
@@ -658,6 +669,7 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
     *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load: not opening it, so as not to lose the edit");
     return FALSE;
   }
+  g_atomic_int_set(&_open_imgid, imgid);
 
 #ifdef HAVE_AI
   ai_planes_opened(imgid);
@@ -3921,9 +3933,13 @@ static gboolean _paste_metadata_matches(const paste_image_t *image)
 static gboolean _paste_put_edit(const dt_imgid_t snap, const dt_imgid_t imgid,
                                 const dt_history_hash_values_t *hash, const gboolean cleared)
 {
-  if(!dt_history_copy_and_paste_on_image(snap, imgid, FALSE, NULL, TRUE, TRUE, FALSE)
-     || !dt_dtdata_merge(snap, imgid))
-    return FALSE;
+  library_sidecar_behind(imgid);
+  // the history first names the entries, then they are copied: no sweep between
+  eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  const gboolean copied = dt_history_copy_and_paste_on_image(snap, imgid, FALSE, NULL, TRUE, TRUE, FALSE)
+                          && dt_dtdata_merge(snap, imgid);
+  eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  if(!copied) return FALSE;
   if(cleared)
     // as the reset left it: a hash row of no history would make the photo
     // read as edited once it is opened again

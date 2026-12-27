@@ -335,6 +335,22 @@ def case_c(base, engine, models):
         c.eng.ok({'cmd': 'save'})
         check('c: both entries are present after the save (no sweep on save)',
               set(c.entries()) == {r1['pixels']['entry'], r2['pixels']['entry']}, str(c.entries()))
+        both = set(c.entries())
+        xmp = next(c.dtdata.parent.glob('*.xmp'))
+
+        def kept(what):
+            c.eng.ok({'cmd': 'dtdata_sweep', 'imgid': 1})
+            time.sleep(1.5)
+            check(f'c: dtdata_sweep leaves {what} alone', set(c.entries()) == both, str(c.entries()))
+        # its undo steps, or a mask not in the history yet, may name either
+        kept('an open photo')
+        c.eng.ok({'cmd': 'close'})
+        # a sidecar another program or computer wrote may name either too
+        ours, stat = xmp.read_bytes(), xmp.stat()
+        xmp.write_bytes(ours + b'\n')
+        kept('a photo whose sidecar is not ours')
+        xmp.write_bytes(ours)
+        os.utime(xmp, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         # the sweep is queued on the AI thread and has no reply: wait for it
         c.eng.ok({'cmd': 'dtdata_sweep', 'imgid': 1})
         deadline = time.monotonic() + 30

@@ -276,7 +276,10 @@ typedef enum _stage_t
 //   4  dtdata          the open photo's .dtdata while a history compress
 //                      sweeps and restores it (session.c, _compress_history)
 //                      and while the AI thread writes an entry (ai.c,
-//                      _pixels_json): outer to darktable's own dtdata lock
+//                      _pixels_json), a paste copies them (session.c,
+//                      _paste_put_edit) or the unused go (library.c,
+//                      library_dtdata_sweep): outer to darktable's own dtdata
+//                      lock and its lock of the image
 //   5  format_conf     darktable format conf keys around get_params
 //   6  ai_load         AI provider conf while a model loads (slow)
 //   7  ai_cache        segmentation and mask caches
@@ -583,6 +586,8 @@ void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_p
                             const gboolean enabled);
 gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);
 gboolean session_save(char **err);
+// from any thread: the open photo, from before its edit is read
+gboolean session_is_open(const dt_imgid_t imgid);
 gboolean session_aidenoise_unreadable(const dt_imgid_t imgid);
 // `force_sidecar`: write the sidecar and sweep the .dtdata for this save although
 // library_no_sidecars is on (the MCP server's save_edits)
@@ -697,6 +702,9 @@ gboolean library_write_sidecar_forced(const dt_imgid_t imgid, const gboolean for
 // --no-sidecars: nothing beside a photo is written (the command line's `process`).
 // set before the first request, then only read
 extern gboolean library_no_sidecars;
+// the library's edit of a photo changed without its sidecar: its .dtdata is not swept
+void library_sidecar_behind(const dt_imgid_t imgid);
+void library_dtdata_sweep(const dt_imgid_t imgid);
 gboolean library_xmp_read(const dt_imgid_t imgid, const char *path, char **err);
 dt_imgid_t library_import(const char *path);
 // --- generative removal Apply (design rev 4), library side ---

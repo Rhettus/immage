@@ -131,7 +131,7 @@ typedef struct _ai_job_t
 {
   gint64 tag;
   _ai_wait_t *wait;  // the main loop waits for it: a request without a tag
-  gboolean sweep;    // not a selection: dt_dtdata_sweep(imgid), queued by ai_sweep() on the page's dtdata_sweep
+  gboolean sweep;    // not a selection: library_dtdata_sweep(imgid), queued by ai_sweep() on the page's dtdata_sweep
   gboolean tag_req;  // the request has a tag: the AI thread runs it
   JsonObject *req;
   int kind;          // in _mask_kinds, or -1 for an object or a face
@@ -1330,10 +1330,7 @@ void ai_run(gpointer data, gpointer user_data)
     // photo's stores, which this one thread runs in order. skipped on a
     // drive that is held, whose sidecar this would wait on with dtdata's
     // lock, and so every render of a pixel mask
-    char path[PATH_MAX] = { 0 };
-    gboolean from_cache = FALSE;
-    dt_image_full_path(job->imgid, path, sizeof(path), &from_cache);
-    if(path[0] && !drives_path_held(path)) dt_dtdata_sweep(job->imgid);
+    library_dtdata_sweep(job->imgid);
     g_free(job);
     return;
   }
@@ -1375,7 +1372,9 @@ void ai_run(gpointer data, gpointer user_data)
 // any store already queued, so a dropped reply's entry is swept too. the page
 // asks only once it has discarded the undo steps that could name an older
 // entry (a photo switch, compress history), never on a save: an autosave
-// would sweep an entry Undo restores, or one whose masks_mask has not arrived
+// would sweep an entry Undo restores, or one whose masks_mask has not arrived.
+// a photo that is open is passed over for the same reason, and is swept when
+// it is left
 void ai_sweep(const dt_imgid_t imgid)
 {
   if(!dt_is_valid_imgid(imgid)) return;

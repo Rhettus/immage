@@ -235,6 +235,10 @@ Bug fixes
 - **Tethering:** A photo you take with the shutter button on an OM System camera
   during live view is now saved to your destination folder. Before, Immage never
   fetched the photo, and the camera could stop responding.
+- **AI masks:** The `.dtdata` file beside a photo no longer keeps growing. When
+  you change or delete an AI mask, Immage now removes the old mask's data after
+  you go to another photo. Files that already grew are cleaned up the next time
+  you edit the photo.
 - **Delete Rejected Photo** no longer deletes a virtual copy you have not
   rejected. Before, rejecting an original deleted the file and every virtual
   copy of it. Now Immage keeps the file while one of its virtual copies is not

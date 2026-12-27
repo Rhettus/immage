@@ -196,7 +196,8 @@ The pixel AI mask check (headless, no GUI) runs the Select Object model on a
 synthetic photo and checks that the mask is stored as a darktable pixel form:
 one `.dtdata` entry beside the photo, applied inside the subject only, kept
 across a real engine quit and restart, refined (both entries present after a
-save, only the referenced one after `dtdata_sweep`), combined with a brush and
+save, only the referenced one after `dtdata_sweep` once the photo is left, and
+both while it is open or its sidecar is not the one Immage wrote), combined with a brush and
 a luminance range, read back as `{type: pixel, id}` when it has no Immage
 recipe, reported `missing` when the sidecar is gone, kept as paths for a
 backdrop request, refused on a held drive, its feather read back, and kept
