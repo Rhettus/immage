@@ -560,7 +560,7 @@ button.panel-title-label:focus-visible { outline: 2px solid var(--focus, var(--a
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
 
 /* Preferences sheet (S:2062-2079, 2462-2478) */
-.modal.prefs { width: 760px; max-width: calc(100% - 32px); height: 560px; flex-direction: row; padding: 0; overflow: hidden; }
+.modal.prefs { width: 860px; max-width: calc(100% - 32px); height: 640px; flex-direction: row; padding: 0; overflow: hidden; }
 .prefs-tabs { flex: none; width: 196px; display: flex; flex-direction: column; padding: var(--pref-sheet-top) var(--sp-6); background: var(--window); border-right: 1px solid var(--inset, #262626); }
 .prefs-tabs [role="tablist"] { display: flex; flex-direction: column; gap: var(--sp-1); }
 .prefs-tabs h2 { margin: 0 var(--sp-4) calc(var(--pref-sheet-bottom) + var(--sp-1)); font-size: var(--fs-title); font-weight: 700; }
@@ -1030,7 +1030,7 @@ ul.folders { padding: 0 6px; }
 .mask-menu .sub-item { padding-inline-start: 35px; }
 
 /* Connection and plugin panes */
-.modal.prefs { height: min(560px, 86vh); }
+.modal.prefs { height: min(640px, 86vh); }
 .pref-inline { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; }
 .pref-inline .field { flex: 1 1 80px; min-width: 0; }
 .pref-inline .btn { white-space: nowrap; }

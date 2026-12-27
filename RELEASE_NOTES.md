@@ -73,6 +73,8 @@ Improvements
 - **Filled sliders:** Turn on **Filled sliders** under **Theme** in
   **Preferences › General** to fill the slider knobs and mark 0 on the track.
   The setting is off by default. Thanks to Satyajit Sarangi.
+- **Larger Preferences window:** Preferences is wider and taller, so more
+  settings fit without scrolling.
 - **Copy Settings and Advanced mode:** Each group in **Copy Settings** now also
   copies what you changed on its modules in Advanced mode. **Profiled Denoise**
   copies the whole module, for example, without **Advanced modules** checked.

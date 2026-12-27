@@ -236,3 +236,42 @@ export async function preferencesSearch(t) {
     ],
   });
 }
+
+// The window's size on every tab: inside the app, the sidebar and footer whole, no card wider than its pane.
+export async function preferencesSize(t) {
+  await click(t, 'button[data-tour="prefs"]');
+  await until(() => t.driver.observe(() => !!document.querySelector('.modal.prefs .prefs-tab-list button')), 'Preferences open');
+  const count = await t.driver.observe(() => document.querySelectorAll('.prefs-tab-list button').length);
+  assert(count >= 9, `every tab listed (${count})`);
+  const tabs = [];
+  for (let i = 0; i < count; i++) {
+    const at = await t.driver.observe(i => {
+      const r = document.querySelectorAll('.prefs-tab-list button')[i].getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, i);
+    await t.driver.point(at.x, at.y);
+    await until(() => t.driver.observe(i => document.querySelectorAll('.prefs-tab-list button')[i].classList.contains('on')
+      && !!document.querySelector('.prefs-scroll')?.childElementCount, i), `tab ${i} shown`);
+    const m = await t.driver.observe(i => {
+      const box = e => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+      const q = s => document.querySelector(`.modal.prefs ${s}`), scroll = q('.prefs-scroll');
+      return { tab: document.querySelectorAll('.prefs-tab-list button')[i].textContent.trim(), view: { width: innerWidth, height: innerHeight },
+        dialog: box(document.querySelector('.modal.prefs')), sidebar: box(q('.prefs-tabs')), list: box(q('.prefs-tab-list')), about: box(q('.prefs-about')), foot: box(q('.prefs-foot')),
+        wide: !!q(':is([data-pref-card="dxo-pureraw"], [data-pref-card="custom"])'),
+        clippedTabs: [...document.querySelectorAll('.prefs-tab-list button')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim()),
+        overflowX: scroll.scrollWidth - scroll.clientWidth };
+    }, i);
+    await t.evidence(`preferences-size-${i}`);
+    const width = Math.min(m.wide ? 950 : 860, m.view.width - 32), height = Math.min(640, m.view.height * 0.86);
+    assert(Math.abs(m.dialog.width - width) <= 1 && Math.abs(m.dialog.height - height) <= 1, `${m.tab}: ${m.dialog.width}x${m.dialog.height}, expected ${width}x${height}`);
+    assert(m.dialog.left >= 0 && m.dialog.top >= 0 && m.dialog.right <= m.view.width && m.dialog.bottom <= m.view.height, `${m.tab}: inside the app window`);
+    assert(m.list.bottom <= m.about.top + 1 && m.about.bottom <= m.sidebar.bottom + 1, `${m.tab}: tabs and version do not overlap`);
+    assert(m.foot.bottom <= m.dialog.bottom + 1, `${m.tab}: footer whole`);
+    assert.deepEqual(m.clippedTabs, [], `${m.tab}: tab names fit`);
+    assert(m.overflowX <= 1, `${m.tab}: no sideways scrolling (${m.overflowX}px)`);
+    tabs.push(m);
+  }
+  t.measure({ name: 'preferences-size', tabs });
+  await click(t, '.prefs-foot button');
+  await until(() => t.driver.observe(() => !document.querySelector('.prefs')), 'Preferences closed');
+}

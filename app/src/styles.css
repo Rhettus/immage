@@ -2520,7 +2520,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .note-plain.warn { color: var(--warn); }
 
 /* Preferences: tabs down the left, a pane of cards on the right */
-.modal.prefs { width: 760px; height: min(560px, 86vh); display: flex; flex-direction: row; padding: 0; overflow: hidden; }
+.modal.prefs { width: min(860px, calc(100vw - 32px)); height: min(640px, 86vh); display: flex; flex-direction: row; padding: 0; overflow: hidden; }
 .modal.prefs:has(:is([data-pref-card="dxo-pureraw"], [data-pref-card="custom"])) { width: min(950px, calc(100vw - 32px)); }
 .prefs-tabs { flex: none; width: 196px; display: flex; flex-direction: column; gap: 2px; padding: 22px 12px;
               background: var(--window); border-right: 1px solid var(--inset, #262626); }
