@@ -37,10 +37,15 @@
  *   13. JPEG masked composite through lama_baseline_apply
  *   14. Progress callback reaches actual tile total
  *
+ * Finishing tests (engine/removal_finish.c):
+ *   15. Level, stray color and smooth surfaces on one tile
+ *   16. Detail copied from the photo: strength, sources, mosaic, Stop
+ *
  * Build: ninja immage-lama-baseline-check && ./bin/immage-lama-baseline-check
  */
 
 #include "lama_baseline.h"
+#include "removal_finish.h"
 
 #include <lcms2.h>
 #include <math.h>
@@ -1802,6 +1807,309 @@ static int test_xtrans_raw_info(void)
   return 0;
 }
 
+// ---------------------------------------------------------------- finishing the fill
+
+#define TILE 512
+
+static void *_copy(const void *from, size_t bytes)
+{
+  void *to = g_malloc(bytes);
+  memcpy(to, from, bytes);
+  return to;
+}
+
+static float _noise(int x, int y, int c)
+{
+  uint32_t v = (uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)(c + 1) * 83492791u;
+  v = (v ^ (v >> 13)) * 1274126177u;
+  return ((v ^ (v >> 16)) & 0xffff) / 65535.0f - 0.5f;
+}
+
+// a tile with a hole in the middle
+static void _tile_new(float **img, float **mask, float **out)
+{
+  *img = g_new0(float, TILE * TILE * 3);
+  *mask = g_new0(float, TILE * TILE);
+  *out = g_new0(float, TILE * TILE * 3);
+  for(int y = 200; y < 310; y++)
+    for(int x = 190; x < 330; x++) (*mask)[y * TILE + x] = 1.0f;
+}
+
+// a fill that is off in level by more on one side meets the photo on both, and
+// keeps the detail the model drew. The surroundings are too busy for a surface
+static int test_finish_level(void)
+{
+  float *img, *mask, *out;
+  _tile_new(&img, &mask, &out);
+  for(int y = 0; y < TILE; y++)
+    for(int x = 0; x < TILE; x++)
+      for(int c = 0; c < 3; c++)
+      {
+        const size_t k = ((size_t)y * TILE + x) * 3 + c;
+        img[k] = 0.5f + 0.15f * sinf(x * 0.2f) * cosf(y * 0.17f);
+        out[k] = img[k] - 0.02f - 0.05f * x / TILE;
+        if(mask[y * TILE + x] > 0.0f) img[k] = 1.0f;   // what is removed must not count
+      }
+  REQUIRE(removal_finish_tile(img, mask, out, TILE));
+  for(int y = 200; y < 310; y++)
+    for(int x = 190; x < 330; x++)
+      REQUIRE_FEQ(out[(y * TILE + x) * 3], 0.5f + 0.15f * sinf(x * 0.2f) * cosf(y * 0.17f), 0.01f);
+  g_free(img); g_free(mask); g_free(out);
+  return 0;
+}
+
+// stray color on gray goes, the edge between two colors stays
+static int test_finish_color(void)
+{
+  float *img, *mask, *out;
+  _tile_new(&img, &mask, &out);
+  for(int y = 0; y < TILE; y++)
+    for(int x = 0; x < TILE; x++)
+      for(int c = 0; c < 3; c++)
+      {
+        const size_t k = ((size_t)y * TILE + x) * 3 + c;
+        const float tone = 0.4f + 0.1f * sinf(x * 0.3f) * sinf(y * 0.3f);
+        img[k] = x < 260 ? tone : c == 0 ? 0.9f : 0.75f;
+        out[k] = img[k] + (mask[y * TILE + x] > 0.0f && x < 260 ? 0.1f * _noise(x, y, c) : 0.0f);
+      }
+  REQUIRE(removal_finish_tile(img, mask, out, TILE));
+  double before = 0.0, after = 0.0;
+  for(int y = 210; y < 300; y++)
+    for(int x = 200; x < 250; x++)
+    {
+      const float *p = out + (y * TILE + x) * 3;
+      const float d = _noise(x, y, 0) - _noise(x, y, 1);
+      before += 0.01 * d * d;
+      after += (p[0] - p[1]) * (p[0] - p[1]);
+    }
+  REQUIRE(after < before / 25.0);
+  for(int y = 210; y < 300; y++)
+  {
+    REQUIRE_FEQ(out[(y * TILE + 262) * 3] - out[(y * TILE + 262) * 3 + 1], 0.15f, 0.02f);
+    REQUIRE_FEQ(out[(y * TILE + 257) * 3] - out[(y * TILE + 257) * 3 + 1], 0.0f, 0.03f);
+  }
+  g_free(img); g_free(mask); g_free(out);
+  return 0;
+}
+
+// in a noisy sky the hole becomes sky, whatever the model drew there; beside a
+// horizon the model's fill stays
+static int test_finish_surface(void)
+{
+  for(int horizon = 0; horizon < 2; horizon++)
+  {
+    float *img, *mask, *out;
+    _tile_new(&img, &mask, &out);
+    for(int y = 0; y < TILE; y++)
+      for(int x = 0; x < TILE; x++)
+        for(int c = 0; c < 3; c++)
+        {
+          const size_t k = ((size_t)y * TILE + x) * 3 + c;
+          const float sky = horizon && y > 260 ? 0.2f : 0.7f - 0.2f * y / TILE + 0.05f * c;
+          img[k] = sky + 0.03f * _noise(x, y, c);
+          out[k] = sky + (mask[y * TILE + x] > 0.0f ? 0.06f * sinf(x * 0.12f) * sinf(y * 0.1f) : 0.0f);
+        }
+    REQUIRE(removal_finish_tile(img, mask, out, TILE));
+    float worst = 0.0f;
+    for(int y = 200; y < 250; y++)
+      for(int x = 190; x < 330; x++)
+        worst = MAX(worst, fabsf(out[(y * TILE + x) * 3] - (0.7f - 0.2f * y / TILE)));
+    REQUIRE(horizon ? worst > 0.03f : worst < 0.012f);
+    g_free(img); g_free(mask); g_free(out);
+  }
+  return 0;
+}
+
+#define PHOTO 700
+
+typedef struct
+{
+  float *photo, *out;
+  int *puts;
+} _canvas_t;
+
+static void _canvas_read(const void *data, int x, int y, float rgb[3])
+{
+  memcpy(rgb, ((const _canvas_t *)data)->photo + ((size_t)y * PHOTO + x) * 3, 3 * sizeof(float));
+}
+
+static void _canvas_put(void *data, int x, int y, const float rgb[3])
+{
+  _canvas_t *c = data;
+  c->puts[y * PHOTO + x]++;
+  memcpy(c->out + ((size_t)y * PHOTO + x) * 3, rgb, 3 * sizeof(float));
+}
+
+static gboolean _always(void *data)
+{
+  (void)data;
+  return TRUE;
+}
+
+static float _spread(const float *p, int x0, int y0, int x1, int y1, float *mean)
+{
+  double sum = 0.0, square = 0.0;
+  for(int y = y0; y < y1; y++)
+    for(int x = x0; x < x1; x++)
+    {
+      const double v = p[((size_t)y * PHOTO + x) * 3];
+      sum += v;
+      square += v * v;
+    }
+  const double n = (double)(x1 - x0) * (y1 - y0);
+  *mean = sum / n;
+  return sqrt(MAX(0.0, square / n - (sum / n) * (sum / n)));
+}
+
+// a flat fill at a quarter of the size gets the grain around it, at its
+// strength; what was removed is never a source; each pixel is written once
+static int test_texture_grain(void)
+{
+  _canvas_t c = { g_new(float, PHOTO * PHOTO * 3), g_new0(float, PHOTO * PHOTO * 3), g_new0(int, PHOTO * PHOTO) };
+  uint8_t *mask = g_malloc0(PHOTO * PHOTO);
+  _fill_rect(mask, PHOTO, 250, 280, 200, 160);
+  for(int y = 0; y < PHOTO; y++)
+    for(int x = 0; x < PHOTO; x++)
+      for(int ch = 0; ch < 3; ch++)
+        c.photo[((size_t)y * PHOTO + x) * 3 + ch] = mask[y * PHOTO + x] ? 5.0f : 0.4f + 0.1f * _noise(x, y, ch);
+  const int g = PHOTO / 4;
+  float *fill = g_new(float, g * g * 3);
+  for(int k = 0; k < g * g * 3; k++) fill[k] = 0.4f;
+  const removal_photo_t photo = { .data = &c, .read = _canvas_read, .mask = mask, .w = PHOTO, .h = PHOTO,
+                                  .x1 = PHOTO, .y1 = PHOTO, .wb = { 1, 1, 1 }, .period = 1 };
+  const removal_grid_t grid = { .sx = 0.25f, .sy = 0.25f, .w = g, .h = g, .fill = fill, .fw = g, .fh = g };
+  REQUIRE(removal_texture(&photo, &grid, 250, 280, 450, 440, _canvas_put, &c, _always, NULL)
+          == REMOVAL_TEXTURE_STOPPED);
+  REQUIRE(removal_texture(&photo, &grid, 250, 280, 450, 440, _canvas_put, &c, NULL, NULL) == REMOVAL_TEXTURE_OK);
+  for(int k = 0; k < PHOTO * PHOTO; k++)
+  {
+    REQUIRE(c.puts[k] == (mask[k] ? 1 : 0));
+    REQUIRE(c.out[k * 3] < 0.7f);
+  }
+  float in = 0.0f, around = 0.0f;
+  const float got = _spread(c.out, 260, 290, 440, 430, &in), want = _spread(c.photo, 20, 20, 200, 200, &around);
+  REQUIRE_FEQ(in, around, 0.005f);
+  REQUIRE(got > 0.8f * want && got < 1.25f * want);
+
+  // the same again, bit for bit: a saved file must match its preview
+  float *first = _copy(c.out, PHOTO * PHOTO * 3 * sizeof(float));
+  REQUIRE(removal_texture(&photo, &grid, 250, 280, 450, 440, _canvas_put, &c, NULL, NULL) == REMOVAL_TEXTURE_OK);
+  REQUIRE(!memcmp(first, c.out, PHOTO * PHOTO * 3 * sizeof(float)));
+  g_free(first);
+
+  // rough around a fill the model left flat, with calm places farther off, as
+  // haze between rock and sky: the roughness stays out of it
+  for(int y = 0; y < PHOTO; y++)
+    for(int x = 0; x < PHOTO; x++)
+      if(!mask[y * PHOTO + x])
+        for(int ch = 0; ch < 3; ch++) c.photo[((size_t)y * PHOTO + x) * 3 + ch] = 0.4f + (y < 230 ? 0.02f : 0.5f) * _noise(x, y, ch);
+  REQUIRE(removal_texture(&photo, &grid, 250, 280, 450, 440, _canvas_put, &c, NULL, NULL) == REMOVAL_TEXTURE_OK);
+  REQUIRE(_spread(c.out, 260, 290, 440, 430, &in) < 0.5f * _spread(c.photo, 20, 300, 200, 500, &around));
+  g_free(c.photo); g_free(c.out); g_free(c.puts); g_free(mask); g_free(fill);
+  return 0;
+}
+
+// a mosaic's sites keep their place: what differs from site to site in the
+// photo differs the same way in the fill. Linear values, with white balance
+static int test_texture_mosaic(void)
+{
+  _canvas_t c = { g_new(float, PHOTO * PHOTO * 3), g_new0(float, PHOTO * PHOTO * 3), g_new0(int, PHOTO * PHOTO) };
+  uint8_t *mask = g_malloc0(PHOTO * PHOTO);
+  _fill_rect(mask, PHOTO, 251, 283, 170, 150);
+  for(int y = 0; y < PHOTO; y++)
+    for(int x = 0; x < PHOTO; x++)
+      for(int ch = 0; ch < 3; ch++)
+        c.photo[((size_t)y * PHOTO + x) * 3 + ch] = ((x ^ y) & 1 ? 0.03f : 0.02f) + 0.002f * _noise(x, y, ch);
+  const int g = PHOTO / 4;
+  float *fill = g_new(float, g * g * 3);
+  for(int k = 0; k < g * g * 3; k++) fill[k] = 0.025f;
+  // the photo starts inside the sensor
+  const removal_photo_t photo = { .data = &c, .read = _canvas_read, .mask = mask, .w = PHOTO, .h = PHOTO,
+                                  .x0 = 5, .y0 = 3, .x1 = PHOTO - 7, .y1 = PHOTO - 2, .linear = TRUE,
+                                  .wb = { 1.8f, 1.0f, 1.4f }, .period = 2 };
+  const removal_grid_t grid = { .sx = 0.25f, .sy = 0.25f, .w = g, .h = g, .fill = fill, .fw = g, .fh = g };
+  REQUIRE(removal_texture(&photo, &grid, 251, 283, 421, 433, _canvas_put, &c, NULL, NULL) == REMOVAL_TEXTURE_OK);
+  double site[2] = { 0.0 };
+  int count[2] = { 0 };
+  for(int y = 290; y < 425; y++)
+    for(int x = 260; x < 412; x++)
+    {
+      site[(x ^ y) & 1] += c.out[((size_t)y * PHOTO + x) * 3];
+      count[(x ^ y) & 1]++;
+    }
+  REQUIRE_FEQ(site[0] / count[0], 0.02f, 0.001f);
+  REQUIRE_FEQ(site[1] / count[1], 0.03f, 0.001f);
+  g_free(c.photo); g_free(c.out); g_free(c.puts); g_free(mask); g_free(fill);
+  return 0;
+}
+
+// no photo to copy from: the fill is written as it is
+static int test_texture_no_source(void)
+{
+  _canvas_t c = { g_new0(float, PHOTO * PHOTO * 3), g_new0(float, PHOTO * PHOTO * 3), g_new0(int, PHOTO * PHOTO) };
+  uint8_t *mask = g_malloc(PHOTO * PHOTO);
+  memset(mask, 255, PHOTO * PHOTO);
+  const int g = PHOTO / 4;
+  float *fill = g_new(float, g * g * 3);
+  for(int k = 0; k < g * g * 3; k++) fill[k] = 0.3f;
+  const removal_photo_t photo = { .data = &c, .read = _canvas_read, .mask = mask, .w = PHOTO, .h = PHOTO,
+                                  .x1 = PHOTO, .y1 = PHOTO, .wb = { 1, 1, 1 }, .period = 1 };
+  const removal_grid_t grid = { .sx = 0.25f, .sy = 0.25f, .w = g, .h = g, .fill = fill, .fw = g, .fh = g };
+  REQUIRE(removal_texture(&photo, &grid, 0, 0, PHOTO, PHOTO, _canvas_put, &c, NULL, NULL) == REMOVAL_TEXTURE_OK);
+  for(int k = 0; k < PHOTO * PHOTO; k++)
+  {
+    REQUIRE(c.puts[k] == 1);
+    REQUIRE_FEQ(c.out[k * 3], 0.3f, 1e-4f);
+  }
+  g_free(c.photo); g_free(c.out); g_free(c.puts); g_free(mask); g_free(fill);
+  return 0;
+}
+
+// through the JPEG path: pixels outside the mask keep their bytes, and the
+// fill has the photo's level and grain
+static int test_finish_apply(void)
+{
+  const int w = 1600, h = 1200;
+  uint8_t *native = g_malloc((size_t)w * h * 4), *mask = g_malloc0((size_t)w * h);
+  for(int y = 0; y < h; y++)
+    for(int x = 0; x < w; x++)
+      for(int c = 0; c < 4; c++)
+        native[((size_t)y * w + x) * 4 + c] = 120 + (int)(30.0f * _noise(x, y, c));
+  uint8_t *was = _copy(native, (size_t)w * h * 4);
+  _fill_rect(mask, w, 600, 400, 300, 300);
+  lama_baseline_t *b = lama_baseline_open_test(LAMA_BASELINE_KIND_JPEG_U8_4CH, w, h, native, (size_t)w * h * 4,
+                                               0, NULL, NULL, 0.0f, NULL, NULL, 0, 0, 0, 0, NULL, 0);
+  REQUIRE(b != NULL);
+  lama_baseline_finish(b);
+  const float gen[3] = { 0.42f, 0.42f, 0.42f };   // a little darker than the photo
+  char *err = NULL;
+  REQUIRE(lama_baseline_apply(b, 0, mask, lama_baseline_fill_edge(b, mask, 0), _mock_infer_constant, (void *)gen,
+                              NULL, NULL, NULL, &err) == LAMA_BASELINE_OK);
+  const uint8_t *out = lama_baseline_native_pixels(b);
+  double sum = 0.0, square = 0.0, sum0 = 0.0, square0 = 0.0;
+  int n = 0, n0 = 0;
+  for(int y = 0; y < h; y++)
+    for(int x = 0; x < w; x++)
+    {
+      const size_t k = ((size_t)y * w + x) * 4;
+      if(!mask[y * w + x])
+      {
+        REQUIRE(!memcmp(out + k, was + k, 4));
+        sum0 += out[k], square0 += out[k] * out[k], n0++;
+        continue;
+      }
+      REQUIRE(out[k + 3] == was[k + 3]);
+      sum += out[k], square += out[k] * out[k], n++;
+    }
+  const double mean = sum / n, mean0 = sum0 / n0;
+  const double got = sqrt(square / n - mean * mean), want = sqrt(square0 / n0 - mean0 * mean0);
+  REQUIRE_FEQ(mean, mean0, 1.5f);
+  REQUIRE(got > 0.75 * want && got < 1.25 * want);
+  lama_baseline_close(b);
+  g_free(was); g_free(mask);
+  return 0;
+}
+
 // ---------------------------------------------------------------- main
 
 int main(void)
@@ -1868,6 +2176,14 @@ int main(void)
   RUN(test_wide_image_rolling_cap);
   RUN(test_wide_image_under_cap);
   RUN(test_near_one_scale_uses_proxy);
+
+  RUN(test_finish_level);
+  RUN(test_finish_color);
+  RUN(test_finish_surface);
+  RUN(test_texture_grain);
+  RUN(test_texture_mosaic);
+  RUN(test_texture_no_source);
+  RUN(test_finish_apply);
 
   if(failures == 0)
     printf("\nAll %d tests passed.\n", total);

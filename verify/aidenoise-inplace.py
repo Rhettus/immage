@@ -7,7 +7,9 @@ what it must leave alone: the shared DNG, and generative removal.
     python3 -I verify/aidenoise-inplace.py [GROUP ...] [--release ENGINE] [--keep]
 
 Groups: preview (a removal's preview with the edit on), double (a denoised DNG
-from a photo with the edit on), removal (a removal's DNG keeps the edit), stop,
+from a photo with the edit on), removal (a removal's DNG keeps the edit), grain
+(a filled area is as grainy as the photo around it, not denoised, in a denoised
+DNG and denoised in place), stop,
 missing (the module did not load), planes (the cache folder), open (the plane of
 the open photo), parity (needs --release: the DNGs of an engine from before the
 in-place edit, compared sample by sample). No group given runs them all.
@@ -16,6 +18,7 @@ Needs build/ai-models (rawdenoise-nind, lama), benchmarking/corpus and libraw's
 unprocessed_raw. Work files go under build/aidenoise-inplace/. No GUI.
 """
 import argparse
+import itertools
 import os
 from pathlib import Path
 import shutil
@@ -202,6 +205,66 @@ def removal(run):
     on = run.rgba(target_of(photo))[0]
     check(off != on, 'and shows')
     check(run.state(imgid)['state'] == 'ready', "the raw's own plane stays")
+
+
+def grain(run):
+    """The fill of a removal copies the photo's grain. Whichever way the photo is
+    denoised, that grain must go with the rest of it: no noisy or flat patch."""
+    side, names = .06, itertools.count()
+
+    def pixels(path):
+        """The photo at its own size, and its width and height."""
+        opened, out = run.open(path), run.work / f'grain-{next(names)}.rgba'  # the engine keeps its last file open
+        got = run.ok({'cmd': 'render', 'width': opened['width'], 'height': opened['height'], 'rgba': str(out)})
+        run.ok({'cmd': 'close'})
+        data = out.read_bytes()
+        assert len(data) == got['width'] * got['height'] * 4, got
+        return data, got['width'], got['height']
+
+    def fine(image, x0, x1, y0, y1):
+        """Mean size of the green channel's finest detail in a box (fractions)."""
+        data, w, h = image
+        total = count = 0
+        for y in range(int(y0 * h), int(y1 * h), 3):
+            row = data[4 * w * y + 1:4 * w * (y + 1):4]
+            for x in range(int(x0 * w), int(x1 * w)):
+                total += abs(2 * row[x] - row[x - 2] - row[x + 2])
+                count += 1
+        return total / count
+
+    def compare(path, x, y):
+        image = pixels(path)
+        fill = fine(image, x + .25 * side, x + .75 * side, y + .25 * side, y + .75 * side)
+        around = [fine(image, a, a + side / 2, y + .25 * side, y + .75 * side) for a in (x - .75 * side, x + 1.25 * side)]
+        return fill, sum(around) / 2
+
+    photo = run.copy(CR2)
+    imgid = run.edit(photo)
+    plain = pixels(photo)
+    # the calmest of a few places, where the detail is the photo's noise
+    x, y = min(((x, y) for x in (.12, .3, .48, .66, .84) for y in (.12, .3, .48, .66, .84)),
+               key=lambda p: fine(plain, p[0] - side, p[0] + 2 * side, p[1], p[1] + side))
+    rect = [[x, y, side, side]]
+
+    def alike(path, what):
+        fill, around = compare(path, x, y)
+        check(.6 * around - .2 <= fill <= 1.5 * around + .2, f'{what}: the fill is as grainy as the photo around it',
+              f'fill {fill:.2f}, around {around:.2f}')
+        print(f'       {what}: fill {fill:.2f}, around {around:.2f}', flush=True)
+        return around
+
+    target = target_of(photo)
+    reply = run.enhance(imgid, target, rects=rect)
+    assert reply['ok'], reply
+    noisy = alike(target, 'not denoised')
+    run.denoise(target)
+    got = run.prepare(reply['imgid'])
+    assert got['ok'], got
+    check(alike(target, 'denoised in place') < noisy, 'and the photo is denoised in place')
+    run.denoise(target, on=False)
+    reply = run.enhance(reply['imgid'], target, denoise=1.0)
+    assert reply['ok'], reply
+    check(alike(target, 'denoised DNG') < noisy, 'and the DNG is denoised')
 
 
 def stop(run):
@@ -427,7 +490,7 @@ def dngs(run):
     return got
 
 
-GROUPS = {'preview': preview, 'double': double, 'removal': removal, 'stop': stop, 'missing': missing,
+GROUPS = {'preview': preview, 'double': double, 'removal': removal, 'grain': grain, 'stop': stop, 'missing': missing,
           'planes': planes, 'open': opened, 'parity': parity}
 
 

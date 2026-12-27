@@ -26,6 +26,7 @@
 
 #include "lama_baseline.h"
 #include "engine.h"
+#include "removal_finish.h"
 #include "develop/imageop_math.h"
 
 #include <math.h>
@@ -93,6 +94,7 @@ struct lama_baseline_t
   // the working pixels the proxy clipped in any tile, for the identity probe
   gboolean track_clipped;
   uint8_t *clipped;
+  gboolean finish;   // work the model's fill into the photo (removal_finish.c)
 };
 
 // ---------------------------------------------------------------- result strings
@@ -602,6 +604,11 @@ const float *lama_baseline_working_pixels(const lama_baseline_t *b)
 void lama_baseline_track_clipped(lama_baseline_t *b)
 {
   if(b) b->track_clipped = TRUE;
+}
+
+void lama_baseline_finish(lama_baseline_t *b)
+{
+  if(b) b->finish = TRUE;
 }
 
 const uint8_t *lama_baseline_clipped(const lama_baseline_t *b)
@@ -1717,6 +1724,104 @@ static void _proxy_window(int x0, int y0, int x1, int y1, int w, int h, int pw, 
   *ah = MIN(ph, (int)ceilf((float)y1 * ph / h) + 2) - *ay;
 }
 
+// ---------------------------------------------------------------- finishing
+
+static void _read_working(const void *data, const int x, const int y, float rgb[3])
+{
+  const lama_baseline_t *b = data;
+  const float *p = b->working_rgb + ((size_t)(y - b->work_crop_y) * b->work_width + x - b->work_crop_x) * 3;
+  for(int c = 0; c < 3; c++) rgb[c] = p[c];
+}
+
+static void _read_jpeg(const void *data, const int x, const int y, float rgb[3])
+{
+  const lama_baseline_t *b = data;
+  const uint8_t *p = (const uint8_t *)b->native_pixels + ((size_t)y * b->width + x) * 4;
+  for(int c = 0; c < 3; c++) rgb[c] = p[c] / 255.0f;
+}
+
+static removal_photo_t _finish_photo(const lama_baseline_t *b, const uint8_t *native_mask)
+{
+  const gboolean raw = b->kind == LAMA_BASELINE_KIND_RAW_CFA_U16;
+  removal_photo_t photo = { .data = b, .read = raw ? _read_working : _read_jpeg, .mask = native_mask,
+                            .w = b->width, .h = b->height, .x1 = b->width, .y1 = b->height,
+                            .linear = raw, .wb = { 1.0f, 1.0f, 1.0f }, .period = 1 };
+  if(!raw) return photo;
+  photo.x0 = MAX(0, b->work_crop_x);
+  photo.y0 = MAX(0, b->work_crop_y);
+  photo.x1 = MIN(b->width, b->work_crop_x + b->work_width);
+  photo.y1 = MIN(b->height, b->work_crop_y + b->work_height);
+  if(b->wb_coeffs[0] > 0.0f && b->wb_coeffs[1] > 0.0f && b->wb_coeffs[2] > 0.0f)
+    for(int c = 0; c < 3; c += 2) photo.wb[c] = b->wb_coeffs[c] / b->wb_coeffs[1];
+  // a sample copied from a site of its own color was measured, not
+  // interpolated, and has the photo's full noise. X-Trans repeats after 6, but
+  // its greens after 3, which stays nearer to the place that was matched
+  photo.period = b->cfa.filters == 9u ? 3 : 2;
+  return photo;
+}
+
+typedef struct _finish_put_t
+{
+  lama_baseline_t *b;
+  const uint8_t *mask;
+  float clip_max;
+} _finish_put_t;
+
+static void _finish_put_raw(void *data, const int x, const int y, const float rgb[3])
+{
+  const _finish_put_t *to = data;
+  lama_baseline_t *b = to->b;
+  const size_t k = (size_t)y * b->width + x;
+  float orig[3];
+  _read_working(b, x, y, orig);
+  uint16_t adc = 0;
+  lama_baseline_composite_raw_site(y, x, &b->cfa, b->black, b->range, to->clip_max, orig, rgb,
+                                   to->mask[k] / 255.0f, ((const uint16_t *)b->native_pixels)[k], &adc);
+  ((uint16_t *)b->patched_pixels)[k] = adc;
+}
+
+static void _finish_put_jpeg(void *data, const int x, const int y, const float rgb[3])
+{
+  const _finish_put_t *to = data;
+  lama_baseline_t *b = to->b;
+  const size_t k = (size_t)y * b->width + x;
+  lama_baseline_composite_jpeg_pixel((const uint8_t *)b->native_pixels + k * 4, rgb, to->mask[k] / 255.0f,
+                                     (uint8_t *)b->patched_pixels + k * 4);
+}
+
+typedef struct _finish_stop_t
+{
+  lama_baseline_progress_fn fn;
+  void *data;
+  int done, total;
+} _finish_stop_t;
+
+static gboolean _finish_stop(void *data)
+{
+  const _finish_stop_t *stop = data;
+  return stop->fn && stop->fn(stop->done, stop->total, stop->data);
+}
+
+static lama_baseline_result_t _finish_texture(lama_baseline_t *b, const uint8_t *native_mask,
+                                              const float clip_max, const removal_grid_t *grid,
+                                              const int x0, const int y0, const int x1, const int y1,
+                                              _finish_stop_t stop, char **err)
+{
+  const removal_photo_t photo = _finish_photo(b, native_mask);
+  _finish_put_t to = { b, native_mask, clip_max };
+  switch(removal_texture(&photo, grid, x0, y0, x1, y1,
+                         photo.linear ? _finish_put_raw : _finish_put_jpeg, &to, _finish_stop, &stop))
+  {
+    case REMOVAL_TEXTURE_OK: return LAMA_BASELINE_OK;
+    case REMOVAL_TEXTURE_STOPPED:
+      *err = g_strdup("cancelled by user");
+      return LAMA_BASELINE_ERR_CANCELLED;
+    default:
+      *err = g_strdup("out of memory for the fill's detail");
+      return LAMA_BASELINE_ERR_MEMORY;
+  }
+}
+
 static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
                                          dt_imgid_t imgid,
                                          const uint8_t *native_mask,
@@ -1891,8 +1996,30 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
       goto crop_cleanup;
     }
     tiles_done++;
+    if(b->finish) removal_finish_tile(tile_img, tile_mask, tile_out, LB_TILE);
     _bilinear_resize(tile_out, LB_TILE, LB_TILE, 3,
                      crop_out, crop_w, crop_h);
+
+    if(b->finish && fullres)
+    {
+      // a crop larger than the tile was filled at the tile's size
+      const gboolean smaller = crop_w > LB_TILE;
+      const int size = smaller ? LB_TILE : crop_w;
+      float *fill = smaller ? tile_out : crop_out;
+      for(size_t k = 0; k < (size_t)size * size; k++)
+      {
+        float gen_cam[3];
+        gboolean ic = FALSE;
+        lama_baseline_proxy_inverse(fill + k * 3, wb, b->adobe_XYZ_to_CAM, crop_exposure, gen_cam, &ic);
+        if(clamp_report && ic) clamp_report->samples_inverse_clamped++;
+        for(int c = 0; c < 3; c++) fill[k * 3 + c] = gen_cam[c];
+      }
+      const removal_grid_t fine = { .ox = crop_x, .oy = crop_y, .sx = (float)size / crop_w, .sy = (float)size / crop_h,
+                                    .w = size, .h = size, .fill = fill, .fw = size, .fh = size };
+      result = _finish_texture(b, native_mask, clip_max, &fine, bbox_x0, bbox_y0, bbox_x1, bbox_y1,
+                               (_finish_stop_t){ progress_fn, progress_userdata, tiles_done, tiles_total }, err);
+      goto crop_cleanup;
+    }
 
     for(int ny = bbox_y0; ny < bbox_y1; ny++)
       for(int nx = bbox_x0; nx < bbox_x1; nx++)
@@ -2023,6 +2150,7 @@ crop_cleanup:
           break;
         }
         tiles_done++;
+        if(b->finish) removal_finish_tile(tile_img, tile_mask, tile_out, LB_TILE);
 
         // Bilinear resize output from 512x512 back to tw x th.
         _bilinear_resize(tile_out, LB_TILE, LB_TILE, 3,
@@ -2124,6 +2252,7 @@ crop_cleanup:
     // Memory: 16 bytes for each proxy pixel of the mask's bounding box. After all tiles, bilinear upsample to
     // native during composite.
     int ax, ay, aw, ah;
+    const removal_photo_t photo = _finish_photo(b, native_mask);
     _proxy_window(bbox_x0, bbox_y0, bbox_x1, bbox_y1, w, h, pw, ph, &ax, &ay, &aw, &ah);
     float *proxy_acc = g_try_malloc0((size_t)ah * aw * 3 * sizeof(float));
     float *proxy_wacc = g_try_malloc0((size_t)ah * aw * sizeof(float));
@@ -2161,6 +2290,20 @@ crop_cleanup:
             const int nx = CLAMP((int)((float)px / scale), 0, w - 1);
             const int ny = CLAMP((int)((float)py / scale), 0, h - 1);
             const size_t dst = ((size_t)y * tw + x) * 3;
+            if(b->finish)
+            {
+              // the photo averaged over the grid's pixel: one sample of it
+              // would show the model noise and jagged edges, to be enlarged
+              float cam[3];
+              gboolean cn = FALSE, cw = FALSE;
+              const uint8_t most = removal_photo_box(&photo, (px + 0.5f) * w / pw - 0.5f, (py + 0.5f) * h / ph - 0.5f,
+                                                     (float)w / pw, (float)h / ph, cam);
+              lama_baseline_proxy_forward(cam, wb, b->adobe_XYZ_to_CAM, tile_exposure, &tile_src[dst], &cn, &cw);
+              if(clamp_report && cn) clamp_report->samples_clamped_negative++;
+              if(clamp_report && cw) clamp_report->samples_clamped_above_white++;
+              tile_mask_src[(size_t)y * tw + x] = most / 255.0f;
+              continue;
+            }
             int wx = 0, wy = 0;
             if(_native_to_working(b, nx, ny, &wx, &wy))
             {
@@ -2197,6 +2340,7 @@ crop_cleanup:
           break;
         }
         tiles_done++;
+        if(b->finish) removal_finish_tile(tile_img, tile_mask, tile_out, LB_TILE);
 
         _bilinear_resize(tile_out, LB_TILE, LB_TILE, 3,
                          tile_out_resized, tw, th);
@@ -2241,10 +2385,17 @@ crop_cleanup:
         }
       }
 
+      if(b->finish)
+      {
+        const removal_grid_t coarse = { .sx = (float)pw / w, .sy = (float)ph / h, .w = pw, .h = ph,
+                                        .fill = proxy_acc, .fx = ax, .fy = ay, .fw = aw, .fh = ah };
+        result = _finish_texture(b, native_mask, clip_max, &coarse, bbox_x0, bbox_y0, bbox_x1, bbox_y1,
+                                 (_finish_stop_t){ progress_fn, progress_userdata, tiles_done, tiles_total }, err);
+      }
       // Composite: for each native masked pixel, bilinear sample the
       // proxy grid. Coordinate convention matches _lr_resize upsampling:
       //   fx = (nx + 0.5) * scale - 0.5
-      for(int ny = bbox_y0; ny < bbox_y1; ny++)
+      else for(int ny = bbox_y0; ny < bbox_y1; ny++)
         for(int nx = bbox_x0; nx < bbox_x1; nx++)
         {
           const float alpha = native_mask[(size_t)ny * w + nx] / 255.0f;
@@ -2357,6 +2508,8 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
   int tiles_done = 0;
   lama_baseline_result_t result = LAMA_BASELINE_OK;
 
+  const removal_photo_t photo = _finish_photo(b, native_mask);
+
   // JPEG uses the same accumulation strategy as RAW: rolling buffer at
   // full-res, full proxy buffer at preview scale.
   float *proxy_acc = NULL, *proxy_wacc = NULL;
@@ -2420,6 +2573,13 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
           const int ny = CLAMP((int)((float)py / scale), 0, h - 1);
           const size_t src = ((size_t)ny * w + nx) * 4;
           const size_t dst = ((size_t)y * tw + x) * 3;
+          if(b->finish && !fullres)
+          {
+            tile_mask_src[(size_t)y * tw + x] =
+              removal_photo_box(&photo, (px + 0.5f) * w / pw - 0.5f, (py + 0.5f) * h / ph - 0.5f,
+                                (float)w / pw, (float)h / ph, &tile_src[dst]) / 255.0f;
+            continue;
+          }
           for(int c = 0; c < 3; c++)
             tile_src[dst + c] = native[src + c] / 255.0f;
           tile_mask_src[(size_t)y * tw + x] =
@@ -2447,6 +2607,7 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
         break;
       }
       tiles_done++;
+      if(b->finish) removal_finish_tile(inference_input, tile_mask, tile_out, LB_TILE);
 
       // ICC roundtrip: sRGB -> source for generated output.
       if(need_icc)
@@ -2539,7 +2700,14 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
       }
     }
 
-    for(int ny = bbox_y0; ny < bbox_y1; ny++)
+    if(b->finish)
+    {
+      const removal_grid_t coarse = { .sx = (float)pw / w, .sy = (float)ph / h, .w = pw, .h = ph,
+                                      .fill = proxy_acc, .fx = ax, .fy = ay, .fw = aw, .fh = ah };
+      result = _finish_texture(b, native_mask, 0.0f, &coarse, bbox_x0, bbox_y0, bbox_x1, bbox_y1,
+                               (_finish_stop_t){ progress_fn, progress_userdata, tiles_done, tiles_total }, err);
+    }
+    else for(int ny = bbox_y0; ny < bbox_y1; ny++)
       for(int nx = bbox_x0; nx < bbox_x1; nx++)
       {
         const float alpha = native_mask[(size_t)ny * w + nx] / 255.0f;

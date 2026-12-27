@@ -510,6 +510,7 @@ gboolean lama_remove_fill_native(lama_baseline_t *b,
   void *infer_data = identity_check ? (void *)&identity_ctx : (void *)&infer_ctx;
   lama_baseline_clamp_report_t clamp_report;
   if(identity_check) lama_baseline_track_clipped(b);
+  else lama_baseline_finish(b);
   // the identity probe measures the color round trip, which only the native
   // size leaves unsampled
   const int fill_edge = identity_check ? 0 : lama_baseline_fill_edge(b, native_mask, max_edge);

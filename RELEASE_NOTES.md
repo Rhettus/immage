@@ -115,6 +115,12 @@ Improvements
   keywords set by set. Tick the suggested words, type your own, and select
   **Apply**. **Undo** takes back what was added, and stays in **More** until
   you close the review.
+- **Cleaner generative removal:** Large objects leave less trace. The filled
+  area now has the fine detail and grain of the photo around it, so grass,
+  stone and ground no longer turn soft at 100% zoom. Its brightness and color
+  match at the edges, skies and walls stay smooth, and it has fewer stray
+  color spots. If you change the denoise amount of an enhanced DNG you already
+  have, its removals are filled again in the new way.
 - **Fujifilm X-Trans RAWs:** Generative removal now works on them. AI Denoise
   and generative removal save to one enhanced DNG, as they do for Bayer RAWs.
   Open the DNG to change the denoise amount or undo a removal.

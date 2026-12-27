@@ -8,7 +8,7 @@ find_package(JPEG REQUIRED)
 find_package(ZLIB REQUIRED)
 pkg_check_modules(JSON_GLIB REQUIRED json-glib-1.0)
 
-add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c ort_lama.c recipe.cc enhance.c)
+add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c removal_finish.c ort_lama.c recipe.cc enhance.c)
 
 # Keep the compatibility repair buildable before moving the darktable pin.
 file(STRINGS "${CMAKE_SOURCE_DIR}/src/develop/blend.h" IMMAGE_STYLE_BLEND_READER
@@ -109,7 +109,8 @@ set_target_properties(immage-checkpoint-check PROPERTIES RUNTIME_OUTPUT_DIRECTOR
 # focused headless tests for the generative-remove native baseline slice
 add_executable(immage-lama-baseline-check EXCLUDE_FROM_ALL
   "${CMAKE_CURRENT_SOURCE_DIR}/../verify/lama-baseline.c"
-  "${CMAKE_CURRENT_SOURCE_DIR}/lama_baseline.c")
+  "${CMAKE_CURRENT_SOURCE_DIR}/lama_baseline.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/removal_finish.c")
 target_include_directories(immage-lama-baseline-check PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}"
   $<TARGET_PROPERTY:darktable-engine,INCLUDE_DIRECTORIES>)

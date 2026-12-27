@@ -104,10 +104,18 @@ the **Export** dialog.
 ### Large areas
 
 The saved photo has the same fill as the preview. AI fills a large area at a
-lower resolution, so that it can follow the photo around the area. At 100% zoom,
-a large fill can look softer than the rest of the photo. A small spot or a thin
-line, such as a wire, keeps full detail. The saved detail of a long, thin line
-can differ slightly from its preview.
+lower resolution, so that it can follow the photo around the area. Immage then
+copies fine detail and grain from similar places in the photo around the area.
+Grass, stone and ground look sharp again at 100% zoom. A plain sky or wall stays
+smooth and keeps the grain of the photo.
+
+The result is best when the photo around the area shows what belongs in it.
+A large fill can still look soft or repeat itself when it does not. A small spot
+or a thin line, such as a wire, is filled at full resolution. The saved detail
+of a long, thin line can differ slightly from its preview.
+
+AI fills only the selected area. Select an object's shadow or reflection too, or
+it stays in the photo.
 
 If you select a large object and small objects together, all of them are filled
 at the lower resolution. Remove the small objects on their own to keep their

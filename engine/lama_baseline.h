@@ -209,6 +209,11 @@ const float *lama_baseline_working_pixels(const lama_baseline_t *b);
 // byte a working pixel, nonzero where the proxy clipped it in a tile it was in.
 // Each tile has its own exposure, so this cannot be told from the global one.
 void lama_baseline_track_clipped(lama_baseline_t *b);
+
+// Match the fill to the photo around it, in level, detail and grain
+// (removal_finish.c). Off until asked for: the identity probe and the tests
+// measure the model's own output
+void lama_baseline_finish(lama_baseline_t *b);
 const uint8_t *lama_baseline_clipped(const lama_baseline_t *b);
 
 // Whole-working-image mean normalization and local-surround fallback used by
