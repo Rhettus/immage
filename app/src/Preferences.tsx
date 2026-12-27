@@ -280,9 +280,15 @@ export function storeDraftTarget(v: number) {
 // edits run on the CPU (Edit on the GPU off, or after a GPU crash): a
 // slider's draft there took 110-440 ms at Balanced's size on an i7-9750H,
 // so Balanced lets a slow drag's drafts step down to half size, as
-// Performance does. set by App from gpu_edits at each photo's open
-let cpuEdits = false;
-export function setCpuEdits(on: boolean) { cpuEdits = on; }
+// Performance does. set by App at each photo's open from what the engine
+// runs on, and kept for the next start, so a first open knows it too
+const CPU_EDITS_KEY = "immage.cpuEdits";
+let cpuEdits = (() => { try { return settings.get(CPU_EDITS_KEY) === "1"; } catch { return false; } })();
+export function setCpuEdits(on: boolean) {
+  cpuEdits = on;
+  try { settings.set(CPU_EDITS_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+}
+export const editsOnCpu = () => cpuEdits;
 const defaultSmallest = (p: Preview) => p === "balanced" && cpuEdits ? 0.5 : PROFILES[p].smallest;
 export function loadDraftSmallest(): number {
   try {

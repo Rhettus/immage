@@ -160,10 +160,14 @@ Performance
   previews (or other previews) were drawn no longer makes Immage start the
   photo again from the raw file.
 - **Sliders without a GPU:** When Immage edits on the CPU, the **Balanced**
-  preview profile now makes a slow slider's preview smaller while you drag,
-  down to half size, so the photo keeps up with the slider. The full-detail
-  photo comes back when you release. **Smaller drafts for slow sliders** in
-  **Preferences** still sets this yourself.
+  preview profile now starts each drag with a smaller preview and keeps the
+  same size for the whole drag, so the photo keeps up with the slider. The
+  full-detail photo comes back when you release. **Smaller drafts for slow
+  sliders** in **Preferences** still sets this yourself.
+- **Texture, Clarity, Dehaze, Noise Reduction and Grain without a GPU:** These
+  sliders now show the photo while you drag and settle soon after you release.
+  Before, each move could take several seconds, and the photo did not change
+  until then.
 
 Bug fixes
 

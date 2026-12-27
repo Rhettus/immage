@@ -90,8 +90,11 @@ const DRAFT_SKIP: Record<Preview, string[]> = {
 // from the raw. kept by module for the app's run, so its next drag starts
 // at the size it ended on
 const DRAFT_STEPS = [1, 0.7, 0.5];
+// no draft for this long ends a drag (settleDraftSize); a drag of fewer
+// timed frames than this says too little to resize the next one
+const DRAG_PAUSE_MS = 400, DRAG_MIN_FRAMES = 3;
 const draftSteps = new Map<string, number>();
-export type DraftLimits = { target: number; smallest: number };
+export type DraftLimits = { target: number; smallest: number; start?: number };
 
 // left out of the idle base, which lies under the sharp frame and feeds the
 // navigator and histogram: with a heavy edit Grain is 1.6 s of it and
@@ -2890,8 +2893,13 @@ export class Session {
     }
 
     if (ops.length) this.draftKey = [...new Set(ops.map((op) => op.split("#")[0]))].sort().join();
+    // a pause in the drafts ends the drag: its frames now choose the next
+    // drag's size
+    const now = performance.now();
+    if (now - this.lastDraftAt > this.dragPause()) this.settleDraftSize();
+    this.lastDraftAt = now;
     const steps = DRAFT_STEPS.filter((k) => k >= this.draftLimits().smallest);
-    const k = steps[Math.min(draftSteps.get(this.draftKey) ?? 0, steps.length - 1)];
+    const k = steps[Math.min(draftSteps.get(this.draftKey) ?? this.draftLimits().start ?? 0, steps.length - 1)];
     perf.event("preview.decision", { reason:k === 1 ? "selected-draft-size" : "adaptive-draft-size", factor:k, modules:this.draftKey, target:this.draftLimits().target });
     if (k === 1) return view;
     const at = (v: number | undefined) => v === undefined ? undefined : Math.round(v * k);
@@ -2899,9 +2907,41 @@ export class Session {
              scale: view.scale === undefined ? undefined : view.scale * k };
   }
 
-  // a step down when a draft took longer than the target, and back up when
-  // the size above would take well under it. not on the first draft at a
-  // size, which ran from the raw, nor on one darktable found in its cache
+  // the drag's draft times, for the size of the next one. a drag keeps
+  // one size throughout: the pipe cache keys on the frame's size, so a
+  // change mid-drag ran the drag pipe from the raw (0.7 s for a 33 MP raw
+  // on the CPU), and a drag near the target flipped between two sizes,
+  // paying that on each flip
+  private dragMs: number[] = [];
+  private dragKey = "";
+  private lastDraftAt = 0;
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
+  // how long without a draft ends a drag: longer than the gap between two
+  // of its frames, which on the CPU is about 0.55 s for Exposure, so a slow
+  // frame is not taken for the drag's end
+  private dragPause() {
+    const last = this.dragMs.length ? this.dragMs[this.dragMs.length - 1] : 0;
+    return Math.max(DRAG_PAUSE_MS, 2.5 * last);
+  }
+  // a step down when the drag's median draft took longer than the target,
+  // and back up when the size above would take well under it
+  // true when the next drag's size changed
+  private settleDraftSize(): boolean {
+    clearTimeout(this.settleTimer);
+    const times = this.dragMs, key = this.dragKey;
+    this.dragMs = [];
+    if (times.length < DRAG_MIN_FRAMES) return false;
+    const ms = [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
+    const { target, smallest, start } = this.draftLimits();
+    const steps = DRAFT_STEPS.filter((k) => k >= smallest);
+    const i = Math.min(draftSteps.get(key) ?? start ?? 0, steps.length - 1);
+    if (ms > target && i < steps.length - 1) draftSteps.set(key, i + 1);
+    else if (i > 0 && ms * (steps[i - 1] / steps[i]) ** 2 < 0.8 * target) draftSteps.set(key, i - 1);
+    perf.event("preview.adaptation", { ms, frames:times.length, target, modules:key, previousStep:i, nextStep:draftSteps.get(key) ?? 0 });
+    return (draftSteps.get(key) ?? start ?? 0) !== i;
+  }
+  // a draft's time, kept for settleDraftSize. not the first draft at a
+  // size, which ran from the raw, nor one darktable found in its cache
   // (0 ms), as a drag back over values just shown does
   private draftTimed(f: Frame, edits: number) {
     if (f.view.detail) return;
@@ -2912,16 +2952,27 @@ export class Session {
       perf.event("preview.adaptation", { reason:first ? "first-frame-at-size" : !edits ? "no-edits" : "pipeline-cache-hit", ms, size });
       return;
     }
-    const { target, smallest } = this.draftLimits();
-    const steps = DRAFT_STEPS.filter((k) => k >= smallest);
-    const i = Math.min(draftSteps.get(this.draftKey) ?? 0, steps.length - 1);
-    if (ms > target && i < steps.length - 1) draftSteps.set(this.draftKey, i + 1);
-    else if (i > 0 && ms * (steps[i - 1] / steps[i]) ** 2 < 0.8 * target) draftSteps.set(this.draftKey, i - 1);
-    perf.event("preview.adaptation", { ms, target, modules:this.draftKey, previousStep:i, nextStep:draftSteps.get(this.draftKey) ?? 0 });
+    if (this.dragKey !== this.draftKey) { this.settleDraftSize(); this.dragKey = this.draftKey; }
+    this.dragMs.push(ms);
+    // once the drag ends, a new size is filled while the photo is idle, so
+    // the next drag's first frame does not run from the raw
+    this.scheduleSettle();
+  }
+  // a draft asked for since (a new drag of the same module begun before the
+  // pause was up) puts it off again, so its size does not change under it
+  private scheduleSettle() {
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      if (this.leaving || this.dead) return;
+      const quiet = performance.now() - this.lastDraftAt;
+      if (quiet < this.dragPause()) { this.scheduleSettle(); return; }
+      if (this.settleDraftSize()) this.warmDrafts();
+    }, this.dragPause());
   }
 
   // one drag frame, thrown away, once the photo is up: the engine's drag
   // pipe starts empty, and filling it made a drag's first frame some 250 ms
+  private warmedKey = "";
   warmDrafts() {
     this.needWarm = true;
     void this.pump();
@@ -3679,9 +3730,16 @@ export class Session {
         }
         if (!this.dirty.size && !this.needRender && this.needWarm) {
           this.needWarm = false;
-          const view = this.draftSize();
-          if (view) {
+          const asked = this.draftSize();
+          const view = asked && this.draftView(asked, []);
+          // once per drag size: the photo's first frames come before the
+          // window's layout settles (1635x1188, then 1635x1030), and a drag
+          // at another size than the one warmed starts from the raw again
+          // (1.1 s on an i7-9750H)
+          const key = view && this.frameKey(view, false);
+          if (view && key !== this.warmedKey) {
             const warm = await this.renderView(view, "view");
+            this.warmedKey = key!;
             perf.event("frame.notPresented", { ...warm.trace?.diagnostic, reason:"warmup-only" });
           }
           continue;
@@ -3904,6 +3962,7 @@ export class Session {
   }
 
   private async closeNow(confirmSave: boolean) {
+    clearTimeout(this.settleTimer);
     const epoch = this.readoutEpoch;
     this.leaving = true;
     // a base or copy of the photo being left would hold the engine from

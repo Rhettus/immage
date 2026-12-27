@@ -134,7 +134,7 @@ import { cameraBiasNoticeDone, cameraBiasNoticePending, shotBias } from "./camer
 import { autoCheck, relaunch } from "./updates";
 
 import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memoryBudget";
-import { setCpuEdits, loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
+import { setCpuEdits, editsOnCpu, loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
@@ -7465,7 +7465,13 @@ export default function App() {
       s.exactView = () => {
         const a = anim.current;
         const zoom = a.raf && a.end ? a.zoom : zoomRef.current;
-        return zoom === "fit" || !full.current ? settledFit() : viewAt(fullDraftK(), true);
+        // a detail drag at fit on the CPU is not drawn at full detail: the
+        // sharp 3072 px frame took 9.5 s for each move of Dehaze on an
+        // i7-9750H
+        if (zoom !== "fit" && full.current) return viewAt(fullDraftK(), true);
+        // null: the drag uses ordinary drafts. on the CPU even the window's
+        // size took 2.4 s a frame for Texture; its release draws the quick fit
+        return editsOnCpu() ? null : settledFit();
       };
       s.detailView = () => {
         if (gridRef.current || !loupeEnabledRef.current || beforeRef.current || baModeRef.current !== "off" || !full.current) return null;
@@ -7479,10 +7485,20 @@ export default function App() {
       };
       s.frameBudget = () => loadFrameCacheMb() * 1048576;
       s.draftSize = () => ({ ...viewAt(draftK(), true), draft: true });
-      s.draftLimits = () => ({ target: loadDraftTarget(), smallest: loadBalancedPreviewSize() === 1 ? 1 : loadDraftSmallest() });
+      // editing on the CPU a drag starts at the smallest draft the profile
+      // allows (the step is clamped to it): Exposure took about 0.55 s a
+      // frame at the middle size on an i7-9750H, 0.3 s at the smallest. a
+      // slider found faster draws larger from its next drag on
+      s.draftLimits = () => ({ target: loadDraftTarget(), smallest: loadBalancedPreviewSize() === 1 ? 1 : loadDraftSmallest(),
+                               start: editsOnCpu() && loadBalancedPreviewSize() !== 1 ? 2 : 0 });
       // whether edits run on the CPU, for Balanced's smallest draft; a GPU
       // crash moves them there for the rest of the run
-      void commands.gpuEdits().then((g) => setCpuEdits(!g.running || g.cpu_fallback)).catch(() => {});
+      // as Preferences' GPU status reads it: the GPU only with Edit on the
+      // GPU on, no crash since, and OpenCL running with a device not disabled
+      void Promise.all([commands.gpuEdits(), commands.openclStatus()])
+        .then(([g, cl]) => setCpuEdits(!g.running || g.cpu_fallback || cl.stopped || !cl.running
+                                       || !cl.devices.some((d) => !d.disabled)))
+        .catch(() => {});
       s.warmDrafts();
       // a saved edit makes the filmstrip's thumbnail stale; undone back to
       // where it started, the photo reads unedited again
