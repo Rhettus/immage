@@ -1358,6 +1358,8 @@ another case in the same launch is an ordering effect, so rerun it alone:
   `preset-error-copy`, `job-notices`, `heal-native-forms`, `export-dng` and `export-hdr` —
   each seeds profile state, its own fixtures or time-dependent notices that
   other cases would disturb.
+- `heal-eyedropper` runs alone (after startup): it ends with a right-click, after
+  which WebKitWebDriver loses presses on the photo.
 - Each launch writes about 8 MB per case; after confirming no test process is
   alive, clear finished runs' `fixtures/`, `profile/` and `home/` when disk is
   short. Keep reports, logs, events and screenshots.

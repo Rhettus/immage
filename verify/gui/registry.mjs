@@ -93,7 +93,7 @@ import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { rawOverexposed } from './specs/raw-overexposed.mjs';
 import { rasterfileCard, rasterfileLoaded } from './specs/rasterfile-card.mjs';
 import { liquifyCard } from './specs/liquify-card.mjs';
-import { healFill } from './specs/heal-fill.mjs';
+import { healEyedropper, healFill } from './specs/heal-fill.mjs';
 import { generativeRemove, generativeRemoveVirtualCopy } from './specs/generative-remove.mjs';
 import { generativeRemoveRaw } from './specs/generative-remove-raw.mjs';
 import { healRangeHover, maskRangeHover } from './specs/range-hover.mjs';
@@ -429,6 +429,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'rasterfile-loaded': rasterfileLoaded,
   'liquify-card': liquifyCard,
   'heal-fill': healFill,
+  'heal-eyedropper': healEyedropper,
   'generative-remove': generativeRemove,
   'generative-remove-raw': generativeRemoveRaw,
   'generative-remove-virtual-copy': generativeRemoveVirtualCopy,
