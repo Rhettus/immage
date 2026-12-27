@@ -615,7 +615,6 @@ export class ThumbLoader {
     }
     if (first && queued.length) this.hurry(queued);
     if (wanted.length) this.progressed();
-    if (first && this.held) this.poke();
     void this.run();
   }
 
@@ -838,7 +837,9 @@ export class ThumbLoader {
   }
 
   private async run() {
-    if (this.running) return;
+    // asleep with nothing it might do (held, or an open's thumbnail put off):
+    // what was queued since may be on screen
+    if (this.running) { this.poke(); return; }
     this.running = true;
     try {
       while (this.toDisk.size || this.toEngine.size) {

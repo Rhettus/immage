@@ -356,3 +356,34 @@ test('holdOffscreen: clear() while held leaves no sleeping loop behind', async (
   assert.ok(loader.get(2), 'after clear and release, a request still loads');
   loader.clear();
 });
+
+test('holdOffscreen: an edit\'s refresh and a larger size on screen load while held', async () => {
+  const entries = new Map([1, 2].map((id) => [id, entry(id)]));
+  const engine = [];
+  globalThis.__invoke = async (cmd, args) => {
+    if (cmd === 'thumb_cached') return args.size > 240 ? new ArrayBuffer(0) : jpegThumb(240, 160);
+    if (cmd === 'thumb') { engine.push(`${args.imgid}:${args.size}`); return rawThumb(args.size, 160); }
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const loader = new ThumbLoader((id) => entries.get(id), () => 100_000_000);
+  loader.holdOffscreen(true);
+  loader.show([1], true);
+  loader.request([1, 2]);
+  await flush(40);
+  assert.ok(loader.get(1));
+  // the loop sleeps now: 2 is off screen and held
+  assert.equal(loader.get(2), undefined);
+  loader.requestDisplaySize(1, 600);
+  await flush(40);
+  assert.ok(engine.includes('1:900'), `the larger size: ${engine}`);
+  engine.length = 0;
+  assert.equal(loader.refreshWaiting(1), false);
+  loader.invalidate(1, undefined, 5);
+  assert.equal(loader.refreshWaiting(1), true);
+  await flush(60);
+  assert.ok(engine.some((e) => e.startsWith('1:')), `the refresh: ${engine}`);
+  assert.equal(loader.refreshWaiting(1), false);
+  assert.equal(loader.get(2), undefined, 'off screen still waits');
+  loader.clear();
+  loader.holdOffscreen(false);
+});
