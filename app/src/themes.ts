@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { parseTheme, THEME_TOKENS, validateTheme, type Theme } from './themeValidation';
 import { settings } from "./settings";
+import { lookLayerColor } from "./lookLayerColor";
 import graphite from './themes/graphite.json' with { type: 'json' };
 import slate from './themes/slate.json' with { type: 'json' };
 import warmAsh from './themes/warm-ash.json' with { type: 'json' };
@@ -48,6 +49,8 @@ export function applyTheme() {
   for (const token of THEME_TOKENS) document.documentElement.style.setProperty(`--${token}`, theme.colors[token]);
   // Keep locked rows slightly recessed between panel and card (#1a1a1a in Dark) instead of falling back to dark #1a1a1a in all themes.
   document.documentElement.style.setProperty('--ui-locked-row', mixHex(theme.colors.panel, theme.colors.card, 0.3));
+  // the Look pad's orange in a shade this theme's panels and cards can read
+  document.documentElement.style.setProperty('--look-layer', lookLayerColor([theme.colors.panel, theme.colors.card]));
   document.documentElement.style.colorScheme = theme.colorScheme;
   document.documentElement.dataset.theme = theme.id;
   document.documentElement.dataset.scheme = theme.colorScheme;

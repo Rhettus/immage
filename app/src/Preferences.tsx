@@ -13,6 +13,7 @@ import { cmd, keys } from "./keys";
 import { filterPrefEntries, type PrefsSearchEntry } from "./prefsSearch";
 import { PROFILE_GROUPS } from "./manifest";
 import { ThemePrefs } from "./ThemePrefs";
+import { storeFilledSliders, useFilledSliders } from "./filledSliders";
 import { CachePrefs } from "./CachePrefs";
 import { ClipPrefs } from "./SearchPrefs";
 import { AiModelsPrefs } from "./AiModelsPrefs";
@@ -474,6 +475,7 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
     // General
     { tab: "general", cardTitle: t("prefs.card.editing"), label: t("prefs.row.editmode"), summary: t("prefs.row.editmode.summary"), rowId: "Editing mode", keywords: "simple advanced darktable" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("library.theme.label"), summary: t("library.theme.hint"), rowId: "Theme", keywords: "dark light appearance color" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.filledsliders"), summary: t("prefs.row.filledsliders.summary"), rowId: "Filled sliders", keywords: "knob zero mark look pad appearance" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.language"), summary: t("prefs.language.hint"), rowId: "Language", keywords: "locale translation" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.canvas"), summary: t("prefs.row.canvas.summary"), rowId: "Canvas", keywords: "background dark gray white" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.overlaycolor"), summary: t("prefs.row.overlaycolor.summary"), rowId: "Overlay color", keywords: "mask yellow red custom" },
@@ -669,6 +671,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   // every keyword ever used, for the suggestions
   const [knownKeywords, setKnownKeywords] = useState<string[]>([]);
   useEffect(() => { commands.keywords().then(setKnownKeywords).catch(() => {}); }, []);
+  const filledSliders = useFilledSliders();
   const [sliderScroll, setSliderScroll] = useState(loadSliderScroll);
   const [scrollStep, setScrollStep] = useState(loadSliderScrollStep);
   const [preview, setPreview] = useState(loadPreview);
@@ -1074,6 +1077,9 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
               </PrefCard>
               <PrefCard title={t("prefs.card.workspace")}>
                 <ThemePrefs />
+                <PrefRow id="Filled sliders" label={t("prefs.row.filledsliders")} summary={t("prefs.row.filledsliders.summary")} hint={t("prefs.row.filledsliders.hint")}>
+                  <PrefSwitch checked={filledSliders} onChange={storeFilledSliders} />
+                </PrefRow>
                 <PrefRow id="Language" label={t("prefs.language")} hint={t("prefs.language.hint")}>
                   <select className="field" aria-label={t("prefs.language")} value={chosenLanguage} disabled={languageBusy}
                           onChange={(e) => { storeLanguage(e.target.value); setChosenLanguage(e.target.value); }}>

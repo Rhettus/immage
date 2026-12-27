@@ -582,7 +582,8 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [i18n.ts](../../src/i18n.ts), [i18nCore.ts](../../src/i18nCore.ts) | `i18n.ts` finds every catalog in `locales/` (`LOCALES`), reads the language preference (`loadLanguage`, `storeLanguage`; a change applies on the next start) and exports `language`, `direction`, `t`, `formatNumber` and `formatDate`. `i18nCore.ts` is the pure part, with no settings or browser access: `canonicalLocale`, `resolveLanguage` (preference against system languages and catalogs), `textDirection`, and `createTranslator` (plural fallback). Rules in [i18n.md](i18n.md). |
 | [perfDiagnostics.ts](../../src/perfDiagnostics.ts) | `PerfDiagnostics`: the bounded event log (default 30000 events, oldest dropped and counted) behind the performance trace, on one frontend clock. `record`, `begin` / `finish` for spans, `activeEvents`; events describe overlap and are not additive stage durations. perf.ts owns the one instance and records only while a measurement is on (`tracing`). |
 | [pixelWorker.ts](../../src/pixelWorker.ts), [pixel.worker.ts](../../src/pixel.worker.ts), [pixelTasks.ts](../../src/pixelTasks.ts) | The histogram and clipping overlay off the main thread. `PixelWorker` (App's `pixelWorker`) posts a `PixelTask` to the module worker `pixel.worker.ts`, coalesces a task still pending (`workerCoalesced`), transfers the buffers back, and runs the task on the main thread when the worker fails (`threaded`). `pixelTasks.ts` holds `runPixelTask`, which runs `computeHistogram` or `clippingPixels` from histogram.ts and is shared by both paths. `PixelCadence` defers these auxiliary copies until after drawing and keeps only the latest frame. |
-| [themes.ts](../../src/themes.ts), [themeValidation.ts](../../src/themeValidation.ts) | Color themes. `themeValidation.ts` is pure: `THEME_TOKENS`, `validateTheme` (version 1, a name, `colorScheme`, every token a color, unknown fields refused), `parseTheme` (text up to `THEME_MAX_BYTES`). `themes.ts` has `BUILTIN_THEMES` (ordered by window luminance), the user's custom themes and the selection (`immage.themes.v1` in the settings store), `themeEntries`, `selectedTheme`, `isCustomTheme`, `themePayload` and `applyTheme`, which sets the CSS variables. Applied by boot.tsx; used by histogram.ts, HistogramView.tsx and LiveHistogram.tsx. |
+| [filledSliders.ts](../../src/filledSliders.ts) | Preferences > General > Filled sliders, off by default (`immage.sliders.filled`): `loadFilledSliders`, `storeFilledSliders`, `useFilledSliders`, `applyFilledSliders` (the `data-filled-sliders` attribute styles.css reads), and the pure math of a slider that holds the Look pad's share: `shownLayer`, `ownValue`, `shownRange`, `shownControl` (`verify/filled-sliders.test.mjs`). |
+| [themes.ts](../../src/themes.ts), [themeValidation.ts](../../src/themeValidation.ts) | Color themes. `themeValidation.ts` is pure: `THEME_TOKENS`, `validateTheme` (version 1, a name, `colorScheme`, every token a color, unknown fields refused), `parseTheme` (text up to `THEME_MAX_BYTES`). `themes.ts` has `BUILTIN_THEMES` (ordered by window luminance), the user's custom themes and the selection (`immage.themes.v1` in the settings store), `themeEntries`, `selectedTheme`, `isCustomTheme`, `themePayload` and `applyTheme`, which sets the CSS variables, and `--look-layer` from `lookLayerColor` ([lookLayerColor.ts](../../src/lookLayerColor.ts), pure: the Look pad's orange in a shade with 4.5:1 on the theme's panel and card, kept between 25% and 80% lightness so it stays orange; Dark keeps #f2a33a; `verify/look-layer-color.test.mjs`). Applied by boot.tsx; used by histogram.ts, HistogramView.tsx and LiveHistogram.tsx. |
 | [updates.ts](../../src/updates.ts) | The in-app update. `tauri-plugin-updater` reads `latest.json` from the newest GitHub release (`plugins.updater` in tauri.conf.json), checks its signature and installs it. The state (`UpdateState`: idle, checking, current, available, failed, ...) lives outside React so the banner (UpdateBanner.tsx, App.tsx) and Preferences > About share it: `useUpdate`, `useBannerShown`, `checkForUpdate(asked)`, `installUpdate(prepare)` (downloads first, then `prepare` saves the open edit and stops the engine before the install and relaunch; on Windows the installer exits the app), `loadAutoCheck` / `storeAutoCheck`, `lastChecked`, a skipped version (`immage.updates.skip`) and `releaseUrl`. Settings are flushed before the relaunch. Tested by `verify/updates.test.mjs`. |
 
 ## Rust layer
@@ -1973,7 +1974,18 @@ the pad takes the slider, a bar from the user's knob, and the effective value
 in the readout. They are painted in the range input's track (grown to the
 thumb's height, with the 3px line drawn in it), so the knob, the bar and the
 line share one center; with the user's value at its neutral the thumb's ring
-is transparent (still draggable) and the orange knob stands alone. During a blended drag PanelWidget feeds them the dot's live
+is transparent (still draggable) and the orange knob stands alone.
+
+That is the default. With Preferences' **Filled sliders** on
+(`filledSliders.ts`, `useFilledSliders`), a slider has one knob at its own
+value plus the share, 0 is marked on the track (`zeroed`), and a bar runs from
+0 to the knob. Every input (drag, wheel, keys, the value editor, adjust mode)
+works on that shown value and sends it less the share (`ownValue`).
+`shownRange` lengthens the track by the share, so the whole of the slider's
+own range stays in reach; `onStep` puts the range input on a whole step, since
+WebKit ignores the arrow keys from a value off one; `shownControl` moves the typed limits the same way.
+
+During a blended drag PanelWidget feeds them the dot's live
 position (`onLive`). **Reset** under the pad (`lookResetEntries`) sets the pad
 to 0, 0 at 100% and the HSL sliders the Main colors squares moved back to the
 values they had before the squares first moved them on that photo this

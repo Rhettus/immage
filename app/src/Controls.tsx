@@ -17,6 +17,7 @@ import { usePickButton } from "./modulePicking";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
+import { onStep, ownValue, shownControl, shownRange, useFilledSliders } from "./filledSliders";
 
 // what ⌥-dragging a slider shows over the photo
 export type OptionPreview = { kind: "mask"; op: string } | { kind: "gray" };
@@ -35,7 +36,8 @@ export type ControlProps = {
   // the row's picker or auto button (RowAction), before the value; a menu choice takes one too
   action?: ReactNode;
   // the Look pad's share of this control, in its units (lookPadModel.ts): a bar
-  // from the value to where the pad takes it, and the share after the value
+  // from the value to where the pad takes it, or, with Filled sliders on
+  // (filledSliders.ts), part of the value the knob stands at
   layer?: number;
 };
 
@@ -64,10 +66,16 @@ export function Slider({ values, onChange, onOption, onModule, onJump, ...props 
                        onModule={onModule ? module : undefined} onJump={onJump ? jump : undefined} />;
 }
 
-export const SliderWidget = memo(function SliderWidget({ control: c, value, neutral, disabled, onChange, track, moduleOp, glow = 0, rawOnly, onOption, moduleChoice, moduleValue, moduleAdjusted, moduleScope = "global", onModule, onJump, action, layer = 0 }:
+export const SliderWidget = memo(function SliderWidget({ control: c, value, neutral, disabled, onChange, track, moduleOp, glow = 0, rawOnly, onOption, moduleChoice, moduleValue, moduleAdjusted, moduleScope = "global", onModule, onJump, action, layer: share = 0 }:
   Omit<ControlProps, "values"> & { track?: string; moduleOp?: string }) {
   perf.count("react.sliderRenderAttempts");
   const s = c.slider;
+  // with Filled sliders on, the Look pad's share is part of the value the
+  // knob, the readout and the value editor hold (`layer`), so the knob moves
+  // as a plain slider's does; what is sent is the slider's own. off, `layer`
+  // is 0: the knob is the slider's own value and the share is only drawn
+  const filled = useFilledSliders();
+  const layer = filled ? share : 0;
   const reset = () => !disabled && send(neutral);
   const op = moduleOp ?? mapOf.get(c.id)?.op ?? localMapOf.get(c.id)?.op;
   const [editing, setEditing] = useState(false);
@@ -78,17 +86,24 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   // notch. React's own wheel handler is passive and could not keep the
   // panel from scrolling
   const box = useRef<HTMLDivElement>(null);
-  const live = useRef({ value, onChange, disabled });
-  live.current = { value, onChange, disabled };
+  const live = useRef({ value, onChange, disabled, layer });
+  live.current = { value, onChange, disabled, layer };
   // React publication can wait until the next display frame. Relative input
   // (wheel steps and Shift anchors) must still see every preceding input.
   const send = (next: number) => { live.current.value = next; onChange(next); };
+  // a value on the track (the slider's own plus the pad's) sent as the
+  // slider's own, within the slider's range
+  const sendShown = (shown: number) => {
+    const l = live.current.layer;
+    send(l ? Math.min(c.max, Math.max(c.min, ownValue(shown, l))) : shown);
+  };
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     let acc = 0;
     const onWheel = (e: WheelEvent) => {
-      const { value: v, onChange: change, disabled: off } = live.current;
+      const { value: own, disabled: off, layer: l } = live.current;
+      const v = own + l;
       // left to scroll the panel unless Preferences lets the wheel move sliders
       if (off || !loadSliderScroll()) return;
       e.preventDefault();
@@ -96,13 +111,11 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
       const notches = Math.trunc(acc / WHEEL_NOTCH);
       if (!notches) return;
       acc -= notches * WHEEL_NOTCH;
-      const lo = s ? s.min : c.min, hi = s ? s.max : c.max, step = s ? s.step : c.step;
-      const by = Math.max(step, (hi - lo) * loadSliderScrollStep());
+      const { lo, hi } = shownRange(c, l), step = s ? s.step : c.step;
+      const by = Math.max(step, (s ? hi - lo : c.max - c.min) * loadSliderScrollStep());
       const pos = Math.min(hi, Math.max(lo, (s ? s.toPos(v) : v) - notches * by));
       const snapped = Math.round(pos / step) * step;
-      const next = s ? s.fromPos(snapped) : snapped;
-      live.current.value = next;
-      change(next);
+      sendShown(s ? s.fromPos(snapped) : snapped);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -121,7 +134,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   useEffect(() => () => cleanupRightDrag.current?.(), []);
   const startFine = (e: React.PointerEvent) => {
     const anchor = (shift: boolean) => {
-      const v = live.current.value;
+      const v = live.current.value + live.current.layer;
       fine.current = { from: s ? s.toPos(v) : v, at: null, scale: shift ? FINE_DRAG_SCALE : 1 };
     };
     fine.current = null;
@@ -147,8 +160,8 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
     const el = e.currentTarget;
     const width = el.getBoundingClientRect().width;
     const rtl = typeof getComputedStyle === "function" && getComputedStyle(el).direction === "rtl";
-    const lo = s ? s.min : c.min, hi = s ? s.max : c.max, step = s ? s.step : c.step;
-    const v0 = live.current.value;
+    const { lo, hi } = shownRange(c, live.current.layer), step = s ? s.step : c.step;
+    const v0 = live.current.value + live.current.layer;
     const from = s ? s.toPos(v0) : v0;
     const startX = e.clientX;
     let last = from;
@@ -159,7 +172,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
       const nextPos = slowDragPosition(from, ev.clientX - startX, width, { min: lo, max: hi, step }, rtl);
       if (nextPos === last) return;
       last = nextPos;
-      send(s ? s.fromPos(nextPos) : nextPos);
+      sendShown(s ? s.fromPos(nextPos) : nextPos);
     };
     const suppressMenu = (ev: MouseEvent) => { ev.preventDefault(); };
     let menuTimer = 0;
@@ -222,14 +235,29 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
   // a plain track shares its label's row; a colored one keeps the full
   // width under it, as does a label too long for the row or a wide one
   const compact = !track && !c.wide && c.label.length <= 11;
-  // the Look pad's share: where on the track the value is and where the
-  // pad takes it, 0-1, and the share as the readout writes a change
-  const lo = s ? s.min : c.min, hi = s ? s.max : c.max;
+  // the Look pad's share as the readout writes a change
+  const layerText = share ? (share > 0 && !c.format(share).startsWith("+") ? "+" : "") + c.format(share) : "";
+  const shown = value + layer;
+  // the marks on the track, 0 to 1 along it. filled: 0 wherever the range
+  // holds it (at an end too), and a bar from it to the knob for the pad's
+  // share. else: a bar from the slider's own value to where the pad takes it
+  const { lo, hi } = shownRange(c, layer);
   const at = (v: number) => Math.min(1, Math.max(0, ((s ? s.toPos(v) : v) - lo) / (hi - lo || 1)));
-  const layerText = layer ? (layer > 0 && !c.format(layer).startsWith("+") ? "+" : "") + c.format(layer) : "";
-  const layerStyle = layer ? { ["--layer-from" as string]: Math.min(at(value), at(value + layer)),
-                               ["--layer-to" as string]: Math.max(at(value), at(value + layer)),
-                               ["--layer-pos" as string]: at(value + layer) } : undefined;
+  const zero = filled && c.min <= 0 && c.max >= 0 ? at(0) : null;
+  const trackStyle: Record<string, string | number> = {};
+  if (track) trackStyle["--track"] = track;
+  if (zero !== null) {
+    trackStyle["--zero"] = zero;
+    if (layer) {
+      trackStyle["--layer-from"] = Math.min(zero, at(shown));
+      trackStyle["--layer-to"] = Math.max(zero, at(shown));
+    }
+  } else if (share) {
+    const own = at(value), to = at(value + share);
+    trackStyle["--layer-from"] = Math.min(own, to);
+    trackStyle["--layer-to"] = Math.max(own, to);
+    trackStyle["--layer-pos"] = to;
+  }
   return (
     <div ref={box} data-control-id={c.id} className={`slider${compact ? " compact" : ""}${disabled ? " disabled" : ""}`
                               + `${glow > 0.1 ? " probed" : ""}${value === neutral ? " at-neutral" : ""}${action ? " has-action" : ""}`}
@@ -266,7 +294,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
       ) : <label onDoubleClick={reset}>{fieldText(c.label)}</label>}
       {action}
       {editing ? (
-        <input className="value-edit" autoFocus defaultValue={editorText(c, value)}
+        <input className="value-edit" autoFocus defaultValue={editorText(c, shown)}
                onFocus={(e) => e.target.select()}
                onKeyDown={(e) => {
                  e.stopPropagation();
@@ -274,15 +302,15 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                  if (e.key === "Escape") { cancel.current = true; (e.target as HTMLInputElement).blur(); }
                }}
                onBlur={(e) => {
-                 const v = editedValue(c, e.target.defaultValue, e.target.value);
-                 if (!cancel.current && v !== null) send(v);
+                 const v = editedValue(shownControl(c, layer), e.target.defaultValue, e.target.value);
+                 if (!cancel.current && v !== null) send(ownValue(v, layer));
                  cancel.current = false;
                  setEditing(false);
                }} />
       ) : (
         // double-click or press Enter/Space on the readout to type a value; Backspace/Delete resets
-        <span className={`value${layer ? " layered" : ""}`} role="button" tabIndex={disabled ? -1 : 0}
-              aria-label={`${fieldText(c.label)}: ${c.format(value)}${layer ? `, ${t("fields.look.layerAria", { value: layerText })}` : ""}`}
+        <span className={`value${share ? " layered" : ""}`} role="button" tabIndex={disabled ? -1 : 0}
+              aria-label={`${fieldText(c.label)}: ${c.format(filled ? shown : value)}${share ? `, ${t("fields.look.layerAria", { value: layerText })}` : ""}`}
               title={t("fields.control.typeValue")}
               onDoubleClick={() => { if (!disabled) setEditing(true); }}
               onKeyDown={(e) => {
@@ -296,7 +324,7 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                   e.stopPropagation();
                   reset();
                 }
-              }}>{layer ? c.format(value + layer) : c.format(value)}</span>
+              }}>{c.format(value + share)}</span>
       )}
       <input type="range" disabled={disabled} onDoubleClick={reset} onPointerDown={startDrag}
              onContextMenu={(e) => e.preventDefault()}
@@ -312,21 +340,22 @@ export const SliderWidget = memo(function SliderWidget({ control: c, value, neut
                  setEditing(true);
                }
              }}
-             style={track || layer ? { ...(track ? { ["--track" as string]: track } : {}), ...layerStyle } : undefined}
-             className={`${track ? "custom-track" : ""}${layer ? " layered" : ""}`.trim()}
-             min={s ? s.min : c.min} max={s ? s.max : c.max} step={s ? s.step : c.step}
+             style={Object.keys(trackStyle).length ? trackStyle : undefined}
+             className={`${track ? "custom-track" : ""}${zero !== null ? " zeroed" : ""}${share ? " layered" : ""}`.trim()}
+             min={lo} max={hi} step={s ? s.step : c.step}
              // a mapped track's position on its own step: WebKit's range ignores
-             // End from a position just off one (Temp's 0.99999...)
-             value={s ? Math.round(s.toPos(value) / s.step) * s.step : value}
+             // End from a position just off one (Temp's 0.99999...), and the
+             // arrow keys from a value with the pad's uneven share in it
+             value={s ? Math.round(s.toPos(shown) / s.step) * s.step : layer ? onStep(c, shown) : shown}
              onChange={(e) => {
                let n = Number(e.target.value);
                const f = fine.current;
                if (f) {
                  if (f.at === null) f.at = n;
-                 const lo = s ? s.min : c.min, hi = s ? s.max : c.max, step = s ? s.step : c.step;
+                 const step = s ? s.step : c.step;
                  n = Math.min(hi, Math.max(lo, Math.round((f.from + (n - f.at) * f.scale) / step) * step));
                }
-               send(s ? s.fromPos(n) : n);
+               sendShown(s ? s.fromPos(n) : n);
              }} />
     </div>
   );
