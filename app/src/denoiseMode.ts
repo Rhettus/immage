@@ -43,7 +43,7 @@ export function allowInPlace(what: InPlaceAsk): Promise<boolean> {
   });
 }
 
-// the mode switches' choice: going back to DNG files needs no question
+// the choice in Preferences: going back to DNG files needs no question
 export function chooseDenoiseMode(mode: DenoiseMode) {
   if (mode === "inplace") return void allowInPlace("switch");
   settings.set(MODE_KEY, "dng");
@@ -52,7 +52,7 @@ export function chooseDenoiseMode(mode: DenoiseMode) {
 
 // why the assistant or the command line may not (mcp/tools.ts, cli/main.ts)
 export const IN_PLACE_REFUSED = "AI Denoise in place is off in Immage: darktable and other apps do not show it. "
-  + "The user turns it on with In place, under Denoise > AI Denoise or in Preferences";
+  + "The user turns it on with In place, in Preferences > General > AI Denoise";
 
 const OP = "aidenoise";
 const isOp = (m: { op: string }) => m.op === OP;

@@ -125,7 +125,7 @@ import { ExportDialog } from "./ExportDialog";
 import { copiesModules, CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
 import { DenoiseDialog } from "./DenoiseDialog";
 import { AiDenoiseStatus } from "./AiDenoiseStatus";
-import { AiDenoiseModeSwitch, InPlaceDialog, useDenoiseMode } from "./AiDenoiseMode";
+import { InPlaceDialog, useDenoiseMode } from "./AiDenoiseMode";
 import * as aidenoiseQueue from "./aidenoiseQueue";
 import * as denoiseModeStore from "./denoiseMode";
 import { HdrDialog } from "./HdrDialog";
@@ -14004,11 +14004,10 @@ export default function App() {
                               ? t("fields.advanced.toneMapperNonRaw") : undefined} />
           )}
           {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (p.id !== "transform" || editMode === "advanced")
-            // Advanced has its noise modules under Detail
-            && (p.id !== "denoise" || editMode === "simple") && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
+            && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
             <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} instances={photoInstances} onJumpAdvanced={jumpToAdvanced} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
                        values={values} session={session.current} disabled={!current} onChange={change}
-                       detailLoupe={p.id === "detail" || p.id === "denoise" ? renderLoupe(p.id) : undefined}
+                       detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
                        lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow, resumeBase } : undefined}
@@ -14020,7 +14019,7 @@ export default function App() {
                                    onClick={() => void runAutoTone()}>{t("app.action.auto")}</button>
                          </div>
                        ) : undefined}
-                       denoiseTools={p.id === "denoise" ? (<>
+                       denoiseTools={p.id === "detail" ? (<>
                          {aidnEdit && (
                            <AiDenoiseStatus imgid={session.current?.imgid ?? null} on={values.aidn_on === 1}
                              profiled={(values.nr_luminance ?? 0) > 0 || (values.nr_color ?? 0) > 0} />
@@ -14041,8 +14040,7 @@ export default function App() {
                            </div>
                          )}
                        </>) : undefined}
-                       denoiseHead={p.id === "denoise" ? <div className="aidn-mode"><AiDenoiseModeSwitch /></div> : undefined}
-                       denoiseHidden={p.id === "denoise" && !aidnEdit}
+                       denoiseHidden={p.id === "detail" && !aidnEdit}
                        wbTools={p.id === "basic" ? (
                          <WBTools values={values} asShot={session.current
                                     ? { temp: session.current.neutral.temp, tint: session.current.neutral.tint } : null}
@@ -14393,7 +14391,8 @@ export default function App() {
     )}
     {touring && <Tour onClose={endTour} />}
     {dropping && <div className="drop-target"><span>{t("app.dropTarget")}</span></div>}
-    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules} onClose={() => setCopying(false)} />}
+    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules} onClose={() => setCopying(false)}
+                             inPlace={denoiseMode === "inplace" || values.aidn_on === 1} />}
     {hdrMerging && <HdrDialog count={hdrMerging.length} onRun={(align) => runHdrMerge(hdrMerging, align)}
                               onClose={() => setHdrMerging(null)} />}
     {panoMerging && <PanoDialog photos={panoMerging}

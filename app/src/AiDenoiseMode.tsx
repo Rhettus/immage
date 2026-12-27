@@ -14,10 +14,10 @@ import { t } from "./i18n";
 
 export const useDenoiseMode = () => useSyncExternalStore(subscribe, loadDenoiseMode);
 
-export function AiDenoiseModeSwitch({ label }: { label?: string }) {
+export function AiDenoiseModeSwitch({ label }: { label: string }) {
   const mode = useDenoiseMode();
   return (
-    <SegmentedControl size="small" label={label ?? t("app.aidenoise.modeLabel")} value={mode}
+    <SegmentedControl size="small" label={label} value={mode}
                       onChange={chooseDenoiseMode}
                       options={[
                         { value: "dng", label: t("app.aidenoise.modeDng") },

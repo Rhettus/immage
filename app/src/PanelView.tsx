@@ -126,7 +126,6 @@ export type PanelProps = {
   wbTools?: React.ReactNode;   // the picker and presets, above Temp
   toneTools?: React.ReactNode;   // Auto, above Exposure
   denoiseTools?: React.ReactNode;   // AI Denoise's status line, under its switch; alone for a photo with no switch
-  denoiseHead?: React.ReactNode;   // AI Denoise's first-use choice or its mode switch, above its controls
   denoiseHidden?: boolean;   // AI Denoise's switch and sliders are not offered (AiDenoiseMode.tsx)
   onPreview: (values: Values | null) => void;   // a swatch under the pointer
   onOptionPreview?: (preview: OptionPreview | null) => void;   // a slider ⌥-dragged
@@ -255,7 +254,7 @@ export function PanelView(props: PanelProps) {
 }
 
 export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
-                     onAuto, wbTools, toneTools, denoiseTools, denoiseHead, denoiseHidden, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
+                     onAuto, wbTools, toneTools, denoiseTools, denoiseHidden, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
                      advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced, lookKey, colorValues, lookView, basicView = "sliders", onBasicView }: PanelProps) {
   // where a blended Look pad drag is: the sliders' markers follow it
   const [lookLive, setLookLive] = useState<{ x: number; y: number } | null>(null);
@@ -541,7 +540,6 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                   <div className="note">{t("fields.panel.wbModuleNote")}</div>
                 )}
                 {s.title === "Tone" && toneTools}
-                {s.title === "AI Denoise" && denoiseHead}
                 {s.title === "AI Denoise" && !s.controls.some(shown) && denoiseTools}
                 {detailRows(s.controls.filter(shown), (c) => {
                   if (c.id.startsWith("ce_")) return c.id === "ce_0_0"

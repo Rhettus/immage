@@ -117,7 +117,8 @@ edits are then replaced.
 A photo with [AI Denoise in place](adjustments.md#denoise-in-place) on is denoised
 in the file. If Immage has not prepared that photo yet, `process` prepares it
 first, which can take several minutes a photo. A preset that turns the edit on
-is refused until you select **In place** in Immage. Immage and `process` share prepared photos, so
+is refused until you select **In place** in Immage's
+Preferences. Immage and `process` share prepared photos, so
 a photo prepared in either is not prepared again.
 
 ## Save a backup

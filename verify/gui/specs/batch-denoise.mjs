@@ -584,12 +584,12 @@ export async function sharedEnhanceRaw(t) {
   const sourceHash = (await readFile(join(t.fixtureDir, source))).toString('base64');
   const tile = name => `.filmstrip.grid .thumb[title^="${name}"]`;
 
-  // Start in Edit and use the Denoise panel's Denoise… action. The separate batch case
+  // Start in Edit and use Detail's Denoise… action. The separate batch case
   // covers Library context-menu input; keeping a right-click out of this
   // sequence avoids WebKitWebDriver's known stuck secondary-button state
   // before the real Heal brush gesture below.
   await settledPhoto(t);
-  await panel(t, 'denoise');
+  await panel(t, 'detail');
   await textButton(t, '.denoise-tools', 'Denoise…');
   const amount = await reveal(t, '.modal.denoise #denoise-amount');
   const amountAt = value => ({
@@ -626,7 +626,7 @@ export async function sharedEnhanceRaw(t) {
   await settledPhoto(t);
   assert.equal(sameDngIdentity.title, derivative, `the editor is on ${derivative}`);
 
-  await panel(t, 'denoise');
+  await panel(t, 'detail');
   await textButton(t, '.denoise-tools', 'Denoise…');
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
     '.modal.denoise #denoise-amount') === '40', 'the enhanced DNG displays its saved Amount of 40');
@@ -799,12 +799,12 @@ export async function sharedEnhanceRaw(t) {
   await until(() => t.driver.observe(() => !document.querySelector('button[aria-label="Undo removal 1"]')),
     'undo removes the only applied removal');
   assert((await t.fixtureFiles()).includes(derivative), 'undo keeps the denoised shared DNG in place');
-  await panel(t, 'denoise');
+  await panel(t, 'detail');
   await textButton(t, '.denoise-tools', 'Denoise…');
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
     '.modal.denoise #denoise-amount') === '55', 'undo keeps the updated denoise Amount');
   await textButton(t, '.modal.denoise', 'Cancel');
-  await panel(t, 'denoise');
+  await panel(t, 'detail');
   await textButton(t, '.denoise-tools', 'Denoise…');
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
     '.modal.denoise #denoise-amount') === '55', 'the restored DNG still has Amount 55');

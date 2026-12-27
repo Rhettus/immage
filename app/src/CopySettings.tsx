@@ -24,10 +24,9 @@ import { SegmentedControl } from "./SegmentedControl";
 
 export type CopyGroup = { id: string; label: string; ids: string[] };
 
-// the Basic, Denoise, Detail and Effects panels copy by section, as
-// Lightroom's do;
+// the Basic, Detail and Effects panels copy by section, as Lightroom's do;
 // the point curve goes with the tone curve
-const BY_SECTION = new Set(["basic", "denoise", "detail", "effects"]);
+const BY_SECTION = new Set(["basic", "detail", "effects"]);
 const controlsOf = (id: string) =>
   panels.find((p) => p.id === id)?.sections.flatMap((s) => s.controls.map((c) => c.id)) ?? [];
 export const COPY_GROUPS: CopyGroup[] = [
@@ -57,6 +56,8 @@ export const COPY_GROUPS: CopyGroup[] = [
 // it, and a film simulation, which replaces the photo's tone mapper
 const OFF_BY_DEFAULT = ["crop", "masks", "negative", "film"];
 
+// AI Denoise in place: listed only once it is in use, as a DNG has nothing to copy
+const AI_DENOISE = "detail:AI Denoise";
 const PROFILE = "basic:Profile";
 const WHITE_BALANCE = "basic:White Balance";
 const AUTO_WB_ON_PASTE = "auto-wb-on-paste";
@@ -77,11 +78,6 @@ const KEY = "immage.copy.groups";
 // dialog had: every one but those added since, which it never showed
 const ADDED_SINCE_LIST = new Set(["basic:Look"]);
 const defaultOn = (id: string) => !OFF_BY_DEFAULT.includes(id);
-// Profiled and AI Denoise moved from Detail to the Denoise panel: a choice
-// saved before keeps them as it had them
-const MOVED: Record<string, string> = { "detail:Profiled Denoise": "denoise:Profiled Denoise",
-                                        "detail:AI Denoise": "denoise:AI Denoise" };
-const moved = (id: string) => MOVED[id] ?? id;
 // the saved choice, with a group added to the dialog since it was saved
 // ticked as a new choice is, rather than left out of every copy unseen
 export const readCopyGroups = (saved: string | null): Set<string> => {
@@ -89,9 +85,9 @@ export const readCopyGroups = (saved: string | null): Set<string> => {
     const v = JSON.parse(saved ?? "null");
     const list = Array.isArray(v) ? v : Array.isArray(v?.on) ? v.on : null;
     if (list) {
-      const known: Set<string> = Array.isArray(v?.known) ? new Set((v.known as string[]).map(moved))
+      const known: Set<string> = Array.isArray(v?.known) ? new Set(v.known)
         : new Set(COPY_GROUPS.map((g) => g.id).filter((id) => !ADDED_SINCE_LIST.has(id)));
-      const on = new Set<string>(list.filter((id: unknown): id is string => typeof id === "string").map(moved));
+      const on = new Set<string>(list.filter((id: unknown) => typeof id === "string"));
       for (const g of COPY_GROUPS) if (!known.has(g.id) && defaultOn(g.id)) on.add(g.id);
       return on;
     }
@@ -209,7 +205,7 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
 
 // `readModules` lists the photo's Advanced modules. it may have to open the
 // photo, so the dialog shows first and can be used meanwhile
-export function CopyDialog({ onCopy, onClose, readModules }: { onCopy: (on: Set<string>) => void; onClose: () => void;
+export function CopyDialog({ onCopy, onClose, readModules, inPlace }: { onCopy: (on: Set<string>) => void; onClose: () => void; inPlace: boolean;
                                                                readModules: (wanted: () => boolean) => Promise<CopyModule[]> }) {
   const [on, setOn] = useState(loadCopyGroups);
   const [modules, setModules] = useState<CopyModule[] | null>(null);
@@ -264,7 +260,7 @@ export function CopyDialog({ onCopy, onClose, readModules }: { onCopy: (on: Set<
           />
         </div>
         <div className="modal-body copy-groups">
-          {COPY_GROUPS.map((g) => (
+          {COPY_GROUPS.filter((g) => g.id !== AI_DENOISE || inPlace || modules?.some((m) => m.op === "aidenoise")).map((g) => (
             <div key={g.id}>
               <label className="row check">
                 <input type="checkbox" data-copy-group={g.id} checked={on.has(g.id)} onChange={() => toggle(g.id)} />
