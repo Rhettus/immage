@@ -164,6 +164,9 @@ Improvements
   only a preview, because the exported file does not include it. Save the
   enhanced copy from the same dialog, then export that copy. Suggested by
   @cjoliprsf (#180).
+- **Minimum Chroma:** The slider now moves in much finer steps at low values,
+  where most colors are. This applies to **Color Range** masks, **Custom HSL**
+  and **Limit to color** in **Heal**. Reported by @fourdogslong (#182).
 - **Export:** The message after an export now has a button that shows the files
   in Finder, Explorer or your file manager. When **Export** is not available
   yet, a note beside it says what is missing, such as a folder. **Chosen

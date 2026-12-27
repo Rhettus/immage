@@ -17,7 +17,7 @@ import { BANDS, choiceShows, HSL_TABS, localControlById, MASK_MODULE_CHOICES, pr
 import { LOCAL_GROUPS, maskHasAdjustments, maskSliderIds, MONO_GROUPS } from "./maskSliders";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { GradingWheels, type WheelMode } from "./ColorWheel";
-import { isPixel, isRange, maskThumb, NO_REFINE, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
+import { isPixel, isRange, maskThumb, minChromaControl, NO_REFINE, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
          type Range, type RangeMap, type Refine, type Shape } from "./masks";
 import { DROPPER, ParametricEditor, type Picked } from "./ParametricEditor";
 import { useEffect, useRef, useState } from "react";
@@ -577,9 +577,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                       {renderSlider({ id: "r_cw", label: "Hue Range", min: 0, max: 100, step: 1, neutral: (0.04 - 0.005) / 0.00445,
                                       format: (v) => `${Math.round(v)}` },
                                     (r.width - 0.005) / 0.00445, (v) => onRange(shape, { width: 0.005 + v * 0.00445 }))}
-                      {renderSlider({ id: "r_cc", label: "Minimum Chroma", min: 0, max: Math.max(100, Math.ceil(r.chroma * 1000)), step: 0.1, neutral: 2,
-                                      format: (v) => v.toFixed(1) },
-                                    r.chroma * 1000, (v) => onRange(shape, { chroma: v / 1000 }))}
+                      {renderSlider(minChromaControl("r_cc", r.chroma), r.chroma * 1000, (v) => onRange(shape, { chroma: v / 1000 }))}
                       {renderSlider({ id: "r_cf", label: "Smoothness", min: 0, max: 100, step: 1, neutral: 19,
                                       format: (v) => `${Math.round(v)}` },
                                     (r.feather - 0.002) / 0.002, (v) => onRange(shape, { feather: 0.002 + v * 0.002 }))}

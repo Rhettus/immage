@@ -7,7 +7,7 @@
 // width), which the engine turns into darktable's drawn masks
 import type { CustomHslColor } from "./bindings";
 import type { ModuleState, Refine } from "./commands";
-import { LOCAL_CONTROLS, type Params, type Values } from "./manifest";
+import { LOCAL_CONTROLS, type Control, type Params, type Values } from "./manifest";
 import { fitMaskName, MASK_NAME_BYTES } from "./maskName";
 
 type Mode = { mode?: "add" | "subtract" };
@@ -125,6 +125,21 @@ export function rangeChannels(r: LuminanceRange | ColorRange): ParametricRange["
   }
   const cmin = Math.max(0, r.chroma);
   return { hz, Cz: channel([cmin * 0.5, cmin, 1e3, 1e3], false) };
+}
+
+// Minimum Chroma's slider, in thousandths of JzCzhz chroma. Ordinary colors
+// read under 10 and only bright highlights pass 25, so the track is cubic:
+// the low values get most of its length. A range may hold more than 100 (a
+// bright highlight's pick), and then the track reaches on to it
+const CHROMA_TRACK = {
+  toPos: (v: number) => 1000 * Math.cbrt(Math.max(0, v) / 100),
+  fromPos: (p: number) => 100 * (p / 1000) ** 3,
+};
+export function minChromaControl(id: string, chroma: number): Control {
+  const max = Math.max(100, Math.ceil(chroma * 1000));
+  return { id, label: "Minimum Chroma", min: 0, max, step: 0.01, neutral: 2,
+           format: (v) => v.toFixed(v < 10 ? 2 : 1),
+           slider: { min: 0, max: Math.ceil(CHROMA_TRACK.toPos(max)), step: 1, ...CHROMA_TRACK } };
 }
 
 // a range around what the engine's `sample` read, as the range tools' click
