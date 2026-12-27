@@ -1131,6 +1131,7 @@
   "fields.heal.showOverlay": "オーバーレイを表示 (O)",
   "fields.heal.show.hint": "H でスポットを非表示または再表示します",
   "fields.heal.show": "スポットを表示 (H)",
+  "fields.heal.spots": "スポット",
   "fields.heal.show.always": "常に表示",
   "fields.heal.show.always.hint": "すべてのスポットを表示します",
   "fields.heal.show.selected": "選択中",

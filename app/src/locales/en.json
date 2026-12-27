@@ -973,6 +973,7 @@
   "fields.heal.showOverlay": "Show overlay (O)",
   "fields.heal.show.hint": "H hides the spots or shows them again",
   "fields.heal.show": "Show spots (H)",
+  "fields.heal.spots": "Spots",
   "fields.heal.show.always": "Always",
   "fields.heal.show.always.hint": "show every spot",
   "fields.heal.show.selected": "Selected",

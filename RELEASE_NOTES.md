@@ -152,6 +152,9 @@ Improvements
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by
   @cjoliprsf (#168).
+- **Heal panel:** **Heal** now has two sections, **Spots** and **Generative
+  remove**, so the AI tools no longer sit between the **Fill** settings. Click a
+  heading to fold a section. Suggested by @cjoliprsf (#180).
 - **Export:** The message after an export now has a button that shows the files
   in Finder, Explorer or your file manager. When **Export** is not available
   yet, a note beside it says what is missing, such as a folder. **Chosen

@@ -973,6 +973,7 @@
   "fields.heal.showOverlay": "Überlagerung zeigen (O)",
   "fields.heal.show.hint": "H blendet die Stellen aus oder wieder ein",
   "fields.heal.show": "Stellen zeigen (H)",
+  "fields.heal.spots": "Stellen",
   "fields.heal.show.always": "Immer",
   "fields.heal.show.always.hint": "jede Stelle zeigen",
   "fields.heal.show.selected": "Ausgewählte",

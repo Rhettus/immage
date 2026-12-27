@@ -858,6 +858,7 @@
   "fields.heal.showOverlay": "Mostra sovrapposizione (O)",
   "fields.heal.show.hint": "H nasconde le macchie o le mostra di nuovo",
   "fields.heal.show": "Mostra macchie (H)",
+  "fields.heal.spots": "Macchie",
   "fields.heal.show.always": "Sempre",
   "fields.heal.show.always.hint": "mostra ogni macchia",
   "fields.heal.show.selected": "Selezionate",

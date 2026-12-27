@@ -315,6 +315,7 @@ jobs:
             verify/film-packs-ui.test.mjs \
             verify/cache-theme-prefs.test.mjs \
             verify/history-panel.test.mjs \
+            verify/heal-panel.test.mjs \
             verify/folder-tree-ui.test.mjs \
             verify/editing-presets-ui.test.mjs \
             verify/plugin-prefs.test.mjs \

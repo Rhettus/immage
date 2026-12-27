@@ -1621,21 +1621,23 @@ def tool_label(icon, label):
     return f'<span aria-hidden="true">{icon}</span> {label}'
 
 def heal():
-    return panel('Heal',segments(['Heal','Clone','Fill','Blur'],attrs='aria-label="Heal tool"')
+    spots = (segments(['Heal','Clone','Fill','Blur'],attrs='aria-label="Heal tool"')
         + sl('Size',0,100,3,10)+sl('Feather',0,100,50,50)+sl('Opacity',0,100,100,100)
         + '<p class="note-plain">Click a spot to heal it, or paint over a line.</p>'
         + '<div class="edit-preview heal-preview" data-heal-preview><button class="photo-fake dusk" aria-label="Place sample heal spot"></button></div>'
         + '<div class="sample-actions"><button class="btn small" data-clear-spots>Clear all</button></div>'
-        + '<div class="sample-actions"><h4>Generative remove</h4><button type="button" class="btn small">Set up in Preferences</button></div>'
+        + segments(['Always','Selected','Never'],attrs='aria-label="Show spots" data-heal-visibility')
+        + pref_row('Show overlay',switch('Show overlay'))+pref_row('Visualize spots',switch('Visualize spots')))
+    generative = ('<div class="sample-actions"><button type="button" class="btn small">Set up in Preferences</button></div>'
         + segments([tool_label(GEN_BRUSH_ICON,'Brush'),tool_label(GEN_OBJECT_ICON,'AI object')],1,attrs='aria-label="Generative remove"',variant='choice')
+        + sl('Size',0,100,3,10)+sl('Feather',0,100,50,50)
         + '<p class="note-plain" role="status"><b>3 objects selected.</b> Click more objects to add them, or click a selected one to take it away.</p>'
         + '<button type="button" class="btn primary heal-go">Remove 3 objects</button>'
         + '<p class="note-plain" role="status"><b>Preview only, not saved yet.</b> Check the result on the photo.</p>'
         + '<button type="button" class="btn primary heal-go">Save enhanced copy</button>'
         + '<button type="button" class="btn heal-go">Back to selection</button>'
-        + '<p class="note-plain heal-copy">Creates photo-enhanced.dng.<br>Your original is unchanged.</p>'
-        + segments(['Always','Selected','Never'],attrs='aria-label="Show spots" data-heal-visibility')
-        + pref_row('Show overlay',switch('Show overlay'))+pref_row('Visualize spots',switch('Visualize spots')))
+        + '<p class="note-plain heal-copy">Creates photo-enhanced.dng.<br>Your original is unchanged.</p>')
+    return panel('Heal',accordion('heal-spots','Spots',spots,True)+accordion('heal-generative','Generative remove',generative,True))
 
 def printing():
     return panel('Print','<div class="print-preview"><div class="photo-fake dusk"></div></div>'
@@ -1709,7 +1711,7 @@ AUDIT_ORGANISMS = [
         panel('Film Simulation','<p role="status">Reading the film data...</p><details><summary>Film Simulation controls (inferred)</summary>'
             + pref_row('Film stock',select('Film stock',['Neutral','Color negative']))+sl('Strength',0,100,100,100)+'</details>')+film_negative()),
     ('c-crop','Crop &amp; Geometry','Change aspect and rotation or flip the preview.',crop()),
-    ('c-heal','Heal','Place and clear spots on the preview. Generative remove gathers brush strokes and AI objects in one selection. One full-width primary button is always the next step: remove the selection, then save the enhanced copy. The example shows both stages together. Set up in Preferences appears only while LaMa is missing and opens its model card.',heal()),
+    ('c-heal','Heal','Place and clear spots on the preview. Spots and Generative remove fold on their own and are remembered. Generative remove gathers brush strokes and AI objects in one selection. One full-width primary button is always the next step: remove the selection, then save the enhanced copy. The example shows both stages together. Set up in Preferences appears only while LaMa is missing and opens its model card.',heal()),
     ('c-print','Print','Set page layout, paper and soft proofing.',printing()),
     ('c-tone-curve','Tone Curve','Switch between Point and Parametric.',tone_curve()),
     ('c-agx-curve','AgX tone mapping curve','See the displayed tone mapping curve and choose exposure or primaries settings.',

@@ -4,8 +4,8 @@
 // Lightroom's Remove panel, Heal and Clone, with Fill and Blur beside them:
 // the brush for new spots, the selected spot's own settings, the layers of
 // fill and blur spots and the settings each layer's spots share, which spots
-// show, and Visualize Spots
-import { useLayoutEffect, useRef, useState } from "react";
+// show, and Visualize Spots, all under Spots; and Generative remove below
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, Plus, RotateCcw } from "lucide-react";
 import { TOOL_ICONS } from "./MasksPanel";
 import { RemoveButton } from "./RemoveButton";
@@ -17,10 +17,16 @@ import { FillSection } from "./FillSection";
 import type { ShowSpots, SpotTool } from "./SpotOverlay";
 import { FILL_LAYERS, fillColorHsl, fillColorRgb, hasSource, type FillSettings, type Spot } from "./spots";
 import { formatNumber, t } from "./i18n";
+import { Collapse } from "./Collapse";
+import { GroupHeading } from "./GroupHeading";
 import { PanelHead } from "./PanelCard";
+import { loadClosedSections, toggleClosedSection } from "./layoutPrefs";
 import { SegmentedControl } from "./SegmentedControl";
 
 const MODES = ["heal", "clone", "fill", "blur"] as const;
+
+// the panel's two folding sections, kept with the panels' sections
+const SPOTS = "heal/spots", GENERATIVE = "heal/generative";
 
 // how Generative remove's selection is made
 export type RemoveTool = "brush" | "object";
@@ -86,6 +92,8 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
   onShow: (v: ShowSpots) => void;
   onVisualize: (v: number | null) => void;
 }) {
+  const [closed, setClosed] = useState(loadClosedSections);
+  const spotsId = useId(), generativeId = useId();
   const [peekRemoval, setPeekRemoval] = useState<string | null>(null);
   const selected = selection.at(-1);
   const sel = selected === undefined ? undefined : spots[selected];
@@ -179,9 +187,18 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
       </>
     : removeTool ? t(`fields.heal.generative.${removeTool}Hint`) : null;
   const pct = (v: number) => `${Math.round(v)}`;
+  const sizeSlider = (id: string) => renderSlider({ id, label: t("fields.heal.size"), min: 0.2, max: 20, step: 0.1, neutral: 3,
+                                                    format: (v) => `${v.toFixed(1)}%` }, size * 100, (v) => set({ size: v / 100 }));
+  const featherSlider = (id: string) => renderSlider({ id, label: t("fields.heal.feather"), min: 0, max: 100, step: 1, neutral: 50, format: pct },
+                                                     feather * 100, (v) => set({ feather: v / 100 }));
   return (
     <div className="panel">
       <PanelHead title={t("fields.heal.title")} />
+      <section className="heal-group-head">
+        <GroupHeading className="fold" label={t("fields.heal.spots")} open={!closed.has(SPOTS)} controls={spotsId}
+                      onToggle={() => { if (picking) onPick(null); setClosed(toggleClosedSection(SPOTS)); }} />
+      </section>
+      <Collapse open={!closed.has(SPOTS)}><div id={spotsId}>
       <section>
         <SegmentedControl
           className="heal-mode"
@@ -210,10 +227,8 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             </div>
           </fieldset>
         )}
-        {renderSlider({ id: "spot_size", label: t("fields.heal.size"), min: 0.2, max: 20, step: 0.1, neutral: 3,
-                        format: (v) => `${v.toFixed(1)}%` }, size * 100, (v) => set({ size: v / 100 }))}
-        {renderSlider({ id: "spot_feather", label: t("fields.heal.feather"), min: 0, max: 100, step: 1, neutral: 50, format: pct },
-                      feather * 100, (v) => set({ feather: v / 100 }))}
+        {sizeSlider("spot_size")}
+        {featherSlider("spot_feather")}
         {renderSlider({ id: "spot_opacity", label: t("fields.heal.opacity"), min: 0, max: 100, step: 1, neutral: 100, format: pct },
                       opacity * 100, (v) => set({ opacity: v / 100 }))}
         {mode === "fill" && (
@@ -289,22 +304,96 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             {t("fields.heal.clearAll")}{spots.length ? ` (${spots.length})` : ""}</button>
         </div>
       </section>
-      <section className="heal-generative" aria-busy={generativeBusy}
-               data-model-installed={modelInstalled === null ? "unknown" : String(modelInstalled)}>
-        <div className="heal-sub heal-generative-head">
-          <span>{t("fields.heal.generative.title")}</span>
-          {modelInstalled === false && (
-            <button type="button" className="btn small" disabled={disabled} onClick={onOpenModelPreferences}>
-              {t("fields.heal.generative.modelSetup")}
+      {(fillTool || fills) && (
+        <section>
+          <div className="heal-sub heal-layers-title">
+            <span title={t("fields.heal.layers.hint")}>{t("fields.heal.layers")}</span>
+            <button type="button" className="pm-tool" disabled={disabled || layers.length >= FILL_LAYERS}
+                    title={t("fields.heal.layer.add")} aria-label={t("fields.heal.layer.add")} onClick={onAddLayer}>
+              <Plus size={16} aria-hidden="true" />
             </button>
-          )}
-          {hasRemoval && !generativePreview && (
-            <button type="button" className="module-card-reset" title={t("fields.heal.generative.clear")}
-                    aria-label={t("fields.heal.generative.clear")} disabled={disabled || generativeBusy} onClick={onClearRemoval}>
-              <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />
-            </button>
-          )}
+          </div>
+          <div className="heal-layers" role="radiogroup" aria-label={t("fields.heal.layers")}>
+            {layers.map((_, k) => {
+              const row = layerRow(k);
+              return (
+                <div key={k} className={`heal-layer${k === activeLayer ? " on" : ""}`}>
+                  <button type="button" role="radio" aria-checked={k === activeLayer} disabled={disabled}
+                          onClick={() => onActiveLayer(k)}>
+                    <span className="heal-layer-swatch" style={{ background: row.color ? swatch(row.color) : undefined }} aria-hidden="true" />
+                    <span className="heal-layer-name">{t("fields.heal.layer.name", { number: formatNumber(k + 1) })}</span>
+                    <span className="heal-layer-kind">{row.kind}{row.count ? ` · ${t("fields.heal.layer.spots", { n: row.count, count: formatNumber(row.count) })}` : ""}</span>
+                  </button>
+                  {layers.length > 1 && (
+                    <RemoveButton label={t("fields.heal.layer.remove", { number: formatNumber(k + 1) })} disabled={disabled}
+                                  onClick={() => onRemoveLayer(k)} />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {(fillTool || fills) && (
+        <FillSection fill={fill} disabled={disabled} picking={picking === "range"} renderSlider={renderSlider}
+                     onFill={onFill} onPick={(on) => onPick(on ? "range" : null)} previewPinned={rangePreviewPinned}
+                     onPreviewToggle={onRangePreviewToggle} onRangeHover={onRangeHover}
+                     effectHidden={fillHidden} canCompare={fills} onEffectHidden={onFillHidden} />
+      )}
+      <section>
+        <div className="heal-show">
+          <span title={t("fields.heal.show.hint")}>{t("fields.heal.show")}</span>
+          <SegmentedControl
+            className="heal-mode"
+            label={t("fields.heal.show")}
+            disabled={disabled}
+            value={show}
+            onChange={onShow}
+            options={(["always", "selected", "never"] as const).map((v) => ({
+              value: v,
+              label: t(`fields.heal.show.${v}`),
+              title: t(`fields.heal.show.${v}.hint`),
+            }))}
+          />
         </div>
+        <label className="toggle">
+          <span>{t("fields.heal.showOverlay")}</span>
+          <input type="checkbox" className="switch" checked={show !== "never" && showOverlay}
+                 disabled={disabled || show === "never"} onChange={(e) => onShowOverlay(e.target.checked)} />
+        </label>
+        <label className="toggle">
+          <span>{t("fields.heal.visualize")}</span>
+          <input type="checkbox" className="switch" checked={visualize !== null} disabled={disabled}
+                 onChange={(e) => onVisualize(e.target.checked ? 50 : null)} />
+        </label>
+        {visualize !== null && renderSlider({ id: "spot_vis", label: t("fields.heal.threshold"), min: 0, max: 100, step: 1,
+                                              neutral: 50, format: pct }, visualize, (v) => onVisualize(v))}
+      </section>
+      </div></Collapse>
+      <div className="heal-generative" aria-busy={generativeBusy}
+           data-model-installed={modelInstalled === null ? "unknown" : String(modelInstalled)}>
+      <section className="heal-group-head heal-generative-head">
+        {/* folding puts the tool away: a click on the photo must not go on
+            adding to a selection that is out of sight. A preview keeps its
+            tool, whose lock on the photo a new spot would otherwise break */}
+        <GroupHeading className="fold" label={t("fields.heal.generative.title")} open={!closed.has(GENERATIVE)} controls={generativeId}
+                      onToggle={() => {
+                        if (removeTool && !closed.has(GENERATIVE) && !generativeBusy && !generativePreview) onRemoveTool(null);
+                        setClosed(toggleClosedSection(GENERATIVE));
+                      }} />
+        {modelInstalled === false && (
+          <button type="button" className="btn small" disabled={disabled} onClick={onOpenModelPreferences}>
+            {t("fields.heal.generative.modelSetup")}
+          </button>
+        )}
+        {hasRemoval && !generativePreview && (
+          <button type="button" className="module-card-reset" title={t("fields.heal.generative.clear")}
+                  aria-label={t("fields.heal.generative.clear")} disabled={disabled || generativeBusy} onClick={onClearRemoval}>
+            <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        )}
+      </section>
+      <Collapse open={!closed.has(GENERATIVE)}><section id={generativeId}>
         {/* choosing the tool in hand again puts it away */}
         <SegmentedControl<RemoveTool | "">
           className="choice heal-remove-tool"
@@ -334,6 +423,12 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             ]}
           />
         )}
+        {/* the removal brush is the spots' brush: its size is set here too,
+            as Spots may be folded */}
+        {removeTool === "brush" && !generativePreview && <>
+          {sizeSlider("removal_size")}
+          {featherSlider("removal_feather")}
+        </>}
         {coveringSpots > 0 && (
           <div className="heal-covering">
             <p className="note-plain" role="status">{t("fields.heal.generative.covering", { n: coveringSpots, count: formatNumber(coveringSpots) })}</p>
@@ -400,72 +495,8 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
             </div>
           </>
         )}
-      </section>
-      {(fillTool || fills) && (
-        <section>
-          <div className="heal-sub heal-layers-title">
-            <span title={t("fields.heal.layers.hint")}>{t("fields.heal.layers")}</span>
-            <button type="button" className="pm-tool" disabled={disabled || layers.length >= FILL_LAYERS}
-                    title={t("fields.heal.layer.add")} aria-label={t("fields.heal.layer.add")} onClick={onAddLayer}>
-              <Plus size={16} aria-hidden="true" />
-            </button>
-          </div>
-          <div className="heal-layers" role="radiogroup" aria-label={t("fields.heal.layers")}>
-            {layers.map((_, k) => {
-              const row = layerRow(k);
-              return (
-                <div key={k} className={`heal-layer${k === activeLayer ? " on" : ""}`}>
-                  <button type="button" role="radio" aria-checked={k === activeLayer} disabled={disabled}
-                          onClick={() => onActiveLayer(k)}>
-                    <span className="heal-layer-swatch" style={{ background: row.color ? swatch(row.color) : undefined }} aria-hidden="true" />
-                    <span className="heal-layer-name">{t("fields.heal.layer.name", { number: formatNumber(k + 1) })}</span>
-                    <span className="heal-layer-kind">{row.kind}{row.count ? ` · ${t("fields.heal.layer.spots", { n: row.count, count: formatNumber(row.count) })}` : ""}</span>
-                  </button>
-                  {layers.length > 1 && (
-                    <RemoveButton label={t("fields.heal.layer.remove", { number: formatNumber(k + 1) })} disabled={disabled}
-                                  onClick={() => onRemoveLayer(k)} />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-      {(fillTool || fills) && (
-        <FillSection fill={fill} disabled={disabled} picking={picking === "range"} renderSlider={renderSlider}
-                     onFill={onFill} onPick={(on) => onPick(on ? "range" : null)} previewPinned={rangePreviewPinned}
-                     onPreviewToggle={onRangePreviewToggle} onRangeHover={onRangeHover}
-                     effectHidden={fillHidden} canCompare={fills} onEffectHidden={onFillHidden} />
-      )}
-      <section>
-        <div className="heal-show">
-          <span title={t("fields.heal.show.hint")}>{t("fields.heal.show")}</span>
-          <SegmentedControl
-            className="heal-mode"
-            label={t("fields.heal.show")}
-            disabled={disabled}
-            value={show}
-            onChange={onShow}
-            options={(["always", "selected", "never"] as const).map((v) => ({
-              value: v,
-              label: t(`fields.heal.show.${v}`),
-              title: t(`fields.heal.show.${v}.hint`),
-            }))}
-          />
-        </div>
-        <label className="toggle">
-          <span>{t("fields.heal.showOverlay")}</span>
-          <input type="checkbox" className="switch" checked={show !== "never" && showOverlay}
-                 disabled={disabled || show === "never"} onChange={(e) => onShowOverlay(e.target.checked)} />
-        </label>
-        <label className="toggle">
-          <span>{t("fields.heal.visualize")}</span>
-          <input type="checkbox" className="switch" checked={visualize !== null} disabled={disabled}
-                 onChange={(e) => onVisualize(e.target.checked ? 50 : null)} />
-        </label>
-        {visualize !== null && renderSlider({ id: "spot_vis", label: t("fields.heal.threshold"), min: 0, max: 100, step: 1,
-                                              neutral: 50, format: pct }, visualize, (v) => onVisualize(v))}
-      </section>
+      </section></Collapse>
+      </div>
     </div>
   );
 }

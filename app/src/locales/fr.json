@@ -973,6 +973,7 @@
   "fields.heal.showOverlay": "Afficher la superposition (O)",
   "fields.heal.show.hint": "H masque ou réaffiche les défauts",
   "fields.heal.show": "Afficher les défauts (H)",
+  "fields.heal.spots": "Retouches",
   "fields.heal.show.always": "Toujours",
   "fields.heal.show.always.hint": "afficher tous les défauts",
   "fields.heal.show.selected": "Sélectionné",

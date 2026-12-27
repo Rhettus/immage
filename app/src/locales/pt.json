@@ -858,6 +858,7 @@
   "fields.heal.showOverlay": "Mostrar sobreposição (O)",
   "fields.heal.show.hint": "H oculta os pontos ou os exibe novamente",
   "fields.heal.show": "Mostrar pontos (H)",
+  "fields.heal.spots": "Pontos",
   "fields.heal.show.always": "Sempre",
   "fields.heal.show.always.hint": "mostrar todos os pontos",
   "fields.heal.show.selected": "Selecionados",

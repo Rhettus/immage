@@ -2489,9 +2489,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .heal-saved span { min-inline-size: 0; overflow-wrap: anywhere; }
 .heal-remove-tool .icon-label-icon { display: inline-flex; flex: none; }
 .heal-remove-tool .icon { inline-size: 14px; block-size: 14px; flex: none; }
-.segmented.heal-remove-mode { margin-block: 8px 0; }
-.heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
-.heal-generative-head .btn { flex: none; font-weight: 400; }
+.segmented.heal-remove-mode { margin-block: 8px; }
+.heal-group-head { padding-block-end: 0; }
+.heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; }
+.heal-generative-head > .btn { flex: none; font-weight: 400; }
 .heal-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .heal-row > span:first-child { flex: none; color: var(--text-2); min-inline-size: 64px; }
 .heal-swatch { flex: 1; block-size: 22px; border-radius: 4px; border: 1px solid var(--border, #444); }

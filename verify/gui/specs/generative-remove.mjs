@@ -97,7 +97,7 @@ function sectionState() {
   const section = document.querySelector('.heal-generative');
   if (!section) return null;
   return {
-    title: section.querySelector('.heal-generative-head > span')?.textContent.trim(),
+    title: section.querySelector('.heal-generative-head .group-heading-label')?.textContent.trim(),
     paragraphs: [...section.querySelectorAll('p.note-plain')].map(paragraph => paragraph.textContent.trim()),
     busy: section.getAttribute('aria-busy') === 'true',
     buttons: [...section.querySelectorAll('button')].map(button => {
