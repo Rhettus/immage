@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
 import { inspect, click, reveal } from '../support/controls.mjs';
+import { choose } from '../support/scenario.mjs';
+import { waitSettings } from '../support/settings.mjs';
+import { startup } from './smoke.mjs';
 
 async function modules(t) {
   await click(t, 'button[data-tour="prefs"]');
@@ -238,7 +241,7 @@ export async function preferencesSearch(t) {
 }
 
 // The window's size on every tab: inside the app, the sidebar and footer whole, no card wider than its pane.
-export async function preferencesSize(t) {
+export async function preferencesSize(t, language = 'en') {
   await click(t, 'button[data-tour="prefs"]');
   await until(() => t.driver.observe(() => !!document.querySelector('.modal.prefs .prefs-tab-list button')), 'Preferences open');
   const count = await t.driver.observe(() => document.querySelectorAll('.prefs-tab-list button').length);
@@ -261,7 +264,18 @@ export async function preferencesSize(t) {
         clippedTabs: [...document.querySelectorAll('.prefs-tab-list button')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim()),
         overflowX: scroll.scrollWidth - scroll.clientWidth };
     }, i);
-    await t.evidence(`preferences-size-${i}`);
+    // every selector shown: each label inside its own button, each tray inside its row
+    m.selectors = await t.driver.observe(() => [...document.querySelectorAll('.prefs-scroll .segmented')].filter(e => e.getBoundingClientRect().width > 0).map(e => {
+      const tray = e.getBoundingClientRect(), row = (e.closest('.pref-control') ?? e.parentElement).getBoundingClientRect();
+      return { name: e.getAttribute('aria-label'), labels: [...e.querySelectorAll('button')].map(b => b.textContent.trim()),
+        outside: tray.left < row.left - 1 || tray.right > row.right + 1,
+        cut: [...e.querySelectorAll('button')].filter(b => {
+          const range = document.createRange(); range.selectNodeContents(b);
+          const r = range.getBoundingClientRect(), box = b.getBoundingClientRect();
+          return r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1;
+        }).map(b => b.textContent.trim()) };
+    }));
+    await t.evidence(`preferences-size-${language}-${i}`);
     const width = Math.min(m.wide ? 950 : 860, m.view.width - 32), height = Math.min(640, m.view.height * 0.86);
     assert(Math.abs(m.dialog.width - width) <= 1 && Math.abs(m.dialog.height - height) <= 1, `${m.tab}: ${m.dialog.width}x${m.dialog.height}, expected ${width}x${height}`);
     assert(m.dialog.left >= 0 && m.dialog.top >= 0 && m.dialog.right <= m.view.width && m.dialog.bottom <= m.view.height, `${m.tab}: inside the app window`);
@@ -269,9 +283,27 @@ export async function preferencesSize(t) {
     assert(m.foot.bottom <= m.dialog.bottom + 1, `${m.tab}: footer whole`);
     assert.deepEqual(m.clippedTabs, [], `${m.tab}: tab names fit`);
     assert(m.overflowX <= 1, `${m.tab}: no sideways scrolling (${m.overflowX}px)`);
+    assert.deepEqual(m.selectors.filter(s => s.cut.length || s.outside), [], `${m.tab}: selector labels whole`);
     tabs.push(m);
   }
-  t.measure({ name: 'preferences-size', tabs });
+  assert(tabs.some(m => m.selectors.length), 'selectors were measured');
+  t.measure({ name: 'preferences-size', language, tabs });
   await click(t, '.prefs-foot button');
   await until(() => t.driver.observe(() => !document.querySelector('.prefs')), 'Preferences closed');
+}
+
+// The same checks in the other languages, whose labels are longer.
+export async function preferencesLanguages(t) {
+  for (const code of ['de', 'es', 'fr', 'it', 'ja', 'pt', 'en']) {
+    await click(t, 'button[data-tour="prefs"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-pref-label="Language"] select')), 'Language preference');
+    await choose(t, '[data-pref-label="Language"] select', code);
+    await waitSettings(t, `language ${code}`, m => m['immage.language'] === code);
+    await click(t, '.prefs-foot button');
+    await until(() => t.driver.observe(() => !document.querySelector('.prefs')), 'Preferences closed');
+    await t.restart();
+    await startup(t);
+    assert.equal(await t.driver.observe(() => document.documentElement.lang), code, `interface in ${code}`);
+    if (code !== 'en') await preferencesSize(t, code); // en: only put back
+  }
 }

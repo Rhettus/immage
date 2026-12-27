@@ -498,6 +498,8 @@ Bug fixes
   edits.
 - After an import with a backup folder, the summary says how many files were
   copied to it. Before, it showed an internal text name instead.
+- **Preferences:** Selectors such as **Window renderer** and **Lens correction
+  method** now show their labels in full. Before, some labels were cut off.
 
 ## 0.53.0
 

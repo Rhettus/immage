@@ -3098,6 +3098,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .pref-hint code { font-size: var(--fs-small); color: var(--text-2); word-break: break-all; }
 .pref-control { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
 .pref-control > .field, .pref-control > select { width: 100%; }
+/* a selector is as wide as its labels, and wraps before it cuts one off */
+.prefs-scroll .segmented:not(.stacker-segments) { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.prefs-scroll .segmented:not(.stacker-segments) button { flex: 1 0 auto; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
 .pref-inline { display: flex; align-items: center; gap: 8px; width: 100%; justify-content: flex-end; }
 :is([data-pref-card="helicon-focus"], [data-pref-card="macro-studio"], [data-pref-card="dxo-pureraw"], [data-pref-card="custom"]) .pref-label { flex-basis: 200px; }
 [data-pref-card="macro-studio"] .pref-label { flex-shrink: 1; min-inline-size: 0; overflow-wrap: anywhere; }

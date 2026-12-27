@@ -43,7 +43,7 @@ import { photoMarks } from './specs/photo-marks.mjs';
 import { startup, exposure, splash } from './specs/smoke.mjs';
 import { sliderInput, sliderClick, history, rail, sliders, panelScroll, leftScroll } from './specs/controls.mjs';
 import { sliderAdvancedJump } from './specs/slider-advanced-jump.mjs';
-import { moduleOptions, preferencesHelp, preferencesSearch, preferencesSize } from './specs/preferences.mjs';
+import { moduleOptions, preferencesHelp, preferencesSearch, preferencesSize, preferencesLanguages } from './specs/preferences.mjs';
 import { batchPaste } from './specs/batch-paste.mjs';
 import { guiBenchmark } from './specs/benchmark.mjs';
 import { cases } from './suites.mjs';
@@ -358,7 +358,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'workspace-layout': workspaceLayout,
   'preferences-help': preferencesHelp,
   'preferences-search': preferencesSearch,
-  'preferences-size': preferencesSize,
+  'preferences-size': t => preferencesSize(t),
+  'preferences-languages': preferencesLanguages,
   'location-map': locationMap,
   menus,
   'engine-restart': engineRestart,
