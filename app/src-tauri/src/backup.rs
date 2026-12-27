@@ -48,9 +48,13 @@ const COMPONENTS: [(&str, &str, Option<&str>); 8] = [
 ];
 
 /// Settings a restore leaves as they are on this computer (People's consent does not travel in a backup).
-const LOCAL_ONLY: [&str; 3] = [
+/// The page's own record of it (peopleStore.ts) is what skips the consent card, and the folder is this computer's.
+const LOCAL_ONLY: [&str; 6] = [
     "ai.faces.enabled",
     "ai.faces.analysis_consent",
+    "faces.consent_at",
+    "faces.scope",
+    "faces.scope_folder",
     crate::faces_service::NETWORK_SOURCES_KEY,
 ];
 
@@ -1129,6 +1133,9 @@ mod tests {
         let instance = open.instance().unwrap();
         s.set("ai.faces.enabled", "1").unwrap();
         s.set("ai.faces.analysis_consent", "1700000000").unwrap();
+        s.set("faces.consent_at", "2026-11-11T00:00:00.000Z").unwrap();
+        s.set("faces.scope", "folder").unwrap();
+        s.set("faces.scope_folder", "/photos/a").unwrap();
         s.set(crate::faces_service::NETWORK_SOURCES_KEY, r#"["/mnt/share"]"#).unwrap();
         let zip = r.join("q.zip");
         make(&r, &s, &["faces".into(), "settings".into()], &zip);

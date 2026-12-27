@@ -149,5 +149,5 @@ undone.
 
 If a face picture or a kept copy cannot be removed, Immage says which.
 
-Restoring a backup on this computer never turns People on or starts a scan: People's switch and your consent stay
-as they are here, and no folder from the backup is queued.
+Restoring a backup on this computer never turns People on or starts a scan: People's switch, your consent and the
+folder to scan stay as they are here, and no folder from the backup is queued.
