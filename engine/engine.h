@@ -880,7 +880,11 @@ gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 t
 void ai_planes_init(void);
 uint64_t ai_plane_generation(const dt_imgid_t imgid);
 gboolean ai_plane_prepare(const dt_imgid_t imgid, const gint64 tag, JsonBuilder *b, char **err);
-gboolean ai_plane_cancel(JsonBuilder *b, char **err);
+gboolean ai_plane_cancel(const gint64 tag, JsonBuilder *b, char **err);
+void ai_planes_opened(const dt_imgid_t imgid);
+void ai_planes_hide(const gboolean hide);
+void ai_inplace_off(const dt_imgid_t imgid);
+char *ai_denoise_busy_error(void);
 gboolean ai_plane_status(JsonArray *imgids, JsonBuilder *b, char **err);
 gboolean ai_plane_cache(const gboolean clear, const gint64 limit_mb, JsonBuilder *b, char **err);
 

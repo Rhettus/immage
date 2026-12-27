@@ -669,7 +669,7 @@ static gboolean _cmd_export_hold(JsonObject *req, JsonBuilder *b, char **err)
 #ifdef HAVE_AI
     if(!ai_denoise_claim(json_object_get_int_member_with_default(req, "job", 0)))
     {
-      *err = g_strdup("AI Denoise is still writing a DNG");
+      *err = ai_denoise_busy_error();
       return FALSE;
     }
 #else
@@ -2034,7 +2034,7 @@ static gboolean _cmd_aidenoise_prepare(JsonObject *req, JsonBuilder *b, char **e
 static gboolean _cmd_aidenoise_cancel(JsonObject *req, JsonBuilder *b, char **err)
 {
 #ifdef HAVE_AI
-  return ai_plane_cancel(b, err);
+  return ai_plane_cancel(json_object_get_int_member_with_default(req, "tag", 0), b, err);
 #else
   *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
   return FALSE;
@@ -2908,15 +2908,6 @@ int main(int argc, char **argv)
   g_thread_unref(g_thread_new("ai idle", ai_idle_watch, NULL));
   g_thread_unref(g_thread_new("lama idle", export_lama_idle_watch, NULL));
 #endif
-  // without Immage's AI Denoise module, any load of an edited photo would
-  // drop its AI Denoise edit (session_aidenoise_unreadable): the engine stops
-  // rather than lose them
-  if(session_aidenoise_unreadable(NO_IMGID))
-  {
-    fprintf(stderr, "darktable-engine: the AI Denoise module did not load, and photos in the library"
-                    " have AI Denoise edits; stopping so as not to lose them\n");
-    return 1;
-  }
   clip_start(out);
   faces_start(out);
   subject_start(out);

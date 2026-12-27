@@ -1339,6 +1339,17 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     || (snapshot_hash.current_len
         && memcmp(snapshot_hash.current, current_hash.current, snapshot_hash.current_len));
 
+#ifdef HAVE_AI
+  // a denoised DNG is not denoised in place too. after `stale`, which is
+  // about what the user did
+  if(!JSON_NODE_HOLDS_NULL(json_object_get_member(recipe, "denoise")))
+  {
+    GList *versions = library_image_versions(dst);
+    for(GList *l = versions; l; l = g_list_next(l)) ai_inplace_off(GPOINTER_TO_INT(l->data));
+    g_list_free(versions);
+  }
+#endif
+
   engine_add_string(b, "path", target);
   engine_add_string(b, "original", source);
   json_builder_set_member_name(b, "image");

@@ -611,7 +611,7 @@ static struct
 // (engine/aidenoise) did not load. every load of a photo's history rewrites
 // it (develop.c, dt_dev_read_history_ext), leaving out the entries of
 // modules darktable does not know, so opening, a thumbnail or an export
-// would drop the edit
+// would drop the edit: each asks here first. every other photo works
 gboolean session_aidenoise_unreadable(const dt_imgid_t imgid)
 {
   if(dt_iop_get_module_so("aidenoise")) return FALSE;
@@ -658,6 +658,10 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
     *err = g_strdup("this photo has an AI Denoise edit, and the AI Denoise module did not load: not opening it, so as not to lose the edit");
     return FALSE;
   }
+
+#ifdef HAVE_AI
+  ai_planes_opened(imgid);
+#endif
 
   // a sidecar saved before history was compressed is compressed now, once,
   // so this session starts from the short history and saves stay small
