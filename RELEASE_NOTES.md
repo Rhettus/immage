@@ -164,6 +164,8 @@ Performance
 
 Bug fixes
 
+- **Preferences:** The **Performance profile** choices fit inside their control.
+  Before, **Performance** ran past its edge.
 - **Tethering:** A photo you take with the shutter button on an OM System camera
   during live view is now saved to your destination folder. Before, Immage never
   fetched the photo, and the camera could stop responding.
