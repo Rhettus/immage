@@ -3138,6 +3138,12 @@ export class Session {
   // photo without a copy renders its zoomed windows, as one past
   // COPY_PIXELS does. the release check sets it to Infinity
   static copyBudgetMs = 8000;
+  // the same when edits run on a GPU, where the first frame's rate has the
+  // kernels' loading in it and puts a copy of a second or two past 8 s; a
+  // GPU slow enough to pass this one does hold up edits
+  static copyBudgetGpuMs = 30_000;
+  // App sets it to whether edits run on the CPU
+  onCpu: () => boolean = () => true;
   // the engine's pixelpipe time per megapixel, the slowest seen for this
   // photo (a render after an edit may redo only the modules after it, and
   // underestimating brings back the long wait): of whole fitted frames, and
@@ -3166,7 +3172,8 @@ export class Session {
     const pixels = Math.floor(full.w * scale) * Math.floor(full.h * scale);
     if (pixels > Session.COPY_PIXELS) return;
     const predicted = this.predictRenderMs(pixels);
-    if (predicted === null || predicted > Session.copyBudgetMs) {
+    const cpu = this.onCpu();
+    if (predicted === null ? cpu : predicted > (cpu ? Session.copyBudgetMs : Session.copyBudgetGpuMs)) {
       perf.event("copy.skipped", { predicted, pixels });
       return;
     }

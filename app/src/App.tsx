@@ -7679,6 +7679,7 @@ export default function App() {
           y: Math.round(Math.max(0, Math.min(f.h - height, pos.y * f.h - height / 2))) };
       };
       s.frameBudget = () => loadFrameCacheMb() * 1048576;
+      s.onCpu = editsOnCpu;
       s.draftSize = () => ({ ...viewAt(draftK(), true), draft: true });
       // editing on the CPU a drag starts at the smallest draft the profile
       // allows (the step is clamped to it): Exposure took about 0.55 s a
