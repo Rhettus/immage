@@ -27,6 +27,13 @@ for the old one. You can change this later with **Undo camera exposure bias** in
 **Preferences › New Photos**. The old behavior can suit you if you overexpose on
 purpose to record more shadow detail, or underexpose only to protect highlights.
 
+**Back up before you update if you may go back to 0.53.0.** The first time
+0.54.0 starts, it updates your **Library Index**. Version 0.53.0 cannot open the
+updated index, so the index and its statistics do not work there, and Smart
+search has to analyze your photos again. Your photos and their edits are not
+affected. To save your settings and presets first, open **Preferences › General ›
+Backup** and select **Back Up…**. The backup does not include the Library Index.
+
 Improvements
 
 - **Look pad:** Set a photo's overall look with one dot in **Basic**'s new
