@@ -2009,18 +2009,34 @@ async function decisions(photo) {
     // one draft a move, as a drag sends them: after() would render another
     // with no edit, which pays for a new size in its place
     const widths = [];
+    // long enough to end the drag, which is when its frames choose the next
+    // one's size, and for the new size's warm-up
+    const pause = async () => {
+      await new Promise((r) => setTimeout(r, o.s.dragPause() + 100));
+      await o.s.settled();
+    };
     const move = async (v) => { o.s.set("exposure", v); widths.push((await o.frame()).width); };
     try {
-      for (let k = 1; k <= 5; k++) await move(k / 10);
-      limits = { target: 0.5, smallest: 0.5 };
-      for (const v of [0.6, 0.5, 0.7]) await move(v);
+      for (let k = 1; k <= 3; k++) await move(k / 10);
+      await pause();
+      for (let k = 4; k <= 5; k++) await move(k / 10);
+      await pause();
+      for (let k = 6; k <= 7; k++) await move(k / 10);
+      await pause();
       limits = { target: 1e6, smallest: 0.5 };
-      for (let k = 8; k <= 11; k++) await move(k / 10);
+      // two quick frames say too little to go back up
+      for (let k = 8; k <= 9; k++) await move(k / 10);
+      await pause();
+      for (let k = 10; k <= 12; k++) await move(k / 10);
+      await pause();
+      for (let k = 13; k <= 16; k++) await move(k / 10);
+      await pause();
+      await move(1.7);
     } finally {
       o.view = VIEW;
       await o.s.close();
     }
-    const want = [1024, 1024, 717, 717, 512, 512, 512, 512, 512, 717, 717, 1024];
+    const want = [1024, 1024, 1024, 717, 717, 512, 512, 512, 512, 512, 512, 512, 717, 717, 717, 717, 1024];
     return widths.join() === want.join() ? null : `draft widths ${widths.join(", ")}, not ${want.join(", ")}`;
   });
 

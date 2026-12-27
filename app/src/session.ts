@@ -91,8 +91,9 @@ const DRAFT_SKIP: Record<Preview, string[]> = {
 // at the size it ended on
 const DRAFT_STEPS = [1, 0.7, 0.5];
 // no draft for this long ends a drag (settleDraftSize); a drag of fewer
-// timed frames than this says too little to resize the next one
-const DRAG_PAUSE_MS = 400, DRAG_MIN_FRAMES = 3;
+// timed frames than this says too little to resize the next one, unless each
+// took over this many times the target: a drag that slow has only a frame or two
+const DRAG_PAUSE_MS = 400, DRAG_MIN_FRAMES = 3, DRAG_FAR_OVER = 2;
 const draftSteps = new Map<string, number>();
 export type DraftLimits = { target: number; smallest: number; start?: number };
 
@@ -2935,9 +2936,13 @@ export class Session {
     clearTimeout(this.settleTimer);
     const times = this.dragMs, key = this.dragKey;
     this.dragMs = [];
-    if (times.length < DRAG_MIN_FRAMES) return false;
-    const ms = [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
+    if (!times.length) return false;
+    // of too few to have a middle one, the fastest, so a single stall is not
+    // taken for a slow slider
+    const few = times.length < DRAG_MIN_FRAMES;
+    const ms = [...times].sort((a, b) => a - b)[few ? 0 : Math.floor(times.length / 2)];
     const { target, smallest, start } = this.draftLimits();
+    if (few && ms <= DRAG_FAR_OVER * target) return false;
     const steps = DRAFT_STEPS.filter((k) => k >= smallest);
     const i = Math.min(draftSteps.get(key) ?? start ?? 0, steps.length - 1);
     if (ms > target && i < steps.length - 1) draftSteps.set(key, i + 1);
