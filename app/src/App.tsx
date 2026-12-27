@@ -3568,6 +3568,12 @@ export default function App() {
     }
     const bc = baseCanvas.current, l = loader.current;
     if (!bc?.width || !bc.height || !l || session.current !== s || s.comparing) return false;
+    // the engine draws the raw overexposure marks and the soft proof into the
+    // editor's frames; neither belongs in a thumbnail or an opening picture.
+    // turning one on or off makes the base stale, so the base on hand has
+    // neither once both are off
+    if ((rawOverexposedRef.current.enabled && s.raw) || rawOverexposedInFlight.current
+        || proofRef.current.mode !== "off" || proofInFlight.current) return false;
     const k = Math.min(1, STAND_IN_EDGE / Math.max(bc.width, bc.height));
     const bitmap = await createImageBitmap(bc, { resizeWidth: Math.max(1, Math.round(bc.width * k)),
       resizeHeight: Math.max(1, Math.round(bc.height * k)), resizeQuality: "medium" }).catch(() => null);
@@ -9284,6 +9290,7 @@ export default function App() {
   const [proof, setProof] = useState<Proof>(NO_PROOF);
   const proofRef = useRef(proof);
   proofRef.current = proof;
+  const proofInFlight = useRef(0);
   const printOpen = layout.right && !cropping && rightMode === "print";
   // choosing Cells leaves the grid, which covers the sheet; G brings it back to pick other photos
   const cellsChosen = printOpen && printSettings.layout === "cells";
@@ -9297,8 +9304,10 @@ export default function App() {
     // the badge names the profile, though the panel may not have listed them yet
     if (p.mode !== "off" && !printProfiles.some((q) => q.file === p.profile))
       commands.printProfiles().then(setPrintProfiles).catch(() => {});
-    applyProof(p).then((changed) => {
+    proofInFlight.current++;
+    applyProof(p).finally(() => { proofInFlight.current--; }).then((changed) => {
       if (proofRef.current === p) setProofApplied(p.mode === "off" ? "off" : `${p.mode}|${p.profile}|${p.intent}`);
+      if (changed) baseStale.current = true;
       if (!changed || proofRef.current !== p) return;
       session.current?.redraw();
       if (baModeRef.current !== "off") captureBefore();
@@ -9331,6 +9340,7 @@ export default function App() {
           const target = rawOverexposedRef.current;
           const r = await commands.rawoverexposed(target.enabled, target.mode, target.colorscheme, target.threshold);
           if (r.changed && session.current) {
+            baseStale.current = true;
             session.current.redraw();
             if (baModeRef.current !== "off") captureBefore();
           }
