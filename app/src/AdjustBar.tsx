@@ -13,7 +13,7 @@ export function AdjustBar({ id, value, layer = 0, typed, usable, values }: {
 }) {
   const c0 = id ? controlById.get(id) : undefined;
   const c = c0 && routedControl(c0, values);
-  // with Filled sliders on, the Look pad's share is in the value, as on the panel
+  // the Look pad's share is in the value, as on the panel
   const shown = value + layer, range = c && shownRange(c, layer);
   return (
     <div className="adjust-bar" role="status" aria-label={t("app.adjustMode.bar")}>

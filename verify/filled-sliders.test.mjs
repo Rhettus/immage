@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Preferences' Filled sliders (app/src/filledSliders.ts, Controls.tsx): off
-// unless set, a slider with the Look pad's share keeps its knob on its own
-// value; on, one knob holds the sum, and no input at either end of the track
-// makes the slider's own value jump.
+// unless set, it only fills the knobs and marks 0. on or off, a slider with
+// the Look pad's share has one knob at the sum, and no input at either end of
+// the track makes the slider's own value jump.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -82,33 +82,27 @@ test('the setting is off unless it was turned on', () => {
   turn(false); assert.equal(F.loadFilledSliders(), false);
 });
 
-test('off: the knob is the slider\'s own value, with the share drawn beside it and no 0 mark', () => {
-  turn(false);
-  const m = mount('shadows', 12, 46);
-  assert.equal(m.range.value, 12);
-  assert.deepEqual([m.range.min, m.range.max], [-100, 100]);
-  assert.equal(m.range.className, 'layered');
-  assert.equal(m.range.style['--layer-pos'], 0.79);
-  assert.equal(m.readout.children, controlById.get('shadows').format(58));
-  m.range.onChange({ target: { value: '20' } });
-  assert.deepEqual(m.sent, [20]);
-  const plain = mount('shadows', 12, 0);
-  assert.equal(plain.range.className, '');
-  assert.equal(plain.range.style, undefined);
-});
-
-test('on: one knob at the value the photo gets, and the slider\'s own value is sent', () => {
-  turn(true);
+for (const on of [false, true]) test(`${on ? 'on' : 'off'}: one knob at the value the photo gets, and the slider's own value is sent`, () => {
+  turn(on);
   const m = mount('shadows', 12, 46);
   assert.equal(m.range.value, 58);
-  assert.equal(m.range.className, 'zeroed layered');
+  assert.equal(m.range.className, on ? 'zeroed layered' : 'layered');
+  assert.equal(m.range.style['--zero'] !== undefined, on, 'only Filled sliders marks 0');
+  assert.ok(m.range.style['--layer-from'] < m.range.style['--layer-to'], 'the bar runs from 0 to the knob');
+  assert.equal(m.readout.children, controlById.get('shadows').format(58));
+  // both parts of the sum are told on hover
+  assert.match(m.range.title, /12.*46/);
+  assert.ok(m.readout.title.startsWith(m.range.title));
   m.range.onChange({ target: { value: '60' } });
   assert.deepEqual(m.sent, [14]);
-  assert.equal(mount('shadows', 12, 0).range.className, 'zeroed');
+  const plain = mount('shadows', 12, 0);
+  assert.equal(plain.range.className, on ? 'zeroed' : '');
+  assert.equal(plain.range.title, undefined);
+  if (!on) assert.equal(plain.range.style, undefined);
 });
 
-test('on: at the ends of the track no input makes the own value jump', () => {
-  turn(true);
+for (const on of [false, true]) test(`${on ? 'on' : 'off'}: at the ends of the track no input makes the own value jump`, () => {
+  turn(on);
   for (const [value, layer, out] of [[100, 55, -40], [-100, -24, 40]]) {
     const m = mount('shadows', value, layer);
     assert.ok(m.range.min <= value + layer && value + layer <= m.range.max, 'the knob is on the track');
@@ -123,8 +117,8 @@ test('on: at the ends of the track no input makes the own value jump', () => {
   }
 });
 
-test('on: every slider the pad changes keeps its whole range, dragged and typed', () => {
-  turn(true);
+for (const on of [false, true]) test(`${on ? 'on' : 'off'}: every slider the pad changes keeps its whole range, dragged and typed`, () => {
+  turn(on);
   for (const id of Object.keys(LOOK_LAYER)) {
     const c = controlById.get(id);
     assert.ok(!c.slider, `${id}: a mapped track would need its own range`);
@@ -144,8 +138,8 @@ test('on: every slider the pad changes keeps its whole range, dragged and typed'
   }
 });
 
-test('on: the range input stands on a whole step, whatever the pad adds, and steps on from it', () => {
-  turn(true);
+for (const on of [false, true]) test(`${on ? 'on' : 'off'}: the range input stands on a whole step, whatever the pad adds, and steps on from it`, () => {
+  turn(on);
   for (const id of Object.keys(LOOK_LAYER)) {
     const c = controlById.get(id);
     for (const y of [40, -40, 73]) for (const x of [40, -73]) {
@@ -161,9 +155,22 @@ test('on: the range input stands on a whole step, whatever the pad adds, and ste
   }
 });
 
-test('adjust mode shows the sum only while the setting is on', () => {
+test('adjust mode shows the sum, with the setting on or off', () => {
   const c = controlById.get('shadows'), v = { look_x: 0, look_y: 100, look_strength: 100 };
-  turn(false); assert.equal(F.shownLayer(c, v), 0);
+  turn(false); assert.equal(F.shownLayer(c, v), 55);
   turn(true); assert.equal(F.shownLayer(c, v), 55);
   assert.equal(F.shownLayer(controlById.get('temp'), v), 0);
+});
+
+test('without the pad every slider stays plain, whatever Strength is', () => {
+  for (const on of [false, true]) {
+    turn(on);
+    for (const id of Object.keys(LOOK_LAYER)) for (const look_strength of [undefined, 50, 100, 200]) {
+      const layer = F.shownLayer(controlById.get(id), { look_x: 0, look_y: 0, look_strength });
+      assert.ok(layer === 0, `${id} at ${look_strength}: ${layer}`);
+      const m = mount(id, 0.5, layer);
+      assert.ok(!/layered/.test(m.range.className + m.readout.className), id);
+      assert.equal(m.range.title, undefined);
+    }
+  }
 });

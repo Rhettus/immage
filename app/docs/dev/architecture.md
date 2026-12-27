@@ -1969,17 +1969,16 @@ longer than usual.
   autoTone.ts), while it still takes edits.
 
 The slider markers (`layer` on `SliderWidget`) are `lookLayer`: the pad
-instance's own amounts in each slider's units, drawn as an orange knob where
-the pad takes the slider, a bar from the user's knob, and the effective value
-in the readout. They are painted in the range input's track (grown to the
-thumb's height, with the 3px line drawn in it), so the knob, the bar and the
-line share one center; with the user's value at its neutral the thumb's ring
-is transparent (still draggable) and the orange knob stands alone.
+instance's own amounts in each slider's units. A slider has one knob at its
+own value plus the share, orange while there is a share, with a bar from 0 to
+it and the sum in the readout; hovering tells the two parts
+(`fields.look.layerTitle`). The bar is painted in the range input's track
+(grown to the thumb's height, with the 3px line drawn in it), so the knob, the
+bar and the line share one center. Preferences' **Filled sliders**
+(`filledSliders.ts`, `useFilledSliders`) only fills the knobs and marks 0 on
+the track (`zeroed`).
 
-That is the default. With Preferences' **Filled sliders** on
-(`filledSliders.ts`, `useFilledSliders`), a slider has one knob at its own
-value plus the share, 0 is marked on the track (`zeroed`), and a bar runs from
-0 to the knob. Every input (drag, wheel, keys, the value editor, adjust mode)
+Every input (drag, wheel, keys, the value editor, adjust mode)
 works on that shown value and sends it less the share (`ownValue`).
 `shownRange` lengthens the track by the share, so the whole of the slider's
 own range stays in reach; `onStep` puts the range input on a whole step, since

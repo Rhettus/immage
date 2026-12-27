@@ -60,7 +60,7 @@ Select **Apply** in Auto Cull before switching computers to save ratings and lab
 | Setting | What it changes |
 | --- | --- |
 | **Theme** | Interface color swatch (**Dark** default). |
-| **Filled sliders** | Fill slider knobs and mark 0 on the track (off by default). A slider that the Look pad changes has one orange knob at the value the photo gets. |
+| **Filled sliders** | Fill slider knobs and mark 0 on the track (off by default). |
 | **Canvas** | Background behind photo (**Dark**, **Neutral Gray**, **White**; press L to cycle). |
 | **Overlay color** | Mask overlays and heal brush strokes. |
 | **Overlay opacity** | Fully selected area opacity (10%–100%, default 55%). |

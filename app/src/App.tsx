@@ -9850,7 +9850,7 @@ export default function App() {
       return true;
     }
     if (e.key === "Enter" && a.typed !== null) {
-      // the bar's value: the slider's own, and the Look pad's share with Filled sliders on
+      // the bar's value: the slider's own, and the Look pad's share
       const layer = shownLayer(c, session.current?.values ?? {});
       const v = parseTyped(shownControl(c, layer), a.typed);
       setAdjust({ ...a, typed: null });

@@ -2,9 +2,9 @@
 // Copyright (C) 2026 the Immage authors
 
 // Preferences' Filled sliders, off unless set. off: a slider's knob is a
-// ring, and the Look pad's share is a second, orange knob beside it. on:
-// every knob is filled, 0 is marked on the track, and a slider the pad
-// changes has one knob at the value the photo gets (Controls.tsx)
+// ring. on: every knob is filled and 0 is marked on the track. either way a
+// slider the Look pad changes has one orange knob at the value the photo
+// gets (Controls.tsx), by the math below
 import { useSyncExternalStore } from "react";
 import { lookLayer } from "./lookPadModel";
 import type { Control } from "./manifest";
@@ -29,9 +29,9 @@ export function storeFilledSliders(on: boolean) {
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 export const useFilledSliders = () => useSyncExternalStore(subscribe, loadFilledSliders);
 
-// the pad's share a control's shown value includes: none while the setting is off
+// the pad's share a control's shown value includes
 export const shownLayer = (c: Control, v: Record<string, number | undefined>): number =>
-  loadFilledSliders() ? lookLayer(c.id, v.look_x ?? 0, v.look_y ?? 0, c.step, v.look_strength ?? 100) : 0;
+  lookLayer(c.id, v.look_x ?? 0, v.look_y ?? 0, c.step, v.look_strength ?? 100);
 
 // a slider's own value from a shown one, without float noise
 export const ownValue = (shown: number, layer: number) => layer ? Number((shown - layer).toFixed(6)) : shown;

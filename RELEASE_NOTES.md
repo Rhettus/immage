@@ -41,11 +41,12 @@ Improvements
   and left for **Soft**. The pad shows your photo in nine parts, each with the
   look of that part of the pad, and the photo follows the dot as you drag.
   **Strength** under the pad makes the whole look gentler or bolder, from
-  50% to 200%. Your sliders keep their values: an orange dot on each slider
-  shows where the pad takes it. Each
-  color theme shows that orange in a shade it can read.
+  50% to 200%. The pad's change is added to your own slider values: a
+  slider that the pad changes has an orange knob at the value the photo gets,
+  and you drag it like any slider. Point at the slider to see your own value
+  and the pad's part. Each color theme shows that orange in a shade it can read.
   **Reset** under the pad undoes the look. The **Sliders** tab keeps Basic as
-  it was.
+  it was. Thanks to Satyajit Sarangi.
 - **Main colors:** Under the Look pad, the photo's main colors appear as small
   squares. Drag up in a square to make that color lighter, or right to make it
   richer. Click **+** and then the photo to add a color. The squares set the
@@ -56,9 +57,7 @@ Improvements
   their group. Favorites and custom order are included in Backup and Restore.
 - **Filled sliders:** Turn on **Filled sliders** under **Theme** in
   **Preferences › General** to fill the slider knobs and mark 0 on the track.
-  A slider that the Look pad changes then has one orange knob at the value the
-  photo gets, and you drag it like any slider. The setting is off by default.
-  Thanks to Satyajit Sarangi.
+  The setting is off by default. Thanks to Satyajit Sarangi.
 - **Copy Settings and Advanced mode:** Each group in **Copy Settings** now also
   copies what you changed on its modules in Advanced mode. **Profiled Denoise**
   copies the whole module, for example, without **Advanced modules** checked.

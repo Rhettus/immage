@@ -6,8 +6,8 @@ import { until } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 
 // Basic's Look tab: the pad and Strength show there, a keyboard move changes
-// the photo and lays an orange share on Exposure without moving its own
-// value, the Sliders tab names the look and Show comes back, and Reset
+// the photo and moves Exposure's one knob to the value the photo gets, in
+// orange, the Sliders tab names the look and Show comes back, and Reset
 // returns the photo
 const LOOK_TAB = '.basic-view button[data-value="look"]';
 const SLIDERS_TAB = '.basic-view button[data-value="sliders"]';
@@ -42,7 +42,7 @@ export async function lookPad(t) {
   const moved = await until(async () => { const s = await state(); return /40/.test(s.pad?.text ?? '') && s; },
     'the pad at Bright 40');
   const bright = await settledPhoto(t, photo => photo.hash !== original.hash);
-  assert.equal(moved.exposure, start.exposure, 'the pad does not move the Exposure slider itself');
+  assert(moved.exposure > start.exposure, 'the Exposure knob stands at the value the photo gets');
   assert(moved.layered, 'Exposure shows the pad share in its readout');
   assert.equal(moved.reset, false, 'Reset is enabled once the pad moves');
   await t.evidence('look-bright-40');
@@ -57,6 +57,7 @@ export async function lookPad(t) {
   // Reset: the pad at its center and the photo as it was
   await click(t, '.look-actions button');
   await until(async () => { const s = await state(); return s.reset === true && !s.layered; }, 'the pad reset');
+  assert.equal((await state()).exposure, start.exposure, 'the Exposure knob is back at its own value');
   await settledPhoto(t, photo => photo.hash === original.hash);
   t.measure({ name: 'look-pad', original: original.hash, bright: bright.hash });
   // leave Basic on the Sliders tab, as the other cases expect
