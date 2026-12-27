@@ -1176,6 +1176,38 @@ impl Library for EngineLibrary {
         }
         Ok(())
     }
+
+    fn read_keywords(&self, target: &CullTarget) -> Result<Vec<String>, String> {
+        let state = self.app.state::<AppState>();
+        let imgid = state.tagged.cached_photo(&target.path, target.version);
+        let reply = state.request("meta", json!({ "cmd": "meta", "imgid": imgid }))?;
+        let image = reply.get("image").ok_or("meta: unexpected reply")?;
+        Ok(image
+            .get("keywords")
+            .and_then(|v| v.as_array())
+            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default())
+    }
+
+    fn set_keywords(&self, target: &CullTarget, add: &[String], remove: &[String]) -> Result<Vec<String>, String> {
+        let state = self.app.state::<AppState>();
+        let imgid = state.tagged.cached_photo(&target.path, target.version);
+        let req = json!({ "cmd": "keywords_set", "imgid": imgid, "add": add, "remove": remove });
+        let reply = state.request("keywords_set", req)?;
+        let keywords: Vec<String> = reply
+            .get("keywords")
+            .and_then(|v| v.as_array())
+            .ok_or("keywords_set: unexpected reply")?
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+        crate::mirror_notes::fields(&state, state.tagged.known_photo(imgid), crate::mirror_notes::keywords_fields(keywords.clone()));
+        match &self.pending {
+            Some(pending) => pending.lock().unwrap().push(imgid),
+            None => tauri::async_runtime::block_on(crate::library_cmds::refresh_search_metadata(&state, imgid)),
+        }
+        Ok(keywords)
+    }
 }
 
 #[cfg(test)]

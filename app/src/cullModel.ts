@@ -69,6 +69,8 @@ export type CullDefaults = {
   subjectFocus: SubjectFocus;
   // what Apply gives the highlights: a minimum rating (0 none) and a color label bit (0 none)
   highlightRating: number; highlightLabel: number;
+  // what Apply gives look-alike sets: a hierarchical keyword per set and/or cycling color labels
+  tagSets: boolean; colorSets: boolean;
 };
 // the planner's own defaults (cull_plan.rs)
 export const DEFAULT_SETTINGS: CullDefaults = {
@@ -76,7 +78,7 @@ export const DEFAULT_SETTINGS: CullDefaults = {
   shootType: "general", duplicateRatio: "moderate", highlightPercent: 15, blurStep: STEP_DEFAULT + 1, lookAlikeStep: STEP_DEFAULT + 1,
   // null means the photographer has not chosen a tier for this shoot type
   similarityMode: null, subjectFocus: "rescue",
-  highlightRating: 0, highlightLabel: 0,
+  highlightRating: 0, highlightLabel: 0, tagSets: false, colorSets: false,
 };
 
 export const GENRE_DEFAULTS: Record<CullGenre, CullDefaults> = {
@@ -138,6 +140,8 @@ export function parseDefaults(raw: string | null | undefined, base: CullDefaults
     subjectFocus: (SUBJECT_FOCUS as readonly unknown[]).includes(v.subjectFocus) ? v.subjectFocus as SubjectFocus : d.subjectFocus,
     highlightRating: Math.round(num(v.highlightRating, 0, 5, 0)),
     highlightLabel: [0, 1, 2, 4, 8, 16].includes(v.highlightLabel as number) ? v.highlightLabel as number : 0,
+    tagSets: typeof v.tagSets === "boolean" ? v.tagSets : false,
+    colorSets: typeof v.colorSets === "boolean" ? v.colorSets : false,
   };
   // a stored cull that looked for nothing is the full cull
   if (!out.rejectBlurry && !out.groupLookAlikes) { out.rejectBlurry = true; out.groupLookAlikes = true; }
@@ -450,7 +454,7 @@ export const optionsChanged = (v: CullDefaults): boolean => {
   const d = GENRE_DEFAULTS[genre];
   const vis = genreVisibility(genre);
   return (Object.keys(d) as (keyof CullDefaults)[]).some((k) => {
-    if (k === "shootType" || k === "highlightRating" || k === "highlightLabel") return false;
+    if (k === "shootType" || k === "highlightRating" || k === "highlightLabel" || k === "tagSets" || k === "colorSets") return false;
     if (!vis.subjectFocus && k === "subjectFocus") return false;
     if (!vis.closedEyes && (k === "rejectClosedEyes" || k === "eyesDown")) return false;
     return v[k] !== d[k];

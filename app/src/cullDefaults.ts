@@ -44,8 +44,8 @@ export function loadGenreDefaults(genre: CullGenre): CullDefaults {
 // Setup and Apply share the last-used record. Preserve the choices Apply may
 // have saved since the Culling panel was opened.
 function storeActiveSetup(v: CullDefaults) {
-  const { highlightRating, highlightLabel } = loadCullDefaults();
-  storeCullDefaults({ ...v, highlightRating, highlightLabel });
+  const { highlightRating, highlightLabel, tagSets, colorSets } = loadCullDefaults();
+  storeCullDefaults({ ...v, highlightRating, highlightLabel, tagSets, colorSets });
 }
 
 export function storeCullSetup(v: CullDefaults) {
@@ -53,7 +53,7 @@ export function storeCullSetup(v: CullDefaults) {
   try {
     const genre = genreOf(v);
     const map = readGenreMap();
-    const { highlightRating, highlightLabel, ...setup } = v;
+    const { highlightRating, highlightLabel, tagSets, colorSets, ...setup } = v;
     map[genre] = setup;
     settings.set(CULL_GENRE_DEFAULTS_KEY, JSON.stringify(map));
   } catch { /* not kept */ }

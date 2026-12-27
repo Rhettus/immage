@@ -333,6 +333,22 @@ The grid has three sections. Select a heading to fold or open its section. The o
 
 **Reviewed** and **No look-alikes** start folded. When you choose **Keep**, **Reject** or another filter in the review bar, all sections open. After you apply the cull, the sets are in one list.
 
+#### Keep look-alike sets visible after Apply
+
+When you select **Apply**, the **Apply Auto Cull** window includes two optional
+settings under **Look-alike sets** so you can still tell sets apart after
+closing the review:
+
+- **Tag each set:** Adds a hierarchical keyword (`Look-alikes > Set 1`,
+  `Look-alikes > Set 2`, …) to every photo in each set (both kept and rejected
+  photos), so you can filter or browse sets in Find and the Keywording panel.
+- **Color-label each set:** Cycles color labels across sets so neighboring sets
+  stand out in the Library grid. If you also chose a color for **Highlights**,
+  that color is skipped when cycling set colors.
+
+Both choices are remembered for the next Apply, and **Undo** removes the set
+keywords and color labels that Apply added without touching your other keywords.
+
 #### Move a photo to a set in another section
 
 Add a photo that Auto Cull missed to the set it belongs to.

@@ -11616,10 +11616,18 @@ export default function App() {
   };
   // photos a cull wrote to the library (Apply, Undo, an override after Apply)
   const applyCullChanges = (changes: CullChange[]) => {
+    const addedKw = new Set<string>();
     for (const c of changes) {
       const hit = imagesRef.current.find((i) => i.path === c.target.path && (i.version ?? 0) === (c.target.version ?? 0));
-      if (hit) patchImage(hit.imgid, { rating: c.state.rating, rejected: c.state.rejected, labels: c.state.labels });
+      if (hit) {
+        patchImage(hit.imgid, {
+          rating: c.state.rating, rejected: c.state.rejected, labels: c.state.labels,
+          ...(c.keywords != null ? { keywords: c.keywords } : {}),
+        });
+      }
+      if (c.keywords) for (const kw of c.keywords) addedKw.add(kw);
     }
+    if (addedKw.size) setKnownKeywords((k) => [...new Set([...k, ...addedKw])].sort((a, b) => a.localeCompare(b)));
   };
   cullChangesRef.current = applyCullChanges;
   // the culls not applied yet: read at startup, and again when a review opens, changes or closes and when a run, an

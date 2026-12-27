@@ -80,6 +80,13 @@ Improvements
   copies the whole module, for example, without **Advanced modules** checked.
   **Advanced modules** now lists the photo's other changed modules, so you can
   leave one out. Suggested by @fourdogslong (#176).
+- **Auto Cull look-alike set tags and color labels:** When applying an Auto
+  Cull, you can now choose **Tag each set** (adds `Look-alikes > Set 1`,
+  `Set 2`, … keywords to every photo in each set) and **Color-label each set**
+  (cycles color labels across adjacent sets, skipping any color chosen for
+  highlights) so look-alike sets remain visible and filterable in the Library
+  after culling. Both options are remembered for the next Apply and are
+  reversed by Undo. Suggested by @fourdogslong (#181).
 - **Preferences search:** Type in the search box at the top of **Preferences**
   (or press Cmd+F / Ctrl+F) to find settings across all tabs. Select a result
   to jump straight to its tab and highlight the setting.

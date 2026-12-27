@@ -14,10 +14,18 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::Path;
 
-/// Reads and writes a photo's rating, reject flag and labels.
+/// Reads and writes a photo's rating, reject flag, labels and keywords.
 pub trait Library {
     fn read(&self, target: &CullTarget) -> Result<CullLibraryState, String>;
     fn write(&self, target: &CullTarget, state: &CullLibraryState) -> Result<(), String>;
+    /// Reads the photo's current keywords, when set tagging is requested.
+    fn read_keywords(&self, _target: &CullTarget) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    /// Adds and removes keywords on a photo, returning its keywords afterwards.
+    fn set_keywords(&self, _target: &CullTarget, _add: &[String], _remove: &[String]) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
     /// Gets every target ready for `read` and `write` in one pass, calling
     /// `progress(done, total)` after each. The engine learns a photo it has not
     /// seen this session by importing it, one at a time, and an import in
@@ -53,7 +61,7 @@ fn default_true() -> bool {
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CullApplyOptions {
-    /// flag the rejects (default). Off applies only the highlight options.
+    /// flag the rejects (default). Off applies only the highlight and set options.
     #[serde(default = "default_true")]
     pub reject: bool,
     /// give each highlight at least this many stars (1-5); never lowers one
@@ -63,11 +71,17 @@ pub struct CullApplyOptions {
     /// purple 16) to each highlight
     #[serde(default)]
     pub highlight_label: Option<u32>,
+    /// tag every photo in a look-alike set with a hierarchical keyword (`Look-alikes|Set N`)
+    #[serde(default)]
+    pub tag_sets: bool,
+    /// cycle color labels across look-alike sets so adjacent sets stand out in the grid
+    #[serde(default)]
+    pub color_sets: bool,
 }
 
 impl Default for CullApplyOptions {
     fn default() -> Self {
-        Self { reject: true, highlight_rating: None, highlight_label: None }
+        Self { reject: true, highlight_rating: None, highlight_label: None, tag_sets: false, color_sets: false }
     }
 }
 
@@ -77,6 +91,9 @@ impl Default for CullApplyOptions {
 pub struct CullChange {
     pub target: CullTarget,
     pub state: CullLibraryState,
+    /// updated keywords when Apply or Undo changed them
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keywords: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
@@ -143,7 +160,45 @@ fn same_marks(now: &CullLibraryState, applied: &CullLibraryState) -> bool {
     now.rejected == applied.rejected && now.labels == applied.labels && (now.rejected || now.rating == applied.rating)
 }
 
-fn wanted(before: CullLibraryState, decision: &CullDecision, status: CullStatus, options: &CullApplyOptions) -> CullLibraryState {
+/// Hierarchical keyword parent written when `tag_sets` is enabled.
+pub const SET_KEYWORD_PREFIX: &str = "Look-alikes";
+const LABEL_BITS: [u32; 5] = [1, 2, 4, 8, 16];
+
+/// Display order (1-based) of each look-alike set, matching `cullModel.ts::setNumbers`.
+fn set_numbers(decisions: &[CullDecision]) -> std::collections::HashMap<u32, usize> {
+    let mut first: std::collections::HashMap<u32, &CullDecision> = std::collections::HashMap::new();
+    for d in decisions {
+        let Some(g) = d.group else { continue };
+        match first.get(&g) {
+            Some(cur) if crate::cull_review::frame_key(d) >= crate::cull_review::frame_key(cur) => {}
+            _ => {
+                first.insert(g, d);
+            }
+        }
+    }
+    let mut order: Vec<(u32, &CullDecision)> = first.into_iter().collect();
+    order.sort_by(|a, b| crate::cull_review::frame_key(a.1).cmp(&crate::cull_review::frame_key(b.1)).then(a.0.cmp(&b.0)));
+    order.into_iter().enumerate().map(|(i, (g, _))| (g, i + 1)).collect()
+}
+
+fn set_keyword(set_number: usize) -> String {
+    format!("{SET_KEYWORD_PREFIX}|Set {set_number}")
+}
+
+/// Cycles color labels across sets, skipping `highlight_label` when one is chosen so highlights keep their own color.
+fn set_color_bit(set_number: usize, highlight_label: Option<u32>) -> u32 {
+    let skip = highlight_label.filter(|b| LABEL_BITS.contains(b));
+    let palette: Vec<u32> = LABEL_BITS.into_iter().filter(|&b| Some(b) != skip).collect();
+    palette[(set_number.saturating_sub(1)) % palette.len()]
+}
+
+fn wanted(
+    before: CullLibraryState,
+    decision: &CullDecision,
+    status: CullStatus,
+    options: &CullApplyOptions,
+    set_number: Option<usize>,
+) -> CullLibraryState {
     let mut after = before;
     match status {
         CullStatus::Reject if options.reject => {
@@ -162,11 +217,19 @@ fn wanted(before: CullLibraryState, decision: &CullDecision, status: CullStatus,
         }
         _ => {}
     }
+    if options.color_sets {
+        if let Some(n) = set_number {
+            after.labels |= set_color_bit(n, options.highlight_label);
+        }
+    }
     after
 }
 
-/// whether `wanted` could differ from the photo's state, whatever that state is
+/// whether `wanted` or `tag_sets` could differ from the photo's state, whatever that state is
 fn can_change(decision: &CullDecision, options: &CullApplyOptions) -> bool {
+    if decision.group.is_some() && (options.tag_sets || options.color_sets) {
+        return true;
+    }
     match decision.status {
         CullStatus::Reject => options.reject,
         CullStatus::Keep => {
@@ -176,7 +239,7 @@ fn can_change(decision: &CullDecision, options: &CullApplyOptions) -> bool {
     }
 }
 
-/// Writes one decision's effect, returning the records of what this call wrote. A changed or missing
+/// Writes one decision's effect, returning the records of what this call wrote (and any updated keywords). A changed or missing
 /// file is refused: the verdict was for a different picture.
 ///
 /// Records are merged into the ones already stored, never replaced by a shorter list: a repeated or
@@ -187,9 +250,10 @@ fn apply_decision(
     store: &Store,
     decision: &CullDecision,
     options: &CullApplyOptions,
+    set_number: Option<usize>,
     library: &dyn Library,
     check_file: bool,
-) -> Result<Vec<CullApplied>, String> {
+) -> Result<Vec<(CullApplied, Option<Vec<String>>)>, String> {
     if check_file {
         // a missing file is as changed as an edited one; a backing file (a RAW's twin) must be there too
         match file_identity(Path::new(&decision.path)) {
@@ -205,51 +269,94 @@ fn apply_decision(
     if !can_change(decision, options) {
         return Ok(Vec::new());
     }
+    let want_kw = if options.tag_sets { set_number.map(set_keyword) } else { None };
     let mut records = store.applied_records(decision.id)?;
-    let mut fresh: Vec<CullApplied> = Vec::new();
+    let mut fresh: Vec<(CullApplied, Option<Vec<String>>)> = Vec::new();
     let mut now = Vec::new();
     for target in targets(decision) {
         let before = library.read(&target)?;
-        now.push((target, before));
+        let existing_kw = if want_kw.is_some() { library.read_keywords(&target)? } else { Vec::new() };
+        now.push((target, before, existing_kw));
     }
-    for (target, before) in now {
+    for (target, before, existing_kw) in now {
         let held = records.iter().position(|r| r.target == target);
+        let add_kw: Vec<String> = want_kw
+            .iter()
+            .filter(|kw| !existing_kw.iter().any(|e| e.eq_ignore_ascii_case(kw)))
+            .cloned()
+            .collect();
         // a photo still as an earlier Apply left it keeps that record (its `before` is the original)
         if let Some(i) = held {
             if same_marks(&before, &records[i].after) {
-                let after = wanted(before, decision, decision.status, options);
-                if after == before {
+                let after = wanted(before, decision, decision.status, options, set_number);
+                if after == before && add_kw.is_empty() {
                     continue;
                 }
-                if let Err(error) = library.write(&target, &after) {
-                    let _ = store.set_applied(decision.id, &records);
-                    return Err(error);
+                if after != before {
+                    if let Err(error) = library.write(&target, &after) {
+                        let _ = store.set_applied(decision.id, &records);
+                        return Err(error);
+                    }
+                    records[i].after = after;
                 }
-                records[i].after = after;
-                fresh.push(records[i].clone());
+                let updated_kw = if !add_kw.is_empty() {
+                    match library.set_keywords(&target, &add_kw, &[]) {
+                        Ok(list) => {
+                            for kw in &add_kw {
+                                if !records[i].added_keywords.iter().any(|e| e.eq_ignore_ascii_case(kw)) {
+                                    records[i].added_keywords.push(kw.clone());
+                                }
+                            }
+                            Some(list)
+                        }
+                        Err(error) => {
+                            let _ = store.set_applied(decision.id, &records);
+                            return Err(error);
+                        }
+                    }
+                } else {
+                    None
+                };
+                fresh.push((records[i].clone(), updated_kw));
                 continue;
             }
             // changed since: that record no longer describes it
             records.remove(i);
         }
-        let after = wanted(before, decision, decision.status, options);
-        if after == before {
+        let after = wanted(before, decision, decision.status, options, set_number);
+        if after == before && add_kw.is_empty() {
             continue;
         }
-        if let Err(error) = library.write(&target, &after) {
-            // keep what did change undoable
-            let _ = store.set_applied(decision.id, &records);
-            return Err(error);
+        if after != before {
+            if let Err(error) = library.write(&target, &after) {
+                // keep what did change undoable
+                let _ = store.set_applied(decision.id, &records);
+                return Err(error);
+            }
         }
-        records.push(CullApplied { target, before, after });
-        fresh.push(records.last().unwrap().clone());
+        let updated_kw = if !add_kw.is_empty() {
+            match library.set_keywords(&target, &add_kw, &[]) {
+                Ok(list) => Some(list),
+                Err(error) => {
+                    if after != before {
+                        records.push(CullApplied { target, before, after, added_keywords: Vec::new() });
+                    }
+                    let _ = store.set_applied(decision.id, &records);
+                    return Err(error);
+                }
+            }
+        } else {
+            None
+        };
+        records.push(CullApplied { target, before, after, added_keywords: add_kw });
+        fresh.push((records.last().unwrap().clone(), updated_kw));
     }
     store.set_applied(decision.id, &records)?;
     Ok(fresh)
 }
 
-fn change_list(records: impl IntoIterator<Item = (CullTarget, CullLibraryState)>) -> Vec<CullChange> {
-    records.into_iter().map(|(target, state)| CullChange { target, state }).collect()
+fn change_list(records: impl IntoIterator<Item = (CullTarget, CullLibraryState, Option<Vec<String>>)>) -> Vec<CullChange> {
+    records.into_iter().map(|(target, state, keywords)| CullChange { target, state, keywords }).collect()
 }
 
 /// `apply_session_with` without progress, for the tests.
@@ -280,23 +387,26 @@ pub fn apply_session_with(
     // rewrite the whole session file for every photo of a large cull; the end of the run flushes the rest
     store.flush()?;
     let (mut changes, mut skipped, mut rejected, mut highlighted) = (Vec::new(), Vec::new(), 0, 0);
-    let all: Vec<CullDecision> = store.decisions(session_id)?.into_iter().filter(|d| can_change(d, options)).collect();
+    let decisions = store.decisions(session_id)?;
+    let numbers = set_numbers(&decisions);
+    let all: Vec<CullDecision> = decisions.into_iter().filter(|d| can_change(d, options)).collect();
     let total = all.len();
     let wanted_targets: Vec<CullTarget> = all.iter().flat_map(targets).collect();
     library.prepare(&wanted_targets, &|done, of| progress(Stage::Prepare, done, of));
     let mut written: Vec<CullTarget> = Vec::new();
     for (n, decision) in all.into_iter().enumerate() {
         progress(Stage::Write, n, total);
-        match apply_decision(store, &decision, options, library, library.verifies_files()) {
+        let set_number = decision.group.and_then(|g| numbers.get(&g).copied());
+        match apply_decision(store, &decision, options, set_number, library, library.verifies_files()) {
             Ok(records) => {
-                written.extend(records.iter().map(|r| r.target.clone()));
+                written.extend(records.iter().map(|(r, _)| r.target.clone()));
                 // a photo counts once, however many files back it (a RAW and its JPEG are one photo), as in the dialog
-                if records.iter().any(|r| r.after.rejected && !r.before.rejected) {
+                if records.iter().any(|(r, _)| r.after.rejected && !r.before.rejected) {
                     rejected += 1;
-                } else if records.iter().any(|r| r.after.rating != r.before.rating || r.after.labels != r.before.labels) {
+                } else if decision.highlight && records.iter().any(|(r, _)| r.after.rating != r.before.rating || r.after.labels != r.before.labels) {
                     highlighted += 1;
                 }
-                changes.extend(change_list(records.into_iter().map(|r| (r.target, r.after))));
+                changes.extend(change_list(records.into_iter().map(|(r, kw)| (r.target, r.after, kw))));
             }
             Err(error) => skipped.push(CullFailure { path: decision.path.clone(), error }),
         }
@@ -339,7 +449,7 @@ pub fn undo_session_with(
     library.prepare(&wanted_targets, &|done, of| progress(Stage::Prepare, done, of));
     for (n, decision) in applied.into_iter().enumerate() {
         progress(Stage::Write, n, total);
-        let Restored { back, mut failed, problem, .. } = put_back(store, &decision, library)?;
+        let Restored { back, mut failed, problem, .. } = put_back(store, &decision, library, true)?;
         // this Undo is done with a photo changed since, or gone. One that could not be read or written keeps its
         // records, for another Undo
         failed.retain(|r| !gone(&r.target));
@@ -366,7 +476,7 @@ pub fn undo_session_with(
 /// What putting a decision's photos back came to.
 #[derive(Default)]
 struct Restored {
-    back: Vec<(CullTarget, CullLibraryState)>,
+    back: Vec<(CullTarget, CullLibraryState, Option<Vec<String>>)>,
     /// changed since by something else, which keeps its change
     changed: Vec<CullApplied>,
     /// could not be read or written
@@ -374,24 +484,78 @@ struct Restored {
     problem: Option<String>,
 }
 
-fn put_back(store: &Store, decision: &CullDecision, library: &dyn Library) -> Result<Restored, String> {
+fn put_back(store: &Store, decision: &CullDecision, library: &dyn Library, restore_keywords: bool) -> Result<Restored, String> {
     let mut out = Restored::default();
     for record in store.applied_records(decision.id)? {
-        let wrote = match library.read(&record.target) {
-            Ok(now) if same_marks(&now, &record.after) => library.write(&record.target, &record.before),
-            Ok(_) => {
-                out.problem = Some("cull.error.changedSince".to_string());
-                out.changed.push(record);
-                continue;
+        let mut state_after = record.before;
+        let mut marks_ok = true;
+        if record.before != record.after {
+            match library.read(&record.target) {
+                Ok(now) if same_marks(&now, &record.after) => {
+                    if let Err(error) = library.write(&record.target, &record.before) {
+                        out.problem = Some(error);
+                        out.failed.push(record);
+                        continue;
+                    }
+                }
+                Ok(now) => {
+                    state_after = now;
+                    marks_ok = false;
+                    out.problem = Some("cull.error.changedSince".to_string());
+                }
+                Err(error) => {
+                    out.problem = Some(error);
+                    out.failed.push(record);
+                    continue;
+                }
             }
-            Err(error) => Err(error),
-        };
-        match wrote {
-            Ok(()) => out.back.push((record.target, record.before)),
-            Err(error) => {
-                out.problem = Some(error);
-                out.failed.push(record);
+        }
+        let mut kw_after = None;
+        let mut kw_failed = false;
+        if restore_keywords && !record.added_keywords.is_empty() {
+            match library.set_keywords(&record.target, &[], &record.added_keywords) {
+                Ok(list) => kw_after = Some(list),
+                Err(error) => {
+                    out.problem = Some(error);
+                    kw_failed = true;
+                }
             }
+        }
+        if kw_failed {
+            out.failed.push(CullApplied {
+                target: record.target.clone(),
+                before: state_after,
+                after: state_after,
+                added_keywords: record.added_keywords,
+            });
+            if marks_ok && record.before != record.after {
+                out.back.push((record.target, state_after, None));
+            }
+            continue;
+        }
+        if !marks_ok {
+            out.changed.push(CullApplied {
+                target: record.target.clone(),
+                before: record.before,
+                after: record.after,
+                added_keywords: if restore_keywords { Vec::new() } else { record.added_keywords },
+            });
+            if kw_after.is_some() {
+                out.back.push((record.target, state_after, kw_after));
+            }
+            continue;
+        }
+        if !restore_keywords && !record.added_keywords.is_empty() {
+            // Keep the keyword undo record intact across a single-photo status override
+            out.changed.push(CullApplied {
+                target: record.target.clone(),
+                before: record.before,
+                after: record.before,
+                added_keywords: record.added_keywords,
+            });
+        }
+        if record.before != record.after || kw_after.is_some() {
+            out.back.push((record.target, state_after, kw_after));
         }
     }
     Ok(out)
@@ -404,8 +568,8 @@ fn gone(target: &CullTarget) -> bool {
     path.parent().is_some_and(|folder| crate::volumes::answering(folder) && folder.is_dir()) && matches!(path.try_exists(), Ok(false))
 }
 
-fn restore(store: &Store, decision: &CullDecision, library: &dyn Library) -> Result<Vec<(CullTarget, CullLibraryState)>, String> {
-    let Restored { back, changed, failed, problem } = put_back(store, decision, library)?;
+fn restore(store: &Store, decision: &CullDecision, library: &dyn Library) -> Result<Vec<(CullTarget, CullLibraryState, Option<Vec<String>>)>, String> {
+    let Restored { back, changed, failed, problem } = put_back(store, decision, library, false)?;
     store.set_applied(decision.id, &[changed, failed].concat())?;
     match problem {
         Some(error) if back.is_empty() => Err(error),
@@ -423,8 +587,8 @@ pub fn override_applied(store: &Store, decision_id: i64, library: &dyn Library) 
     }
     if decision.status == CullStatus::Reject {
         let options = CullApplyOptions { reject: true, ..Default::default() };
-        let records = apply_decision(store, &decision, &options, library, false)?;
-        changes.extend(change_list(records.into_iter().map(|r| (r.target, r.after))));
+        let records = apply_decision(store, &decision, &options, None, library, false)?;
+        changes.extend(change_list(records.into_iter().map(|(r, kw)| (r.target, r.after, kw))));
     }
     Ok(changes)
 }
@@ -547,7 +711,7 @@ pub(crate) mod tests {
         assert_eq!(lib(&f, &f.sharp), state(3, false, 2), "the keeper is untouched");
         assert_eq!(result.session.state, CullSessionState::Applied);
         assert!(std::path::Path::new(&f.soft).exists(), "nothing is moved or deleted");
-        assert_eq!(result.changes, vec![CullChange { target: CullTarget { path: f.soft.clone(), version: 0 }, state: state(2, true, 0) }]);
+        assert_eq!(result.changes, vec![CullChange { target: CullTarget { path: f.soft.clone(), version: 0 }, state: state(2, true, 0), keywords: None }]);
 
         assert!(apply_session(&f.store, f.session, &CullApplyOptions::default(), &f.library).is_err(), "applies once");
 
@@ -578,7 +742,7 @@ pub(crate) mod tests {
     #[test]
     fn highlights_raise_ratings_and_add_labels_without_lowering() {
         let f = fixture();
-        let options = CullApplyOptions { reject: true, highlight_rating: Some(4), highlight_label: Some(4) };
+        let options = CullApplyOptions { reject: true, highlight_rating: Some(4), highlight_label: Some(4), ..Default::default() };
         let result = apply_session(&f.store, f.session, &options, &f.library).unwrap();
         assert_eq!(result.highlighted, 1);
         assert_eq!(lib(&f, &f.sharp), state(4, false, 2 | 4));
@@ -607,7 +771,7 @@ pub(crate) mod tests {
         let keep_only = f.store.decisions(f.session).unwrap().into_iter().filter(|d| d.status == CullStatus::Keep).count();
         assert!(keep_only >= 1);
         // reject = false and no highlight: every decision is a no-op
-        let options = CullApplyOptions { reject: false, highlight_rating: None, highlight_label: None };
+        let options = CullApplyOptions { reject: false, highlight_rating: None, highlight_label: None, ..Default::default() };
         let seen = Mutex::new(Vec::new());
         let result = apply_session_with(&f.store, f.session, &options, &Untouchable, &|s, d, t| seen.lock().unwrap().push((s, d, t))).unwrap();
         assert_eq!((result.rejected, result.highlighted, result.changes.len(), result.skipped.len()), (0, 0, 0, 0));
@@ -946,5 +1110,157 @@ pub(crate) mod tests {
         assert_eq!(result.notes[0].args["name"], "soft.jpg");
         assert_eq!(lib(&f, &f.sharp), state(3, true, 2), "the other photo was still followed");
         assert_eq!(lib(&f, &f.soft), state(2, true, 0), "the refused one stays as the library has it");
+    }
+
+    #[derive(Default)]
+    struct KwFake {
+        marks: Mutex<HashMap<String, CullLibraryState>>,
+        keywords: Mutex<HashMap<String, Vec<String>>>,
+    }
+
+    impl Library for KwFake {
+        fn read(&self, t: &CullTarget) -> Result<CullLibraryState, String> {
+            self.marks.lock().unwrap().get(&t.path).copied().ok_or_else(|| format!("{} is not in the library", t.path))
+        }
+        fn write(&self, t: &CullTarget, s: &CullLibraryState) -> Result<(), String> {
+            self.marks.lock().unwrap().insert(t.path.clone(), *s);
+            Ok(())
+        }
+        fn read_keywords(&self, t: &CullTarget) -> Result<Vec<String>, String> {
+            Ok(self.keywords.lock().unwrap().get(&t.path).cloned().unwrap_or_default())
+        }
+        fn set_keywords(&self, t: &CullTarget, add: &[String], remove: &[String]) -> Result<Vec<String>, String> {
+            let mut map = self.keywords.lock().unwrap();
+            let list = map.entry(t.path.clone()).or_default();
+            list.retain(|k| !remove.iter().any(|r| r.eq_ignore_ascii_case(k)));
+            for kw in add {
+                if !list.iter().any(|e| e.eq_ignore_ascii_case(kw)) {
+                    list.push(kw.clone());
+                }
+            }
+            Ok(list.clone())
+        }
+    }
+
+    fn set_fixture() -> (tempfile::TempDir, Store, i64, Vec<String>, KwFake) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths = Vec::new();
+        for name in ["s1a.jpg", "s1b.jpg", "s2a.jpg", "s2b.jpg", "solo.jpg"] {
+            let p = dir.path().join(name);
+            std::fs::write(&p, b"photo").unwrap();
+            paths.push(p.to_string_lossy().into_owned());
+        }
+        let meta = |p: &str| file_identity(Path::new(p)).unwrap();
+        let reading = features_of(&sharp_scene(80, 60, 0)).reading;
+        let mk_item = |i: usize, group: Option<u32>, status: CullStatus, best: bool, highlight: bool, captured: i64| {
+            let (size, modified_ms) = meta(&paths[i]);
+            let reason = match (status, group.is_some(), best) {
+                (CullStatus::Reject, _, _) => crate::cull_plan::CullReason::DuplicateOf,
+                (CullStatus::Keep, true, true) => crate::cull_plan::CullReason::BestInGroup,
+                (CullStatus::Keep, true, false) => crate::cull_plan::CullReason::KeptInGroup,
+                (CullStatus::Keep, false, _) => crate::cull_plan::CullReason::Unique,
+            };
+            Item {
+                target: CullTarget { path: paths[i].clone(), version: 0 },
+                backing: vec![],
+                size,
+                modified_ms,
+                captured: Some(captured),
+                planned: crate::cull_plan::Planned {
+                    path: paths[i].clone(),
+                    proposed: status,
+                    reason,
+                    group,
+                    best_path: if group.is_some() { Some(paths[if group == Some(1) { 0 } else { 2 }].clone()) } else { None },
+                    highlight,
+                    merit: if best { 0.9 } else { 0.5 },
+                    learning: None,
+                    set_score: None,
+                    learned_ranked: false,
+                    factors: vec![],
+                    soft_spot: None,
+                    reading: reading.clone(),
+                    captured: Some(captured),
+                },
+            }
+        };
+        let items = vec![
+            mk_item(0, Some(1), CullStatus::Keep, true, true, 100),
+            mk_item(1, Some(1), CullStatus::Reject, false, false, 101),
+            mk_item(2, Some(2), CullStatus::Keep, true, false, 200),
+            mk_item(3, Some(2), CullStatus::Reject, false, false, 201),
+            mk_item(4, None, CullStatus::Keep, false, false, 300),
+        ];
+        let mut store = Store::open(&dir.path().join("cull")).unwrap();
+        let (session, _) = store.create_session("Sets", &CullSettings::default(), items, vec![]).unwrap();
+        let lib = KwFake::default();
+        for p in &paths {
+            lib.marks.lock().unwrap().insert(p.clone(), state(0, false, 0));
+        }
+        // pre-existing user keyword on s1a
+        lib.keywords.lock().unwrap().insert(paths[0].clone(), vec!["Vacation".into()]);
+        (dir, store, session.id, paths, lib)
+    }
+
+    #[test]
+    fn tag_sets_and_color_sets_apply_to_all_set_members_and_undo_cleanly() {
+        let (_dir, store, session, paths, lib) = set_fixture();
+        // Highlight label is Red (1), so set colors skip Red and cycle Yellow (2), Green (4), ...
+        let options = CullApplyOptions {
+            reject: true,
+            highlight_rating: Some(4),
+            highlight_label: Some(1),
+            tag_sets: true,
+            color_sets: true,
+        };
+        let result = apply_session(&store, session, &options, &lib).unwrap();
+        assert!(result.skipped.is_empty(), "{:?}", result.skipped);
+        assert_eq!(result.rejected, 2);
+        assert_eq!(result.highlighted, 1);
+
+        // Set 1: both keep (highlight) and reject get Look-alikes|Set 1 and Yellow (2); highlight also gets Red (1) + 4 stars
+        assert_eq!(lib.marks.lock().unwrap()[&paths[0]], state(4, false, 1 | 2));
+        assert_eq!(lib.marks.lock().unwrap()[&paths[1]], state(0, true, 2));
+        assert_eq!(lib.keywords.lock().unwrap()[&paths[0]], vec!["Vacation", "Look-alikes|Set 1"]);
+        assert_eq!(lib.keywords.lock().unwrap()[&paths[1]], vec!["Look-alikes|Set 1"]);
+
+        // Set 2: both keep and reject get Look-alikes|Set 2 and Green (4)
+        assert_eq!(lib.marks.lock().unwrap()[&paths[2]], state(0, false, 4));
+        assert_eq!(lib.marks.lock().unwrap()[&paths[3]], state(0, true, 4));
+        assert_eq!(lib.keywords.lock().unwrap()[&paths[2]], vec!["Look-alikes|Set 2"]);
+        assert_eq!(lib.keywords.lock().unwrap()[&paths[3]], vec!["Look-alikes|Set 2"]);
+
+        // Solo photo (no look-alikes) is untouched
+        assert_eq!(lib.marks.lock().unwrap()[&paths[4]], state(0, false, 0));
+        assert!(!lib.keywords.lock().unwrap().contains_key(&paths[4]));
+
+        // Simulate user adding another keyword later; Undo removes ONLY the Look-alikes keyword
+        lib.set_keywords(&CullTarget { path: paths[0].clone(), version: 0 }, &["Favorite".into()], &[]).unwrap();
+        let undone = undo_session(&store, session, &lib).unwrap();
+        assert!(undone.skipped.is_empty(), "{:?}", undone.skipped);
+        assert_eq!(lib.marks.lock().unwrap()[&paths[0]], state(0, false, 0));
+        assert_eq!(lib.marks.lock().unwrap()[&paths[1]], state(0, false, 0));
+        assert_eq!(lib.marks.lock().unwrap()[&paths[2]], state(0, false, 0));
+        assert_eq!(lib.marks.lock().unwrap()[&paths[3]], state(0, false, 0));
+        assert_eq!(lib.keywords.lock().unwrap()[&paths[0]], vec!["Vacation", "Favorite"]);
+        assert!(lib.keywords.lock().unwrap()[&paths[1]].is_empty());
+        assert!(lib.keywords.lock().unwrap()[&paths[2]].is_empty());
+        assert!(lib.keywords.lock().unwrap()[&paths[3]].is_empty());
+    }
+
+    #[test]
+    fn override_applied_preserves_set_keyword_for_later_undo() {
+        let (_dir, mut store, session, paths, lib) = set_fixture();
+        let options = CullApplyOptions { reject: true, tag_sets: true, ..Default::default() };
+        apply_session(&store, session, &options, &lib).unwrap();
+        let s1b = store.decisions(session).unwrap().into_iter().find(|d| d.path == paths[1]).unwrap().id;
+        // User un-rejects s1b after Apply
+        let edit = crate::cull_review::CullEdit::SetStatus { decision_ids: vec![s1b], status: CullStatus::Keep };
+        edit_session(&mut store, session, &lib, |s| s.edit(session, &edit)).unwrap();
+        assert!(!lib.marks.lock().unwrap()[&paths[1]].rejected);
+        assert_eq!(lib.keywords.lock().unwrap()[&paths[1]], vec!["Look-alikes|Set 1"], "set keyword stays across status override");
+        // Full Undo still removes the set keyword
+        undo_session(&store, session, &lib).unwrap();
+        assert!(lib.keywords.lock().unwrap()[&paths[1]].is_empty());
     }
 }

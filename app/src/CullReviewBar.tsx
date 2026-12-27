@@ -177,8 +177,8 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, announce, keywor
   const menuAt = (m: typeof more) => ({ position: "fixed" as const, left: m.at?.x ?? 0, top: m.at?.y ?? 0 });
   const viewItem = (v: CullView) => <Item key={v} bar={`view-${v}`} checked={arranged === v} disabled={!sets || busyNow} onPick={() => { more.close(); if (v !== view) setView(v); }}>{t(`cull.view.${v}`)}</Item>;
 
-  // with no reject and no highlight there is nothing for Apply to flag
-  const nothingToApply = session.rejectCount === 0 && session.highlightCount === 0;
+  // with no reject, no highlight and no look-alike sets there is nothing for Apply to write
+  const nothingToApply = session.rejectCount === 0 && session.highlightCount === 0 && plan.sets.length === 0;
   const primary: { id: string; label: string; tip?: string; run: () => void; off: boolean } = stage === "applied" ? { id: "done", label: t("cull.bar.done"), run: () => onClose(true), off: false }
     : stage === "start" ? { id: "start", label: t("cull.bar.start"), run: start, off: false }
     : stage === "progress" ? { id: "resume", label: t("cull.bar.resume"), tip: nextNo === BLUR ? t("cull.bar.resumeBlurry") : t("cull.bar.resumeAt", { n: formatNumber(nextNumber ?? 1) }), run: start, off: false }
@@ -282,7 +282,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, announce, keywor
         <span>{t("cull.bar.discard")}</span><small>{t(applied ? "cull.bar.discardAppliedHint" : "cull.bar.discardHint")}</small></button>
     </div>, document.body)}
     {keepers && createPortal(<CullKeywordsDialog access={keywording} onClose={() => setKeepers(false)} />, document.body)}
-    {confirm && createPortal(<ApplyDialog onConfirm={(rating, label) => { setConfirm(false); void apply(rating, label); }} onClose={() => setConfirm(false)} />, document.body)}
+    {confirm && createPortal(<ApplyDialog onConfirm={(rating, label, tagSets, colorSets) => { setConfirm(false); void apply(rating, label, tagSets, colorSets); }} onClose={() => setConfirm(false)} />, document.body)}
   </section>;
 }
 
