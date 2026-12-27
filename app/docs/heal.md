@@ -197,6 +197,8 @@ spot's shape.
   its average color. The pick sets the color for selected Fill spots and
   for new strokes. A new spot made without a pick takes the average color
   from where you paint it. Sampling works within the visible crop.
+  The pointer is an eyedropper until you pick. To stop without a pick,
+  right-click the photo, click outside the photo, or press Esc.
 - **Hue**: shifts the replacement color's hue up to 30° either way from
   the color you picked, so a skin tone can be nudged finely. It starts at 0
   after each pick or selection, and double-clicking it returns to the

@@ -1897,6 +1897,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .viewer.wb-picking canvas.layer { cursor: crosshair; }
 .viewer.wb-picking.wb-pointer-active canvas.layer { cursor: none; }
 .viewer.wb-picking.space-pan canvas.layer { cursor: grab; }
+.viewer.spot-pointer-active :is(.spot-svg.picking, .zone-object-box) { cursor: none; }
 .viewer.space-pan .wb-pointer { display: none; }
 /* Physical pointer coordinates in every writing direction. Move the follower
    on its own compositor layer, not through per-frame layout over the canvas. */

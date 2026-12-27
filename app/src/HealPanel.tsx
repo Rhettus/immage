@@ -253,7 +253,8 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
                 <span>{t("fields.heal.fill.colorLabel")}</span>
                 <span className="heal-swatch" style={{ background: swatch(fillColor) }}
                       title={fillColor ? fillColor.map((v) => v.toFixed(3)).join(", ") : t("fields.heal.fill.fromPhoto")} />
-                <button className={`pm-tool${picking === "color" ? " on" : ""}`} disabled={disabled}
+                <button type="button" className={`pm-tool${picking === "color" ? " on" : ""}`} disabled={disabled}
+                        data-spot-picker aria-pressed={picking === "color"}
                         title={t("fields.heal.fill.pick")} aria-label={t("fields.heal.fill.pick")}
                         onClick={() => onPick(picking === "color" ? null : "color")}>{DROPPER}</button>
               </div>

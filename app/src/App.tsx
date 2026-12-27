@@ -4437,12 +4437,14 @@ export default function App() {
   };
   const readWbPointer = (clientX: number, clientY: number) => {
     const s = session.current, v = viewer.current;
-    if (!pickingRef.current || !current || !s || !v || !full.current || !viewZ.current) { setWbPointer(null); return; }
+    if ((!pickingRef.current && !spotPick) || !current || !s || !v || !full.current || !viewZ.current) { setWbPointer(null); return; }
     const { sx, sy } = paneXY(clientX, clientY);
     const { ix, iy } = imageAt(sx, sy);
     if (ix < 0 || ix > 1 || iy < 0 || iy > 1) { setWbPointer(null); return; }
     const bounds = v.getBoundingClientRect(), x = clientX - bounds.left, y = clientY - bounds.top;
     const flipX = x > bounds.width - 140, flipY = y > bounds.height - 56;
+    // Heal's eyedroppers have no temperature to show
+    if (!pickingRef.current) { setWbPointer({ x, y, temp: null, flipX, flipY }); return; }
     const img = baseImage();
     const rgb = img && sampleSpot(img.data, img.width, img.height, ix, iy);
     const neg = s.values.neg_on === 1;
@@ -4451,7 +4453,7 @@ export default function App() {
     setWbPointer({ x, y, temp: next ?? null, flipX, flipY });
   };
   const moveWbPointer = (e: React.PointerEvent<HTMLElement>) => {
-    if (!pickingRef.current) { if (wbPointerAt.current) clearWbPointer(); return; }
+    if (!pickingRef.current && !spotPick) { if (wbPointerAt.current) clearWbPointer(); return; }
     const target = e.target as Element | null;
     // The click path excludes these targets too; do not draw a readout through
     // a compare pane, a label, Crop, or an active pan.
@@ -4467,7 +4469,7 @@ export default function App() {
       if (at) readWbPointer(at.x, at.y);
     });
   };
-  useEffect(() => { if (!picking) clearWbPointer(); }, [picking]);
+  useEffect(() => { if (!picking && !spotPick) clearWbPointer(); }, [picking, spotPick]);
   // Keep the pipette while a new render is pending, but not a temperature
   // computed against the previous correction. baseTick refreshes it at rest.
   useEffect(() => { setWbPointer((p) => p ? { ...p, temp: null } : p); }, [values]);
@@ -10262,6 +10264,31 @@ export default function App() {
     document.addEventListener("pointerdown", outside, true);
     return () => document.removeEventListener("pointerdown", outside, true);
   }, [picking]);
+  // Heal's eyedroppers are put away as White Balance's is: a right-click on
+  // the photo, or a press anywhere off it. A press in the viewer beside the
+  // photo only cancels; one on a panel or button also does its normal action.
+  useEffect(() => {
+    if (!spotPick) return;
+    const cancel = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.("[data-spot-picker]")) return;
+      const v = viewer.current;
+      if (!v || !v.contains(target)) { setSpotPick(null); return; }
+      let on = false;
+      if (full.current && viewZ.current) {
+        const { sx, sy } = paneXY(e.clientX, e.clientY);
+        const { ix, iy } = imageAt(sx, sy);
+        on = ix >= 0 && ix <= 1 && iy >= 0 && iy <= 1;
+      }
+      // the middle button still pans
+      if (on && e.button !== 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSpotPick(null);
+    };
+    document.addEventListener("pointerdown", cancel, true);
+    return () => document.removeEventListener("pointerdown", cancel, true);
+  }, [spotPick]);
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (lineRef.current) return;
     if (!current || !viewZ.current) return;
@@ -12512,7 +12539,7 @@ export default function App() {
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
       <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}${peopleOn ? " people-open" : ""}`}>
-        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !rotateShown && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${cropping && cropReady && !preview && !guiding && !straightening && rotateUsable && (rotateShown || (!shiftHeld && !spaceHeld)) ? " crop-rotate" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
+        <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && spotPick && !spaceHeld && !spaceDragging ? " spot-pointer-active" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !rotateShown && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${cropping && cropReady && !preview && !guiding && !straightening && rotateUsable && (rotateShown || (!shiftHeld && !spaceHeld)) ? " crop-rotate" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 // no second button starts anything while the photo is being turned
                 if (rotateRef.current) { e.stopPropagation(); return; }
@@ -12523,7 +12550,7 @@ export default function App() {
               onPointerCancel={() => { endRotate(); if (lineRef.current) clearStraighten(); }}
               onPointerLeave={() => { leaveProbe(); clearWbPointer(); }}>
           {wbBox && <div className="wb-area-box" style={wbBox} />}
-          {wbPointer && picking && !spaceHeld && !spaceDragging && (
+          {wbPointer && (picking || spotPick) && !spaceHeld && !spaceDragging && (
             // Physical pointer coordinates apply in every writing direction.
             // A compositor transform avoids repaint trails over the photo layers.
             <div className={`wb-pointer${wbPointer.flipX ? " flip-x" : ""}${wbPointer.flipY ? " flip-y" : ""}`}

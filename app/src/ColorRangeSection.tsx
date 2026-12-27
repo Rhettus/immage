@@ -81,6 +81,7 @@ export function ColorRangeSection({
   const dropperRow = (
     <div className="heal-row">
       <button type="button" className={`pm-tool${picking ? " on" : ""}`} disabled={disabled}
+              data-spot-picker aria-pressed={picking}
               title={dropperLabel} aria-label={dropperLabel}
               onClick={() => onPick(!picking)}>{DROPPER}</button>
       <span>{dropperLabel}</span>
