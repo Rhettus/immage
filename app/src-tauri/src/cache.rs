@@ -445,7 +445,7 @@ fn stamps_now(photo: &Path, version: i64) -> Option<(String, String)> {
     Some((stamp(&meta), side))
 }
 
-fn named(photo: &Path, version: i64, size: u32, (file, side): (String, String)) -> String {
+pub(crate) fn named(photo: &Path, version: i64, size: u32, (file, side): (String, String)) -> String {
     let mut h = Sha256::new();
     h.update(photo.to_string_lossy().as_bytes());
     h.update(format!("\0{version}\0{file}\0{side}\0{size}\0srgb"));

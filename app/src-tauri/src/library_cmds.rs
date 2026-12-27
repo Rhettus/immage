@@ -1850,6 +1850,73 @@ pub(crate) async fn thumb_cached(state: State<'_, AppState>, caches: State<'_, C
     Ok(bindings::Frame(Response::new(bytes.unwrap_or_default())))
 }
 
+// the long side of the picture shown while a photo opens: about a fitted
+// view's, so it looks sharp before the engine has rendered the photo
+const OPENING_EDGE: u32 = 2048;
+
+// by the photo and its sidecar as they are on disk now, not as the folder
+// listing found them: a save after the listing changed the sidecar, and the
+// next start, which has no listing yet, looks at the files
+fn opening_name(photo: &Path, version: i64) -> Option<String> {
+    let file = cache::stamp(&std::fs::metadata(photo).ok()?);
+    let side = std::fs::metadata(cache::sidecar(photo, version)).map_or_else(|_| "-".into(), |m| cache::stamp(&m));
+    Some(format!("open-{}", cache::named(photo, version, OPENING_EDGE, (file, side))))
+}
+
+// the picture to show while a photo opens, as JPEG, or nothing; the engine
+// is not asked, so it shows while darktable is still starting. an edited
+// photo has the one kept when its edits were last saved
+// (opening_preview_put), named by its sidecar so a later edit misses it; an
+// unedited one the camera's preview embedded in the RAW, or the file itself
+// for a JPEG. the page falls back to the filmstrip's thumbnail
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn opening_preview(caches: State<'_, Caches>, path: String, version: i64, edited: bool)
+    -> Result<bindings::Frame, String> {
+    let thumbs = caches.thumbs.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let photo = Path::new(&path);
+        // a share that does not answer is the filmstrip thumbnail's to stand in for
+        if !volumes::answering(photo) { return None; }
+        if edited {
+            return thumbs.read(&opening_name(photo, version)?);
+        }
+        let picture = crate::analysis_image::picture_at(photo, OPENING_EDGE)?;
+        let (w, h) = picture.rgb.dimensions();
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88)
+            .encode(picture.rgb.as_raw(), w, h, image::ExtendedColorType::Rgb8).ok()?;
+        Some(out)
+    }).await.map_err(|e| e.to_string())?;
+    Ok(bindings::Frame(Response::new(bytes.unwrap_or_default())))
+}
+
+// the id the folder listing gives a photo, before the folder is read: the
+// Library Index's handle for a cached row (library_ids.rs), else
+// darktable's id once known. a photo opened by it before its listing
+// arrives is the same cell in the filmstrip (App's startup restore). in
+// memory only, without the engine
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn photo_id(state: State<'_, AppState>, path: String, version: i64) -> i64 {
+    state.tagged.cached_photo(&path, version)
+}
+
+// keeps the edited photo's picture for its next open (opening_preview), as
+// the page last showed it once its edits were saved
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn opening_preview_put(caches: State<'_, Caches>, path: String, version: i64, jpeg: Vec<u8>)
+    -> Result<(), String> {
+    let thumbs = caches.thumbs.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let photo = Path::new(&path);
+        if !volumes::answering(photo) { return Err("the photo's drive does not answer".into()); }
+        let name = opening_name(photo, version).ok_or("the photo cannot be read")?;
+        thumbs.write(&name, &jpeg)
+    }).await.map_err(|e| e.to_string())?
+}
+
 // the photo's last thumbnail as JPEG, or nothing, found by its path alone:
 // the photo is not looked at, so this is quick on a network share, but it
 // may be of the photo as it was. thumb_cached() is the one to trust

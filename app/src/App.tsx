@@ -41,7 +41,7 @@ import { captureMillis, type CaptureTimeEntry } from "./captureTime";
 import { Fragment, lazy, Profiler, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gridEntries } from "./statsGrid";
 import { showStatsFolder, useStatsFolder } from "./statsStore";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { Channel } from "@tauri-apps/api/core";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -85,7 +85,7 @@ import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -3550,6 +3550,48 @@ export default function App() {
   // overlay the user waits on stops it (Session.stopBase), and asks for it
   // again once its own request is in
   const resumeBase = () => { scheduleBase(0); scheduleCopy(0); };
+  // the open photo's filmstrip thumbnail, from the whole edited image the
+  // editor holds (the base canvas) once its renders are in: the engine's
+  // own thumbnail is a render from the raw (2 to 4 s of CPU on an
+  // i7-9750H), done once the photo has been left alone for a while
+  const STAND_IN_EDGE = 480, ENGINE_THUMB_AFTER_MS = 20_000;
+  const standInThumb = async (s: Session, edited: boolean) => {
+    try { await s.settled(); } catch { return; }
+    // the base canvas of this edit: a save comes 600 ms after it, and the
+    // base it is drawn from later (4 s on the CPU), so until then the canvas
+    // still holds the edit before, which neither the filmstrip nor the next
+    // open should show
+    for (let waited = 0; baseStale.current || baseLowRes.current; waited += 250) {
+      if (waited >= 30_000 || session.current !== s) return;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const bc = baseCanvas.current, l = loader.current;
+    if (!bc?.width || !bc.height || !l || session.current !== s || s.comparing) return;
+    const k = Math.min(1, STAND_IN_EDGE / Math.max(bc.width, bc.height));
+    const bitmap = await createImageBitmap(bc, { resizeWidth: Math.max(1, Math.round(bc.width * k)),
+      resizeHeight: Math.max(1, Math.round(bc.height * k)), resizeQuality: "medium" }).catch(() => null);
+    if (!bitmap) return;
+    if (session.current !== s || s.comparing) { bitmap.close(); return; }
+    l.invalidate(s.imgid, bitmap, ENGINE_THUMB_AFTER_MS);
+    if (edited) void keepOpeningPreview(s, bc);
+  };
+  // the edited photo's picture for its next open (showOpening), from the
+  // settled base, at most the opening picture's size
+  const OPENING_EDGE = 2048;
+  const keepOpeningPreview = async (s: Session, bc: HTMLCanvasElement) => {
+    const at = currentRef.current;
+    if (!at || at.imgid !== s.imgid) return;
+    const version = imagesRef.current.find((i) => i.imgid === s.imgid)?.version ?? 0;
+    const k = Math.min(1, OPENING_EDGE / Math.max(bc.width, bc.height));
+    const off = new OffscreenCanvas(Math.max(1, Math.round(bc.width * k)), Math.max(1, Math.round(bc.height * k)));
+    const g = off.getContext("2d");
+    if (!g) return;
+    g.drawImage(bc, 0, 0, off.width, off.height);
+    const blob = await off.convertToBlob({ type: "image/jpeg", quality: 0.88 }).catch(() => null);
+    if (!blob || session.current !== s) return;
+    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+    await commands.openingPreviewPut(at.path, version, bytes).catch(() => {});
+  };
   const MARGIN = 16; // CSS pixels around a fitted image
   // the vignette's guides, while its panel is open and it does something,
   // and Grain, which shares the panel, was not the last thing changed
@@ -4847,7 +4889,11 @@ export default function App() {
         // a refresh's photos are on show already
         if (last && !again) {
           known = last;
+          knownRef.current = last;
           loader.current!.requestKnown(byCaptureTime(known), syncedThumbnails);
+          // the last read's photos, from the cache: enough to show the window
+          if (known.length) signalReady();
+          if (known.length) onKnown.current?.(known);
         }
         if (all) {
           files = all;
@@ -5808,6 +5854,20 @@ export default function App() {
   // it rather than after the whole folder. a photo that does not open
   // leaves its folder's grid, and a folder that cannot be read the grid of
   // the last one read that can, rather than an empty viewer
+  // once the window has something of the user's to show (the last folder's
+  // grid from the cached listing, before the engine has darktable's ids for
+  // its photos): the splash hands over without waiting
+  // for the engine to start (Splash.tsx), and the photos fill in from there
+  const mainReady = useRef(false);
+  const signalReady = () => {
+    if (mainReady.current) return;
+    mainReady.current = true;
+    // a moment for React to commit the grid; not an animation frame, which
+    // a hidden window (the main one is, until the handover) never runs
+    setTimeout(() => { void emitTo("splash", "main-ready").catch(() => {}); }, 50);
+  };
+  // the startup restore's turn at the cached listing (restoreLast)
+  const onKnown = useRef<((known: Known[]) => void) | null>(null);
   const restoreLast = async (lib: Library) => {
     // Browse immediately; only a rendered photo can replace this startup
     // grid. An open can fail after setting current, or before its first frame.
@@ -5819,7 +5879,27 @@ export default function App() {
       const pick = (list: ImageEntry[]) => list.find((i) => i.path === want && (i.version ?? 0) === (lib.version ?? 0))
         ?? list.find((i) => i.path === want && !i.copy);
       const opened: { p: Promise<boolean> | null } = { p: null };
+      // the editor as soon as the photo's opening picture shows, from the
+      // cached listing, rather than after darktable's first frame: the
+      // engine opens it by its file, and takes its id from there
+      let early = false;
+      const leaveGrid = () => {
+        if (shownGen.current !== gen || !currentRef.current || currentRef.current.path !== want) return;
+        autoGrid.current = true;
+        setGrid(false);
+      };
+      onKnown.current = (known) => {
+        onKnown.current = null;
+        if (!want || (lib.version ?? 0) !== 0 || opened.p || currentRef.current) return;
+        if (!known.some((k) => k.path === want && !k.copy && (k.version ?? 0) === 0)) return;
+        early = true;
+        openingDrawn.current = () => { openingDrawn.current = null; leaveGrid(); };
+        // by the id the listing will give it, so the open photo is its cell
+        opened.p = commands.photoId(want, 0).catch(() => null)
+          .then((id) => openFile(want, id, false, leaveGrid));
+      };
       const tryOpen = (list: ImageEntry[]) => {
+        if (list.length) signalReady();
         // not over a photo picked while the folder is read
         const last = want && !opened.p && !currentRef.current ? pick(list) : undefined;
         if (last) opened.p = openFile(last.path, last.imgid, false, () => {
@@ -5828,14 +5908,20 @@ export default function App() {
           setGrid(false);
         });
       };
+      // `gen` is read by the callbacks above only once this has set it
+      // eslint-disable-next-line prefer-const
+      let gen: number;
       const shown = showFolder(dir, false, tryOpen, lib.current ?? undefined);
-      const gen = shownGen.current;
+      gen = shownGen.current;
       const list = await shown;
       // another folder or photo was opened meanwhile, and stays
       if (shownGen.current !== gen) return;
       if (!list) continue;
+      onKnown.current = null;
       tryOpen(list);
       if (opened.p && await opened.p) return;
+      // an early open that failed left the grid: back to it
+      if (early && shownGen.current === gen) { openingDrawn.current = null; autoGrid.current = true; setGrid(true); }
       if (lib.current && dir !== lib.current) setStatus(t("app.status.couldNotReadFolder", { old: lib.current, current: dir }));
       return;
     }
@@ -7245,7 +7331,7 @@ export default function App() {
   const frameOwner = useRef<object | null>(null);
   // the new photo's grid or filmstrip thumbnail, fitted, in place of the last
   // photo until its first frame arrives; blank when it has none
-  const showOpening = (id: number | null) => {
+  const showOpening = (id: number | null, path?: string) => {
     resetCanvases();
     showHover(null, () => null, false);
     for (const layer of [baseCanvas, clipBase, copyCanvas, clipSharp, beforeCanvas, hoverCanvas]) {
@@ -7254,17 +7340,63 @@ export default function App() {
     beforeMeta.current = null;
     setLoupeShown(false);
     if (loupeCanvas.current) loupeCanvas.current.style.display = "none";
-    const thumb = id !== null ? loader.current?.get(id) : undefined, sc = canvas.current;
+    const sc = canvas.current;
     if (!sc) return;
     sc.width = 0;
+    const entry: Known | undefined = (id !== null ? imagesRef.current.find((i) => i.imgid === id) : undefined)
+      ?? (path ? imagesRef.current.find((i) => i.path === path && !i.copy) ?? knownRef.current.find((k) => k.path === path && !k.copy) : undefined);
+    // the filmstrip's thumbnail at once, by id or, before darktable has
+    // one (Immage starting), by the cached listing's key
+    const thumb = id !== null ? loader.current?.get(id) : entry ? loader.current?.get(knownKey(entry)) : undefined;
+    if (thumb?.width) drawOpening(thumb);
+    if (!path) return;
+    // then a sharper one, without the engine (seconds from a first frame,
+    // more while darktable starts): an unedited RAW's embedded camera
+    // preview, or an edited photo's own picture as its edits were last
+    // saved (keepOpeningPreview); else the filmstrip's thumbnail from disk
+    const version = entry?.version ?? 0, owner = frameOwner.current;
+    const still = () => frameOwner.current === owner && firstPainted.current !== owner;
+    void (async () => {
+      const jpeg = await commands.openingPreview(path, version, !!entry?.edited).catch(() => new ArrayBuffer(0));
+      let b = jpeg.byteLength ? await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" })).catch(() => null) : null;
+      if (!b && !thumb?.width) b = await fetchCachedThumb({ path, version } as ImageEntry, OPENING_THUMB).catch(() => null);
+      // last, the thumbnail last made of it, which may be of an earlier edit
+      if (!b && !thumb?.width) b = await fetchKnownThumb(`${version}:${path}`, OPENING_THUMB, false).catch(() => null);
+      if (!b) return;
+      if (!still()) { b.close(); return; }
+      // the startup restore shows the editor for it first: the grid's
+      // viewer has no size to draw into. a moment for the layout, by timer
+      // (the window may still be hidden, where animation frames never run)
+      const leave = openingDrawn.current;
+      if (leave) {
+        leave();
+        for (let i = 0; i < 20 && still() && !drawOpening(b); i++) await new Promise((r) => setTimeout(r, 25));
+      } else drawOpening(b);
+      b.close();
+    })();
+  };
+  // the filmstrip's thumbnail size (library.ts, THUMB_SIZE), which names
+  // its entries in the disk cache
+  const OPENING_THUMB = 240;
+  // the open whose first frame has painted (an opening picture arriving
+  // after it is dropped), the last folder read's photos from its cache, and
+  // what to do once an opening picture shows (the startup restore leaves
+  // the grid for it)
+  const firstPainted = useRef<object | null>(null);
+  const knownRef = useRef<Known[]>([]);
+  const openingDrawn = useRef<(() => void) | null>(null);
+  // false when the viewer has no room yet
+  const drawOpening = (thumb: ImageBitmap) => {
+    const sc = canvas.current;
     const dpr = window.devicePixelRatio || 1, { w, h } = viewport(), m = 2 * MARGIN * dpr;
-    if (!thumb?.width || w <= m || h <= m) return;
+    if (!sc || !thumb.width || w <= m || h <= m) return false;
     const z = Math.min((w - m) / thumb.width, (h - m) / thumb.height);
     sc.width = thumb.width;
     sc.height = thumb.height;
     sc.getContext("2d")!.drawImage(thumb, 0, 0);
     placeCanvas(sc, thumb.width, thumb.height,
       { x: (w - z * thumb.width) / 2, y: (h - z * thumb.height) / 2, k: z }, dpr);
+    return true;
   };
   // `imgid` picks one of the file's versions (a virtual copy); without it,
   // the original. false when it did not open
@@ -7293,6 +7425,10 @@ export default function App() {
       }
       lastOpened.current = false;
       return lastOpened.current = await openFileNow(path, imgid, !!refresh, onFirstFrame, remote, keepTethering);
+    }).then((ok) => {
+      // an open that failed or was replaced leaves no first frame to wait for
+      if (!ok || gen !== openGen.current) loader.current?.undefer(path);
+      return ok;
     }).finally(() => { opensAsked.current--; });
   };
   const openFileNow = async (path: string, imgid: number | null = null, reload = false,
@@ -7313,7 +7449,8 @@ export default function App() {
     // are dropped: only the frames of this open may paint from here on
     const token = {}, previousOwner = frameOwner.current;
     frameOwner.current = token;
-    if (!reload) showOpening(remote?.previewId ?? originalId(path));
+    if (!reload) showOpening(remote?.previewId ?? originalId(path), remote ? undefined : path);
+    if (!reload) loader.current?.deferEngine(path);
     // an edit made from here on was meant for the photo being opened
     session.current?.hold();
     const restoreViewer = () => {
@@ -7430,10 +7567,12 @@ export default function App() {
       setCopyOn(false);
       overviewHash.current = null;
       baseStale.current = true;
-      if (reload) showOpening(id);
+      if (reload) showOpening(id, path);
       const s = await timeTunerWork("Photo open", () => track(Session.open(path, id, currentView, (f) => {
         if (frameOwner.current !== token) return;
         drawFrame(f);
+        firstPainted.current = token;
+        loader.current?.deferEngine(null);
         editedPreviews.release();
         const ready = onFirstFrame;
         onFirstFrame = undefined;
@@ -7548,7 +7687,9 @@ export default function App() {
       // where it started, the photo reads unedited again
       s.onSaved = (edited) => {
         setSaveError(null);
-        loader.current!.invalidate(s.imgid);
+        // the editor's frame stands in for the thumbnail meanwhile
+        loader.current!.invalidate(s.imgid, undefined, ENGINE_THUMB_AFTER_MS);
+        void standInThumb(s, edited);
         patchImage(s.imgid, { edited });
         void syncEditedKeywords(s.imgid, edited);
         if (edited) void fillEditedMeta(s.imgid);

@@ -168,6 +168,9 @@ Performance
   same size for the whole drag, so the photo keeps up with the slider. The
   full-detail photo comes back when you release. **Smaller drafts for slow
   sliders** in **Preferences** still sets this yourself.
+- **Starting Immage:** The photo you had open appears as soon as the window
+  does, from a preview Immage keeps, or from the camera's own preview inside
+  the RAW file. The editable photo replaces it when it is ready.
 - **Texture, Clarity, Dehaze, Noise Reduction and Grain without a GPU:** These
   sliders now show the photo while you drag and settle soon after you release.
   Before, each move could take several seconds, and the photo did not change

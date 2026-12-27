@@ -412,7 +412,7 @@ async function fetchMorfPhotoThumb(path: string, edge: number | null = null): Pr
 // the thumbnail last made of the file, found by its path alone, which on
 // a network share is quicker than looking at the file; it may be of the file
 // as it was, so it stands in until fetchCachedThumb() or the engine says
-async function fetchKnownThumb(key: string, size: number, morfphoto: boolean): Promise<ImageBitmap | null> {
+export async function fetchKnownThumb(key: string, size: number, morfphoto: boolean): Promise<ImageBitmap | null> {
   const at = key.indexOf(":");
   const buf = await commands.thumbKnown(key.slice(at + 1), Number(key.slice(0, at)), size, morfphoto);
   return buf.byteLength ? createImageBitmap(new Blob([buf], { type: "image/jpeg" })) : null;
@@ -484,6 +484,20 @@ export class ThumbLoader {
     if (!on) void this.run();
   }
   get holding() { return this.held; }
+  // the photo opening in the editor: its own thumbnail waits for the
+  // engine until its first frame is up, which it would only slow down, and
+  // which then stands in for it (App's standInThumb)
+  private deferredPath: string | null = null;
+  deferEngine(path: string | null) {
+    if (this.deferredPath === path) return;
+    this.deferredPath = path;
+    this.poke();
+    if (path === null) void this.run();
+  }
+  // the defer of this photo's open is over, unless a later open set another
+  undefer(path: string) {
+    if (this.deferredPath === path) this.deferEngine(null);
+  }
   // run() sleeping for want of work it may do wakes to look again
   private poke() {
     const wake = this.wake;
@@ -684,8 +698,11 @@ export class ThumbLoader {
   }
 
   // the image was edited: render a fresh thumbnail once edits have paused
-  // for a while, as each one is a full render on the shared engine
-  invalidate(imgid: number) {
+  // for a while, as each one is a full render on the shared engine.
+  // `stand`: the edit as the editor shows it, shown until then, which lets
+  // the render wait longer (`delay`) without an old thumbnail in view
+  invalidate(imgid: number, stand?: ImageBitmap, delay = 2000) {
+    if (stand) this.keep(imgid, stand);
     window.clearTimeout(this.refreshTimers.get(imgid));
     this.refreshTimers.set(imgid, window.setTimeout(() => {
       this.refreshTimers.delete(imgid);
@@ -693,7 +710,7 @@ export class ThumbLoader {
       this.stale.add(imgid);
       this.toEngineFirst(imgid);
       void this.run();
-    }, 2000));
+    }, delay));
   }
 
   // how many of the folder's thumbnails are ready, of how many
@@ -766,7 +783,9 @@ export class ThumbLoader {
   // the first of `ids` in `set`, letting go of urgent ones queued nowhere
   private firstIn<T extends Id>(ids: Iterable<Id>, set: Set<T>, prune = false): T | undefined {
     for (const id of ids) {
-      if (set.has(id as T) && !this.rendering.has(id)) return id as T;
+      if (set.has(id as T) && !this.rendering.has(id)
+          && !(this.deferredPath !== null && (set as Set<Id>) === this.toEngine && typeof id === "number"
+               && this.entryOf(id)?.path === this.deferredPath)) return id as T;
       if (prune && !this.toDisk.has(id) && !(typeof id === "number" && this.toEngine.has(id))) this.urgent.delete(id);
     }
     return undefined;
