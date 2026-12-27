@@ -532,7 +532,12 @@ export async function turnOff() {
 }
 export async function deleteAllFaceData() {
   settled.clear(); joined.clear();
-  try { await api.deleteAll(); resetPeople({ on: state.on }); await refreshAll(true); } catch (e) { setPeople({ error: String(e) }); }
+  // the names and faces can be gone and a picture or a copy left: read again either way, then say what was left
+  let error = "";
+  try { await api.deleteAll(); } catch (e) { error = String(e); }
+  resetPeople({ on: state.on });
+  await refreshAll(true);
+  if (error) setPeople({ error });
 }
 export async function togglePause() {
   try { await api.pause(!state.paused); await refreshStatus(); } catch (e) { setPeople({ error: String(e) }); }

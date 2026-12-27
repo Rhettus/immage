@@ -729,25 +729,36 @@ pub async fn faces_delete_all(app: AppHandle) -> Result<(), String> {
         if ai.people.exists() {
             ai.people.store()?.delete_all()?;
         }
-        let _ = clear_crops(&ai.faces_crops);
-        let _ = remove_restore_copies(&ai.faces_runtime);
+        // both are tried, and what could not be removed is said: the user was told it is gone
+        let left: Vec<String> = [clear_crops(&ai.faces_crops), remove_restore_copies(&ai.faces_runtime)]
+            .into_iter().filter_map(|r| r.err()).map(|e| e.to_string()).collect();
         let _ = app.emit("faces-changed", ());
-        Ok(())
+        if left.is_empty() { Ok(()) } else { Err(format!("Some face data could not be removed: {}", left.join("; "))) }
     })
     .await
 }
 
 /// The face data the backup kept from before each restore (`backups/pre-restore-*/faces`).
 fn remove_restore_copies(runtime: &Path) -> std::io::Result<()> {
-    for e in std::fs::read_dir(runtime.join("backups"))?.flatten() {
+    let read = match std::fs::read_dir(runtime.join("backups")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        r => r?,
+    };
+    // one that cannot be removed does not keep the others
+    let mut failed = Ok(());
+    for e in read {
+        let e = e?;
         if e.file_name().to_str().is_some_and(|n| n.starts_with("pre-restore-")) {
-            match std::fs::remove_dir_all(e.path().join("faces")) {
-                Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err),
+            let dir = e.path().join("faces");
+            match std::fs::remove_dir_all(&dir) {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                    failed = Err(std::io::Error::new(err.kind(), format!("{}: {err}", dir.display())));
+                }
                 _ => {}
             }
         }
     }
-    Ok(())
+    failed
 }
 
 /// Empties the face picture cache (the folder is made again by the next crop).
@@ -1028,7 +1039,14 @@ mod tests {
         assert!(!pre.join("faces").exists());
         assert!(pre.join("settings/x").exists(), "the other parts stay");
         assert!(dir.path().join("backups/snapshot-1/faces").exists(), "only pre-restore copies");
-        remove_restore_copies(&dir.path().join("none")).unwrap_err();
+        remove_restore_copies(&dir.path().join("none")).unwrap();
+        // a copy that cannot be removed as a folder is reported, and the others still go
+        let (bad, good) = (dir.path().join("backups/pre-restore-1"), dir.path().join("backups/pre-restore-2/faces"));
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::write(bad.join("faces"), b"1").unwrap();
+        std::fs::create_dir_all(&good).unwrap();
+        assert!(remove_restore_copies(dir.path()).is_err());
+        assert!(!good.exists());
     }
 
     #[test]

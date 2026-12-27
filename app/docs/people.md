@@ -147,5 +147,7 @@ turns People off. A scan in progress stops, and the photo it was on is not saved
 backup files you saved yourself are not touched: delete any that hold People & face data separately. It cannot be
 undone.
 
+If a face picture or a kept copy cannot be removed, Immage says which.
+
 Restoring a backup on this computer never turns People on or starts a scan: People's switch and your consent stay
 as they are here, and no folder from the backup is queued.

@@ -174,6 +174,7 @@ export function FacesPrefs({ onOpenPeople }: { onOpenPeople?: () => void }) {
           <dt>{t("prefs.faces.stat.crops")}</dt><dd>{stats ? size(stats.crops_bytes) : "-"}</dd>
         </dl>
         <p className="faces-line faces-quiet">{t("prefs.faces.local")}</p>
+        {s.error && <p className="people-error" role="alert">{s.error}</p>}
         <div className="faces-act">
           <button type="button" className="btn small" disabled={busy || !sr || (sr.faces === 0 && sr.people === 0)} onClick={() => setDialog({ kind: "delete" })}>{t("people.delete.act")}</button>
         </div>
