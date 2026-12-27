@@ -118,6 +118,10 @@ Improvements
 - **Preferences › New Photos:** The **Exposure compensation** setting is now
   called **Starting exposure**. It adds the same amount to every new RAW photo.
   Your amount does not change.
+- **Auto Cull sections:** **To review**, **Reviewed** and **No look-alikes** now
+  open and fold one by one, also in **Focus mode**. Keep two open to compare a
+  photo with the sets, or fold the ones you do not need. Hold Alt (⌥ on a Mac)
+  and click a heading to open that section alone. Suggested by @cjoliprsf (#168).
 - **Auto Cull:** Drag a photo from one section into a set in another. Hold the
   photo over a folded section, such as **To review**, and the section opens.
   After you drop the photo, the grid goes back to where you were. Reported by

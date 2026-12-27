@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Auto Cull arranged By set, in Focus mode (#168): a photo dragged from deep in No look-alikes and held over the folded
+// Auto Cull arranged By set (#168): a photo dragged from deep in No look-alikes and held over the folded
 // To review heading opens it beside its own section, a set there takes the drop, and the grid goes back to where the
 // drag began. Escape puts everything back, and a set card opens Reviewed the same way. Uses the auto-cull-sets photos
 // and DRAG_SINGLES (run.mjs).
@@ -25,6 +25,12 @@ export const DRAG_SINGLES = [
 const ESC = '\uE00C', RUN_MS = 300000;
 const go = '.culling-card .cull-go';
 const heading = id => `.cg-section[data-section="${id}"] [data-band="sec:${id}"]`;
+// Alt+click: that section alone
+async function clickAlone(t, id) {
+  const h = await t.driver.observe(inspect, heading(id));
+  assert(h?.visible && h.hit, `the ${id} heading can be clicked ${JSON.stringify(h)}`);
+  await t.driver.modifiedPoint('\uE00A', h.x, h.y);
+}
 const image = id => `.cg-card[data-set-menu="${id}"] .cg-card-image`;
 
 // read only
@@ -80,7 +86,7 @@ export async function autoCullSectionDrag(t) {
   await t.evidence('section-drag-1-start');
 
   // 1. No look-alikes, scrolled down: the three headings stack at the top, each still to be clicked
-  await click(t, heading('singles'));
+  await clickAlone(t, 'singles');
   await sees(t, 'only No look-alikes is open', isOpen('singles'));
   await pause(800);
   s = await look(t);
@@ -125,7 +131,7 @@ export async function autoCullSectionDrag(t) {
   assert(!s.tiles.some(x => x.id === photo.id), `${photo.name} left No look-alikes`);
   assert(Math.abs(Math.min(place, s.max) - s.top) < 260, `the grid is where the drag began: ${place} ${brief(s)}`);
   await t.evidence('section-drag-3-back');
-  await click(t, heading('todo'));
+  await clickAlone(t, 'todo');
   s = await sees(t, 'To review is open', isOpen('todo'));
   assert.deepEqual(counts(s), start.map(x => [x.id, x.n + (x.id === big.id ? 1 : 0)]), 'the set has one photo more');
   await t.evidence('section-drag-3-set');
@@ -133,7 +139,7 @@ export async function autoCullSectionDrag(t) {
   await sees(t, 'Undo takes the photo out of the set', x => JSON.stringify(counts(x)) === JSON.stringify(start.map(y => [y.id, y.n])), 20000);
 
   // 4. Escape: nothing moves, the section folds, the scroll comes back
-  await click(t, heading('singles'));
+  await clickAlone(t, 'singles');
   await sees(t, 'only No look-alikes is open again', isOpen('singles'));
   await pause(500);
   await t.driver.wheel(s.grid.x + s.grid.w / 2, s.grid.y + s.grid.h / 2, 4000);
@@ -153,7 +159,7 @@ export async function autoCullSectionDrag(t) {
   await t.evidence('section-drag-4-escape');
 
   // 5. a set card held over Reviewed opens it; a release with the pointer still drops nothing
-  await click(t, heading('todo'));
+  await clickAlone(t, 'todo');
   await sees(t, 'To review is open for the set', isOpen('todo'));
   const small = [...start].sort((a, b) => a.n - b.n)[0];
   await click(t, `.cg-card[data-set-menu="${small.id}"] .cg-dot`);

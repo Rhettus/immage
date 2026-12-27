@@ -85,15 +85,15 @@ test('the three headers stay in view at every scroll position, and do not cover 
     inView(s);
     for (let k = 1; k < s.heads.length; k++) assert.ok(s.heads[k].top >= s.heads[k - 1].bottom - 1, JSON.stringify(s.heads));
   }
-  // No look-alikes open and scrolled down: the headings before it stack above it, and one opens at a click
-  await page.locator('[data-band="sec:singles"]').click(); await settle(page);
+  // No look-alikes open alone and scrolled down: the headings before it stack above it, and one opens at a click
+  await page.locator('[data-band="sec:singles"]').click({ modifiers: ['Alt'] }); await settle(page);
   await page.evaluate(() => { document.querySelector('.filmstrip').scrollTop = 1500; }); await settle(page);
   const s = await look(page);
   inView(s);
   for (let k = 1; k < s.heads.length; k++) assert.ok(s.heads[k].top >= s.heads[k - 1].bottom - 1, JSON.stringify(s.heads));
   await shot(page, 'end');
   await page.locator('[data-band="sec:todo"]').click(); await settle(page);
-  assert.deepEqual(await sectionsOpen(page), ['sec:todo']);
+  assert.deepEqual(await sectionsOpen(page), ['sec:todo', 'sec:singles']);
   assert.ok((await look(page)).top < 12);
   await page.close();
 });
@@ -134,21 +134,21 @@ test('the arrow keys never leave a card under a docked header', { skip }, async 
   await page.close();
 });
 
-test('sections follow Focus mode: opening one folds the others and shows its photos; Alt keeps them open', { skip }, async () => {
+test('Alt opens a section alone and shows its photos; a click leaves the others open', { skip }, async () => {
   const page = await load();
   await page.locator('.cg-card .cg-dot').first().click(); await settle(page);
   const open = () => page.evaluate(() => [...document.querySelectorAll('.cg-section-main[aria-expanded="true"]')].map((b) => b.dataset.band));
   await page.evaluate(() => { document.querySelector('.filmstrip').scrollTop = 1500; }); await settle(page);
   for (const id of ['done', 'singles', 'todo']) {
-    await page.locator(`[data-band="sec:${id}"]`).click(); await settle(page);
+    await page.locator(`[data-band="sec:${id}"]`).click({ modifiers: ['Alt'] }); await settle(page);
     assert.deepEqual(await open(), [`sec:${id}`]);
     const s = await look(page);
     inView(s);
     assert.ok(s.heads.find((h) => h.id === id).top < 140, `${id} is at the top: ${JSON.stringify(s.heads)}`);
-    await shot(page, `focus-${id}`);
+    await shot(page, `alone-${id}`);
   }
-  // Alt: To review stays open, and the opened section, docked at the bottom until then, comes to the top
-  await page.locator('[data-band="sec:singles"]').click({ modifiers: ['Alt'] }); await settle(page);
+  // a click: To review stays open, and the opened section, docked at the bottom until then, comes to the top
+  await page.locator('[data-band="sec:singles"]').click(); await settle(page);
   assert.deepEqual(await open(), ['sec:todo', 'sec:singles']);
   const s = await look(page), head = s.heads.find((h) => h.id === 'singles');
   inView(s);
@@ -193,7 +193,7 @@ test('folding away the open set\'s section closes it: Ctrl+Enter confirms nothin
   const at = () => page.evaluate(() => [window.__h.state().open, window.__h.state().plan.session.reviewedCount]);
   const [open, reviewed] = await at();
   assert.notEqual(open, null);
-  await page.locator('[data-band="sec:done"]').click(); await settle(page);
+  await page.locator('[data-band="sec:todo"]').click(); await settle(page);
   await page.keyboard.press('Control+Enter'); await settle(page);
   assert.deepEqual(await at(), [null, reviewed]);
   assert.deepEqual(page.errors, []);
@@ -220,7 +220,7 @@ test('the selection bar and the toast cover neither the photos above the bar nor
 // #168: with one section open, a photo still reaches a set in another. The drag starts deep in No look-alikes
 const sectionsOpen = (page) => page.evaluate(() => [...document.querySelectorAll('.cg-section-main[aria-expanded="true"]')].map((b) => b.dataset.band));
 async function dragFromSingles(page) {
-  await page.locator('[data-band="sec:singles"]').click(); await settle(page);
+  await page.locator('[data-band="sec:singles"]').click({ modifiers: ['Alt'] }); await settle(page);
   await page.evaluate(() => { document.querySelector('.filmstrip').scrollTop = 1500; }); await settle(page);
   const from = await page.evaluate(() => {
     const f = document.querySelector('.filmstrip').getBoundingClientRect();
