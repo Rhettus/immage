@@ -45,6 +45,9 @@ export function photo() {
   return { width: canvas.width, height: canvas.height, luma: luma / 4096, alpha: alpha / 4096, hash: hash >>> 0,
     quality: canvas.dataset.renderQuality ?? 'unknown',
     working: !!document.querySelector('.working.on'),
+    // a frame under the screen's own pixels: without a GPU a fitted photo
+    // settles on one first (App.tsx, quickFit), its sharp one following
+    quick: canvas.width < canvas.getBoundingClientRect().width * (devicePixelRatio || 1) * .9,
     rgba: Array.from(rgba) };
 }
 export function panelTitle() {
