@@ -230,8 +230,8 @@ Bug fixes
   started while a photo was opening could also mix the two photos.
 - **Custom HSL colors:** A pasted custom color with **Uniformity** now changes
   only its own color range. Before, it changed the whole photo until you hid the
-  color and showed it again. To correct photos you already pasted onto, hide and
-  show the color, or paste again. Reported by @fourdogslong (#177).
+  color and showed it again. To correct photos you already pasted onto, hide the
+  color and show it again. Reported by @fourdogslong (#177).
 - **Export:** **Replace it** no longer replaces the photo you are exporting when
   you choose its own folder. The export gets a number instead.
 - **Export:** When you answer **Replace it** for all files, a RAW and a JPEG with
