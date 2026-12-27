@@ -119,6 +119,7 @@ jobs:
           node --test \
             verify/agx-profiles.test.mjs \
             verify/look-layer-color.test.mjs \
+            verify/filled-sliders.test.mjs \
             verify/look-pad.test.mjs \
             verify/snapshots-state.test.mjs \
             verify/pending-auto-mix.test.mjs \

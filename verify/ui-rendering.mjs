@@ -17,6 +17,7 @@ import {createRoot} from ${JSON.stringify(require.resolve('react-dom/client'))};
 import {flushSync} from ${JSON.stringify(require.resolve('react-dom'))};
 import {panelValues} from ${JSON.stringify(fileURLToPath(new URL('../app/src/panelValues.ts', import.meta.url)))};
 import {Snapshot} from ${JSON.stringify(fileURLToPath(new URL('../app/src/uiUpdates.ts', import.meta.url)))};
+import {ownValue,shownControl,shownRange,useFilledSliders} from ${JSON.stringify(fileURLToPath(new URL('../app/src/filledSliders.ts', import.meta.url)))};
 import {controlById,mapOf,moduleName,panels} from ${JSON.stringify(fileURLToPath(new URL('../app/src/manifest.ts', import.meta.url)))};
 let sliderRenders=0,panelRenders=0;
 const perf={count(){sliderRenders++;}},WHEEL_NOTCH=40;

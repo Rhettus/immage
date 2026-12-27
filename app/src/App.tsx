@@ -77,6 +77,7 @@ import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, trunc
 import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
 import { AUTO_TONE_IDS, AutoToneRun, autoExposure, autoTone, type SceneKey } from "./autoTone";
 import { lookCentered, lookHeld } from "./lookPadModel";
+import { ownValue, shownControl, shownLayer } from "./filledSliders";
 
 import { type ClipShow, type Histogram, type ScopeSettings } from "./histogram";
 import { applyCacheLimits } from "./CachePrefs";
@@ -9826,9 +9827,11 @@ export default function App() {
       return true;
     }
     if (e.key === "Enter" && a.typed !== null) {
-      const v = parseTyped(c, a.typed);
+      // the bar's value: the slider's own, and the Look pad's share with Filled sliders on
+      const layer = shownLayer(c, session.current?.values ?? {});
+      const v = parseTyped(shownControl(c, layer), a.typed);
       setAdjust({ ...a, typed: null });
-      if (v !== null) change(c, v);
+      if (v !== null) change(c, ownValue(v, layer));
       return true;
     }
     return false;
@@ -12446,6 +12449,7 @@ export default function App() {
             </div>
           )}
           {adjust.on && !adjustBlocked && <AdjustBar id={adjust.id} value={adjust.id ? values[adjustControl(adjust.id)?.id ?? adjust.id] ?? adjustControl(adjust.id)?.neutral ?? 0 : 0} values={values}
+                                                     layer={adjustControl(adjust.id) ? shownLayer(adjustControl(adjust.id)!, values) : 0}
                                                      typed={adjust.typed} usable={!!adjust.id && adjustUsable(adjust.id)} />}
           {adjust.on && adjust.id && <style>{`.panels [data-control-id="${adjustControl(adjust.id)?.id ?? adjust.id}"] { outline: 1px solid var(--accent); outline-offset: 2px; border-radius: 4px; }`}</style>}
           {sheet && (

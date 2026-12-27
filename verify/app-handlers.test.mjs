@@ -124,5 +124,5 @@ test('a value editor left as it was opened changes nothing', () => {
   assert.equal(editedValue(exposure, '0.6667', 'none'), null);
   assert.equal(editedValue(exposure, '9999', '9999'), null);
   const slider = readFileSync(new URL('../app/src/Controls.tsx', import.meta.url), 'utf8');
-  assert.match(slider, /onBlur=\{\(e\) => \{\s*const v = editedValue\(c, e\.target\.defaultValue, e\.target\.value\);\s*if \(!cancel\.current && v !== null\) send(?:Shown)?\(v\);/);
+  assert.match(slider, /onBlur=\{\(e\) => \{\s*const v = editedValue\(shownControl\(c, layer\), e\.target\.defaultValue, e\.target\.value\);\s*if \(!cancel\.current && v !== null\) send\(ownValue\(v, layer\)\);/);
 });

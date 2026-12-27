@@ -34,13 +34,11 @@ Improvements
   and left for **Soft**. The pad shows your photo in nine parts, each with the
   look of that part of the pad, and the photo follows the dot as you drag.
   **Strength** under the pad makes the whole look gentler or bolder, from
-  50% to 200%. A slider the pad changes shows the value the photo gets, with
-  an orange knob and an orange bar from 0, and drags like any slider. Each
+  50% to 200%. Your sliders keep their values: an orange dot on each slider
+  shows where the pad takes it. Each
   color theme shows that orange in a shade it can read.
   **Reset** under the pad undoes the look. The **Sliders** tab keeps Basic as
   it was.
-- **Clearer sliders:** Every slider knob is filled, and every slider whose
-  range includes 0 marks it with a short line across the track.
 - **Main colors:** Under the Look pad, the photo's main colors appear as small
   squares. Drag up in a square to make that color lighter, or right to make it
   richer. Click **+** and then the photo to add a color. The squares set the
@@ -49,6 +47,11 @@ Improvements
   Presets** to pin it to a **Favorites** section at the top of the list, and
   drag preset rows (or press **Alt+Up** / **Alt+Down**) to reorder them within
   their group. Favorites and custom order are included in Backup and Restore.
+- **Filled sliders:** Turn on **Filled sliders** under **Theme** in
+  **Preferences › General** to fill the slider knobs and mark 0 on the track.
+  A slider that the Look pad changes then has one orange knob at the value the
+  photo gets, and you drag it like any slider. The setting is off by default.
+  Thanks to Satyajit Sarangi.
 - **Preferences search:** Type in the search box at the top of **Preferences**
   (or press Cmd+F / Ctrl+F) to find settings across all tabs. Select a result
   to jump straight to its tab and highlight the setting.
