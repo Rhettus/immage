@@ -1,49 +1,69 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-import { useSyncExternalStore } from "react";
+import type { Clip } from "./CopySettings";
 import { settings } from "./settings";
 
-// how AI Denoise works on raws, chosen the first time its section is used
-// (AiDenoiseMode.tsx) and changed there or in Preferences: a denoised DNG
-// beside the raw, the default, or the edit in place. null until chosen
+// how AI Denoise works, for all photos: a denoised DNG beside the raw, the
+// default, or the edit in place. darktable has no such module: it renders a
+// photo without the edit and drops it from the sidecar it saves. so only the
+// user turns it on, past a warning that says so (InPlaceDialog,
+// AiDenoiseMode.tsx), and nothing else that would put the edit on a photo (a
+// paste, a preset, the assistant) does so before that
 export type DenoiseMode = "dng" | "inplace";
 const MODE_KEY = "immage.aidenoiseMode";
-const modeListeners = new Set<() => void>();
+const listeners = new Set<() => void>();
+export const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+const emit = () => listeners.forEach((l) => l());
 
-export function loadDenoiseMode(): DenoiseMode | null {
-  const v = settings.get(MODE_KEY);
-  return v === "dng" || v === "inplace" ? v : null;
+export const loadDenoiseMode = (): DenoiseMode => (settings.get(MODE_KEY) === "inplace" ? "inplace" : "dng");
+export const inPlaceAllowed = () => loadDenoiseMode() === "inplace";
+
+// the warning, while it is open. "paste" words it for settings that hold the
+// edit: refusing them there leaves the edit out
+export type InPlaceAsk = "switch" | "paste";
+let asking: { what: InPlaceAsk; answer: (yes: boolean) => void } | null = null;
+export const inPlaceAsked = (): InPlaceAsk | null => asking?.what ?? null;
+
+export function answerInPlace(yes: boolean) {
+  const asked = asking;
+  asking = null;
+  if (asked && yes) settings.set(MODE_KEY, "inplace");
+  emit();
+  asked?.answer(yes);
 }
 
-export function storeDenoiseMode(mode: DenoiseMode) {
-  settings.set(MODE_KEY, mode);
-  modeListeners.forEach((l) => l());
+// whether the edit may be put on photos, asking first unless it was allowed
+export function allowInPlace(what: InPlaceAsk): Promise<boolean> {
+  if (inPlaceAllowed()) return Promise.resolve(true);
+  asking?.answer(false);
+  return new Promise((answer) => {
+    asking = { what, answer };
+    emit();
+  });
 }
 
-export function useDenoiseMode(): DenoiseMode | null {
-  return useSyncExternalStore((l) => { modeListeners.add(l); return () => { modeListeners.delete(l); }; },
-                              loadDenoiseMode);
+// the mode switches' choice: going back to DNG files needs no question
+export function chooseDenoiseMode(mode: DenoiseMode) {
+  if (mode === "inplace") return void allowInPlace("switch");
+  settings.set(MODE_KEY, "dng");
+  emit();
 }
 
-// the DNG just written in DNG mode, for the section's offer of the edit in
-// place instead; not offered again once dismissed
-const NUDGE_KEY = "immage.aidenoiseNudge";
-let nudge: string | null = null;
+// why the assistant or the command line may not (mcp/tools.ts, cli/main.ts)
+export const IN_PLACE_REFUSED = "AI Denoise in place is off in Immage: darktable and other apps do not show it. "
+  + "The user turns it on with In place, under Denoise > AI Denoise or in Preferences";
 
-export function noteDngWritten(name: string) {
-  if (loadDenoiseMode() === "inplace" || settings.get(NUDGE_KEY) === "0") return;
-  nudge = name;
-  modeListeners.forEach((l) => l());
-}
+const OP = "aidenoise";
+const isOp = (m: { op: string }) => m.op === OP;
 
-export function dismissDngNudge(forGood: boolean) {
-  nudge = null;
-  if (forGood) settings.set(NUDGE_KEY, "0");
-  modeListeners.forEach((l) => l());
-}
+// whether settings to paste, with a preset's module presets, turn the edit on
+export const turnsOnInPlace = (clip: Clip, modules?: readonly { op: string }[]) =>
+  clip.values.aidn_on === 1 || !!clip.advanced?.some(isOp) || !!modules?.some(isOp);
 
-export function useDngNudge(): string | null {
-  return useSyncExternalStore((l) => { modeListeners.add(l); return () => { modeListeners.delete(l); }; },
-                              () => nudge);
+// the same settings without it: the photos keep what they have
+export function withoutInPlace(clip: Clip): Clip {
+  const { aidn_on: _on, aidn_amount: _amount, aidn_detail: _detail, ...values } = clip.values;
+  return { ...clip, values, ...(clip.advanced ? { advanced: clip.advanced.filter((m) => !isOp(m)) } : {}) };
 }
+export const modulesWithoutInPlace = <M extends { op: string }>(modules: M[] | undefined) => modules?.filter((m) => !isOp(m));

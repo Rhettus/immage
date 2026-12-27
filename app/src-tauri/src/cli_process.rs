@@ -569,7 +569,11 @@ impl Job<'_> {
 // (engine/ai.c, _plane_dir); the app's own engine has them in its cache
 pub(crate) fn share_aidenoise_cache(runtime: &Path) {
     let _ = crate::engine::AIDENOISE_CACHE.set(runtime.join("cache").join("aidenoise"));
+    let _ = PLANE_LIMIT_MB.set(crate::ai_cmds::plane_limit_mb(
+        crate::settings::read_key(runtime, crate::ai_cmds::PLANE_LIMIT_KEY).as_deref()));
 }
+
+static PLANE_LIMIT_MB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
 // a photo whose edit has AI Denoise on is prepared before it exports, as the
 // app does (ai_cmds.rs, aidenoise_for_export), or it would export without it.
@@ -585,7 +589,11 @@ fn prepare_denoise(engine: &RefCell<Engine>, imgid: i64) -> Result<(), String> {
     let tag = tagged.tag();
     let answer = tagged.expect(tag)?;
     engine.borrow_mut().request(json!({ "cmd": "aidenoise_prepare", "imgid": imgid, "tag": tag }))?;
-    answer.wait().map(|_| ()).map_err(|e| format!("AI Denoise could not be prepared: {e}"))
+    let prepared = answer.wait();
+    // the app's limit for the folder they share, as after its own prepare
+    let _ = engine.borrow_mut().request(json!({ "cmd": "aidenoise_cache", "clear": false,
+        "limit_mb": PLANE_LIMIT_MB.get().copied().unwrap_or_else(|| crate::ai_cmds::plane_limit_mb(None)) }));
+    prepared.map(|_| ()).map_err(|e| format!("AI Denoise could not be prepared: {e}"))
 }
 
 pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Result<Output, Failure> {

@@ -45,7 +45,7 @@ import { FOCUS_MODE_KEY, settings } from "./settings";
 import { loadThumbThreads, storeThumbThreads, THUMB_THREADS } from "./library";
 export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
 import { LOCALES, SYSTEM, startupLanguage, loadLanguage, storeLanguage, t } from "./i18n";
-import { storeDenoiseMode, useDenoiseMode } from "./denoiseMode";
+import { AiDenoiseModeSwitch } from "./AiDenoiseMode";
 import { loadKeywordLanguage, SAME, storeKeywordLanguage } from "./keywordLanguage";
 import { commands, type AccelProvider, type GpuEditState, type Licenses, type OpenclStatus, type ResourceLevels, type WebviewRenderer } from "./commands";
 export { loadNewPhotosProfile, loadNewPhotosLensMethod } from "./profileDefault";
@@ -660,7 +660,6 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   const [presetNonRaw, setPresetNonRaw] = useState(loadNewPhotosNonRaw);
   const [negWarn, setNegWarn] = useState(loadNegWarn);
   const [negativeExportFormat, setNegativeExportFormat] = useState(loadNegativeExportFormat);
-  const denoiseMode = useDenoiseMode();
   const [undoBias, setUndoBias] = useState(loadUndoCameraBias);
   const [expCompOn, setExpCompOn] = useState(loadExposureCompOn);
   const [expCompEv, setExpCompEv] = useState(loadExposureCompEv);
@@ -1181,16 +1180,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefRow>
                 <PrefRow id="AI Denoise" label={t("prefs.row.aidenoise")} summary={t("prefs.row.aidenoise.summary")}
                          hint={t("prefs.row.aidenoise.hint")}>
-                  <SegmentedControl
-                    size="small"
-                    label={t("prefs.row.aidenoise")}
-                    value={denoiseMode ?? "dng"}
-                    onChange={(mode) => storeDenoiseMode(mode)}
-                    options={[
-                      { value: "dng", label: t("app.aidenoise.modeDng") },
-                      { value: "inplace", label: t("app.aidenoise.modeInplace") },
-                    ]}
-                  />
+                  <AiDenoiseModeSwitch label={t("prefs.row.aidenoise")} />
                 </PrefRow>
                 <PrefRow id="Generated positive format" label={t("prefs.row.posformat")} summary={t("prefs.row.posformat.summary")}
                          hint={t("prefs.row.posformat.hint")}>

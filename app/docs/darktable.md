@@ -11,6 +11,16 @@ darktable 5.8). Both applications share the same darktable modules. Immage AI
 masks use a format that darktable cannot read directly. If you use both
 applications, try Immage on copies first and keep unfamiliar sidecar entries.
 
+## AI Denoise in place
+
+[AI Denoise in place](adjustments.md#denoise-in-place) is an edit that only Immage
+can show. It is off until you turn it on.
+
+darktable opens a photo with this edit, says that a module is missing, and shows
+the photo with its noise. When darktable saves the photo, it removes AI Denoise
+from the edits. To use a denoised photo in darktable, save a
+[denoised DNG](adjustments.md#ai-denoise) instead. DNG is the default.
+
 ## Immage information in sidecars
 
 Immage stores settings in XMP sidecars. Keep unfamiliar sidecar entries when

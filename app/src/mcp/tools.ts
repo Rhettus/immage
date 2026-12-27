@@ -10,6 +10,7 @@
 // Frames from `s.preview` are RGBA and used as they are.
 import type { AiHost } from "../aiSelect";
 import { ready } from "../settings";
+import { IN_PLACE_REFUSED, inPlaceAllowed, turnsOnInPlace } from "../denoiseMode";
 import { presetHasHsl, presetValues } from "../Presets";
 import { all, findPreset } from "./presets";
 import { applyClip } from "../batchPaste";
@@ -100,6 +101,8 @@ export async function setAdjustments(ctx: Ctx, request: Request) {
   const { s } = ctx;
   const checked = check(s, request.values);
   if (checked.rejected.length) throw new Error(`nothing was changed; rejected: ${checked.rejected.join("; ")}`);
+  if (checked.entries.some(([id, v]) => id === "aidn_on" && v === 1) && s.values.aidn_on !== 1 && !inPlaceAllowed())
+    throw new Error(`nothing was changed; ${IN_PLACE_REFUSED}`);
   const before = { ...s.values }, shownBefore = new Set(listed(s).keys());
   const profile = checked.entries.find(([id]) => id === "profile")?.[1];
   // as the Profile menu (App.tsx, change): an AgX profile, a user's own with its range, comes with AgX as the
@@ -248,6 +251,8 @@ export async function applyPreset(ctx: Ctx, request: Request) {
         || (TONE_MAPPER_ALL_OPS.has(module.op) && !s.toneMappable))
       throw new Error(`${preset.name} needs the ${module.op} preset ${module.name}, which does not apply to this photo`);
   }
+  if (turnsOnInPlace({ values: preset.values }, preset.modulePresets) && !inPlaceAllowed())
+    throw new Error(`${preset.name} was not applied: ${IN_PLACE_REFUSED}`);
   // the app asks the user before a film simulation replaces a conversion
   if (preset.values.sf_on === 1 && s.values.neg_on === 1)
     throw new Error(`this photo is a converted negative, which ${preset.name}'s film simulation would replace; ask the user to turn the conversion off first`);

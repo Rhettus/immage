@@ -4,14 +4,16 @@
 // AI Denoise as an edit: the network runs once per photo, in the background,
 // and its result (the photo's plane, in the engine's cache folder) is what
 // darktable's aidenoise module mixes in at every render (engine ai.c). this
-// is the page's queue of photos waiting for one: the open photo first, one
-// at a time on the engine's denoise thread, with its state for the panel's
-// status line
+// is the page's side: which photos want one now (the open photo, then the
+// export preview's), prepared one at a time on the engine's denoise thread,
+// with the state for the panel's status line. a photo left behind while it
+// waits is dropped, and one being prepared gives way to the open photo
 
 import { useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { commands } from "./commands";
 import { runInBackground } from "./background";
+import { engineText } from "./engineState";
 import { t } from "./i18n";
 import { settings } from "./settings";
 
@@ -35,13 +37,23 @@ export type PlaneState =
   | { kind: "unsupported" }
   | { kind: "waiting" }
   | { kind: "preparing"; done: number }
+  | { kind: "stopped" }   // by the user; Prepare on the status line starts it again
   | { kind: "failed"; error: string };
 
 const UNKNOWN: PlaneState = { kind: "unknown" };
 let states = new Map<number, PlaneState>();
 const listeners = new Set<() => void>();
-let queue: number[] = [];
+// who wants a plane, in the order they are served
+const SLOTS = ["open", "export"] as const;
+export type Slot = (typeof SLOTS)[number];
+const wanted = new Map<Slot, number>();
 let running: number | null = null;
+// the running photo was told to stop, and the state it is left in
+let ending: PlaneState | null = null;
+// a DNG is being denoised, or its dialog is open: it has the model first
+let held = false;
+// counts engine restarts, after which the photos' ids are other photos'
+let epoch = 0;
 // the photos' files, and whether each is a raw, for the models a photo
 // needs (`models`)
 const paths = new Map<number, string>();
@@ -56,7 +68,7 @@ const set = (imgid: number, s: PlaneState) => {
 
 void listen<{ imgid: number; done: number; partial?: boolean }>("aidenoise-progress", (e) => {
   const { imgid, done, partial } = e.payload;
-  if (running === imgid) set(running, { kind: "preparing", done: done ?? 0 });
+  if (running === imgid && !ending) set(running, { kind: "preparing", done: done ?? 0 });
   // the area in view is ready before the rest (ai.c, the quick plane): the
   // open photo renders with it while the rest is prepared
   if (partial) {
@@ -78,46 +90,95 @@ export function usePlane(imgid: number | null | undefined): PlaneState {
     () => (imgid == null ? UNKNOWN : planeState(imgid)));
 }
 
-// the photo needs its plane: asked of the engine once, then queued if it
-// has none. `first` puts it ahead of the rest, as the open photo is
-export async function want(imgid: number, first = false, path?: string, raw?: boolean) {
+const forget = (imgid: number) => {
+  if (!states.has(imgid)) return;
+  states = new Map(states);
+  states.delete(imgid);
+  listeners.forEach((l) => l());
+};
+const isWanted = (imgid: number) => SLOTS.some((s) => wanted.get(s) === imgid);
+const next = () => SLOTS.map((s) => wanted.get(s)).find((id) => id !== undefined && states.get(id)?.kind === "waiting");
+
+// ends the running prepare (ai_cmds.rs, aidenoise_cancel), leaving `then`
+function end(then: PlaneState) {
+  if (running === null || ending) return;
+  ending = then;
+  void commands.aidenoiseCancel(running).catch(() => {});
+}
+
+// `slot` shows this photo with AI Denoise on, in place of the photo it had
+export async function want(slot: Slot, imgid: number, path?: string, raw?: boolean) {
   if (path) paths.set(imgid, path);
   if (raw !== undefined) raws.set(imgid, raw);
+  const before = wanted.get(slot);
+  wanted.set(slot, imgid);
+  if (before !== undefined && before !== imgid) drop(before);
   const known = states.get(imgid)?.kind;
-  if (known === "ready" || known === "unsupported" || known === "preparing" || known === "failed") return;
-  if (known === "waiting") {
-    if (first && queue[0] !== imgid) queue = [imgid, ...queue.filter((x) => x !== imgid)];
-    return;
-  }
+  if (known === "waiting") return pump();
+  if (known === "unsupported" || known === "preparing" || known === "failed" || known === "stopped") return;
+  const asked = epoch;
   let state: string;
   try {
+    // also of one known ready: its plane may have gone past the limit since
     state = (await commands.aidenoiseStatus([imgid], false)).photos[0]?.state ?? "unsupported";
   } catch (e) {
     // the engine restarted, say: offer Retry rather than wait on nothing
-    if (!states.has(imgid)) set(imgid, { kind: "failed", error: String(e) });
+    if (asked === epoch && !states.has(imgid)) set(imgid, { kind: "failed", error: String(e) });
     return;
   }
-  if (state === "ready") return set(imgid, { kind: "ready" });
+  const now = states.get(imgid)?.kind;
+  if (asked !== epoch || (now !== undefined && now !== "ready")) return;
+  if (state === "ready") { if (now !== "ready") set(imgid, { kind: "ready" }); return; }
   if (state === "unsupported") return set(imgid, { kind: "unsupported" });
-  if (states.get(imgid)?.kind === "waiting" || running === imgid) return;
-  queue = first ? [imgid, ...queue] : [...queue, imgid];
+  if (!isWanted(imgid)) return forget(imgid);
   set(imgid, { kind: "waiting" });
-  void pump();
+  pump();
 }
 
-// Retry on the status line
+// a photo no slot has any more: one that waits is not prepared after all
+function drop(imgid: number) {
+  if (!isWanted(imgid) && states.get(imgid)?.kind === "waiting") forget(imgid);
+}
+
+// `slot` needs no plane now. `off` is its photo when the switch was turned
+// off on it: then the prepare stops, and a failure or a stop is forgotten.
+// without it a running one is finished, unless another photo waits
+export function unwant(slot: Slot, off?: number) {
+  const before = wanted.get(slot);
+  wanted.delete(slot);
+  if (before !== undefined) drop(before);
+  if (off !== undefined && !isWanted(off)) {
+    if (running === off) end(UNKNOWN);
+    else if (["failed", "stopped"].includes(planeState(off).kind)) forget(off);
+  }
+}
+
+// Stop on the status line
+export function stop(imgid: number) {
+  if (running === imgid) end({ kind: "stopped" });
+  else if (planeState(imgid).kind === "waiting") set(imgid, { kind: "stopped" });
+}
+
+// Retry or Prepare on the status line
 export function retry(imgid: number) {
-  states = new Map(states);
-  states.delete(imgid);
-  void want(imgid, true);
+  if (running === imgid) return;
+  set(imgid, { kind: "waiting" });
+  pump();
 }
 
-// the photo no longer wants one (its switch turned off before its turn)
-export function unwant(imgid: number) {
-  if (!queue.includes(imgid)) return;
-  queue = queue.filter((x) => x !== imgid);
-  states = new Map(states);
-  states.delete(imgid);
+// while a DNG is denoised the photos here wait, the running one included
+export function hold(on: boolean) {
+  held = on;
+  pump();
+}
+
+// after the engine restarted: nothing is running in it, and its ids are new
+export function reset() {
+  epoch++;
+  wanted.clear();
+  paths.clear();
+  raws.clear();
+  states = new Map();
   listeners.forEach((l) => l());
 }
 
@@ -145,33 +206,55 @@ async function models(imgid: number) {
   }
 }
 
-async function pump() {
-  if (running !== null) return;
-  const imgid = queue.shift();
-  if (imgid === undefined) return;
+function pump() {
+  if (running !== null) {
+    if (held || (!isWanted(running) && next() !== undefined)) end(held && isWanted(running) ? { kind: "waiting" } : UNKNOWN);
+    return;
+  }
+  const imgid = held ? undefined : next();
+  if (imgid !== undefined) void prepare(imgid);
+}
+
+async function prepare(imgid: number) {
   running = imgid;
+  ending = null;
+  const began = epoch;
   set(imgid, { kind: "preparing", done: 0 });
-  const ok = await runInBackground(t("app.aidenoise.preparing"), async () => {
+  const failed = await runInBackground(t("app.aidenoise.preparing"), async () => {
     try {
       await models(imgid);
-      await commands.aidenoisePrepare(imgid);
+      if (!ending) await commands.aidenoisePrepare(imgid);
       return null;
     } catch (e) {
-      return String(e);
+      return ending || began !== epoch ? null : String(e);
     }
-  }, (error) => (error ? { text: t("app.aidenoise.failedLine", { error }), ok: false } : null),
+  }, (error) => (error ? { text: t("app.aidenoise.failedLine", { error: engineText(error) }), ok: false } : null),
      t("app.aidenoise.failedTitle"));
   running = null;
-  if (ok === null) set(imgid, { kind: "ready" });
-  // the engine learns a raw's sensor only on decoding it (ai.c, _denoise_source)
-  else if (/raw photos only|unsupported/.test(ok ?? "")) set(imgid, { kind: "unsupported" });
-  else set(imgid, { kind: "failed", error: ok ?? "" });
-  if (ok === null) {
+  const left = ending as PlaneState | null;
+  ending = null;
+  if (began !== epoch) return pump();
+  if (left) {
+    // it may have been ready just as it was told to stop
+    let ready = false;
+    try { ready = (await commands.aidenoiseStatus([imgid], true)).photos[0]?.state === "ready"; } catch { /* the engine restarted */ }
+    if (began !== epoch) return pump();
+    if (ready) { set(imgid, { kind: "ready" }); onReady(imgid); }
+    else if (left.kind === "unknown") {
+      // turned on again, or opened again, while it was stopping
+      if (isWanted(imgid)) set(imgid, { kind: "waiting" }); else forget(imgid);
+    } else if (left.kind === "waiting" && !isWanted(imgid)) forget(imgid);
+    else set(imgid, left);
+    return pump();
+  }
+  if (failed === null) {
+    set(imgid, { kind: "ready" });
     // synchs the open photo's pipes, so its next render reads the plane
     try { await commands.aidenoiseStatus([imgid], true); } catch { /* the engine restarted */ }
-    // the oldest prepared photos go past the limit (Preferences > Cache)
-    void commands.aidenoiseCache(false, Math.round(loadDenoiseLimit() / (1024 * 1024))).catch(() => {});
     onReady(imgid);
   }
-  void pump();
+  // the engine learns a raw's sensor only on decoding it (ai.c, _denoise_source)
+  else if (/raw photos only|unsupported/.test(failed)) set(imgid, { kind: "unsupported" });
+  else set(imgid, { kind: "failed", error: engineText(failed) });
+  pump();
 }

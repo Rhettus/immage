@@ -36,28 +36,6 @@ Backup** and select **Back Up…**. The backup does not include the Library Inde
 
 Improvements
 
-- **AI Denoise in place:** AI Denoise on a RAW can now work in place
-  instead of writing a DNG. The first time you open **Denoise › AI Denoise**,
-  it asks which you want, with the DNG as the default, and a switch at the
-  top of the section changes it later. In place, the RAW itself is denoised,
-  before demosaic, at full resolution and with no DNG written
-  beside it. The model runs once per photo in the background while
-  the photo is open, with a progress bar. When you are zoomed in, the part in
-  view is denoised first, in a few seconds, so you can judge it while the rest
-  is prepared. Then **Amount** and **Detail** change the photo at once, and
-  **Detail** gives back fine texture without its noise. Fujifilm X-Trans
-  raws use RawForge's X-Trans model, a 10 MB download. JPEGs and other
-  non-raw photos are denoised too, with darktable's RGB model (a 55 MB
-  download), though less well than a raw. The edit is saved, copied and
-  pasted like any other, and **AI Denoise…** on photos selected in the grid
-  puts it on each, JPEGs included. **Preferences › Performance › Cache**
-  sets how much space the prepared photos take. A photo that is not prepared yet is
-  prepared before it exports, prints, opens in another app or is saved as a
-  film or negative positive, including with `immage process`, so the denoise
-  is never left out; the progress line and the **Print** button show its
-  progress, and the Export dialog's preview shows the photo denoised once it
-  is ready. AI Denoise and Profiled Denoise now have their own **Denoise**
-  panel, first in Adjustments.
 - **People (Preview):** Find the faces in your photos, see them grouped by
   who they look like, and name them. Open it from the People button on the
   right-hand rail, **View > People** or ⇧P. It is off until you turn it on and
@@ -73,6 +51,16 @@ Improvements
   keeps meaning the same person. Turning People off or deleting its data stops
   any scan, and a restore never turns it on. As a Preview, its grouping and
   screens may still change.
+- **AI Denoise in place (optional):** AI Denoise can now work as an edit on the
+  photo, without a new file. A DNG beside the RAW stays the default. To use the
+  new way, select **In place** in **Denoise › AI Denoise**. **darktable and other
+  apps cannot show this edit**, and darktable removes it when it saves the
+  photo, so Immage explains this and asks before it is turned on. Each photo is
+  prepared once, in the background, with the part in view first. Then **Amount**
+  and **Detail** change it at once. The edit is saved, copied, pasted and undone
+  like any other, also works on JPEGs, and is always included when you export or
+  print. AI Denoise and Profiled Denoise now have their own **Denoise** panel,
+  first in Adjustments. By @ssarangi.
 - **Look pad:** Set a photo's overall look with one dot in **Basic**'s new
   **Look** tab. Drag up for **Bright**, down for **Dark**, right for **Sharp**
   and left for **Soft**. The pad shows your photo in nine parts, each with the

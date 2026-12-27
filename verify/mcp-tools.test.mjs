@@ -247,3 +247,20 @@ test('setAdjustments: an AgX profile switches the photo to AgX, as the Profile m
     assert.deepEqual([own.s.values.agx_black, own.s.values.agx_white], [-7, 4]);
   } finally { setUserProfiles([]); }
 });
+
+test('AI Denoise in place is refused until the user allowed it in Immage', async () => {
+  const on = { values: { aidn_on: 1 } };
+  settings.set('immage.aidenoiseMode', 'dng');
+  const ctx = makeCtx();
+  await assert.rejects(() => T.setAdjustments(ctx, on), /in place is off/);
+  assert.equal(ctx.s.values.aidn_on, 0);
+  assert.equal(ctx.mutatedCount, 0);
+  // a photo that has the edit already can be adjusted and turned off
+  const has = makeCtx({ values: { aidn_on: 1 } });
+  await T.setAdjustments(has, { values: { aidn_on: 0 } });
+  assert.equal(has.s.values.aidn_on, 0);
+  settings.set('immage.aidenoiseMode', 'inplace');
+  await T.setAdjustments(ctx, on);
+  assert.equal(ctx.s.values.aidn_on, 1);
+  settings.set('immage.aidenoiseMode', 'dng');
+});

@@ -146,7 +146,7 @@ profile, or sRGB when the printer manages color. The panel says when the
 job is sent or the file is saved, or what went wrong. You can keep editing
 while it renders. If you save over an existing PDF, the old file is replaced
 only once the new one is complete. A photo with
-[AI Denoise](adjustments.md#ai-denoise) on that is not prepared yet is
+[AI Denoise in place](adjustments.md#denoise-in-place) on that is not prepared yet is
 prepared first, which can take a few minutes; the button shows
 **Preparing AI Denoise** and its percentage meanwhile.
 

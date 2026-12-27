@@ -26,10 +26,15 @@ async fn on_engine_thread(state: &AppState, req: Value) -> Result<Value, String>
 pub(crate) type ProgressFn = Box<dyn Fn(&Value) + Send + Sync + 'static>;
 
 // on_engine_thread with the job's progress lines handed to `progress`
-async fn on_engine_thread_with(state: &AppState, mut req: Value, progress: Option<ProgressFn>)
+async fn on_engine_thread_with(state: &AppState, req: Value, progress: Option<ProgressFn>)
+    -> Result<Value, String> {
+    on_engine_thread_tagged(state, state.tagged.tag(), req, progress).await
+}
+
+// the same under a tag the caller took, to cancel the job by
+async fn on_engine_thread_tagged(state: &AppState, tag: u64, mut req: Value, progress: Option<ProgressFn>)
     -> Result<Value, String> {
     let tagged = state.tagged.clone();
-    let tag = tagged.tag();
     req["tag"] = json!(tag);
     let answer = tagged.expect(tag)?;
     let watched = progress.is_some();
@@ -705,13 +710,85 @@ pub(crate) async fn aidenoise_prepare(app: AppHandle, state: State<'_, AppState>
     -> Result<crate::typed_export::DenoisePlaneReply, String> {
     // the `aidenoise-progress` event: the photo and its share done, 0 to 1;
     // `partial` once the area in view is ready, before the rest
-    let progress = move |p: &Value| {
-        let _ = app.emit("aidenoise-progress",
-                         json!({ "imgid": imgid, "done": p["done"], "partial": p["partial"].as_bool().unwrap_or(false) }));
-    };
-    let reply = on_engine_thread_with(&state, json!({ "cmd": "aidenoise_prepare", "imgid": imgid }),
-                                      Some(Box::new(progress))).await?;
-    serde_json::from_value(reply).map_err(|e| format!("aidenoise_prepare: unexpected reply: {e}"))
+    let emitter = app.clone();
+    let progress: ProgressFn = Box::new(move |p: &Value| {
+        let _ = emitter.emit("aidenoise-progress",
+                             json!({ "imgid": imgid, "done": p["done"], "partial": p["partial"].as_bool().unwrap_or(false) }));
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.plane_cancels.lock().unwrap().insert(imgid, cancel.clone());
+    let reply = prepare_plane(&app, &state, imgid, &cancel, progress).await;
+    {
+        let mut cancels = state.plane_cancels.lock().unwrap();
+        if cancels.get(&imgid).is_some_and(|c| Arc::ptr_eq(c, &cancel)) { cancels.remove(&imgid); }
+    }
+    serde_json::from_value(reply?).map_err(|e| format!("aidenoise_prepare: unexpected reply: {e}"))
+}
+
+// the engine's answers while its one denoise thread is taken (ai.c,
+// ai_denoise_busy_error)
+fn denoise_busy(error: &str) -> bool {
+    error.contains("still writing a DNG") || error.contains("still preparing a photo")
+}
+
+const PLANE_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+
+// what a prepare ends with once its `cancel` is set
+pub(crate) const PLANE_CANCELLED: &str = "cancelled";
+
+// prepares the plane of `imgid`, for the page and for exports. a DNG being
+// written, or another photo being prepared, is waited out. a set `cancel`
+// stops this photo's prepare and no other, also while it waits. the cache
+// folder is then held to its limit, whoever asked
+async fn prepare_plane(app: &AppHandle, state: &AppState, imgid: i64, cancel: &Arc<AtomicBool>,
+                       progress: ProgressFn) -> Result<Value, String> {
+    let progress: Arc<dyn Fn(&Value) + Send + Sync> = Arc::from(progress);
+    loop {
+        if cancel.load(Ordering::SeqCst) { return Err(PLANE_CANCELLED.into()); }
+        let tag = state.tagged.tag();
+        let done = Arc::new(AtomicBool::new(false));
+        let watch = {
+            let (done, app, cancel) = (done.clone(), app.clone(), cancel.clone());
+            tauri::async_runtime::spawn(async move {
+                // asked until the prepare has ended: a first cancel can reach
+                // the engine before the prepare it is for
+                while !done.load(Ordering::SeqCst) {
+                    if cancel.load(Ordering::SeqCst) {
+                        let _ = app.state::<AppState>().request("aidenoise_cancel", json!({ "cmd": "aidenoise_cancel", "tag": tag }));
+                    }
+                    tokio::time::sleep(PLANE_POLL).await;
+                }
+            })
+        };
+        let each = progress.clone();
+        let reply = on_engine_thread_tagged(state, tag, json!({ "cmd": "aidenoise_prepare", "imgid": imgid }),
+                                            Some(Box::new(move |v: &Value| each(v)))).await;
+        done.store(true, Ordering::SeqCst);
+        let _ = watch.await;
+        match reply {
+            Err(e) if denoise_busy(&e) => tokio::time::sleep(PLANE_POLL * 4).await,
+            Err(_) if cancel.load(Ordering::SeqCst) => return Err(PLANE_CANCELLED.into()),
+            Err(e) => return Err(e),
+            Ok(reply) => {
+                let limit = plane_limit_mb(app.state::<crate::settings::Settings>().get(PLANE_LIMIT_KEY).as_deref());
+                let _ = state.request("aidenoise_cache", json!({ "cmd": "aidenoise_cache", "clear": false, "limit_mb": limit }));
+                return Ok(reply);
+            }
+        }
+    }
+}
+
+// the cache folder's limit as Preferences stores it, in bytes
+// (aidenoiseQueue.ts, loadDenoiseLimit), 20 GB when unset
+pub(crate) const PLANE_LIMIT_KEY: &str = "immage.aidenoiseCacheLimit";
+
+pub(crate) fn plane_limit_mb(stored: Option<&str>) -> u64 {
+    const MB: f64 = 1024.0 * 1024.0;
+    match stored.and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+        // never 0, which the engine takes for no limit
+        Some(bytes) => ((bytes / MB).round() as u64).clamp(1, i32::MAX as u64),
+        None => 20 * 1024,
+    }
 }
 
 // before a photo is exported (export_cmds.rs, export_images): a photo whose
@@ -722,15 +799,13 @@ pub(crate) async fn aidenoise_prepare(app: AppHandle, state: State<'_, AppState>
 pub(crate) async fn aidenoise_for_export(app: &AppHandle, state: &AppState, imgid: i64, source: Option<&str>,
                                          cancel: Arc<AtomicBool>, progress: ProgressFn) -> Result<bool, String> {
     // an engine built without AI has no AI Denoise to prepare
-    let status = || -> Result<Option<crate::typed_export::DenoisePlaneState>, String> {
-        let Ok(reply) = state.request("aidenoise_status",
-                                      json!({ "cmd": "aidenoise_status", "imgids": [imgid], "refresh": false }))
-            else { return Ok(None) };
-        let states: crate::typed_export::DenoisePlaneStates = serde_json::from_value(reply)
-            .map_err(|e| format!("aidenoise_status: unexpected reply: {e}"))?;
-        Ok(states.photos.into_iter().next().filter(|p| p.enabled && p.state == "missing"))
-    };
-    let Some(photo) = status()? else { return Ok(false) };
+    let Ok(reply) = state.request("aidenoise_status",
+                                  json!({ "cmd": "aidenoise_status", "imgids": [imgid], "refresh": false }))
+        else { return Ok(false) };
+    let states: crate::typed_export::DenoisePlaneStates = serde_json::from_value(reply)
+        .map_err(|e| format!("aidenoise_status: unexpected reply: {e}"))?;
+    let Some(photo) = states.photos.into_iter().next().filter(|p| p.enabled && p.state == "missing")
+        else { return Ok(false) };
     // the models the page fetches on first use (aidenoiseQueue.ts, models)
     if photo.rgb {
         ensure_model(app.clone(), state, "denoise-nind".into()).await?;
@@ -741,54 +816,20 @@ pub(crate) async fn aidenoise_for_export(app: &AppHandle, state: &AppState, imgi
             let _ = ensure_model(app.clone(), state, "rawforge-xtrans".into()).await;
         }
     }
-    let progress: Arc<dyn Fn(&Value) + Send + Sync> = Arc::from(progress);
     // the RGB model takes a while to load before its first progress line
     progress(&json!({ "done": 0 }));
-    loop {
-        let done = Arc::new(AtomicBool::new(false));
-        let watch = {
-            let (done, app, cancel) = (done.clone(), app.clone(), cancel.clone());
-            tauri::async_runtime::spawn(async move {
-                while !done.load(Ordering::SeqCst) {
-                    if cancel.load(Ordering::SeqCst) {
-                        let _ = app.state::<AppState>().request("aidenoise_cancel", json!({ "cmd": "aidenoise_cancel" }));
-                        break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                }
-            })
-        };
-        let each = progress.clone();
-        let reply = on_engine_thread_with(state, json!({ "cmd": "aidenoise_prepare", "imgid": imgid }),
-                                          Some(Box::new(move |v: &Value| each(v)))).await;
-        done.store(true, Ordering::SeqCst);
-        let _ = watch.await;
-        match reply {
-            // the engine prepares one photo at a time (ai.c, _dn_busy): the
-            // page's own preparing, or a DNG being written, is waited out,
-            // and this photo may be the one it was preparing
-            Err(e) if e.contains("still writing a DNG") => {
-                progress(&json!({ "done": 0 }));
-                for _ in 0..4 {
-                    if cancel.load(Ordering::SeqCst) {
-                        return Err("cancelled".into());
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                }
-                if status()?.is_none() {
-                    return Ok(true);
-                }
-            }
-            other => return other.map(|_| true),
-        }
-    }
+    // one the page prepared meanwhile answers at once
+    prepare_plane(app, state, imgid, &cancel, progress).await.map(|_| true)
 }
 
-// stops the plane being prepared, which then fails
+// stops the page's prepare of `imgid`, which then ends with
+// PLANE_CANCELLED; an export's own is stopped with its job
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn aidenoise_cancel(state: State<'_, AppState>) -> Result<(), String> {
-    state.request("aidenoise_cancel", json!({ "cmd": "aidenoise_cancel" })).map(|_| ())
+pub(crate) fn aidenoise_cancel(state: State<'_, AppState>, imgid: i64) {
+    if let Some(cancel) = state.plane_cancels.lock().unwrap().get(&imgid) {
+        cancel.store(true, Ordering::SeqCst);
+    }
 }
 
 // which of `imgids` have a plane. `refresh` synchs the open photo's pipes,
@@ -1209,5 +1250,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+}
+
+#[cfg(test)]
+mod plane_tests {
+    use super::*;
+
+    #[test]
+    fn the_plane_limit_is_never_no_limit() {
+        assert_eq!(plane_limit_mb(None), 20 * 1024);
+        assert_eq!(plane_limit_mb(Some("5368709120")), 5 * 1024);
+        for odd in ["", "0", "-1", "NaN", "inf", "null"] { assert_eq!(plane_limit_mb(Some(odd)), 20 * 1024, "{odd}"); }
+        assert_eq!(plane_limit_mb(Some("10")), 1);
+        assert_eq!(plane_limit_mb(Some("1e300")), i32::MAX as u64);
+    }
+
+    #[test]
+    fn a_taken_denoise_thread_is_waited_for_and_a_failure_is_not() {
+        // as engine/ai.c words them (ai_denoise_busy_error)
+        let engine = include_str!("../../../engine/ai.c");
+        for busy in ["AI Denoise is still preparing a photo", "AI Denoise is still writing a DNG"] {
+            assert!(engine.contains(busy) && denoise_busy(busy), "{busy}");
+        }
+        assert!(!denoise_busy("raw photos only") && !denoise_busy(PLANE_CANCELLED));
     }
 }

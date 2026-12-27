@@ -273,9 +273,9 @@ These break silently, and are the reason this page has a checklist:
   `dt_iop_load_module_so`, which no header declares; `_order_add` in
   session.c inserts it in a photo's order. A changed module API fails the
   build; a changed loader or order list may fail only at run time, and
-  then the engine log has "[aidenoise] cannot load", and a library with AI
-  Denoise edits stops the engine at startup rather than lose them. Open a
-  photo, turn AI Denoise on, prepare, save, close and reopen it, and check
+  then the engine log has "[aidenoise] cannot load", and photos
+  with AI Denoise edits are refused rather than lose them. Run
+  `verify/aidenoise-inplace.py`. Then open a photo, turn AI Denoise on, prepare, save, close and reopen it, and check
   the render changes and the edit is still there.
 - **Old edits load differently.** A newer darktable reads older params
   through each module's `legacy_params()`, so this direction is usually

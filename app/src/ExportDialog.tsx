@@ -25,7 +25,7 @@ import { SLOP } from "./photoDrag";
 import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
 import { customStem, DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
 import { runExport } from "./background";
-import { usePlane, want } from "./aidenoiseQueue";
+import { unwant, usePlane, want } from "./aidenoiseQueue";
 import { exportSummary } from "./exportResult";
 import {
   BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, restChoice, type ConflictChoice, withSupport, exportOptionsFor, colorOptionsFor,
@@ -499,9 +499,9 @@ export function ExportDialog({ current, selected, shown, canUpscale, unsavedRemo
       const p = r.photos[0];
       if (!live || !p?.enabled || p.state !== "missing") return;
       setDenoiseWanted(imgid);
-      void want(imgid, true, path, !p.rgb);
+      void want("export", imgid, path, !p.rgb);
     }).catch(() => { /* the preview stays as it is */ });
-    return () => { live = false; };
+    return () => { live = false; unwant("export"); };
   }, [shownImage?.imgid]);
   const plane = usePlane(denoiseWanted);
   const denoiseShown = denoiseWanted !== null && denoiseWanted === shownImage?.imgid;

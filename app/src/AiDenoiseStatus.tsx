@@ -6,7 +6,7 @@
 // one line of fixed height, so the sliders below never move. the DNG way
 // is AiDenoiseMode.tsx's, shown instead of this in DNG mode
 
-import { retry, usePlane } from "./aidenoiseQueue";
+import { retry, stop, usePlane } from "./aidenoiseQueue";
 import { t } from "./i18n";
 
 type Props = {
@@ -30,6 +30,7 @@ export function AiDenoiseStatus({ imgid, on, profiled }: Props) {
       text = t("app.aidenoise.preparingPct", { pct: Math.round(plane.done * 100) });
       break;
     case "failed": text = t("app.aidenoise.failed"); tone = "bad"; break;
+    case "stopped": text = t("app.aidenoise.stopped"); break;
     case "unsupported": text = t("app.aidenoise.unsupported"); tone = "bad"; break;
     default: text = t("app.aidenoise.checking"); looking = true;
   }
@@ -39,6 +40,12 @@ export function AiDenoiseStatus({ imgid, on, profiled }: Props) {
         <span className="aidn-text">{text}</span>
         {on && plane.kind === "failed" && imgid != null && (
           <button className="btn small" onClick={() => retry(imgid)}>{t("app.aidenoise.retry")}</button>
+        )}
+        {on && plane.kind === "stopped" && imgid != null && (
+          <button className="btn small" onClick={() => retry(imgid)}>{t("app.aidenoise.prepare")}</button>
+        )}
+        {on && (plane.kind === "waiting" || plane.kind === "preparing") && imgid != null && (
+          <button className="btn small" onClick={() => stop(imgid)}>{t("app.aidenoise.stop")}</button>
         )}
         {looking
           ? <span className="aidn-bar on looking" aria-hidden="true"><span /></span>

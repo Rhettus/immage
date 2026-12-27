@@ -196,6 +196,9 @@ struct AppState {
     perf_by_request: Mutex<HashMap<u64, Vec<Timing>>>,
     perf_modules_dropped: AtomicU64,
     perf_dir: PathBuf,
+    // the page's AI Denoise prepares, by photo, for aidenoise_cancel; held
+    // only to read or change the map
+    plane_cancels: Mutex<HashMap<i64, Arc<AtomicBool>>>,
     runtime: PathBuf,
     // darktable's resource level the engine started with (a respawn reads it again)
     resource_level: Mutex<String>,
@@ -659,6 +662,7 @@ fn main() {
                 perf_last: Mutex::new(Vec::new()),
                 perf_by_request: Mutex::new(HashMap::new()),
                 perf_modules_dropped: AtomicU64::new(0),
+                plane_cancels: Mutex::default(),
                 perf_dir,
                 runtime: runtime.clone(),
                 resource_level: Mutex::new(resource_level),
