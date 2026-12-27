@@ -1,0 +1,38 @@
+{
+  "photos": 20,
+  "runs": [
+    {
+      "copyInPlaceMs": 1,
+      "copyMatchedMs": 27237,
+      "pasteInPlaceMs": 15978,
+      "pasteMatchedMs": 140819,
+      "skippedPhotos": 4,
+      "reading": {
+        "kind": "area",
+        "area": "sky"
+      }
+    },
+    {
+      "copyInPlaceMs": 0,
+      "copyMatchedMs": 26387,
+      "pasteInPlaceMs": 16299,
+      "pasteMatchedMs": 140363,
+      "skippedPhotos": 4,
+      "reading": {
+        "kind": "area",
+        "area": "sky"
+      }
+    },
+    {
+      "copyInPlaceMs": 0,
+      "copyMatchedMs": 26118,
+      "pasteInPlaceMs": 16298,
+      "pasteMatchedMs": 140275,
+      "skippedPhotos": 4,
+      "reading": {
+        "kind": "area",
+        "area": "sky"
+      }
+    }
+  ]
+}

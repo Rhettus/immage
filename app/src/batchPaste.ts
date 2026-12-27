@@ -9,6 +9,7 @@ import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS,
 import { filterValuesForPhoto, withModuleChoices } from "./pasteDefaults";
 import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
+import { AREA_KINDS } from "./maskReading";
 import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type ResetOptions, type Value } from "./commands";
 import { t } from "./i18n";
 import { metadataFieldId, metadataFieldIncomplete, usableLensLabel } from "./library";
@@ -163,9 +164,32 @@ export function validateAiPaste(c: Clip) {
       throw Error(`mask "${m.name}" has no saved AI selection; recreate it on the source photo before copying`);
 }
 
-export async function recalculateAiMasks(c: Clip): Promise<Clip> {
+// the clip without the shapes of areas a photo lacks. a mask that added one
+// goes unless another area still adds to it: brush strokes left alone were
+// drawn beside that area, and mean little without it
+export function withoutAbsent(c: Clip, absent: Map<Mask, Set<number>>): Clip {
+  const masks = (c.masks ?? []).flatMap((m) => {
+    const gone = absent.get(m);
+    if (!gone) return [m];
+    const shapes = m.shapes.filter((_, i) => !gone.has(i));
+    const adds = shapes.some((s) => s.type === "object" && s.mode !== "subtract");
+    const addedGone = m.shapes.some((s, i) => gone.has(i) && s.mode !== "subtract");
+    return addedGone && !adds ? [] : [{ ...m, shapes }];
+  });
+  return { ...c, masks };
+}
+
+// a one-click area (Sky, Subject, ...): on a photo without it the shape is
+// left out, and its mask when nothing else adds to it, rather than failing the
+// whole paste. a face, a selected object or a depth range still fails it
+const isArea = (r: ObjectShape["ai"]) => !!r && !r.points?.length && !r.box && (r.kind in AREA_KINDS || r.kind === "background");
+
+// `skipped` gets the names of the masks left out for want of their area
+export async function recalculateAiMasks(c: Clip, skipped?: string[]): Promise<Clip> {
   validateAiPaste(c);
   const result = structuredClone(c);
+  // the shapes of areas this photo lacks
+  const absent = new Map<Mask, Set<number>>();
   for (const m of result.masks ?? []) for (const [i, shape] of m.shapes.entries()) {
     if (shape.type !== "object") continue;
     const recipe = shape.ai;
@@ -185,6 +209,10 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
       const reply = await (kind === "face" ? withInstalledModel(model, FACE_MODEL_MISSING, select) : withModel(model, select)) as ObjectShape["paths"]
         | { paths: ObjectShape["paths"]; backdrop: Backdrop | null; pixels?: PixelRef | null };
       const paths = Array.isArray(reply) ? reply : reply.paths;
+      if (!paths.length && kind !== "depth" && isArea(recipe)) {
+        absent.set(m, (absent.get(m) ?? new Set()).add(i));
+        continue;
+      }
       if (!paths.length) throw Error("nothing found");
       // the source photo's stored pixels stay with it. the engine stored this
       // photo's own (its `.dtdata`, written while the target is open), with
@@ -205,7 +233,10 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
       throw Error(`AI mask "${m.name}": ${said}`);
     }
   }
-  return result;
+  if (!absent.size) return result;
+  const kept = withoutAbsent(result, absent);
+  skipped?.push(...(result.masks ?? []).filter((m) => !kept.masks!.some((k) => k.name === m.name)).map((m) => m.name));
+  return kept;
 }
 
 // Analyze the destination before applying the clip. Temporary previews let
@@ -308,6 +339,8 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
   const editOnly = modulePresets.length ? null : editOnlyMode(c);
   // photos Auto white balance left alone because they are uncropped negatives
   let unbalanced = 0;
+  // masks left out of photos that lack their area
+  const maskSkips: { path: string; masks: string[] }[] = [];
   const hasMetadata = !!(options.lens || options.metadata);
   const metadataOnly = hasMetadata && !modulePresets.length && !Object.keys(c.values).length && !c.masks?.length
     && !c.advanced?.length && c.customHsl === undefined && !c.look && !c.autoWB;
@@ -374,7 +407,9 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
           await s.settled();
           if (failure) throw Error(failure);
         }
-        const calculated = await recalculateAiMasks(c).catch(e => { throw Error(`${target.path}: ${e}`); });
+        const left: string[] = [];
+        const calculated = await recalculateAiMasks(c, left).catch(e => { throw Error(`${target.path}: ${e}`); });
+        if (left.length) maskSkips.push({ path: target.path, masks: left });
         if (calculated.masks) replaceMasks(s, calculated.masks, isMoodMask);
         if (c.advanced) {
           const filtered = s.toneMappable ? c.advanced : c.advanced.filter((a) => !TONE_MAPPER_ALL_OPS.has(a.op));
@@ -410,7 +445,7 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
     }
     await commands.pasteBatch("commit", token, null);
     progress(targets.length, targets.length);
-    return { token, error: null as string | null, recovery: false, unbalanced };
+    return { token, error: null as string | null, recovery: false, unbalanced, maskSkips };
   } catch (e) {
     return rollbackBatch(token, e, saved);
   }

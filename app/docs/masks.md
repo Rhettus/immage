@@ -85,8 +85,68 @@ relative positions. Depth Range recalculates its near/far band. Each
 destination keeps its own soft edges in a `.dtdata` file beside the photo.
 
 Adjustments, inversion, opacity, visibility, and add/subtract parts are
-preserved. If a selection finds nothing or AI fails, the paste rolls back.
-Older AI masks require manual recreation before copying.
+preserved. On a photo without the area, such as a Sky mask pasted on a photo
+with no sky, that mask is left out of that photo and the other photos are
+pasted normally; the status line names the masks and photos left out. If
+Select Object, a face or a depth range finds nothing, or AI fails, the paste
+rolls back. Older AI masks require manual recreation before copying.
+
+## Copy drawn masks by what they cover
+
+Masks are copied to the same place on each photo unless you choose
+otherwise. To paste a brushed sky as the sky of each photo instead:
+
+1. Open the photo with the masks, or select it in Grid view, and choose
+   **Copy…**.
+2. Check **Masks**. Each mask that can be matched is listed, for example
+   **Brush 1: match on each photo**.
+3. Check the masks to match. Immage reads what they cover, which can take a
+   few seconds while **Reading masks…** shows; the AI models run only now.
+   The line then says what it found, for example **Brush 1: find Sky on each
+   photo**.
+4. Select **Copy**, then paste on the other photos. Each photo gets its own
+   area: its sky, its subject or its shadows.
+
+What Immage can match:
+
+| What the mask covers | What each photo gets |
+|---|---|
+| An area: Sky, Subject, People, Water, Vegetation, Mountains, Natural Ground, Architecture, Artificial Ground | That photo's area, found again |
+| The shadows or the highlights | The same brightness range |
+| The dark or bright parts of an area | That area, limited to the same brightness range |
+
+A mask is copied to the same place when it does not clearly cover one of
+these, and the line says why:
+
+- It covers no area or brightness range well enough.
+- It covers almost the whole photo.
+- It has a stroke away from what the rest covers, and the rest is a
+  brightness range. A stroke away from an area, such as a dab on a rock beside
+  a brushed sky, is kept in its place beside that photo's area, and the line
+  counts it.
+
+Linear gradients and feathered radial gradients keep their soft edge only in
+place, so masks with them are copied in place and are not listed. A brush at
+less than full density is matched at that strength: the mask's opacity is
+lowered to the same share. Brush strokes of different densities in one mask
+are copied in place.
+
+An AI mask that you corrected with the brush can be matched too. A stroke that
+adds or takes away a whole area, or takes away the brightest or darkest
+tones, is made again on each photo. A stroke that matches no area may be a fix
+of the selection on this photo; it stays in its place unless you check
+**Leave out … strokes that match no area**. Soft or partial strokes stay in
+place. If no areas can be found on the photo, the strokes stay in place.
+
+On a photo without the area, a matched mask is left out of that photo, as an
+AI mask is.
+
+Areas are matched with the AI models installed in **Preferences > General >
+AI models**. Without the Subject or landscape models, only brightness ranges
+can be matched, and the dialog says so. The Subject model is the slowest and
+runs only for masks the others cannot read clearly. Brightness ranges are
+matched by scene brightness, so photos exposed very differently can get a
+different share of shadows or highlights.
 
 ## Soft edges and the .dtdata file
 

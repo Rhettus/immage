@@ -507,6 +507,25 @@ function cover(s: Drawn, g: Grid): Uint8Array {
   return cov;
 }
 
+// a shape's coverage of the whole image on a w x h grid, 0-1, computed afresh
+// without the overlay's kept grids: what maskReading.ts reads a mask from
+export function shapeCoverage(s: Drawn, w: number, h: number, W: number, H: number): Float32Array {
+  const g = gridOf(w, h, [0, 0, 1, 1], W, H);
+  let cov: Uint8Array;
+  if (s.type === "object") cov = objectCover(s, g);
+  else if (s.type === "brush") {
+    const st: Stroke = { points: s.points, size: s.size, hardness: s.hardness, density: s.density,
+                         dist: new Float32Array(w * h).fill(Infinity), cov: new Uint8Array(w * h) };
+    stamp(st, g, 0);
+    cov = st.cov;
+  } else {
+    cov = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) cov[j * w + i] = Math.round(255 * coverage(s, (i + 0.5) / w, (j + 0.5) / h, W, H));
+  }
+  return Float32Array.from(cov, (v) => v / 255);
+}
+
 // the Masks panel's overlay: its toggle (O, or the panel's eye), and what
 // sets aside the overlay a tool adding to the selected mask shows, toggle
 // or not. O always flips what shows; an adjustment hides it until the next

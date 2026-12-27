@@ -124,7 +124,7 @@ import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTe
 
 
 import { ExportDialog } from "./ExportDialog";
-import { copiesModules, CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
+import { copiesModules, CopyDialog, loadCopyGroups, makeClip, type ByMeaning, type Clip, type CopySource } from "./CopySettings";
 import { DenoiseDialog, type DenoiseChoice, type DenoiseColor, type DenoiseSharpening } from "./DenoiseDialog";
 import { AiDenoiseStatus } from "./AiDenoiseStatus";
 import { InPlaceDialog, useDenoiseMode } from "./AiDenoiseMode";
@@ -147,6 +147,7 @@ import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadRet
          type PluginReturn, type EditInAction } from "./plugins";
 import { FolderTree, type Volume } from "./FolderTree";
 import { baseName, parentDir, within } from "./paths";
+import { masksSkippedText } from "./pasteMessages";
 import { engineText, isEngineExit, reopenPlan, reopening, START as ENGINE_START, step as engineStep, wait as engineWait,
          type EngineEvent, type EngineState, type Notice as EngineNotice } from "./engineState";
 import { ImportView } from "./ImportView";
@@ -167,6 +168,7 @@ import { DEFAULT_FILL, FILL_LAYERS, anchorOf, decodeLamaRgb, hasSource, isLamaMo
 import { aiRefine, type Backdrop, channelActive, faceAt, faceCenter, flipMode, followMaskSelection, hasPixels, isRange, isRefined, maskAt, readsBackdrop, maskKindName, nextMaskName, NO_REFINE, overlayShown, overlayStep, rangeChannels, sampledRange,
          type BlendifChannel, type ChannelRange, type ColorRange, type FaceBox, type Mask, type ObjectShape, type PixelRef, type OverlayToggle, type ParametricRange, type Range,
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
+import { matchable, readMaskMeanings, type MaskReadings } from "./maskScene";
 import { fitMaskName } from "./maskName";
 import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, KeptFile, LamaApplyReply, MetaImage } from "./bindings";
 import { MoodOutline, useMoodSubject } from "./moodSubject";
@@ -8966,31 +8968,56 @@ export default function App() {
     !gridRef.current ? null : copyFromMenu.current ?? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current);
   // the Advanced modules of the photo Copy Settings would copy, for its
   // dialog. a grid photo is opened in the background, as copying it does
-  const readCopyModules = async (wanted: () => boolean): Promise<CopyModule[]> => {
+  // the photo's Advanced modules, and the masks a copy can match on each
+  // photo (maskScene.ts, matchable)
+  const readCopyModules = async (wanted: () => boolean): Promise<CopySource> => {
+    const none = { modules: [], masks: [] };
     const gridSource = copySource();
-    if (gridSource && isVideo(gridSource)) return [];
+    if (gridSource && isVideo(gridSource)) return none;
     return engineTurn(async () => {
-      if (!wanted()) return [];
+      if (!wanted()) return none;
       if (gridSource && !isRemote(gridSource) && (!session.current || !isOpen(gridSource))) {
         let s: Session | null = null;
         try {
           await closePhotoNow();
           s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
-          return copyModules(await commands.instances());
+          return { modules: copyModules(await commands.instances()), masks: matchable(s) };
         } finally { s?.abandon(); }
       }
       const s = session.current;
-      if (!s) return [];
+      if (!s) return none;
       await s.settled();
-      return isLive(s) ? copyModules(await commands.instances()) : [];
+      return isLive(s) ? { modules: copyModules(await commands.instances()), masks: matchable(s) } : none;
     });
   };
-  const copySettings = async (on: Set<string>) => {
+  // what the source photo's masks set to match cover, for the dialog's Masks
+  // group (maskScene.ts); opened in the background as readCopyModules does
+  const readCopyMasks = async (names: string[], wanted: () => boolean): Promise<MaskReadings | null> => {
+    const gridSource = copySource();
+    if (gridSource && isVideo(gridSource)) return null;
+    return engineTurn(async () => {
+      if (!wanted()) return null;
+      if (gridSource && !isRemote(gridSource) && (!session.current || !isOpen(gridSource))) {
+        let s: Session | null = null;
+        try {
+          await closePhotoNow();
+          s = await Session.open(gridSource.path, gridSource.imgid, () => ({ width: 1, height: 1 }), () => {}, () => {}, true);
+          return await readMaskMeanings(s, names, wanted);
+        } finally { s?.abandon(); }
+      }
+      const s = session.current;
+      if (!s) return null;
+      await s.settled();
+      return isLive(s) ? readMaskMeanings(s, names, () => wanted() && isLive(s)) : null;
+    });
+  };
+  const copySettings = async (on: Set<string>, byMeaning?: ByMeaning) => {
     const gridSource = copySource();
     if (gridSource && isVideo(gridSource)) return;
-    await engineTurn(() => copySettingsNow(on, gridSource));
+    await engineTurn(() => copySettingsNow(on, gridSource, byMeaning));
   };
-  const copySettingsNow = async (on: Set<string>, gridSource: ImageEntry | null | undefined) => {
+  const copySettingsNow = async (on: Set<string>, gridSource: ImageEntry | null | undefined,
+                                 byMeaning?: ByMeaning) => {
     if (gridSource && !isRemote(gridSource) && (!session.current || !isOpen(gridSource))) {
       // Read the selected grid photo's settings in a background session without
       // rendering it into the hidden viewer or writing any sidecar.
@@ -9001,7 +9028,7 @@ export default function App() {
         const advanced = copiesModules(on) ? await s.copyAdvanced() : undefined;
         const agx = await s.copyAgx();
         if (on.has("masks") && s.masks.length) await s.refreshMaskStates();
-        clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
+        clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx, byMeaning);
         setHasClip(true);
         setStatus(t("app.status.settingsCopied"));
       } catch (e) {
@@ -9022,7 +9049,7 @@ export default function App() {
     }
     catch (e) { setStatus(t("app.status.copyError", { error: e })); return; }
     if (!isLive(s)) return;
-    clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx);
+    clip.current = makeClip(on, s.copyValues(), { name: s.look, path: s.lookPath, amount: s.lookAmount }, s.masks, advanced, s.customHsl, agx, byMeaning);
     setHasClip(true);
     setStatus(t("app.status.settingsCopied"));
   };
@@ -9195,6 +9222,7 @@ export default function App() {
           : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
           : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
             + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "")
+            + masksSkippedText("maskSkips" in result ? result.maskSkips : [])
             // Mood's light needs a subject, which is each photo's own
             + ((frozen.values.mood_light ?? 0) > 0 ? ` ${t("fields.mood.subjectNotPasted")}` : "");
       } catch (e) { message = t("app.status.pasteError", { error: metadataErrorText(e) }); }
@@ -15503,7 +15531,7 @@ export default function App() {
     )}
     {touring && <Tour onClose={endTour} />}
     {dropping && <div className="drop-target"><span>{t("app.dropTarget")}</span></div>}
-    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules}
+    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules} readMasks={readCopyMasks}
                             inPlace={denoiseMode === "inplace" || values.aidn_on === 1 || (values.cn_amount ?? 0) > 0}
                             onClose={() => {
                               copyFromMenu.current = null;
