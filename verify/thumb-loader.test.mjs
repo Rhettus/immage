@@ -387,3 +387,25 @@ test('holdOffscreen: an edit\'s refresh and a larger size on screen load while h
   loader.clear();
   loader.holdOffscreen(false);
 });
+
+test('the Accelerator\'s picture of a photo edited since gives way to the local thumbnail', async () => {
+  const listed = entry(1, 'IMG_1.RAF', { edited: true });
+  const known = { ...entry(1), morfphotoPreview: true };
+  const asked = [];
+  globalThis.__invoke = async (cmd, args) => {
+    asked.push(cmd);
+    if (cmd === 'thumb_known') return jpegThumb(200, 100);
+    if (cmd === 'thumb_known_current') return true;
+    if (cmd === 'thumb_cached') return jpegThumb(240, 160);
+    throw new Error(`unexpected ${cmd} ${args.path}`);
+  };
+  for (const [synced, width] of [[true, 240], [false, 200]]) {
+    const loader = new ThumbLoader((id) => id === 1 ? listed : undefined, () => 10_000_000);
+    loader.requestKnown([known], synced);
+    await flush(30);
+    loader.request([1]);
+    await flush(30);
+    assert.equal(loader.get(1)?.width, width, `synced ${synced}: ${asked}`);
+    loader.clear();
+  }
+});

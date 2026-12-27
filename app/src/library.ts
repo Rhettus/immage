@@ -858,8 +858,10 @@ export class ThumbLoader {
           const got = await Promise.all(disk.map(async ([id, entry]): Promise<ImageBitmap | null | typeof SAME_THUMB> => {
             try {
               // shown from the folder's snapshot until listed: the same file
-              // as the listing names needs no second read and decode
+              // as the listing names needs no second read and decode. not one
+              // that may be the Accelerator's, which shows no local edit
               if (entry && typeof id === "number" && this.unverified.has(id) && this.cache.has(id) && !this.stale.has(id) && !serverThumb(entry)
+                  && !this.knownServerThumbs.has(knownKey(entry))
                   && await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, THUMB_SIZE).catch(() => false)) return SAME_THUMB;
               if (entry) {
                 return serverThumb(entry)
