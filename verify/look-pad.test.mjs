@@ -361,3 +361,16 @@ test('PreviewCache closes replaced bitmaps, but not the frames a drag still hold
     globalThis.createImageBitmap = was;
   }
 });
+
+test('after an edit the frames around the dot come first, nearest first, then the rest once each', () => {
+  const key = ([i, j]) => `${i},${j}`;
+  const all = L.mapOrder().map(key).sort();
+  // at the center the center frame leads
+  assert.equal(key(L.mapOrderFrom(0, 0)[0]), '1,1');
+  // near the Bright and Sharp corner: the top right frame, then its neighbours
+  const order = L.mapOrderFrom(90, 90);
+  assert.equal(key(order[0]), '2,0');
+  assert.deepEqual(order.slice(0, L.NEAR_FRAMES).map(key).sort(), ['1,0', '1,1', '2,0', '2,1']);
+  for (const [x, y] of [[0, 0], [90, 90], [-40, 70], [100, -100]])
+    assert.deepEqual(L.mapOrderFrom(x, y).map(key).sort(), all);
+});

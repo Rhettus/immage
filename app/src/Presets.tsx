@@ -288,9 +288,15 @@ export class PreviewCache {
   private held = new Map<ImageBitmap, number>();
   private retired = new Set<ImageBitmap>();
 
-  constructor(private isIdle: () => boolean, private onLoaded: () => void) {}
+  // onDrained: each time the renders asked for are done, or dropped
+  constructor(private isIdle: () => boolean, private onLoaded: () => void, private onDrained?: () => void) {}
 
   get(key: string) { return this.bitmaps.get(key); }
+
+  // renders asked for and not yet done
+  get pending() { return this.running || this.queue.length > 0; }
+  // renders asked for and not yet begun
+  get queued() { return this.queue.length; }
 
   // the bitmap was rendered for the current version, not an earlier one
   isFresh(key: string) { return this.fresh.has(key) && this.bitmaps.has(key); }
@@ -361,6 +367,7 @@ export class PreviewCache {
       }
     } finally {
       this.running = false;
+      this.onDrained?.();
     }
   }
 }

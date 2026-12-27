@@ -13808,7 +13808,7 @@ export default function App() {
                        detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
-                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow } : undefined}
+                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow, resumeBase } : undefined}
                        toneTools={p.id === "basic" ? (
                          <div className="tone-tools">
                            <button className="btn small" disabled={!current || values.neg_on === 1}

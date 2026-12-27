@@ -1182,11 +1182,16 @@ export class Session {
 
   // nothing queued or rendering: the engine is free for other work
   get idle() {
-    return !this.busy && !this.dirty.size && !this.needRender && !this.needThumb && !this.needCopy && !this.needWarm
+    return !this.busy && !this.baseInFlight && this.idleButBase;
+  }
+  // nothing waits but a base render (and the engine call it is): the Look
+  // pad's first frames may stop it (stopBase) and have it asked for again
+  get idleButBase() {
+    return !this.dirty.size && !this.needRender && !this.needThumb && !this.needCopy && !this.needWarm
       && !this.fitView && this.wantLook === undefined && !this.masksPending && this.wantLookAmount === undefined
       && !this.spotsPending && !this.spotsRefresh && !this.advancedDirty.size && !this.liquifyDirty.size
       && !this.liquifyStale.size && !this.customHslPending && !this.reshapeDue && !this.baselineEnd
-      && !this.baseInFlight && !this.modulePending.length && !this.resetModulesPending
+      && !this.modulePending.length && !this.resetModulesPending
       && !this.instancePending.length && !this.maskStatesPending.size && !this.maskResetPending.size;
   }
 

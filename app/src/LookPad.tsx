@@ -7,10 +7,11 @@
 // (manifest.ts) whose share renders in the pad's own instances, so the
 // user's sliders keep their values. lookPadModel.ts holds the mapping
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { editsOnCpu } from "./Preferences";
 import { PreviewCache } from "./Presets";
 import type { Session } from "./session";
 import type { Values } from "./manifest";
-import { blendAt, clampLook, gridKey, gridLook, lookParts, LOOK_X, LOOK_Y, MAP_GRID, mapOrder } from "./lookPadModel";
+import { blendAt, clampLook, gridKey, gridLook, lookParts, LOOK_STRENGTH, LOOK_X, LOOK_Y, MAP_GRID, mapOrderFrom, NEAR_FRAMES } from "./lookPadModel";
 import { t } from "./i18n";
 
 let nextGesture = 0;
@@ -32,12 +33,25 @@ const idOf = (o: object | null | undefined) => {
   return id;
 };
 
-// everything that changes the map but the pad's own position: every
-// other value (all panels'), masks, spots, Advanced instances, Custom HSL,
-// the look and the photo
+// what renders the map again: the photo, its crop and transform, Color or
+// B&W, the profile, the look and its strength, masks, spots, Advanced
+// instances and Custom HSL. not the sliders, nor the pad's own position
+const lookMapValue = (id: string) =>
+  id.startsWith("crop_") || id.startsWith("tf_") || id === "bw_mode" || id === "tm_mode" || id === LOOK_STRENGTH;
+// every value but the pad's position, for LookPad's `edit`: a drag blends
+// the surface's frames over the photo only while this is as they were
+// rendered with
+export function editKey(values: Values): string {
+  let key = "";
+  for (const id in values) if (id !== LOOK_X && id !== LOOK_Y) key += `${id}=${values[id]},`;
+  return key;
+}
 export function lookMapKey(s: Session, values: Values): string {
   let rest = "";
-  for (const id in values) if (id !== LOOK_X && id !== LOOK_Y) rest += `${id}=${values[id]},`;
+  // of the values, only those that change the photo's shape or treatment:
+  // the surface shows each part of the pad, and is not rendered again as
+  // sliders move
+  for (const id in values) if (lookMapValue(id)) rest += `${id}=${values[id]},`;
   return `${s.imgid}|${idOf(s.masks)}|${idOf(s.spots)}|${idOf(s.instances)}|${idOf(s.customHsl)}`
     + `|${s.look ?? ""}|${s.lookAmount}|${rest}`;
 }
@@ -67,35 +81,83 @@ function drawBlend(out: HTMLCanvasElement, row: HTMLCanvasElement, frames: Image
 // the live map: the 3 x 3 renders of the edit with the pad elsewhere, at
 // the size the photo is shown, on the engine while it is otherwise idle
 // (PreviewCache: one render at a time, each waiting for the session to be
-// idle, so it yields to every edit, drag, hover preview and render); only
-// while the section is open and the window is visible. it draws the pad's
-// surface, and once all nine are in, a drag shows on the photo at once
+// idle, so it yields to every edit, drag, hover preview and render; only
+// the first batch goes before a base render); only while the section is
+// open and the window is visible. it draws the pad's surface, and is not
+// rendered again as sliders move (lookMapKey). once all nine are in, a
+// drag shows on the photo at once, while no slider has moved since
+// how long after the last edit the frames around the dot are rendered,
+// and on the CPU the rest
+const NEAR_AFTER_MS = 600, FAR_AFTER_CPU_MS = 4000;
 function useLookMap(session: Session | null, mapKey: string, size: number, visible: boolean,
-                    canvas: React.RefObject<HTMLCanvasElement | null>) {
+                    canvas: React.RefObject<HTMLCanvasElement | null>, dot: React.RefObject<{ x: number; y: number }>,
+                    resumeBase: () => void, edit: React.RefObject<string>) {
+  // the edit (editKey) each frame was rendered with
+  const frameEdit = useRef(new Map<string, string>());
+  // a base render stopped for the pad's first frames: asked for again once
+  // they are in. only until the first batch of this photo at this size is in,
+  // so the sharp photo waits for one batch of the pad (about 5 s on an
+  // i7-9750H's CPU), never for a refresh
+  const stoppedBase = useRef(false);
+  const resume = useRef(resumeBase);
+  resume.current = resumeBase;
   const live = useRef(session);
   live.current = session;
   const [tick, setTick] = useState(0);
   const cache = useRef<PreviewCache | null>(null);
   cache.current ??= new PreviewCache(
     // not in the Before view or a peek: the engine renders those settings then
-    () => !!live.current?.idle && !live.current.comparing && document.visibilityState === "visible",
-    () => setTick((n) => n + 1));
+    () => {
+      const s = live.current;
+      if (s && !s.idle && s.idleButBase && s.baseRendering && !s.comparing && document.visibilityState === "visible"
+          && cache.current!.queued && cache.current!.queued && !padHasFrames()) stoppedBase.current = s.stopBase() || stoppedBase.current;
+      return !!s?.idle && !s.comparing && document.visibilityState === "visible";
+    },
+    () => {
+      const k = fillKey();
+      filled.current = { key: k, n: filled.current.key === k ? filled.current.n + 1 : 1 };
+      setTick((n) => n + 1);
+    },
+    // the renders over, or dropped (a key change, the section folded): a
+    // base stopped for them is asked for again
+    () => resumeIfDone());
+  // the surface has its first batch of frames of this photo at the map's size
+  const filled = useRef({ key: "", n: 0 });
+  const fillKey = () => `${live.current?.imgid ?? ""}|${sizeRef.current}`;
+  const padHasFrames = () => filled.current.key === fillKey() && filled.current.n >= NEAR_FRAMES;
+  const resumeIfDone = () => {
+    if (stoppedBase.current && !cache.current?.pending) { stoppedBase.current = false; resume.current(); }
+  };
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
   const key = visible && session && size ? `${size}|${mapKey}` : "";
   const photo = session?.imgid ?? null;
   // a new photo starts a new map
-  useEffect(() => { cache.current!.clear(); setTick((n) => n + 1); }, [photo]);
+  useEffect(() => { cache.current!.clear(); frameEdit.current.clear(); setTick((n) => n + 1); }, [photo]);
   useEffect(() => {
     const c = cache.current!;
     if (!key || !session) { c.clear(); return; }
     c.invalidate();
-    // once editing pauses: a slider drag changes the key every frame
-    const timer = window.setTimeout(() => c.request(mapOrder().map(([i, j]) => ({
+    // once editing pauses: the frames around the dot first, as that part of
+    // the pad is the look in use; on the CPU, where each frame holds the
+    // engine for about a second, the far ones only once editing has paused
+    // a while longer
+    const job = ([i, j]: [number, number]) => ({
       key: gridKey(i, j),
-      run: () => session.preview(size, { [LOOK_X]: gridLook(i, j).x, [LOOK_Y]: gridLook(i, j).y }),
-    }))), 600);
-    return () => window.clearTimeout(timer);
+      // with the edit it was rendered with, for a drag's blend (framesOf)
+      run: async () => {
+        const e = edit.current;
+        const f = await session.preview(size, { [LOOK_X]: gridLook(i, j).x, [LOOK_Y]: gridLook(i, j).y });
+        frameEdit.current.set(gridKey(i, j), e);
+        return f;
+      },
+    });
+    const order = () => mapOrderFrom(dot.current.x, dot.current.y);
+    const near = window.setTimeout(() => c.request(order().slice(0, NEAR_FRAMES).map(job)), NEAR_AFTER_MS);
+    const far = window.setTimeout(() => c.request(order().map(job)), editsOnCpu() ? FAR_AFTER_CPU_MS : NEAR_AFTER_MS);
+    return () => { window.clearTimeout(near); window.clearTimeout(far); };
   }, [key, session, size]);
-  useEffect(() => () => cache.current!.clear(), []);
+  useEffect(() => () => { cache.current!.clear(); if (stoppedBase.current) resume.current(); }, []);
   // the pad's surface: one photo across the whole pad, each ninth of it
   // from the frame of that part of the pad (top left Bright and Soft,
   // bottom right Dark and Crisp), at the screen's own pixels, with faint
@@ -148,11 +210,15 @@ function useLookMap(session: Session | null, mapKey: string, size: number, visib
   const done = key ? frames.filter((f) => cache.current!.isFresh(f)).length : null;
   // a drag's frames stay open until it ends, though the map may replace them
   const hold = (bs: ImageBitmap[]) => cache.current!.hold(bs);
-  return { ready, done, hold };
+  // all nine frames rendered with this edit
+  const renderedWith = (e: string) => frames.every((f) => frameEdit.current.get(f) === e);
+  return { ready, done, hold, renderedWith };
 }
 
-export function LookPad({ x, y, session, mapKey, viewSize, visible, disabled, onChange, onShow, onLive }: {
+export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, visible, disabled, onChange, onShow, onLive }: {
   x: number; y: number;   // look_x, look_y: -100..100
+  edit: string;           // editKey of the values: see there
+  resumeBase: () => void; // asks again for a base render the pad stopped
   session: Session | null;
   mapKey: string;         // lookMapKey: a new one renders the map again
   viewSize: number;       // the long side the photo is shown at: the map's frames render at it
@@ -172,7 +238,11 @@ export function LookPad({ x, y, session, mapKey, viewSize, visible, disabled, on
   const [held, setHeld] = useState<{ x: number; y: number } | null>(null);
   const pos = useRef({ x, y });
   if (!drag.current?.frames) pos.current = { x, y };
-  const { ready, done, hold } = useLookMap(session, mapKey, viewSize, visible && !disabled, canvas);
+  const dot = useRef({ x, y });
+  dot.current = { x, y };
+  const editNow = useRef(edit);
+  editNow.current = edit;
+  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, visible && !disabled, canvas, dot, resumeBase, editNow);
   const blend = useRef<{ out: HTMLCanvasElement; row: HTMLCanvasElement; raf: number } | null>(null);
   const hand = useRef({ onShow, onLive });
   hand.current = { onShow, onLive };
@@ -247,7 +317,7 @@ export function LookPad({ x, y, session, mapKey, viewSize, visible, disabled, on
              e.currentTarget.setPointerCapture(e.pointerId);
              e.currentTarget.focus();
              const p = at(e), gesture = ++nextGesture;
-             const frames = ready();
+             const frames = renderedWith(edit) ? ready() : null;
              drag.current = { pointer: e.pointerId, gesture, last: p, frames, release: frames ? hold(frames) : undefined };
              // ⌥ held: the dot moves from where it is, a fifth as far
              if (!e.altKey) set(p.x, p.y, gesture);
