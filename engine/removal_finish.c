@@ -274,8 +274,8 @@ static gboolean _calm_color(const uint8_t *hole, float *out, const int size)
         {
           const float *p = was + ((size_t)v * size + u) * 4;
           const float d = (p[3] - tone) / RF_COLOR_TONE;
-          const float far = ((u - x) * (u - x) + (v - y) * (v - y)) / (float)(RF_COLOR_REACH * RF_COLOR_REACH);
-          const float w = expf(-0.5f * d * d - 2.0f * far);
+          const float away = ((u - x) * (u - x) + (v - y) * (v - y)) / (float)(RF_COLOR_REACH * RF_COLOR_REACH);
+          const float w = expf(-0.5f * d * d - 2.0f * away);
           for(int c = 0; c < 3; c++) sum[c] += w * p[c];
           weight += w;
         }
@@ -637,9 +637,9 @@ static gboolean _window_fill(_window_t *v, const removal_photo_t *photo, const r
 static float _patch_cost(const _window_t *v, const int x, const int y, const int sx, const int sy, const float limit)
 {
   const float dx = sx - x, dy = sy - y;
-  const float far = RF_FAR_COST * (dx * dx + dy * dy) / (RF_MARGIN * RF_MARGIN);
+  const float away = RF_FAR_COST * (dx * dx + dy * dy) / (RF_MARGIN * RF_MARGIN);
   const int samples = (RF_PATCH + 1) * (RF_PATCH + 1);
-  const float most = (limit - far) * samples;
+  const float most = (limit - away) * samples;
   float sum = 0.0f;
   for(int j = -RF_PATCH; j <= RF_PATCH; j += 2)
   {
@@ -652,7 +652,7 @@ static float _patch_cost(const _window_t *v, const int x, const int y, const int
     }
     if(sum > most) return INFINITY;
   }
-  return sum / samples + far;
+  return sum / samples + away;
 }
 
 // PatchMatch (Barnes et al. 2009): good sources spread to their neighbors,
