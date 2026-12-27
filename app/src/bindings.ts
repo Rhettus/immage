@@ -3463,6 +3463,8 @@ export type SearchArgs = {
 	country?: string | null,
 	city?: string | null,
 	personIds?: string[],
+	/**  Photos with any of `person_ids`; without it, those with all of them. */
+	personAny?: boolean,
 	tagIds?: string[],
 	albumIds?: string[],
 	next?: string | null,

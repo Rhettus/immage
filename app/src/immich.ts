@@ -25,12 +25,13 @@ export type ImmichSearch = {
   make: string; model: string; lens: string;
   country: string; city: string;
   personIds: string[]; tagIds: string[]; albumIds: string[];
+  personAny: boolean;   // photos with any of `personIds`, not only those with all of them
 };
 
 export const NO_SEARCH: ImmichSearch = {
   source: "local", scope: "folder", subject: "edited",
   mode: "smart", text: "", library: "external", takenFrom: "", takenTo: "", minRating: 0, favorites: false,
-  rawOnly: false, make: "", model: "", lens: "", country: "", city: "", personIds: [], tagIds: [], albumIds: [],
+  rawOnly: false, make: "", model: "", lens: "", country: "", city: "", personIds: [], personAny: false, tagIds: [], albumIds: [],
 };
 
 const SEARCH_KEY = "immage.immichSearch";
@@ -138,12 +139,15 @@ function entry(a: Asset, map: PathMap): ImageEntry {
 export function nativeSearchArgs(s: ImmichSearch, next: string | null) {
   return {
     mode: s.mode, text: s.text, library: s.library, favorites: s.favorites, rawOnly: s.rawOnly,
-    personIds: s.personIds, tagIds: s.tagIds, albumIds: s.albumIds,
+    personIds: s.personIds, personAny: s.personAny, tagIds: s.tagIds, albumIds: s.albumIds,
     takenFrom: s.takenFrom || null, takenTo: s.takenTo || null, minRating: s.minRating || null,
     make: s.make || null, model: s.model || null, lens: s.lens || null, country: s.country || null,
     city: s.city || null, next, size: 250,
   };
 }
+// the same for this computer's sources: Immich's people are left out, as the filter's own `people` says there who is
+// wanted (a server person among them would leave out every local photo, those of the local people included)
+export const localSearchArgs = (s: ImmichSearch) => ({ ...nativeSearchArgs(s, null), personIds: [], personAny: false });
 export async function search(s: ImmichSearch, next: string | null): Promise<Page> {
   const map = await pathMap();
   const r = await commands.immichSearch(nativeSearchArgs(s, next), map);
@@ -177,7 +181,8 @@ export const photoUrl = (base: string, assetId: string) => `${base}/photos/${ass
 
 // the search in Immich's web app, which reads its search page's query as
 // the older flat search fields. it has no "any external library" or raw
-// filter, so those two do not carry over
+// filter, so those two do not carry over; nor does "any of these people", which
+// its list of people cannot say (it means all of them)
 export function searchUrl(base: string, s: ImmichSearch): string {
   const q: Record<string, unknown> = {};
   const text = s.text.trim();
@@ -189,7 +194,7 @@ export function searchUrl(base: string, s: ImmichSearch): string {
   if (s.favorites) q.isFavorite = true;
   for (const [k, v] of [["make", s.make], ["model", s.model], ["lensModel", s.lens], ["country", s.country],
                         ["city", s.city]] as const) if (v) q[k] = v;
-  if (s.personIds.length) q.personIds = s.personIds;
+  if (s.personIds.length && !s.personAny) q.personIds = s.personIds;
   if (s.tagIds.length) q.tagIds = s.tagIds;
   if (s.albumIds.length) q.albumIds = s.albumIds;
   return `${base}/search?query=${encodeURIComponent(JSON.stringify(q))}`;

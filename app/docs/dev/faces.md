@@ -27,6 +27,9 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   the scan service open on first use (`people.rs`), when People asks through a `faces_*` command, and nothing is
   scanned or stored until the user turns People on and consents in the People view. `faces_eye_state` and
   `faces_eyes_for` (closed eyes in Find) are not registered yet.
+- Find's `people` filter is answered by each source for itself. Immich gets its own people as `personIds` with
+  `personAny` (`facesFilter.ts` `immichPeople`), and its results are not checked against the local path sets
+  (`filter.ts` `passes`). Local searches never get Immich's ids (`immich.ts` `localSearchArgs`).
 - `faces.scope` (settings, written by the page) is "catalog" (the Library's folders, `library_selection`) or
   "folder" (only folders given to `faces_scan_folder` / `faces_scan_folder_with`, kept across a restart in
   faces.sqlite). Network shares are left out unless the user allowed them (`faces.network_sources`). Crops reach

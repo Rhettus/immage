@@ -77,6 +77,10 @@ test('local adapter carries filters, scope and cache identities',async()=>{
  assert.equal(calls[0][0].folder,'/photos');assert.equal(calls[0][0].recursive,true);assert.deepEqual(calls[0][0].filters,{minRating:3});assert.equal(calls[0][0].immichSearched,false);
  await localSearch({...NO_SEARCH,source:'both',scope:'library'}, {},'/photos',true,null,signal);
  assert.equal(calls[1][0].immichSearched,true);
+ // an Immich person beside a local one: this computer is asked through the filter's people, not Immich's ids, which match no local photo
+ const people={include:[{source:'local',id:'u1'},{source:'immich',id:'p1'}],exclude:[],together:false,none:false,unnamed:false};
+ await localSearch({...NO_SEARCH,source:'both',scope:'library',personIds:['p1','p2'],personAny:true},{people},'/photos',true,null,signal);
+ assert.deepEqual(calls[2][0].remote.personIds,[]);assert.equal(calls[2][0].remote.personAny,false);assert.deepEqual(calls[2][0].filters.people,people);
  assert.deepEqual(result.items[0].localIndex,{assetId:'12',variantId:'23',subject:'original'});
  assert.equal(result.items[1].localIndex,undefined);
  assert.equal(result.items[1].path,'/photos/b.jpg');

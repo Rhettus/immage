@@ -35,6 +35,18 @@ export const refKey = (r: PersonRef) => `${r.source}:${r.id}`;
 // the Immich people a filter includes, as Immich's search takes them
 export const immichPersonIds = (f: PeopleFilter): string[] => f.include.filter((r) => r.source === "immich").map((r) => r.id);
 
+// the people half of Immich's search for a filter: `personAny` only where it matters, so one person is one search
+export const immichPeople = (f: PeopleFilter): { personIds: string[]; personAny: boolean } => {
+  const personIds = immichPersonIds(f);
+  return { personIds, personAny: personIds.length > 1 && !f.together };
+};
+// and back, for a search kept without its filter (the last one, or one saved before People had Find's row): several
+// people were all wanted then, unless it says any
+export const peopleOfSearch = (s: { personIds?: string[]; personAny?: boolean }): PeopleFilter => ({
+  ...NO_PEOPLE, include: (s.personIds ?? []).map((id) => ({ source: "immich" as const, id })),
+  together: (s.personIds ?? []).length > 1 && !s.personAny,
+});
+
 // whether Immich can answer a filter: it is sent the people it knows, and nothing else yet, so a filter that
 // excludes someone, asks for photos without people or with unnamed faces, or includes only people Immich does not
 // know (all of them, when together) shows no Immich photos rather than wrong ones

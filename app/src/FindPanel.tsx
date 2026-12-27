@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Named } from "./commands";
 import {
-  chips, clearAll, clearCategory, GROUPS, reach, searchIn, serverPickers, visibleCategories, withSearchIn,
+  chips, clearAll, clearCategory, GROUPS, reach, searchIn, serverPickers, peopleRow, visibleCategories, withSearchIn,
   type CategoryKey, type FindState, type SearchIn,
 } from "./findModel";
 import type { ImageEntry } from "./library";
@@ -54,7 +54,7 @@ export function FindPanel({ state, onChange, images, immichAvailable, count, tot
   const server = serverPickers(s, immichAvailable);
   const facesOn = useFacesOn();
   usePeople();   // the People row's summary reads the names
-  const cats = visibleCategories(s, immichAvailable, facesOn);
+  const cats = visibleCategories(s, immichAvailable, peopleRow(state.filter, facesOn));
   // one no longer shown (the source changed) counts as closed
   const openKey = cats.some((c) => c.key === expanded) ? expanded : null;
   const active = chips(state, immichAvailable, facesOn);

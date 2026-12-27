@@ -130,7 +130,9 @@ this computer's photos only). The row counts as one filter, is cleared by Clear 
 a saved filter keeps meaning the same person after a rename, a merge or a restore.
 
 Each source shows only photos it can vouch for. A person named here is found in this computer's photos, an
-Immich person in Immich's; a person you removed is in no photo. Immich is not yet asked to leave people out
+Immich person in Immich's; a person you removed is in no photo. To find someone in both places, set Find to search
+both, add the person from each source and keep **Any of them**. **All together** with people from different sources
+finds nothing, because no source knows them all. Immich is not yet asked to leave people out
 or to find photos without people, so a filter that does either shows no Immich photos.
 
 Preferences > Faces ([Preferences](preferences.md#faces)) has the same switch and deletion, how strictly faces are grouped

@@ -14,7 +14,7 @@
 import { dateOfBound, EXPOSURE_TABS, hasCaptureTime, hasGeometry, hasTextQuery, NO_FILTER, rangeOf, settingCleared, type Filter } from "./filter";
 import { fileKind, PICK_KEYWORD } from "./library";
 import { NO_SEARCH, type ImmichSearch } from "./immich";
-import { NO_PEOPLE, immichAnswers, immichPersonIds, normalizePeople, peopleOnFilter, refKey, type PeopleFilter } from "./facesFilter";
+import { NO_PEOPLE, immichAnswers, immichPeople, normalizePeople, peopleOfSearch, peopleOnFilter, refKey, type PeopleFilter } from "./facesFilter";
 
 export type FindState = { search: ImmichSearch; filter: Filter };
 
@@ -29,6 +29,7 @@ export function localFilterFromSearch(search: ImmichSearch): Filter {
     takenFrom: search.takenFrom,
     takenTo: search.takenTo,
     kinds: search.rawOnly ? ["RAW"] : [],
+    people: peopleOfSearch(search),
   };
 }
 
@@ -159,8 +160,12 @@ export function effectiveFilter(st: FindState, immichAvailable: boolean): Filter
   if (!serverPickers(st.search, immichAvailable)) return st.filter;
   const f = st.filter;
   return { ...NO_FILTER, minRating: f.minRating, takenFrom: dateOfBound(f.takenFrom),
-           takenTo: dateOfBound(f.takenTo), kinds: f.kinds };
+           takenTo: dateOfBound(f.takenTo), kinds: f.kinds, people: f.people };
 }
+
+// whether to show the People row: also while a People filter is on that no source here can answer (People turned off, or
+// Immich not searched now). It hides photos, so it must be seen and can be cleared
+export const peopleRow = (f: Filter, faces: boolean) => faces || peopleOnFilter(f.people);
 
 // ---- what each category is set to ------------------------------------
 
@@ -287,7 +292,7 @@ export function clearAll(st: FindState): FindState {
 
 // the people, whichever source knows them: the filter holds them, and Immich's search is sent the ones it knows
 export const setPeople = (st: FindState, people: PeopleFilter): FindState =>
-  ({ search: { ...st.search, personIds: immichPersonIds(people) }, filter: { ...st.filter, people } });
+  ({ search: { ...st.search, ...immichPeople(people) }, filter: { ...st.filter, people } });
 
 // the minimum rating, on the folder filter and the server search alike
 export const setStars = (st: FindState, n: number): FindState =>
@@ -321,7 +326,7 @@ export const setRawOnly = (st: FindState, on: boolean): FindState =>
 // fields both halves share into the search so the two never disagree
 export function withFilter(st: FindState, f: Filter): FindState {
   return { filter: f, search: { ...st.search, minRating: f.minRating, takenFrom: dateOfBound(f.takenFrom), takenTo: dateOfBound(f.takenTo),
-                                 rawOnly: RAW_ONLY(f.kinds) } };
+                                 rawOnly: RAW_ONLY(f.kinds), ...immichPeople(f.people) } };
 }
 
 // ---- chips -----------------------------------------------------------
@@ -348,10 +353,11 @@ export function chips(st: FindState, immichAvailable: boolean, faces = false): C
   const r = reach(st.search, immichAvailable);
   const server = r.immich && !r.local;
   const both = r.immich && r.local;
-  return visibleCategories(st.search, immichAvailable, faces).flatMap((c) => {
+  return visibleCategories(st.search, immichAvailable, peopleRow(st.filter, faces)).flatMap((c) => {
     const setting = settingOf(c.key, st, server);
     if (!setting) return [];
-    const excludes = !both ? null : c.only === "immich" || dropsLocal(c.key, st) ? "local" : dropsImmich(c.key, st) ? "immich" : null;
+    // an Immich search alone can also be asked for people it cannot answer: the row says why nothing is found
+    const excludes = !both ? (c.key === "people" && r.immich && dropsImmich(c.key, st) ? "immich" : null) : c.only === "immich" || dropsLocal(c.key, st) ? "local" : dropsImmich(c.key, st) ? "immich" : null;
     return [{ key: c.key, setting, excludes }];
   });
 }
@@ -377,7 +383,7 @@ function canonical(st: FindState): unknown {
   const people = { ...p, include: [...p.include].sort((a, b) => refKey(a).localeCompare(refKey(b))),
                    exclude: [...p.exclude].sort((a, b) => refKey(a).localeCompare(refKey(b))) };
   return {
-    search: sort({ ...NO_SEARCH, ...st.search, text: st.search.text.trim(), personIds: immichPersonIds(people) }),
+    search: sort({ ...NO_SEARCH, ...st.search, text: st.search.text.trim(), ...immichPeople(people) }),
     filter: sort({ ...NO_FILTER, ...st.filter, people, textQuery, textField: textQuery ? st.filter.textField : "any",
                    // the 35 mm switch alone filters nothing
                    focal35: st.filter.minFocal || st.filter.maxFocal ? st.filter.focal35 : true }),
@@ -397,7 +403,7 @@ export function normalizeFind(v: unknown): FindState {
   // a filter saved before People shared Find's People row kept Immich's people in the search: they are the filter's now
   const saved = (o.filter as { people?: Partial<PeopleFilter> } | undefined)?.people;
   const people = saved ? normalizePeople(saved)
-    : normalizePeople({ include: (o.search?.personIds ?? []).map((id) => ({ source: "immich" as const, id })) });
+    : peopleOfSearch(o.search ?? {});
   delete (filter as { faces?: unknown }).faces;
   return setPeople({ search: { ...NO_SEARCH, ...(o.search ?? {}) }, filter }, people);
 }

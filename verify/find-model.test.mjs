@@ -356,3 +356,65 @@ test('missing information filters use known local metadata and round-trip as Fin
   assert.deepEqual(effectiveFilter(immich, true), NO_FILTER);
   assert.equal(normalizeFind({ filter: {} }).filter.noMetadataText, false);
 });
+
+test('a People filter on the photos of each source: local by its paths, Immich by its own search', async () => {
+  const F = await import('../app/src/facesFilter.ts');
+  const { passesSearch } = await import('../app/src/filter.ts');
+  const bobHere = { source: 'local', id: 'u1' }, bobThere = { source: 'immich', id: 'p1' }, annThere = { source: 'immich', id: 'p2' };
+  const who = (p) => ({ ...F.NO_PEOPLE, ...p });
+  // what faces_filter_paths answers: /here.jpg has the local Bob, and another source's person is in no local photo
+  F.setFaceSource(() => ({ filterPaths: async (f) => {
+    const ours = f.include.filter((r) => r.source === 'local');
+    const all = !f.together || ours.length === f.include.length;
+    return { allow: f.include.length ? (ours.length && all ? ['/here.jpg'] : []) : null, deny: f.exclude.some((r) => r.source === 'local') ? ['/here.jpg'] : [] };
+  } }));
+  const img = (path, more) => ({ imgid: 1, path, filename: 'a.jpg', rating: 0, rejected: false, labels: 0, edited: false, width: 1, height: 1, exif: { datetime: '' }, ...more });
+  const list = [img('/here.jpg'), img('/other.jpg'), img('immich:/srv/there.jpg', { imgid: -1, remote: { assetId: 'a', originalPath: '/srv/there.jpg', localPath: null } })];
+  const shown = async (people, source = 'both') => {
+    const f = effectiveFilter(st({ source }, { people }), true);
+    F.wantFaceSets(f.people);
+    await new Promise((r) => setTimeout(r));
+    return list.filter((i) => passesSearch(i, f)).map((i) => i.path);
+  };
+  const here = '/here.jpg', there = 'immich:/srv/there.jpg';
+  assert.deepEqual(await shown(who({ include: [bobHere] })), [here], 'a local person');
+  assert.deepEqual(await shown(who({ include: [bobThere] })), [there], 'an Immich person');
+  assert.deepEqual(await shown(who({ include: [bobHere, bobThere] })), [here, there], 'one of each: both sources');
+  assert.deepEqual(await shown(who({ include: [bobHere, bobThere], together: true })), [], 'no source can vouch for both');
+  assert.deepEqual(await shown(who({ exclude: [bobHere] })), ['/other.jpg'], 'Immich cannot leave him out');
+  // Immich alone: what it cannot answer shows nothing, not everything
+  assert.deepEqual((await shown(who({ include: [bobThere] }), 'immich')).filter((p) => p === there), [there]);
+  for (const p of [{ include: [bobHere] }, { exclude: [bobThere] }, { unnamed: true }]) {
+    const f = effectiveFilter(st({ source: 'immich' }, { people: who(p) }), true);
+    assert.equal(F.immichAnswers(f.people), false);
+    assert.equal(passesSearch(list[2], f), false);
+    assert.equal(chips(st({ source: 'immich' }, { people: who(p) }), true, true)[0].excludes, 'immich', 'and the row says so');
+  }
+  // any of several Immich people, or all of them
+  const sent = (people) => { const { personIds, personAny } = M.setPeople(NO_FIND, people).search; return { personIds, personAny }; };
+  assert.deepEqual(sent(who({ include: [bobThere, annThere] })), { personIds: ['p1', 'p2'], personAny: true });
+  assert.deepEqual(sent(who({ include: [bobThere, annThere], together: true })), { personIds: ['p1', 'p2'], personAny: false });
+  assert.deepEqual(sent(who({ include: [bobThere] })), { personIds: ['p1'], personAny: false });
+});
+
+test("Immich's people in the last search and in older saved filters come back as the People filter", () => {
+  const refs = (...ids) => ids.map((id) => ({ source: 'immich', id }));
+  for (const together of [true, false]) {
+    const set = M.setPeople(NO_FIND, { ...NO_FILTER.people, include: refs('p', 'q'), together });
+    const back = { search: set.search, filter: localFilterFromSearch(set.search) };
+    assert.deepEqual(back.filter.people, set.filter.people, 'after a restart');
+    assert.deepEqual(chips(withSearchInBoth(back), true, false).map((c) => c.key), ['people'], 'its row is on, so it can be cleared');
+    // nor is it hidden where no source can answer it (this computer only, People off): it leaves out every photo there
+    assert.deepEqual(chips(back, false, false).map((c) => c.key), ['people']);
+    assert.deepEqual(chips({ ...back, search: withSearchIn(back.search, 'folder') }, true, false).map((c) => c.key), ['people']);
+    const cleared = withFilter(back, NO_FILTER);
+    assert.ok(sameFind(cleared, NO_FIND));
+    assert.deepEqual(cleared.search.personIds, []);
+  }
+  // before People had the row, several people were all wanted
+  const old = normalizeFind({ search: { source: 'immich', personIds: ['p', 'q'] } });
+  assert.deepEqual(old.filter.people.include, refs('p', 'q'));
+  assert.equal(old.filter.people.together, true);
+  assert.equal(old.search.personAny, false);
+});
+function withSearchInBoth(s) { return { ...s, search: withSearchIn(s.search, 'both') }; }

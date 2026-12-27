@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { commands, type FacetReply } from "./commands";
 import type { Facets, Filter } from "./filter";
 import type { CategoryKey } from "./findModel";
-import { nativeSearchArgs, type ImmichSearch } from "./immich";
+import { localSearchArgs, type ImmichSearch } from "./immich";
 import { nextRequestId } from "./localSearch";
 
 export type LibraryFacets = Partial<Facets>;
@@ -32,7 +32,7 @@ export function useLibraryFacets(on: boolean, open: CategoryKey | null, f: Filte
   const inFlight = useRef(0);
   const wanted = on && open ? LISTS[open] : undefined;
   // what a request depends on: not the words typed, which do not narrow the lists
-  const args = wanted ? JSON.stringify([wanted, f, { ...nativeSearchArgs(s, null), text: "", next: null, size: null }]) : "";
+  const args = wanted ? JSON.stringify([wanted, f, { ...localSearchArgs(s), text: "", next: null, size: null }]) : "";
   useEffect(() => {
     if (!wanted) {
       setBusy(false);
