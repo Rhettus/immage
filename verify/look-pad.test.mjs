@@ -374,3 +374,37 @@ test('after an edit the frames around the dot come first, nearest first, then th
   for (const [x, y] of [[0, 0], [90, 90], [-40, 70], [100, -100]])
     assert.deepEqual(L.mapOrderFrom(x, y).map(key).sort(), all);
 });
+
+test('frames of two edits are brought up to the edit now; frames of one edit stay', async () => {
+  const edits = new Map([['0,0', 'a'], ['1,0', 'a'], ['0,1', 'b']]);
+  assert.deepEqual(L.mixedFrames(edits, 'b'), ['0,0', '1,0']);
+  // moved again since: none is of the edit now
+  assert.deepEqual(L.mixedFrames(edits, 'c'), ['0,0', '1,0', '0,1']);
+  assert.deepEqual(L.mixedFrames(new Map([['0,0', 'a'], ['1,0', 'a']]), 'c'), []);
+  assert.deepEqual(L.mixedFrames(new Map(), 'c'), []);
+});
+
+test('an expired frame stays on show and renders again when asked for', async () => {
+  const { PreviewCache } = await import('../app/src/Presets.tsx');
+  const was = globalThis.createImageBitmap;
+  globalThis.ImageData ??= class { constructor(p, w, h) { this.data = p; this.width = w; this.height = h; } };
+  globalThis.createImageBitmap = async (img) => ({ width: img.width, height: img.height, close() {} });
+  try {
+    const runs = [];
+    const job = (key) => ({ key, run: async () => { runs.push(key); return { pixels: new Uint8ClampedArray(4), width: 1, height: 1 }; } });
+    const wait = () => new Promise((r) => setTimeout(r, 30));
+    const cache = new PreviewCache(() => true, () => {});
+    cache.request([job('a'), job('b')]);
+    await wait();
+    const a = cache.get('a');
+    cache.expire(['a']);
+    assert.equal(cache.isFresh('a'), false);
+    assert.equal(cache.get('a'), a);
+    cache.request([job('a'), job('b')]);
+    await wait();
+    assert.deepEqual(runs, ['a', 'b', 'a']);
+    assert.ok(cache.isFresh('a') && cache.isFresh('b'));
+  } finally {
+    globalThis.createImageBitmap = was;
+  }
+});

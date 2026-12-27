@@ -11,7 +11,7 @@ import { editsOnCpu } from "./Preferences";
 import { PreviewCache } from "./Presets";
 import type { Session } from "./session";
 import type { Values } from "./manifest";
-import { blendAt, clampLook, gridKey, gridLook, lookParts, LOOK_STRENGTH, LOOK_X, LOOK_Y, MAP_GRID, mapOrderFrom, NEAR_FRAMES } from "./lookPadModel";
+import { blendAt, clampLook, gridKey, gridLook, lookParts, LOOK_STRENGTH, LOOK_X, LOOK_Y, MAP_GRID, mapOrderFrom, mixedFrames, NEAR_FRAMES } from "./lookPadModel";
 import { t } from "./i18n";
 
 let nextGesture = 0;
@@ -91,7 +91,7 @@ function drawBlend(out: HTMLCanvasElement, row: HTMLCanvasElement, frames: Image
 const NEAR_AFTER_MS = 600, FAR_AFTER_CPU_MS = 4000;
 function useLookMap(session: Session | null, mapKey: string, size: number, visible: boolean,
                     canvas: React.RefObject<HTMLCanvasElement | null>, dot: React.RefObject<{ x: number; y: number }>,
-                    resumeBase: () => void, edit: React.RefObject<string>) {
+                    resumeBase: () => void, edit: React.RefObject<string>, editNow: string) {
   // the edit (editKey) each frame was rendered with
   const frameEdit = useRef(new Map<string, string>());
   // a base render stopped for the pad's first frames: asked for again once
@@ -134,6 +134,17 @@ function useLookMap(session: Session | null, mapKey: string, size: number, visib
   const photo = session?.imgid ?? null;
   // a new photo starts a new map
   useEffect(() => { cache.current!.clear(); frameEdit.current.clear(); setTick((n) => n + 1); }, [photo]);
+  // one of the map's frames, noted with the edit it was rendered with, for a
+  // drag's blend (renderedWith) and mixedFrames
+  const job = (s: Session, [i, j]: [number, number]) => ({
+    key: gridKey(i, j),
+    run: async () => {
+      const e = edit.current;
+      const f = await s.preview(size, { [LOOK_X]: gridLook(i, j).x, [LOOK_Y]: gridLook(i, j).y });
+      frameEdit.current.set(gridKey(i, j), e);
+      return f;
+    },
+  });
   useEffect(() => {
     const c = cache.current!;
     if (!key || !session) { c.clear(); return; }
@@ -142,21 +153,25 @@ function useLookMap(session: Session | null, mapKey: string, size: number, visib
     // the pad is the look in use; on the CPU, where each frame holds the
     // engine for about a second, the far ones only once editing has paused
     // a while longer
-    const job = ([i, j]: [number, number]) => ({
-      key: gridKey(i, j),
-      // with the edit it was rendered with, for a drag's blend (framesOf)
-      run: async () => {
-        const e = edit.current;
-        const f = await session.preview(size, { [LOOK_X]: gridLook(i, j).x, [LOOK_Y]: gridLook(i, j).y });
-        frameEdit.current.set(gridKey(i, j), e);
-        return f;
-      },
-    });
     const order = () => mapOrderFrom(dot.current.x, dot.current.y);
-    const near = window.setTimeout(() => c.request(order().slice(0, NEAR_FRAMES).map(job)), NEAR_AFTER_MS);
-    const far = window.setTimeout(() => c.request(order().map(job)), editsOnCpu() ? FAR_AFTER_CPU_MS : NEAR_AFTER_MS);
+    const near = window.setTimeout(() => c.request(order().slice(0, NEAR_FRAMES).map((p) => job(session, p))), NEAR_AFTER_MS);
+    const far = window.setTimeout(() => c.request(order().map((p) => job(session, p))), editsOnCpu() ? FAR_AFTER_CPU_MS : NEAR_AFTER_MS);
     return () => { window.clearTimeout(near); window.clearTimeout(far); };
   }, [key, session, size]);
+  // a slider moved while the nine rendered left two edits side by side: once
+  // all are in and editing pauses, those of the edit before render again
+  useEffect(() => {
+    const c = cache.current!;
+    if (!key || !session || c.pending) return;
+    const all = mapOrderFrom(dot.current.x, dot.current.y);
+    if (!all.every(([i, j]) => c.isFresh(gridKey(i, j))) || !mixedFrames(frameEdit.current, editNow).length) return;
+    const timer = window.setTimeout(() => {
+      const again = new Set(mixedFrames(frameEdit.current, edit.current));
+      c.expire([...again]);
+      c.request(all.filter(([i, j]) => again.has(gridKey(i, j))).map((p) => job(session, p)));
+    }, editsOnCpu() ? FAR_AFTER_CPU_MS : NEAR_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [key, session, size, editNow, tick]);
   useEffect(() => () => { cache.current!.clear(); if (stoppedBase.current) resume.current(); }, []);
   // the pad's surface: one photo across the whole pad, each ninth of it
   // from the frame of that part of the pad (top left Bright and Soft,
@@ -242,7 +257,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, vis
   dot.current = { x, y };
   const editNow = useRef(edit);
   editNow.current = edit;
-  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, visible && !disabled, canvas, dot, resumeBase, editNow);
+  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, visible && !disabled, canvas, dot, resumeBase, editNow, edit);
   const blend = useRef<{ out: HTMLCanvasElement; row: HTMLCanvasElement; raf: number } | null>(null);
   const hand = useRef({ onShow, onLive });
   hand.current = { onShow, onLive };

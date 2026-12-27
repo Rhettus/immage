@@ -311,6 +311,9 @@ export class PreviewCache {
   // old state (sizes, values); the callers request again
   invalidate() { this.version++; this.fresh.clear(); this.queue = []; }
 
+  // these are shown until rendered again, by the next request for them
+  expire(keys: string[]) { for (const k of keys) this.fresh.delete(k); }
+
   clear() {
     this.invalidate();
     this.generation++;
