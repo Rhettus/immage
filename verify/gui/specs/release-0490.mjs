@@ -204,7 +204,18 @@ const selectedStems = t => t.driver.observe(() => [...document.querySelectorAll(
 
 async function editorInput(t) {
   const input = `${editor} .kw-add input`;
-  if (!await present(t, `${editor} .panel-title.open`)) await click(t, `${editor} .panel-title`);
+  if (!await present(t, `${editor} .panel-title.open`)) {
+    // leaving the grid moves the panels: a click before they rest misses it
+    let last;
+    await until(async () => {
+      const top = await t.driver.observe(s => document.querySelector(s)?.getBoundingClientRect().top, `${editor} .panel-title`);
+      const still = top !== undefined && top === last;
+      last = top;
+      if (!still) await pause(150);
+      return still;
+    }, 'the Keywording card stays in place');
+    await click(t, `${editor} .panel-title`);
+  }
   await appears(t, input);
   await click(t, input);
   return input;

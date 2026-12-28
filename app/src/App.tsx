@@ -12905,7 +12905,13 @@ export default function App() {
       prepare={async id => { if (session.current?.imgid === id) await session.current.saveForPreview(); }}
       onEdit={(i) => { setGrid(false); void openEntry(i); }} onMeta={(i, fields) => void setMeta(i.imgid, fields)}
       onTogglePick={(photos) => void togglePick(photos)}
-      onKeywords={(id, list) => { patchImage(id, { keywords: list }); if (id === inspectedId) setKeywords(list); }}
+      onKeywords={(id, list) => {
+        patchImage(id, { keywords: list });
+        if (id === inspectedId) setKeywords(list);
+        // new words are suggested at once: the known ones are read only once
+        setKnownKeywords((k) => list.every((w) => k.includes(w)) ? k
+          : [...new Set([...k, ...list])].sort((a, b) => a.localeCompare(b)));
+      }}
       onCullChanges={applyCullChanges} onShortcuts={() => setShortcutsOpen(true)} closeSignal={lightboxClose} />}
     {grid && !statsOpen && cull.plan && <CullMenus />}
     {grid && !statsOpen && cull.plan && <CullDialogs />}
