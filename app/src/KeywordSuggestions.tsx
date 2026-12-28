@@ -4,12 +4,13 @@
 // Keywording's Suggested chips: nothing is added until one is clicked. the
 // picture words are a lookup of analyses already stored (keyword_suggest.rs),
 // asked for a moment after the selection settles
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { X } from "lucide-react";
 import { settings } from "./settings";
 import { formatNumber, t } from "./i18n";
 import {
-  addDismissals, dismissalKey, mergeSuggestions, nearbyIndex, suggestFor, type Suggestion, type SuggestPhoto,
+  addDismissals, dismissalKey, mergeSuggestions, nearbyIndex, suggestFor,
+  type NearbyIndex, type Suggestion, type SuggestPhoto,
 } from "./keywordRanking";
 import { keywordLanguage, keywordScores } from "./keywordLanguage";
 import { readScores } from "./keywordScores";
@@ -33,6 +34,16 @@ export type SuggestSource = {
   all: readonly LibraryPhoto[];             // the entries the page holds, for nearby
 };
 type LibraryPhoto = { path: string; keywords?: string[]; exif: { datetime: string } };
+type NearbySnap = { path: string; datetime: string; keywords: readonly string[] | undefined };
+
+function sameNearby(prev: NearbySnap[], next: readonly LibraryPhoto[]): boolean {
+  if (prev.length !== next.length) return false;
+  for (let i = 0; i < next.length; i++) {
+    const a = prev[i], b = next[i];
+    if (a.path !== b.path || a.datetime !== b.exif.datetime || a.keywords !== b.keywords) return false;
+  }
+  return true;
+}
 
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
@@ -104,8 +115,16 @@ export function KeywordSuggestions({ source, known, recent, excluded, onAccept }
   const scores = read?.scores;
   const snapshot = useSyncExternalStore(subscribe, dismissedSnapshot);
   const dismissed = useMemo(() => new Set(parse(snapshot)), [snapshot]);
-  const index = useMemo(() => nearbyIndex(all.map((i) => (
-    { path: i.path, datetime: i.exif.datetime, keywords: i.keywords ?? [] }))), [all]);
+  // `all` gets a new array on any library update (rating, flag, autosave); only
+  // rebuild the nearby index when a photo's path, capture time or keywords change
+  const nearbyCache = useRef<{ snap: NearbySnap[]; index: NearbyIndex } | null>(null);
+  const index = useMemo(() => {
+    if (nearbyCache.current && sameNearby(nearbyCache.current.snap, all)) return nearbyCache.current.index;
+    const snap = all.map((i) => ({ path: i.path, datetime: i.exif.datetime, keywords: i.keywords }));
+    const next = nearbyIndex(snap.map((i) => ({ path: i.path, datetime: i.datetime, keywords: i.keywords ?? [] })));
+    nearbyCache.current = { snap, index: next };
+    return next;
+  }, [all]);
   const signature = JSON.stringify(photos.map((p) => [p.id, p.version, p.path, p.datetime, p.keywords]));
   // each photo is ranked once per answer: a long selection is read in many
   const ranked = useMemo(() => new Map<number, { from: string; words: unknown; list: Suggestion[] }>(),

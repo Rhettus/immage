@@ -10,7 +10,7 @@ let answer = () => [], asked = [];
 globalThis.__invoke = async (cmd, args) => { if (cmd !== 'keyword_scores') return null; asked.push(args.photos); return answer(args.photos); };
 const component = new URL('../app/src/KeywordSuggestions.tsx', import.meta.url).href;
 const hooks = `const h = () => globalThis.__hooks;
-  export const useState = (v) => h().state(v), useMemo = (f, d) => h().memo(f, d), useEffect = (f, d) => h().effect(f, d);
+  export const useState = (v) => h().state(v), useMemo = (f, d) => h().memo(f, d), useEffect = (f, d) => h().effect(f, d), useRef = (v) => h().ref(v);
   export const useSyncExternalStore = (_s, get) => get();`;
 registerHooks({ resolve(spec, ctx, next) {
   if (spec === 'react' && ctx.parentURL === component) return { url: 'data:text/javascript,' + encodeURIComponent(hooks), shortCircuit: true };
@@ -28,16 +28,17 @@ const words = (...w) => ({ analyzed: true, words: w.map((word) => ({ word, score
 const nodes = (n) => Array.isArray(n) ? n.flatMap(nodes) : n && typeof n === 'object' ? [n, ...nodes(n.props?.children)] : [];
 function mount(photos, all = []) {
   const slots = [], added = [];
-  const u = { photos, added };
+  const u = { photos, all, added };
   const same = (a, b) => a && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
   u.render = () => {
     let at = 0; const effects = [];
     globalThis.__hooks = {
       state(v) { const i = at++; slots[i] ??= { v }; return [slots[i].v, (n) => { slots[i].v = typeof n === 'function' ? n(slots[i].v) : n; }]; },
+      ref(v) { const i = at++; slots[i] ??= { current: v }; return slots[i]; },
       memo(f, d) { const i = at++; if (!slots[i] || !same(slots[i].d, d)) slots[i] = { v: f(), d }; return slots[i].v; },
       effect(f, d) { const i = at++; if (!slots[i] || !same(slots[i].d, d)) effects.push(() => { slots[i]?.off?.(); slots[i] = { d, off: f() }; }); },
     };
-    const tree = nodes(KeywordSuggestions({ source: { photos: u.photos, all }, known: [], recent: [], excluded: [], onAccept: (...a) => added.push(a) }));
+    const tree = nodes(KeywordSuggestions({ source: { photos: u.photos, all: u.all }, known: [], recent: [], excluded: [], onAccept: (...a) => added.push(a) }));
     effects.forEach((f) => f());
     const flat = (c) => [c].flat(9).filter((x) => typeof x === 'string').join('');
     u.chips = tree.filter((n) => n.props?.className === 'kw-suggested-add').map((n) => ({ text: flat(n.props.children), click: n.props.onClick }));
@@ -125,4 +126,24 @@ test('the language is the interface\'s, a chosen one, and never one that does no
   assert.notEqual(german.word, 'beach');
   assert.deepEqual(german.also, ['beach'], 'an English keyword the user has is still found');
   reset();
+});
+test('unrelated library updates reuse the nearby index while keyword changes rebuild it', async () => {
+  reset();
+  const dt = '2026:07:10 12:00:00';
+  const kws = ['harbor'];
+  const lib = [
+    { path: '/p/1.jpg', exif: { datetime: dt }, keywords: [] },
+    { path: '/p/2.jpg', exif: { datetime: dt }, keywords: kws },
+    { path: '/p/3.jpg', exif: { datetime: dt }, keywords: kws },
+  ];
+  answer = () => [words()];
+  const u = await mount([photo(1, { datetime: dt })], lib).settle();
+  assert.deepEqual(u.chips.map((c) => c.text), ['harbor']);
+  // New array + cloned photo with unrelated field change keeps the nearby suggestion
+  u.all = lib.map((item, i) => (i === 0 ? { ...item, rating: 5 } : item));
+  assert.deepEqual(u.render().chips.map((c) => c.text), ['harbor']);
+  // Updating neighbors' keywords rebuilds the nearby index
+  const kws2 = ['harbor', 'boats'];
+  u.all = lib.map((item, i) => (i > 0 ? { ...item, keywords: kws2 } : item));
+  assert.deepEqual(u.render().chips.map((c) => c.text), ['boats', 'harbor']);
 });
