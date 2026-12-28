@@ -594,6 +594,8 @@ Bug fixes
   **Exposure**, the curve in **Filmic RGB** and the handles of **Graduated
   density** no longer stay empty when you open the module while the photo is
   still updating.
+- **Generative remove:** The save button is now dimmed for a moment when the
+  preview appears. Before, it looked ready but ignored a click made at once.
 - **Preferences:** The Discord button under **About** now opens the current
   invite to the Immage server.
 

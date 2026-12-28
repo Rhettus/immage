@@ -178,8 +178,15 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
       : t(`fields.heal.mode.${own[0].mode}`);
     return { count: own.length, color, kind };
   };
-  const previewSince = useRef(0);
-  useLayoutEffect(() => { if (generativePreview) previewSince.current = performance.now(); }, [generativePreview]);
+  // Remove becomes Save under the pointer: disabled for a moment, so that a
+  // second click meant for Remove does not save
+  const [justPreviewed, setJustPreviewed] = useState(false);
+  useLayoutEffect(() => {
+    if (!generativePreview) return;
+    setJustPreviewed(true);
+    const timer = window.setTimeout(() => setJustPreviewed(false), 500);
+    return () => { window.clearTimeout(timer); setJustPreviewed(false); };
+  }, [generativePreview]);
   // what is selected, and what a click or stroke does next
   const removalNote = generativePreview
     ? <><b>{t("fields.heal.generative.previewOnly")}</b> {t("fields.heal.generative.previewCheck")}</>
@@ -458,11 +465,10 @@ export function HealPanel({ tool, spots, selection, onSelect, show, showOverlay,
         {/* one button, whose label is always the next step */}
         <button type="button" className="btn primary heal-go" data-heal-go={generativePreview ? "save" : "remove"}
                 title={!generativePreview ? t(inPlace ? "fields.heal.generative.inPlaceHint" : "fields.heal.generative.removeHint") : removalCopy?.update ? undefined : t("fields.heal.generative.applyHint")}
-                disabled={disabled || generativeBusy || (generativePreview ? !canApply : aiBusy || !hasRemoval)}
+                disabled={disabled || generativeBusy || (generativePreview ? !canApply || justPreviewed : aiBusy || !hasRemoval)}
                 onClick={() => {
                   if (!generativePreview) onGenerativeRemove();
-                  // a second click meant for Remove must not save
-                  else if (performance.now() - previewSince.current > 500) onApply();
+                  else onApply();
                 }}>
           {generativeBusy && !removeFinding && <span className="assistant-spinner" aria-hidden="true" />}
           {generativeApplying && !inPlace ? t("fields.heal.generative.saving")
