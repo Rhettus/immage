@@ -5838,6 +5838,9 @@ export default function App() {
   // library, so the page reads the folder, the soft proof, the open photo and
   // the Before view into it again, in that order. the undo history is lost
   const engine = useRef<EngineState>(ENGINE_START);
+  // OpenCL device state is static for the lifetime of an engine process; cached
+  // per engine epoch so photo switches do not contend on the engine lock
+  const openclStatusRef = useRef<Awaited<ReturnType<typeof commands.openclStatus>> | null>(null);
   const [engineNotice, setEngineNotice] = useState<EngineNotice>(null);
   // the last background save's failure, until a save works
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -5882,6 +5885,7 @@ export default function App() {
       }
       restoreGen.current++;
       userEdits.current++;
+      openclStatusRef.current = null;
       setStatus(t("app.status.engineRestarting"));
     }
     if (e.state === "failed") quietUntil.current = 0;
@@ -7710,10 +7714,14 @@ export default function App() {
         const o = session.current;
         await Promise.allSettled([...pendingEdits.current]);
         if (!o.abandoned) {
-          // module settings only when Copy Settings ticks a group with any:
-          // one more engine read on the way to the next photo
-          const advanced = copiesModules(loadCopyGroups()) ? await o.copyAdvanced().catch(() => undefined) : undefined;
-          const agx = await o.copyAgx().catch(() => undefined);
+          // cancel any in-flight base render of the outgoing photo before reading
+          // its state so Paste Previous capture never waits on a 3072 px base frame
+          o.stopBase();
+          // module settings only when Copy Settings ticks a group with any and
+          // the outgoing photo is not still at its unedited opening baseline
+          const advanced = !o.isBaseline && copiesModules(loadCopyGroups())
+            ? await o.copyAdvanced().catch(() => undefined) : undefined;
+          const agx = !o.isBaseline ? await o.copyAgx().catch(() => undefined) : undefined;
           if (o.masks.length) await o.refreshMaskStates().catch(() => undefined);
           await o.refreshFilmPackIdentity().catch(() => undefined);
           previous.current = { values: o.copyValues(), look: { name: o.look, path: o.lookPath, amount: o.lookAmount },
@@ -7882,7 +7890,12 @@ export default function App() {
       // crash moves them there for the rest of the run
       // as Preferences' GPU status reads it: the GPU only with Edit on the
       // GPU on, no crash since, and OpenCL running with a device not disabled
-      void Promise.all([commands.gpuEdits(), commands.openclStatus()])
+      void Promise.all([
+        commands.gpuEdits(),
+        openclStatusRef.current
+          ? Promise.resolve(openclStatusRef.current)
+          : commands.openclStatus().then((cl) => (openclStatusRef.current = cl)),
+      ])
         .then(([g, cl]) => setCpuEdits(!g.running || g.cpu_fallback || cl.stopped || !cl.running
                                        || !cl.devices.some((d) => !d.disabled)))
         .catch(() => {});

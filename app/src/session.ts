@@ -41,6 +41,24 @@ export type ModulePresetChange = { action: "save"; name: string } | { action: "d
 
 const traced = <T>(command: string, call: () => Promise<T>) => perf.traced<T>(command, call);
 
+// boundFields() plus the white-balance status fields read once on open, so
+// Session.open() does not need a second get_params round-trip for refreshWb()
+const WB_OPEN_FIELDS: Record<string, string[]> = {
+  temperature: ["wb_setting", "late_correction", "wb_locked", "wb_trouble"],
+  channelmixerrgb: ["illuminant"],
+};
+let cachedOpenFields: Record<string, string[]> | null = null;
+function openFields(): Record<string, string[]> {
+  if (cachedOpenFields) return cachedOpenFields;
+  const out: Record<string, string[]> = {};
+  for (const [op, fields] of Object.entries(boundFields())) out[op] = [...fields];
+  for (const [op, fields] of Object.entries(WB_OPEN_FIELDS)) {
+    const existing = out[op] ?? (out[op] = []);
+    for (const f of fields) if (!existing.includes(f)) existing.push(f);
+  }
+  return cachedOpenFields = out;
+}
+
 export const wbPresets = () => traced("wb_presets", () => commands.wbPresets());
 export const colorProfiles = () => traced("color_profiles", () => commands.colorProfiles());
 
@@ -273,6 +291,8 @@ export class Session {
   // pipe, so no masks, spots, renders or previews; the engine serves params,
   // looks and saves only (main.c, _pipeless_serves)
   pipeless = false;
+  // whether the photo is still at its unedited opening baseline
+  get isBaseline() { return this.baseline; }
   // a new photo, whose saves record those defaults as its unedited baseline
   // until the user's first change (endBaseline()), and whether the engine
   // has yet to hear that it came
@@ -491,9 +511,15 @@ export class Session {
     s.ldr = opened.ldr ?? !opened.raw;
     s.look = opened.look;
     s.lookAmount = opened.look_amount;
-    const reply = await traced("get_params", () => commands.getParams(boundFields()));
+    const [reply, history, rawMasks, rawSpots, rawHsl] = await Promise.all([
+      traced("get_params", () => commands.getParams(openFields())),
+      traced("history", () => commands.history(null)),
+      s.pipeless ? null : traced("masks", () => commands.masks(localFields())),
+      s.pipeless ? null : traced("spots", () => commands.spots(null, null)),
+      s.pipeless ? null : traced("hsl_custom", () => commands.hslCustom(null, null, null, null, null, null)),
+    ]);
     s.info = reply.modules;
-    s.history = await traced("history", () => commands.history(null));
+    s.history = history;
     // flip's own setting wins; -1 means "as the camera recorded it"
     const flip = s.info.flip;
     s.ctx = {
@@ -535,11 +561,16 @@ export class Session {
           s.values[id] = s.snap(id, current[id] ?? neutral, neutral);
       }
     }
-    if (!s.pipeless) await s.loadMasks();
+    if (!s.pipeless && rawMasks) s.applyMasks(rawMasks);
     s.chooseModules();
-    if (!s.pipeless) s.readSpots(await traced("spots", () => commands.spots(null, null)));
-    if (!s.pipeless) s.customHsl = (await traced("hsl_custom", () => commands.hslCustom(null, null, null, null, null, null))).colors;
-    await s.refreshWb();
+    if (!s.pipeless && rawSpots) s.readSpots(rawSpots);
+    if (!s.pipeless && rawHsl) s.customHsl = rawHsl.colors;
+    if (!background) {
+      const t = s.info.temperature, c = s.info.channelmixerrgb;
+      s.wbInModule = !!t?.enabled && t.params.wb_setting !== 3 && !t.params.late_correction && !c?.enabled;
+      s.wbLocked = !!t?.params.wb_locked;
+      s.wbTrouble = t?.params.wb_trouble ?? 0;
+    }
     s.requestRender();
     return s;
   }
@@ -1359,7 +1390,10 @@ export class Session {
 
   // the masks the image's history holds, as the client shows them
   private async loadMasks() {
-    const raw = await traced("masks", () => commands.masks(localFields()));
+    this.applyMasks(await traced("masks", () => commands.masks(localFields())));
+  }
+
+  private applyMasks(raw: Awaited<ReturnType<typeof commands.masks>>) {
     // the combined masks the photo has, sent again (or emptied) on its
     // first mask edit
     for (const r of raw) for (const g of r.merged_in ?? []) this.sentShared.set(g, { members: "", params: "" });

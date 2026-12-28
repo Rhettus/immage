@@ -100,7 +100,7 @@ const NOT_EDITS = new Set([
   'graduatedndPick', 'channelmixerrgbPick', 'splittoningPick', 'colorizePick', 'pickRgbColor', 'pickVec3Range',
   'bordersPick', 'watermarkPick', 'colorbalanceLggPick', 'colorcheckerPick', 'tonecurvePick', 'rgbcurvePick',
   'colorzonesPick', 'satcurvergbPick', 'rgbcurveSetValues', 'graduatedndPoints', 'pickModuleArea',
-  'readModule', 'setFillPreviewHidden', 'hold', 'release', 'finishEdit', 'direct', 'readSpots', 'loadMasks',
+  'readModule', 'setFillPreviewHidden', 'hold', 'release', 'finishEdit', 'direct', 'readSpots', 'loadMasks', 'applyMasks',
   'mask', 'dirtyCustomHsl', 'setMaskModuleEnabled', 'markLocal', 'sendMasks', 'sendMaskQueues', 'preview',
   'sent', 'queueModuleState', 'setInstances', 'loadInstances', 'maskCardEnabled', 'loadAdvanced',
   'loadLiquify', 'historyLiquify', 'reloadAdvanced', 'rasterfileEditNow', 'changesFields',
