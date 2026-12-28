@@ -190,12 +190,32 @@ pub(crate) fn validate_vector(values: &[f32]) -> Result<(), String> {
     }
     Ok(())
 }
+fn score_embedding(query: &[f32], bytes: &[u8]) -> Option<f64> {
+    if bytes.len() != 512 * 4 || query.len() != 512 {
+        return None;
+    }
+    let mut norm = 0.0f64;
+    let mut dot = 0.0f64;
+    for (chunk, &q) in bytes.as_chunks::<4>().0.iter().zip(query.iter()) {
+        let v = f32::from_le_bytes(*chunk);
+        if !v.is_finite() {
+            return None;
+        }
+        let vf = f64::from(v);
+        norm += vf * vf;
+        dot += f64::from(q) * vf;
+    }
+    if (norm - 1.0).abs() > 1e-4 {
+        return None;
+    }
+    Some(dot.clamp(-1.0, 1.0))
+}
+
 /// `raw`, kept for the photo at `path`. The path inside it is where the photo was when it was
 /// read: its drive can be mounted somewhere else since, or its source relinked.
 pub(crate) fn cached_image(raw: &str, path: &str, version: u32) -> Option<LibraryImage> {
-    let mut value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    value.as_object_mut()?.insert("imgid".into(), serde_json::json!(0));
-    let mut image: LibraryImage = serde_json::from_value(value).ok()?;
+    let mut image = LibraryImage::from_cached_json(raw).ok()?;
+    image.imgid = 0;
     image.path = path.into();
     (image.version == version
         && Path::new(path).file_name().and_then(|p| p.to_str()) == Some(image.filename.as_str()))
@@ -483,7 +503,8 @@ pub fn retrieve_with_provider(
             if cancelled() {
                 return Err("Search cancelled".into());
             }
-            if (vector.is_some() && crate::typed_library::video_candidate(Path::new(&row.path)))
+            if (vector.is_some()
+                && (row.embedding.is_none() || crate::typed_library::video_candidate(Path::new(&row.path))))
                 || exclude == Some(row.asset_id)
                 || args.seed_path.as_deref() == Some(row.path.as_str())
                 || !in_scope(Path::new(&row.path), args, roots, hidden)
@@ -491,6 +512,28 @@ pub fn retrieve_with_provider(
             {
                 continue;
             }
+            // Score and prune against the top-K heap before parsing metadata JSON.
+            let score = if let Some(q) = &vector {
+                let Some(bytes) = row.embedding.as_deref() else {
+                    continue;
+                };
+                let Some(score) = score_embedding(q, bytes) else {
+                    continue;
+                };
+                if !follows(score, row.variant_id) {
+                    continue;
+                }
+                if heap.len() == needed {
+                    if let Some(worst) = heap.peek() {
+                        if worst.score.total_cmp(&score).then(row.variant_id.cmp(&worst.id)) != Ordering::Less {
+                            continue;
+                        }
+                    }
+                }
+                score
+            } else {
+                0.0
+            };
             let row_version = if row.copy_key.is_empty() {
                 Some(0)
             } else {
@@ -516,22 +559,7 @@ pub fn retrieve_with_provider(
             if !matches(&image, capture) {
                 continue;
             }
-            let score = if let Some(q) = &vector {
-                let Some(bytes) = row.embedding.as_deref() else {
-                    continue;
-                };
-                let Ok(v) = decode(bytes) else {
-                    continue;
-                };
-                q.iter()
-                    .zip(v.iter())
-                    .map(|(a, b)| f64::from(*a) * f64::from(*b))
-                    .sum::<f64>()
-                    .clamp(-1.0, 1.0)
-            } else {
-                0.0
-            };
-            if !follows(score, row.variant_id) {
+            if vector.is_none() && !follows(score, row.variant_id) {
                 continue;
             }
             heap.push(Ranked {
@@ -1221,5 +1249,73 @@ mod tests {
         assert_eq!(cached_image(&raw, "/new/a.jpg", 0).unwrap().path, "/new/a.jpg");
         assert!(cached_image(&raw, "/new/b.jpg", 0).is_none());
         assert!(cached_image(&raw, "/new/a.jpg", 1).is_none());
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_local_search_json_and_score() {
+        let f = fixture();
+        let raw = f.cache.metadata(f.a.id).unwrap().unwrap();
+
+        // 1. cached_image x5000: old Value+insert+from_value vs new direct from_cached_json
+        let t0 = std::time::Instant::now();
+        for _ in 0..5_000 {
+            let mut value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            value.as_object_mut().unwrap().insert("imgid".into(), serde_json::json!(0));
+            let img: LibraryImage = serde_json::from_value(value).unwrap();
+            std::hint::black_box(img);
+        }
+        let before_cached_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        for _ in 0..5_000 {
+            let img = cached_image(&raw, "/new/a.jpg", 0).unwrap();
+            std::hint::black_box(img);
+        }
+        let after_cached_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        // 2. validate_cached_folder_metadata JSON step x5000: old Value+clone+from_value vs new from_cached_json+to_value
+        let t0 = std::time::Instant::now();
+        for _ in 0..5_000 {
+            let image: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            let mut typed = image.clone();
+            typed["imgid"] = serde_json::json!(1);
+            let parsed: LibraryImage = serde_json::from_value(typed).unwrap();
+            std::hint::black_box((parsed.version, image));
+        }
+        let before_val_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        for _ in 0..5_000 {
+            let parsed = LibraryImage::from_cached_json(&raw).unwrap();
+            let image: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            std::hint::black_box((parsed.version, image));
+        }
+        let after_val_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        // 3. Vector scoring x20,000: old decode(Vec<f32>)+dot vs new zero-alloc score_embedding
+        let q = vec![1.0f32 / (512.0f32).sqrt(); 512];
+        let emb_bytes: Vec<u8> = q.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let t0 = std::time::Instant::now();
+        for _ in 0..20_000 {
+            let v = decode(&emb_bytes).unwrap();
+            let s: f64 = q.iter().zip(v.iter()).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum::<f64>().clamp(-1.0, 1.0);
+            std::hint::black_box(s);
+        }
+        let before_score_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        for _ in 0..20_000 {
+            let s = score_embedding(&q, &emb_bytes).unwrap();
+            std::hint::black_box(s);
+        }
+        let after_score_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        eprintln!(
+            "LocalSearch JSON & score bench:\n  cached_image x5000:    {before_cached_ms:.2} ms -> {after_cached_ms:.2} ms ({:.2}x)\n  folder_validate x5000: {before_val_ms:.2} ms -> {after_val_ms:.2} ms ({:.2}x)\n  score_embedding x20k:  {before_score_ms:.2} ms -> {after_score_ms:.2} ms ({:.2}x)",
+            before_cached_ms / after_cached_ms.max(0.001),
+            before_val_ms / after_val_ms.max(0.001),
+            before_score_ms / after_score_ms.max(0.001),
+        );
     }
 }

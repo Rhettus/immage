@@ -60,6 +60,67 @@ pub struct LibraryImage {
     pub morfphoto_preview: Option<bool>,
 }
 
+#[derive(Deserialize)]
+struct CachedLibraryImage {
+    #[serde(default)]
+    imgid: i64,
+    #[serde(default)]
+    media_kind: Option<MediaKind>,
+    #[serde(default)]
+    video_fingerprint: Option<String>,
+    path: String,
+    filename: String,
+    #[serde(default)]
+    derived_from: Option<String>,
+    rating: u8,
+    rejected: bool,
+    labels: u32,
+    edited: bool,
+    width: u32,
+    height: u32,
+    location: Option<Location>,
+    exif: MetaExif,
+    #[serde(default)]
+    metadata: Option<crate::bindings::MetaText>,
+    #[serde(default)]
+    version_name: Option<String>,
+    keywords: Vec<String>,
+    version: u32,
+    copy: bool,
+    #[serde(default, rename = "morfphotoPreview")]
+    morfphoto_preview: Option<bool>,
+}
+
+impl LibraryImage {
+    /// Parses a cached `LibraryImage` JSON row directly without an intermediate
+    /// `serde_json::Value` DOM, defaulting `imgid` to 0 when omitted.
+    pub(crate) fn from_cached_json(raw: &str) -> Result<Self, serde_json::Error> {
+        let c: CachedLibraryImage = serde_json::from_str(raw)?;
+        Ok(Self {
+            imgid: c.imgid,
+            media_kind: c.media_kind,
+            video_fingerprint: c.video_fingerprint,
+            path: c.path,
+            filename: c.filename,
+            derived_from: c.derived_from,
+            rating: c.rating,
+            rejected: c.rejected,
+            labels: c.labels,
+            edited: c.edited,
+            width: c.width,
+            height: c.height,
+            location: c.location,
+            exif: c.exif,
+            metadata: c.metadata,
+            version_name: c.version_name,
+            keywords: c.keywords,
+            version: c.version,
+            copy: c.copy,
+            morfphoto_preview: c.morfphoto_preview,
+        })
+    }
+}
+
 // what `open_folder` returns, and what each engine `import` batch carries:
 // every image, and the files the share did not answer for
 #[derive(Serialize, Deserialize, Type)]

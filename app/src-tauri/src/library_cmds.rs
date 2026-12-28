@@ -671,11 +671,10 @@ fn validate_cached_folder_metadata(
             None if cache::metadata_unreached(listed, path, version) => {}
             None => return None,
         }
-        let image: Value = serde_json::from_str(metadata).ok()?;
         // Reject malformed disposable rows rather than breaking folder replies.
-        let mut typed = image.clone(); typed["imgid"] = json!(1);
-        let parsed: LibraryImage = serde_json::from_value(typed).ok()?;
+        let parsed = LibraryImage::from_cached_json(metadata).ok()?;
         if parsed.path != path.to_str()? || i64::from(parsed.version) != version { return None; }
+        let image: Value = serde_json::from_str(metadata).ok()?;
         result.push(image);
     }
     Some(result)
