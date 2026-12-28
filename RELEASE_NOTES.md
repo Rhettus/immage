@@ -243,6 +243,16 @@ Performance
   indexing and Smart search discovery wait until you pause instead of competing
   with browsing or editing, and rating, flagging or editing photos in large
   folders keeps the interface and keyword suggestions responsive.
+- **Switching photos and editing:** Moving between photos starts the new photo
+  sooner, saves its opening preview faster, and loads only the open **Advanced**
+  groups. Moving sliders, previewing **Looks** or presets, and toggling mask
+  overlays stay smoother without restarting earlier work.
+- **Large libraries and filtering:** Scrolling the filmstrip and grid, stepping
+  through photos with the arrow keys, and opening filter categories in **Find**
+  are much faster in large folders.
+- **People, thumbnails and Smart search:** Opening the **People** view, loading
+  cached JPEG thumbnails, and searching with **Smart search** are significantly
+  faster in large libraries.
 
 Bug fixes
 
