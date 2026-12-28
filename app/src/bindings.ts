@@ -646,6 +646,22 @@ export type AccelProvider = {
 	devices: AccelDevice[],
 };
 
+export type AcceleratorFacesStatus = {
+	/**  "idle", "indexing", "warming", "paused", "starting", "retrying", "error", "disabled" */
+	state: string,
+	/**  Recognizer running on the Accelerator ("sface" or "arcface"). */
+	recognizer: string,
+	/**
+	 *  True when the Accelerator's recognizer differs from Immage's active recognizer;
+	 *  syncing is paused to avoid mixing embedding vector spaces.
+	 */
+	mismatch: boolean,
+	/**  Photos indexed on the Accelerator (from its status report). */
+	indexed: number,
+	/**  Photos synced into this computer's faces.sqlite in this session. */
+	synced: number,
+};
+
 /**  The Accelerator's part of the Catalog, for the Library card and Preferences. */
 export type AcceleratorPart = {
 	folder: string,
@@ -1741,6 +1757,8 @@ export type FacesStatus = {
 	 *  changes. None while there is no face data.
 	 */
 	instance: string | null,
+	/**  Immage Accelerator face sync state, when the Accelerator is configured and serving faces. */
+	accelerator: AcceleratorFacesStatus | null,
 };
 
 export type FacetReply = {

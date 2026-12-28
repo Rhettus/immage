@@ -51,8 +51,11 @@ Improvements
   include **People & face data**, which is never ticked for you. Find's People
   row also lists Immich's people when Immich is searched, and a saved filter
   keeps meaning the same person. Turning People off or deleting its data stops
-  any scan, and a restore never turns it on. As a Preview, its grouping and
-  screens may still change.
+  any scan, and a restore never turns it on. With **Immage Accelerator**
+  running face detection on a NAS, Immage syncs NAS faces and face pictures
+  from the server into your local People library without reading NAS originals,
+  and **NAS activity** shows separate **Face detection** counts. As a Preview,
+  its grouping and screens may still change.
 - **AI Denoise and Generative remove in place (optional):** Both can now work
   as edits on the photo, without a new file. A DNG beside the RAW stays the
   default. To use the new way, select **In place** for **AI Denoise and

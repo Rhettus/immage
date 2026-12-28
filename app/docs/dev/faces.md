@@ -28,10 +28,15 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   scanned or stored until the user turns People on and consents in the People view. `faces_eye_state` and
   `faces_eyes_for` (closed eyes in Find) are not registered yet.
 - `faces_doubt.rs`: unlikely faces (on animals, statues, wheels), judged only for grouping. A grouping sets a face
-  aside (`faces.doubt`) when the detector score is under 0.80, the photo's stored Smart search vector reads as
-  other than people, and no named person, joined pair or restore speaks for it. It is listed in Ignored and left out
-  of the counts; the open photo still shows it. A short SFace embedding (`faces.strength`) may join a group but not
-  start one.
+  aside (`faces.doubt`) when the detector score is under 0.80, the photo's `person_share` (synced from Immage
+  Accelerator in schema v7 `photos.person_share`) or stored Smart search vector reads as other than people, and no
+  named person, joined pair or restore speaks for it. It is listed in Ignored and left out of the counts; the open
+  photo still shows it. A short SFace embedding (`faces.strength`) may join a group but not start one.
+- `morf_faces.rs`: delta sync of NAS faces from Immage Accelerator (`/api/v1/faces/changes`) into `faces.sqlite`
+  via `put_scan_with_share_at` and `delete_photo_at`. Runs as a single-flight `"faces:accelerator"` job on
+  `AnalysisQueue`, verifies recognizer-family compatibility (`sface` vs `arcface`), skips local scanning under
+  the Accelerator root while active, and lets `faces_cmds::crop_file` fetch NAS face crops from
+  `/api/v1/faces/crop` and Auto Cull (`cull_cmds::cached_face_reading`) reuse stored or Accelerator faces.
 - `faces_feed.rs`: what the scan does next. A pass (`Service::scan`, every 4 s, or sooner when the list runs low) lists up
   to 1024 photos; each photo that finishes starts the next one, never more than two at a time. While the user opened,
   rendered or browsed photos in the last 2 s, only the regular pass starts photos. Its locks are leaves, and a slot is

@@ -4,7 +4,7 @@ Browse a large network library (NAS or network share) faster. Immage Accelerator
 
 Install one server on your NAS and connect each Immage computer. The server indexes photo details once. Its optional thumbnail cache is shared across clients. Clearing a computer's local cache leaves the server index intact.
 
-The shared preview cache covers unedited originals. Edits, exports, and virtual copies use local renders. Optional server-side CLIP powers Smart Search across the NAS.
+The shared preview cache covers unedited originals. Edits, exports, and virtual copies use local renders. Optional server-side CLIP powers Smart Search across the NAS, and optional server-side Face detection feeds [People](people.md) without reading NAS originals over the network.
 
 ## Get started
 
@@ -120,7 +120,7 @@ Metadata searches query the local database instantly across large libraries (e.g
 <a id="monitor-nas-activity"></a>
 ## Check NAS indexing activity
 
-With Immage Accelerator enabled, select **Rescan library now** in Preferences to recheck files and metadata on the server. Expand **NAS activity** to view indexed counts, scan progress, thumbnail counts, and CLIP coverage.
+With Immage Accelerator enabled, select **Rescan library now** in Preferences to recheck files and metadata on the server. Expand **NAS activity** to view indexed counts, scan progress, thumbnail counts, CLIP coverage, and Face detection counts.
 
 ## Advanced setup
 
@@ -218,3 +218,11 @@ Set `MORFPHOTO_CLIP_DIR` in `.env`. Download model files or set `MORFPHOTO_CLIP_
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.thumbnails.yml -f docker-compose.clip.yml up -d
 ```
+
+### Optional Face detection
+
+Set `MORFPHOTO_FACES_DIR` in `.env` and start with `docker-compose.faces.yml`:
+```bash
+docker compose -f docker-compose.yml -f docker-compose.thumbnails.yml -f docker-compose.clip.yml -f docker-compose.faces.yml up -d
+```
+When CLIP is also enabled, CLIP runs first so face detection can use it to set aside unlikely faces. When People is turned on in Immage, NAS faces and face pictures sync from the Accelerator into your local People database; names, groups, and review decisions stay on your computer. Both sides must use the same face recognition model (**SFace** by default).

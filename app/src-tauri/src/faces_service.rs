@@ -135,6 +135,7 @@ pub struct Control {
     store: Arc<FaceStore>,
     wake: Arc<AtomicBool>,
     feed: Arc<Feed>,
+    accel: Arc<crate::morf_faces::State>,
 }
 /// Whether People may scan: the pack is installed, People is on and not stopped, and this computer's settings record
 /// the consent.
@@ -313,15 +314,21 @@ impl Control {
     pub fn health(&self) -> crate::tags_health::Report {
         self.health.report(now_ms())
     }
+    /// Status of Immage Accelerator face syncing, when configured and enabled.
+    pub fn accelerator(&self) -> Option<crate::morf_faces::AcceleratorFacesStatus> {
+        self.accel.status()
+    }
     pub fn retry(&self) {
         self.health.retry();
         self.ledger.reset();
+        self.accel.reset_schedule();
     }
     /// The model or the detection size changed (or the user asked to reprocess): look for photos to scan now instead of
     /// at the next pass. The folders asked for earlier go back in the queue, the library scan starts from its beginning,
     /// and the pending count and progress are refreshed at once. Nothing is wiped.
     pub fn wake(&self) {
         requeue_known(&self.store, &mut self.folders.lock().unwrap());
+        self.accel.reset_schedule();
         self.wake.store(true, Ordering::Release);
         self.feed.ring();
     }
@@ -399,6 +406,7 @@ struct Service {
     rot_turned: (AtomicU64, AtomicU64),
     folders: Arc<Mutex<VecDeque<Requested>>>,
     feed: Arc<Feed>,
+    accel: Arc<crate::morf_faces::State>,
     /// How long the last grouping took (ms).
     regroup_ms: AtomicU64,
     idle_since: Mutex<Option<Instant>>,
@@ -428,6 +436,7 @@ pub fn start(
     let defer_to_cli = Arc::new(AtomicBool::new(true));
     let folders = Arc::new(Mutex::new(load_folders(&store)));
     let feed = Arc::new(Feed::default());
+    let accel = Arc::new(crate::morf_faces::State::default());
     let service = Arc::new(Service {
         cache,
         models,
@@ -452,13 +461,14 @@ pub fn start(
         rot_turned: (AtomicU64::new(0), AtomicU64::new(0)),
         folders: folders.clone(),
         feed: feed.clone(),
+        accel: accel.clone(),
         regroup_ms: AtomicU64::new(0),
         idle_since: Mutex::new(None),
         loaded: AtomicBool::new(false),
         emit,
     });
     std::thread::spawn(move || service.run());
-    Control { stop, progress, health, ledger, dirty, urgent, folders, store, wake, feed }
+    Control { stop, progress, health, ledger, dirty, urgent, folders, store, wake, feed, accel }
 }
 
 /// Maps the face worker's own words to what the worker does about them.
@@ -602,6 +612,40 @@ impl Service {
                         last_scan = None;
                     }
                 }
+                if self.accel.due() {
+                    let next = self.clone();
+                    let _ = self.queue.submit("faces:accelerator".into(), move |job| {
+                        if job.cancelled() || next.stop.load(Ordering::Acquire) || !may_scan(&next.models, &next.runtime) {
+                            return;
+                        }
+                        let r = next.models.recognizer(&next.runtime);
+                        let model = fm::version_for(&next.runtime, r);
+                        match crate::morf_faces::sync_once(
+                            &next.accel,
+                            &next.runtime,
+                            &next.store,
+                            r,
+                            &model,
+                            &|| job.cancelled() || next.stop.load(Ordering::Acquire) || !next.models.scanning(),
+                        ) {
+                            crate::morf_faces::SyncOutcome::Synced { applied, faces_synced, has_more } => {
+                                if applied > 0 {
+                                    next.progress.scanned.fetch_add(applied, Ordering::AcqRel);
+                                    next.progress.faces_found.fetch_add(faces_synced, Ordering::AcqRel);
+                                    next.dirty.store(true, Ordering::Release);
+                                    (next.emit)(FacesEvent::Changed);
+                                }
+                                if has_more {
+                                    next.feed.ring();
+                                }
+                            }
+                            crate::morf_faces::SyncOutcome::Error(e) => {
+                                eprintln!("faces accelerator sync: {e}");
+                            }
+                            _ => {}
+                        }
+                    });
+                }
                 if (woken || p.count_requested()) && last_count.is_none_or(|t| t.elapsed() >= COUNT_EVERY) {
                     last_count = Some(Instant::now());
                     if let Some(n) = self.count_backlog() {
@@ -611,6 +655,7 @@ impl Service {
             } else {
                 p.pending.store(-1, Ordering::Release);
                 self.feed.clear();
+                self.accel.clear();
                 last_scan = None;
                 last_count = None;
             }
@@ -690,6 +735,7 @@ impl Service {
         let now = now_ms();
         let (mut after, mut total) = (0i64, 0u32);
         let policy = NetPolicy::take(&self.runtime, &[]);
+        let accel_root = self.accel.active_root();
         if let Some(cache) = self.cache.as_ref().filter(|_| !scope_is_folder(&self.runtime)) {
             loop {
                 if self.stop.load(Ordering::Acquire) {
@@ -702,6 +748,7 @@ impl Service {
                     if self.models.enabled()
                         && selected(Path::new(&row.path), &selection)
                         && !policy.blocked(Path::new(&row.path))
+                        && !accel_root.as_deref().is_some_and(|r| Path::new(&row.path).starts_with(r))
                         && !self.store.is_current(&row.path, &row.original_fingerprint, &self.model_version()).ok()?
                         && !self.store.knows(&row.path).ok()?
                         && !self.ledger.skipped(&row.path, &row.original_fingerprint, now)
@@ -783,6 +830,7 @@ impl Service {
         let pass = (self.feed.begin_pass(), epoch);
         let selection = library_selection(&self.runtime);
         let quiet = self.engine.quiet_for();
+        let accel_root = self.accel.active_root();
         {
             let requested: Vec<Requested> = self.folders.lock().unwrap().iter().cloned().collect();
             self.migrate_rotation(job, &NetPolicy::take(&self.runtime, &requested));
@@ -803,7 +851,7 @@ impl Service {
                     return Ok(());
                 }
                 let before = std::mem::replace(&mut after, path.clone());
-                if policy.blocked(Path::new(path)) {
+                if policy.blocked(Path::new(path)) || accel_root.as_deref().is_some_and(|r| Path::new(path).starts_with(r)) {
                     continue;
                 }
                 // a file that is gone is skipped (and stays stale), the rest is offered
@@ -876,8 +924,11 @@ impl Service {
             for a in rows {
                 after = a.id;
                 let path = Path::new(&a.path);
-                // a network source nobody allowed is skipped on the path alone: nothing is stat'ed
-                let current = !selected(path, &selection) || policy.blocked(path) || self.store.is_current(&a.path, &a.original_fingerprint, &self.model_version())?;
+                // a network source nobody allowed (or covered by Accelerator faces) is skipped on the path alone: nothing is stat'ed
+                let current = !selected(path, &selection)
+                    || policy.blocked(path)
+                    || accel_root.as_deref().is_some_and(|r| path.starts_with(r))
+                    || self.store.is_current(&a.path, &a.original_fingerprint, &self.model_version())?;
                 if current || (quiet < SHARE_QUIET && crate::volumes::on_network(path)) {
                     if leading {
                         lead = a.id;
@@ -1055,10 +1106,7 @@ impl Service {
         let r = self.models.recognizer(&self.runtime);
         let model = fm::version_for(&self.runtime, r);
         let decisions = Decisions { joined: self.store.face_links()?, apart: self.store.groups_not_same()? };
-        let weak = match &self.cache {
-            Some(cache) => doubtful_photos(cache, &self.store.doubtable(&model, doubt::SCORE_BELOW)?),
-            None => HashSet::new(),
-        };
+        let weak = doubtful_photos(self.cache.as_deref(), &self.store.doubtable(&model, doubt::SCORE_BELOW)?);
         let (suggestions, groups, aside) = analysis(&self.store.exemplars(&model)?, &self.store.unnamed(&model)?, &fm::thresholds_for(r, fm::wanted_strictness(&self.runtime)), &Params::default(), &decisions, &weak);
         self.store.set_analysis_at(epoch, &suggestions, &groups, &aside)
     }
@@ -1177,14 +1225,18 @@ pub fn is_seed(f: &Unnamed) -> bool {
     f.px >= SEED_MIN_PX && f.score >= SEED_MIN_SCORE && f.frontal >= SEED_MIN_FRONTAL && f.strength.is_none_or(|s| s >= doubt::STRENGTH_MIN)
 }
 
-/// Which of the candidates sit in a photo that does not read as one of people. No stored vector: none does.
+/// Which of the candidates sit in a photo that does not read as one of people. Uses the precomputed
+/// Accelerator `person_share` when present, falling back to Smart search's stored CLIP vector.
 /// Reads the search cache only, once per file; the face store is not held.
-fn doubtful_photos(cache: &SearchCache, candidates: &[Doubtable]) -> HashSet<i64> {
+fn doubtful_photos(cache: Option<&SearchCache>, candidates: &[Doubtable]) -> HashSet<i64> {
     let mut shares: HashMap<&(String, String), Option<f32>> = HashMap::new();
     let mut weak = HashSet::new();
     for c in candidates {
-        let share = c.files.iter().find_map(|file| {
-            *shares.entry(file).or_insert_with(|| cache.photo_embedding(&file.0, &file.1).ok().flatten().map(|v| doubt::person_share(&v)))
+        let share = c.person_share.or_else(|| {
+            let cache = cache?;
+            c.files.iter().find_map(|file| {
+                *shares.entry(file).or_insert_with(|| cache.photo_embedding(&file.0, &file.1).ok().flatten().map(|v| doubt::person_share(&v)))
+            })
         });
         if share.is_some_and(|s| s < doubt::SHARE_BELOW) {
             weak.insert(c.id);
@@ -1406,9 +1458,19 @@ mod tests {
             cache.put_analysis(v.id, "original", "fp", A, M, &prompts[row * 2048..(row + 1) * 2048]).unwrap();
         }
         let file = |p: &str| (p.to_string(), "fp".to_string());
-        let c = |id: i64, files: &[&str]| Doubtable { id, files: files.iter().map(|p| file(p)).collect() };
-        let weak = doubtful_photos(&cache, &[c(1, &["/p/food.jpg"]), c(2, &["/p/person.jpg"]), c(3, &["/p/none.jpg"]), c(4, &["/p/none.jpg", "/p/food.jpg"])]);
+        let c = |id: i64, files: &[&str]| Doubtable { id, files: files.iter().map(|p| file(p)).collect(), person_share: None };
+        let weak = doubtful_photos(Some(&cache), &[c(1, &["/p/food.jpg"]), c(2, &["/p/person.jpg"]), c(3, &["/p/none.jpg"]), c(4, &["/p/none.jpg", "/p/food.jpg"])]);
         assert_eq!(weak, HashSet::from([1, 4]));
+        // Accelerator-synced person_share works even without a local SearchCache
+        let synced = doubtful_photos(
+            None,
+            &[
+                Doubtable { id: 10, files: vec![file("/nas/a.jpg")], person_share: Some(0.05) },
+                Doubtable { id: 11, files: vec![file("/nas/b.jpg")], person_share: Some(0.85) },
+                Doubtable { id: 12, files: vec![file("/nas/c.jpg")], person_share: None },
+            ],
+        );
+        assert_eq!(synced, HashSet::from([10]));
     }
 
     #[test]

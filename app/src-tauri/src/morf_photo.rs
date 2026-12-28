@@ -1127,6 +1127,164 @@ impl Config {
         self.metrics_with_api(&mut api)
     }
 
+    pub(crate) fn faces_changes_with_api(
+        &self,
+        since: i64,
+        limit: usize,
+        api: &mut Api,
+    ) -> Result<FacesChangesPage, String> {
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
+            .pop()
+            .extend(["faces", "changes"]);
+        url.query_pairs_mut()
+            .append_pair("since", &since.to_string())
+            .append_pair("limit", &limit.clamp(1, PAGE_SIZE).to_string());
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .get(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .header(ACCEPT_ENCODING, "gzip")
+                    .timeout(Duration::from_secs(15))
+            })
+            .map_err(|error| {
+                if error.is_timeout() {
+                    "Immage Accelerator faces request timed out"
+                } else {
+                    "Could not reach Immage Accelerator faces endpoint"
+                }
+            })?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "Immage Accelerator faces changes failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+        let body = read_response_body(response, MAX_PAGE_BYTES)?;
+        serde_json::from_slice(&body)
+            .map_err(|e| format!("Invalid Immage Accelerator faces changes: {e}"))
+    }
+
+    pub(crate) fn faces_photo(&self, server_path: &str) -> Result<Option<AccelPhotoFaces>, String> {
+        let mut api = self.client(None)?;
+        self.faces_photo_with_api(server_path, &mut api)
+    }
+
+    pub(crate) fn faces_photo_with_api(
+        &self,
+        server_path: &str,
+        api: &mut Api,
+    ) -> Result<Option<AccelPhotoFaces>, String> {
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
+            .pop()
+            .extend(["faces", "photo"]);
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .post(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .header(ACCEPT_ENCODING, "gzip")
+                    .timeout(Duration::from_secs(10))
+                    .json(&json!({ "path": server_path }))
+            })
+            .map_err(|error| {
+                if error.is_timeout() {
+                    "Immage Accelerator faces lookup timed out"
+                } else {
+                    "Could not reach Immage Accelerator faces endpoint"
+                }
+            })?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(format!(
+                "Immage Accelerator faces lookup failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+        let body = read_response_body(response, MAX_PAGE_BYTES)?;
+        let parsed: AccelPhotoFaces = serde_json::from_slice(&body)
+            .map_err(|e| format!("Invalid Immage Accelerator faces photo: {e}"))?;
+        Ok(Some(parsed))
+    }
+
+    pub(crate) fn faces_crop(
+        &self,
+        server_path: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: u32,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let mut api = self.client(None)?;
+        self.faces_crop_with_api(server_path, x, y, w, h, size, &mut api)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn faces_crop_with_api(
+        &self,
+        server_path: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: u32,
+        api: &mut Api,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
+            .pop()
+            .extend(["faces", "crop"]);
+        url.query_pairs_mut()
+            .append_pair("path", server_path)
+            .append_pair("x", &format!("{x:.6}"))
+            .append_pair("y", &format!("{y:.6}"))
+            .append_pair("w", &format!("{w:.6}"))
+            .append_pair("h", &format!("{h:.6}"))
+            .append_pair("size", &size.clamp(32, 512).to_string());
+        encode_plus_query(&mut url);
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .get(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .timeout(REQUEST_TIMEOUT)
+            })
+            .map_err(|_| "Could not reach Immage Accelerator face crop endpoint")?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Ok(None);
+        }
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(';').next())
+            .map(str::trim);
+        if content_type != Some("image/jpeg") {
+            return Ok(None);
+        }
+        let mut bytes = Vec::new();
+        response
+            .take(MAX_THUMBNAIL_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Could not read Immage Accelerator face crop")?;
+        if bytes.len() as u64 <= MAX_THUMBNAIL_BYTES && bytes.starts_with(&[0xff, 0xd8]) {
+            Ok(Some(bytes))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub(crate) fn rescan(&self) -> Result<bool, String> {
         let mut api = self.client(None)?;
         self.rescan_with_api(&mut api)
@@ -1166,7 +1324,7 @@ impl Config {
         Ok(true)
     }
 
-    fn metrics_with_api(&self, api: &mut Api) -> Result<Value, String> {
+    pub(crate) fn metrics_with_api(&self, api: &mut Api) -> Result<Value, String> {
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
             .map_err(|_| "Invalid Immage Accelerator endpoint")?
@@ -1406,7 +1564,7 @@ impl Config {
 
     /// Where a server path is on this computer. None for a name that cannot exist here, so one such
     /// photo or folder is left out of a reply; an error for a path outside the mapped folder.
-    fn mapped_file(&self, path: &str) -> Result<Option<PathBuf>, String> {
+    pub(crate) fn mapped_file(&self, path: &str) -> Result<Option<PathBuf>, String> {
         if !clean_server(&path.replace('\\', "/")) {
             return Err("Invalid Immage Accelerator photo path".into());
         }
@@ -1433,6 +1591,113 @@ impl Config {
         }
         Ok(Some(mapped))
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct FacesCapability {
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub phase: Option<String>,
+    #[serde(default)]
+    pub model_version: String,
+    #[serde(default)]
+    pub recognizer: String,
+    #[serde(default)]
+    pub detect_size: u32,
+    #[serde(default)]
+    pub indexed: u64,
+    #[serde(default)]
+    pub eligible: u64,
+    #[serde(default)]
+    pub failed: u64,
+    #[serde(default)]
+    pub faces_found: u64,
+    #[serde(default)]
+    pub high_water: i64,
+    #[serde(default)]
+    pub catalog_id: String,
+    #[serde(default)]
+    pub has_person_share: bool,
+    #[serde(default)]
+    pub has_eyes: bool,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+impl FacesCapability {
+    pub(crate) fn from_metrics(metrics: &Value) -> Option<Self> {
+        let faces = metrics.get("faces")?;
+        serde_json::from_value(faces.clone()).ok()
+    }
+
+    pub(crate) fn serving(&self) -> bool {
+        if !self.enabled || self.state == "disabled" || self.state.is_empty() {
+            return false;
+        }
+        if self.state == "error" && self.indexed == 0 {
+            return false;
+        }
+        true
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct AccelFaceItem {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub score: f32,
+    #[serde(default)]
+    pub lm: Vec<f32>,
+    #[serde(default)]
+    pub frontal: f32,
+    #[serde(default)]
+    pub roll: f32,
+    #[serde(default)]
+    pub aligned: bool,
+    #[serde(default)]
+    pub strength: Option<f32>,
+    #[serde(default)]
+    pub emb_b64: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct AccelPhotoFaces {
+    pub path: String,
+    #[serde(default)]
+    pub mtime: i64,
+    #[serde(default)]
+    pub size: i64,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+    #[serde(default)]
+    pub person_share: Option<f32>,
+    #[serde(default)]
+    pub companion_of: Option<String>,
+    #[serde(default)]
+    pub seq: i64,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub faces: Vec<AccelFaceItem>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct FacesChangesPage {
+    #[serde(default)]
+    pub catalog_id: String,
+    #[serde(default)]
+    pub high_water: i64,
+    #[serde(default)]
+    pub has_more: bool,
+    #[serde(default)]
+    pub items: Vec<AccelPhotoFaces>,
 }
 
 pub(crate) struct Api {

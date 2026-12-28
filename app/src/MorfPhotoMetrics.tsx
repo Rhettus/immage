@@ -18,6 +18,7 @@ type Metrics = {
   };
   thumbnails?: { state?: State; workers?: number; checked?: number; generated?: number; cached?: number };
   clip?: { state?: State; eligible?: number; indexed?: number; failed?: number };
+  faces?: { state?: State; eligible?: number; indexed?: number; failed?: number; faces_found?: number };
 };
 
 const states = {
@@ -72,7 +73,7 @@ function MetricsRows() {
   if (metrics === undefined && !unavailable) {
     return <PrefRow label={t("morfphoto.metrics.loading")} children={null} />;
   }
-  const { progress, last_run: lastRun, catalog, thumbnails, clip } = metrics ?? {};
+  const { progress, last_run: lastRun, catalog, thumbnails, clip, faces } = metrics ?? {};
   const scanRows: [string, string][] = [
     [t("morfphoto.metrics.status"), state(metrics?.state)],
   ];
@@ -109,6 +110,13 @@ function MetricsRows() {
           [t("morfphoto.metrics.analysed"), number(clip?.indexed)],
           [t("morfphoto.metrics.eligible"), number(clip?.eligible)],
           [t("morfphoto.metrics.failed"), number(clip?.failed)],
+        ]} />
+        <MetricGroup title={t("morfphoto.metrics.faces")} rows={[
+          [t("morfphoto.metrics.status"), state(faces?.state)],
+          [t("morfphoto.metrics.analysed"), number(faces?.indexed)],
+          [t("morfphoto.metrics.eligible"), number(faces?.eligible)],
+          [t("morfphoto.metrics.facesFound"), number(faces?.faces_found)],
+          [t("morfphoto.metrics.failed"), number(faces?.failed)],
         ]} />
       </>}
   </>;

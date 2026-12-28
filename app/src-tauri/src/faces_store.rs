@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 pub const MAX_NAME: usize = 80;
 const UNDO_DEPTH: usize = 20;
 
@@ -113,6 +113,9 @@ CREATE UNIQUE INDEX people_uid ON people(uid);
 ALTER TABLE faces ADD COLUMN strength REAL;
 ALTER TABLE faces ADD COLUMN doubt INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE faces ADD COLUMN vouched INTEGER NOT NULL DEFAULT 0;
+", "
+-- CLIP person share synced from Immage Accelerator (0..1, NULL when unknown or read locally from search.sqlite)
+ALTER TABLE photos ADD COLUMN person_share REAL;
 "];
 
 /// A face set aside as doubtful and hidden for it: naming it or a "not a face" answer overrules the grouping.
@@ -380,6 +383,8 @@ pub struct Doubtable {
     pub id: i64,
     /// (path, fingerprint) of each file of the shot, the mirrored one first: a pair's faces share one answer.
     pub files: Vec<(String, String)>,
+    /// Precomputed CLIP person share (0..1) synced from Immage Accelerator, if available.
+    pub person_share: Option<f32>,
 }
 
 /// Where a list of faces comes from.
@@ -684,6 +689,22 @@ impl FaceStore {
     /// `put_scan` for a scan that started at `epoch`: refused when the face data was deleted since.
     #[allow(clippy::too_many_arguments)]
     pub fn put_scan_at(&self, epoch: u64, path: &str, fingerprint: &str, model: &str, width: u32, height: u32, faces: &[NewFace], companion_of: Option<&str>) -> Result<Vec<i64>, String> {
+        self.put_scan_with_share_at(epoch, path, fingerprint, model, width, height, faces, companion_of, None)
+    }
+    /// `put_scan_at` with an optional precomputed CLIP `person_share` (0..1) from Immage Accelerator.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_scan_with_share_at(
+        &self,
+        epoch: u64,
+        path: &str,
+        fingerprint: &str,
+        model: &str,
+        width: u32,
+        height: u32,
+        faces: &[NewFace],
+        companion_of: Option<&str>,
+        person_share: Option<f32>,
+    ) -> Result<Vec<i64>, String> {
         let mut db = self.db()?;
         self.same_epoch(epoch)?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
@@ -736,9 +757,9 @@ impl FaceStore {
         };
         tx.execute("DELETE FROM faces WHERE path=?1", [path]).map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT INTO photos(path,fingerprint,model,scanned_at,width,height,status,error,companion_of,shot) VALUES(?1,?2,?3,?4,?5,?6,'done',NULL,?7,?8)
-             ON CONFLICT(path) DO UPDATE SET fingerprint=?2,model=?3,scanned_at=?4,width=?5,height=?6,status='done',error=NULL,companion_of=?7,shot=?8",
-            params![path, fingerprint, model, now(), width, height, companion_of, shot_key(path)],
+            "INSERT INTO photos(path,fingerprint,model,scanned_at,width,height,status,error,companion_of,shot,person_share) VALUES(?1,?2,?3,?4,?5,?6,'done',NULL,?7,?8,?9)
+             ON CONFLICT(path) DO UPDATE SET fingerprint=?2,model=?3,scanned_at=?4,width=?5,height=?6,status='done',error=NULL,companion_of=?7,shot=?8,person_share=?9",
+            params![path, fingerprint, model, now(), width, height, companion_of, shot_key(path), person_share.map(f64::from)],
         )
         .map_err(|e| e.to_string())?;
         // a new face is the old one it overlaps most (IoU >= 0.5), each old face at most once: a face is known by
@@ -1212,6 +1233,27 @@ impl FaceStore {
         Ok(PersonPhotos { paths: rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?, total })
     }
 
+    /// Whether this photo has a completed scan row in the store (even if it has zero faces).
+    pub fn photo_done(&self, path: &str) -> Result<bool, String> {
+        let db = self.db()?;
+        let found: Option<i64> = db
+            .query_row("SELECT 1 FROM photos WHERE path=?1 AND status='done'", [path], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        Ok(found.is_some())
+    }
+
+    /// Removes a photo and its faces (via ON DELETE CASCADE) at `epoch` when deleted on the Accelerator.
+    pub fn delete_photo_at(&self, epoch: u64, path: &str) -> Result<bool, String> {
+        let mut db = self.db()?;
+        self.same_epoch(epoch)?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let removed = tx.execute("DELETE FROM photos WHERE path=?1", [path]).map_err(|e| e.to_string())?;
+        let _ = tx.execute("DELETE FROM rot_done WHERE path=?1", [path]);
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(removed > 0)
+    }
+
     /// The faces of one photo, left to right: one indexed read, no model and no file access.
     pub fn photo_faces(&self, path: &str) -> Result<Vec<PhotoFace>, String> {
         let db = self.db()?;
@@ -1381,15 +1423,29 @@ impl FaceStore {
             .map_err(|e| e.to_string())?;
         // every file of a pair in the same order, the mirrored one first: its faces are judged by one vector
         let mut pair = db
-            .prepare("SELECT path,fingerprint FROM photos WHERE path=?2 OR (shot=?1 AND (path=?3 OR companion_of=?2 OR companion_of=?3)) ORDER BY companion_of IS NOT NULL, path")
+            .prepare("SELECT path,fingerprint,person_share FROM photos WHERE path=?2 OR (shot=?1 AND (path=?3 OR companion_of=?2 OR companion_of=?3)) ORDER BY companion_of IS NOT NULL, path")
             .map_err(|e| e.to_string())?;
         rows.into_iter()
             .map(|(id, path, shot, primary)| {
+                let mut person_share: Option<f32> = None;
                 let files: Vec<(String, String)> = pair
-                    .query_map(params![shot, path, primary], |r| Ok((r.get(0)?, r.get(1)?)))
-                    .and_then(|m| m.collect())
-                    .map_err(|e| e.to_string())?;
-                Ok(Doubtable { id, files })
+                    .query_map(params![shot, path, primary], |r| {
+                        let p: String = r.get(0)?;
+                        let fp: String = r.get(1)?;
+                        let ps: Option<f64> = r.get(2)?;
+                        Ok((p, fp, ps))
+                    })
+                    .and_then(|m| m.collect::<Result<Vec<_>, _>>())
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .map(|(p, fp, ps)| {
+                        if person_share.is_none() {
+                            person_share = ps.map(|v| v as f32);
+                        }
+                        (p, fp)
+                    })
+                    .collect();
+                Ok(Doubtable { id, files, person_share })
             })
             .collect()
     }
@@ -2952,6 +3008,6 @@ mod tests {
         assert!(s.doubtable("m1", 0.8).unwrap().is_empty(), "the detector is sure");
         let d = s.doubtable("m1", 1.0).unwrap();
         let (a, b) = (("/d/IMG_1.cr3".to_string(), "fp".to_string()), ("/d/IMG_1.jpg".to_string(), "fp2".to_string()));
-        assert_eq!(d, [Doubtable { id: raw[0], files: vec![a.clone(), b.clone()] }, Doubtable { id: jpg[0], files: vec![a, b] }]);
+        assert_eq!(d, [Doubtable { id: raw[0], files: vec![a.clone(), b.clone()], person_share: None }, Doubtable { id: jpg[0], files: vec![a, b], person_share: None }]);
     }
 }

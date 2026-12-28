@@ -130,6 +130,16 @@ export function FacesPrefs({ onOpenPeople }: { onOpenPeople?: () => void }) {
           </>
         ) : <PrefRow id="Recognizer" label={t("prefs.faces.recognizer")}><span className="pref-value">{recognizer}</span></PrefRow>}
         <p className="faces-line" role="status">{notes.network > 0 ? t("prefs.faces.network", { n: notes.network, count: formatNumber(notes.network) }) : ""}</p>
+        {st?.accelerator && (
+          <p className={st.accelerator.mismatch ? "faces-line people-error" : "faces-line"} role="status">
+            {st.accelerator.mismatch
+              ? t("prefs.faces.acceleratorMismatch", {
+                accelerator: st.accelerator.recognizer === "arcface" ? "ArcFace" : "SFace",
+                local: st.recognizer === "arcface" ? "ArcFace" : "SFace",
+              })
+              : t("prefs.faces.acceleratorSynced", { indexed: formatNumber(st.accelerator.indexed) })}
+          </p>
+        )}
         {onOpenPeople && <div className="faces-act"><button type="button" className="btn small" onClick={onOpenPeople}>{t("prefs.faces.open")}</button></div>}
       </PrefCard>
 

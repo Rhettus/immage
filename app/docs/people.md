@@ -19,7 +19,7 @@ Until it is on, the People view is one card with three steps.
 1. **Model.** The Faces model (YuNet and SFace, about 39 MB). The step shows its state and
    the same Download button as Preferences > General > AI models. A model that is already
    installed there is already done here.
-2. **What to scan.** Only the open folder (the default while a folder is open, and then nothing else is scanned), or the whole library: the folders in the Folders card (the default when no folder is open). Folders on a network share are left out. With only the open folder, photos added to it later are scanned when Immage reads the folder again: when you open it, or refresh the Folders card.
+2. **What to scan.** Only the open folder (the default while a folder is open, and then nothing else is scanned), or the whole library: the folders in the Folders card (the default when no folder is open). Folders on a network share are left out unless you allow them or connect an [Immage Accelerator](immage-accelerator.md#optional-face-detection) with Face detection enabled (in which case Immage syncs NAS faces and face pictures from the server into this computer's database while keeping names and review decisions local). With only the open folder, photos added to it later are scanned when Immage reads the folder again: when you open it, or refresh the Folders card.
 3. **Start.** Tick *I understand this stores face data on this computer*, then **Turn on
    People**. The box is your consent and is recorded on this computer. The button says why
    it waits (no model, box not ticked) in the line above it.

@@ -335,17 +335,84 @@ fn mask_from_engine(tagged: &crate::engine::Tagged, runtime: &Path, image: &imag
     result
 }
 
-/// What a photo's subject shows: its faces when it has any, the subject mask otherwise. The faces are asked
-/// first because YuNet takes a fraction of a second where the mask takes seconds; a photo whose faces are
-/// too small to judge, or a face model that cannot be had (offline), goes on to the mask.
-fn subject_reading(app: &AppHandle, image: &image::RgbImage) -> Result<crate::cull_subject::SubjectReading, String> {
+/// What a photo's subject shows: its faces when it has any, the subject mask otherwise. Checks
+/// already-stored faces in `faces.sqlite` (including Accelerator-synced NAS faces) and on-demand
+/// Accelerator lookup before running local YuNet; a photo whose faces are too small to judge, or a
+/// face model that cannot be had (offline), goes on to the mask.
+fn subject_reading(app: &AppHandle, path: &Path, image: &image::RgbImage) -> Result<crate::cull_subject::SubjectReading, String> {
     let state = app.state::<AppState>();
     let ai = app.state::<crate::pack_cmds::AiState>();
-    if let Some(seen) = face_reading(&state.tagged, &state.runtime, &ai.faces, image) {
-        return Ok(seen);
+    match cached_face_reading(&ai, &state.runtime, path, image) {
+        Some(Some(seen)) => return Ok(seen),
+        Some(None) => {}
+        None => {
+            if let Some(seen) = face_reading(&state.tagged, &state.runtime, &ai.faces, image) {
+                return Ok(seen);
+            }
+        }
     }
     mask_from_engine(&state.tagged, &state.runtime, image)
         .and_then(|mask| crate::cull_subject::measure_subject(image, &mask).ok_or_else(|| "the mask does not fit the photo".to_string()))
+}
+
+/// Reuses faces already in `faces.sqlite` or on Immage Accelerator so Auto Cull does not re-run YuNet.
+/// Returns `Some(Some(reading))` if faces were measured, `Some(None)` if the photo was already scanned
+/// with no usable subject faces (skip local YuNet), or `None` if no cached face result is available.
+fn cached_face_reading(
+    ai: &crate::pack_cmds::AiState,
+    runtime: &Path,
+    path: &Path,
+    image: &image::RgbImage,
+) -> Option<Option<crate::cull_subject::SubjectReading>> {
+    let measure = |faces: &[crate::cull_faces::Face]| -> Option<crate::cull_subject::SubjectReading> {
+        let mask = crate::cull_faces::face_mask(faces, image.width(), image.height())?;
+        crate::cull_subject::measure_subject(image, &mask).filter(|r| r.crispness.is_some())
+    };
+    if ai.people.exists() {
+        if let (Ok(store), Some(path_str)) = (ai.people.store(), path.to_str()) {
+            if store.photo_done(path_str).unwrap_or(false) {
+                let stored = store.photo_faces(path_str).unwrap_or_default();
+                let faces: Vec<crate::cull_faces::Face> = stored
+                    .into_iter()
+                    .filter(|f| f.state != "rejected")
+                    .map(|f| crate::cull_faces::Face {
+                        x: f.x,
+                        y: f.y,
+                        w: f.w,
+                        h: f.h,
+                        score: f.detector_confidence,
+                        lm: [(0.0, 0.0); 5],
+                    })
+                    .collect();
+                return Some(measure(&faces));
+            }
+        }
+    }
+    let morf = crate::morf_photo::load(runtime);
+    if (morf.covers(path) || morf.covers_local_copy(path))
+        && ai.people.started().and_then(|s| s.accelerator()).is_some_and(|a| !a.mismatch)
+    {
+        if let Ok(server_path) = morf.server_folder(path) {
+            if let Ok(Some(photo)) = morf.faces_photo(&server_path) {
+                if !photo.deleted {
+                    let faces: Vec<crate::cull_faces::Face> = photo
+                        .faces
+                        .into_iter()
+                        .map(|f| crate::cull_faces::Face {
+                            x: f.x,
+                            y: f.y,
+                            w: f.w,
+                            h: f.h,
+                            score: f.score,
+                            lm: [(0.0, 0.0); 5],
+                        })
+                        .collect();
+                    return Some(measure(&faces));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// The faces of a photo measured as its subject; None when it has none that can be judged
@@ -515,7 +582,7 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
         };
         match image {
             Ok(image) => {
-                match subject_reading(app, &image) {
+                match subject_reading(app, Path::new(&target.path), &image) {
                     Ok(seen) => {
                         crate::cull_subject::apply(&mut features.reading, &seen);
                         if let Some(store) = store {

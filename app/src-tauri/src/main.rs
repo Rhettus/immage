@@ -28,6 +28,7 @@ mod faces_eyes;
 mod faces_feed;
 mod faces_models;
 mod faces_service;
+mod morf_faces;
 mod people;
 mod faces_store;
 mod tags_health;

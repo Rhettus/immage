@@ -48,6 +48,8 @@ pub struct FacesStatus {
     /// The face data's identity, new after Delete all or a restore: the page drops the face pictures it holds when it
     /// changes. None while there is no face data.
     pub instance: Option<String>,
+    /// Immage Accelerator face sync state, when the Accelerator is configured and serving faces.
+    pub accelerator: Option<crate::morf_faces::AcceleratorFacesStatus>,
 }
 
 /// Runs a command's work on a blocking thread, off the window's event loop (AGENTS.md, Threads and blocking):
@@ -103,6 +105,7 @@ pub async fn faces_status(app: AppHandle) -> Result<FacesStatus, String> {
             undo: store.and_then(|s| s.can_undo()),
             instance: store.map(|s| s.instance()).transpose()?,
             paused: ai.faces.paused(),
+            accelerator: service.and_then(|s| s.accelerator()),
         })
     })
     .await
@@ -855,8 +858,25 @@ async fn crop_file(app: AppHandle, face: i64, size: u32) -> Result<PathBuf, Stri
             return Ok(file);
         }
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let img = load_picture(&engine, output, &row.path, CROP_EDGE, false)?;
-        write_crop(&img, &row, size, &file)?;
+        let mut wrote = false;
+        let morf = crate::morf_photo::load(&ai.faces_runtime);
+        let row_path = Path::new(&row.path);
+        if morf.covers(row_path) || morf.covers_local_copy(row_path) {
+            if let Ok(server_path) = morf.server_folder(row_path) {
+                if let Ok(Some(bytes)) = morf.faces_crop(&server_path, row.x, row.y, row.w, row.h, size) {
+                    let tmp = file.with_extension("tmp");
+                    if std::fs::write(&tmp, &bytes).is_ok() && std::fs::rename(&tmp, &file).is_ok() {
+                        wrote = true;
+                    } else {
+                        let _ = std::fs::remove_file(&tmp);
+                    }
+                }
+            }
+        }
+        if !wrote {
+            let img = load_picture(&engine, output, &row.path, CROP_EDGE, false)?;
+            write_crop(&img, &row, size, &file)?;
+        }
         // the face data was deleted or replaced while the picture was made: Delete all or the restore has already
         // emptied the cache, so this picture (and its instance's folder) goes too
         if store.instance()? != instance {
