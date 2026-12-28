@@ -596,6 +596,8 @@ Bug fixes
   still updating.
 - **Generative remove:** The save button is now dimmed for a moment when the
   preview appears. Before, it looked ready but ignored a click made at once.
+- **Presets:** The menu of a preset near the bottom of the window now opens
+  upward, so you can reach all of it.
 - **Preferences:** The Discord button under **About** now opens the current
   invite to the Immage server.
 

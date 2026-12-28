@@ -436,7 +436,8 @@ export const presetPartLabels = (preset: Pick<Preset, "values" | "customHsl" | "
 
 // a tile's menu opens toward the tile's start from its ⋯ button; on a tile
 // near the panel's edge it would run past the panel and be cut off, so it
-// opens the other way there
+// opens the other way there. on the last rows it opens upward for the same
+// reason, or scrolls into view where there is no room above either
 function keepMenuInside(menu: HTMLDivElement | null) {
   if (!menu) return;
   const panel = menu.closest(".presets-panel")?.getBoundingClientRect();
@@ -444,6 +445,19 @@ function keepMenuInside(menu: HTMLDivElement | null) {
   const r = menu.getBoundingClientRect();
   if (r.left < panel.left) { menu.style.right = "auto"; menu.style.left = "3px"; }
   else if (r.right > panel.right) { menu.style.left = "auto"; menu.style.right = "3px"; }
+  let top = 0, bottom = window.innerHeight;
+  for (let e = menu.parentElement; e; e = e.parentElement) {
+    if (!/auto|scroll|hidden/.test(getComputedStyle(e).overflowY)) continue;
+    const clip = e.getBoundingClientRect();
+    top = Math.max(top, clip.top);
+    bottom = Math.min(bottom, clip.bottom);
+  }
+  if (r.bottom <= bottom) return;
+  menu.style.top = "auto";
+  menu.style.bottom = "calc(100% - 3px)";
+  if (menu.getBoundingClientRect().top >= top) return;
+  menu.style.top = menu.style.bottom = "";
+  menu.scrollIntoView({ block: "nearest" });
 }
 
 // the presets and looks in the right-hand panel, by group, each as a
