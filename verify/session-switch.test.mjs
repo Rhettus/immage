@@ -103,6 +103,7 @@ const NOT_EDITS = new Set([
   'readModule', 'setFillPreviewHidden', 'hold', 'release', 'finishEdit', 'direct', 'readSpots', 'loadMasks', 'applyMasks',
   'mask', 'dirtyCustomHsl', 'setMaskModuleEnabled', 'markLocal', 'sendMasks', 'sendMaskQueues', 'preview',
   'sent', 'queueModuleState', 'setInstances', 'loadInstances', 'maskCardEnabled', 'loadAdvanced',
+  'loadAdvancedBatch', 'dragPause', 'settleDraftSize', 'scheduleSettle', 'notePipeTime', 'predictRenderMs', 'hasFrame',
   'loadLiquify', 'historyLiquify', 'reloadAdvanced', 'rasterfileEditNow', 'changesFields',
   'historyColorBalance', 'historyAdvanced', 'markNamedAdded', 'setAdvanced', 'loadPresets',
   'importModulePreset', 'instanceLayout', 'moduleOrder', 'layoutOrder', 'sendInstance', 'loadNewCards',
