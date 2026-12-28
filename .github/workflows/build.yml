@@ -53,6 +53,8 @@ jobs:
   checks:
     if: ${{ !inputs.windows_arm64 }}
     runs-on: ubuntu-24.04
+    # usually about 6 minutes, and up to 30 without a Rust cache
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
