@@ -5843,6 +5843,7 @@ export default function App() {
   // OpenCL device state is static for the lifetime of an engine process; cached
   // per engine epoch so photo switches do not contend on the engine lock
   const openclStatusRef = useRef<Awaited<ReturnType<typeof commands.openclStatus>> | null>(null);
+  const knownKeywordsLoadedRef = useRef(false);
   const [engineNotice, setEngineNotice] = useState<EngineNotice>(null);
   // the last background save's failure, until a save works
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -5888,6 +5889,7 @@ export default function App() {
       restoreGen.current++;
       userEdits.current++;
       openclStatusRef.current = null;
+      knownKeywordsLoadedRef.current = false;
       setStatus(t("app.status.engineRestarting"));
     }
     if (e.state === "failed") quietUntil.current = 0;
@@ -12370,7 +12372,12 @@ export default function App() {
       setMetaText(metadata.metadata);
       setKeywords(metadata.keywords);
     }).catch((e) => setStatus(t("app.status.error", { error: e })));
-    commands.keywords().then((k) => { if (!stale) setKnownKeywords(k); }).catch(() => {});
+    if (!knownKeywordsLoadedRef.current) {
+      commands.keywords().then((k) => {
+        knownKeywordsLoadedRef.current = true;
+        if (!stale) setKnownKeywords(k);
+      }).catch(() => {});
+    }
     return () => { stale = true; };
   }, [inspectedId]);
   // keywords added by something other than the Keywording card: an export
