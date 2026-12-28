@@ -357,10 +357,14 @@ const SCAN_JOB = -4201;
 export function setScanJob(p: { done: number; total: number; paused: boolean } | null) {
   if (!p) { if (jobs.some((j) => j.id === SCAN_JOB)) dismissJob(SCAN_JOB); return; }
   const what = t(p.paused ? "people.activity.paused" : "people.activity.what");
-  if (!jobs.some((j) => j.id === SCAN_JOB)) {
-    jobs = [...jobs, { id: SCAN_JOB, what, done: p.done, total: p.total, stage: null, cancel: p.paused ? null : "faces", stopping: false, summary: null, failed: false, action: null }];
+  const cancel = p.paused ? null : "faces";
+  const cur = jobs.find((j) => j.id === SCAN_JOB);
+  if (!cur) {
+    jobs = [...jobs, { id: SCAN_JOB, what, done: p.done, total: p.total, stage: null, cancel, stopping: false, summary: null, failed: false, action: null }];
     emit();
-  } else update(SCAN_JOB, { what, done: p.done, total: p.total, cancel: p.paused ? null : "faces", stopping: false });
+  } else if (cur.what !== what || cur.done !== p.done || cur.total !== p.total || cur.cancel !== cancel || cur.stopping) {
+    update(SCAN_JOB, { what, done: p.done, total: p.total, cancel, stopping: false });
+  }
 }
 
 export const activeJobs = (): readonly Job[] => jobs;

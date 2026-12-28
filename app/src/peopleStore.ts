@@ -154,6 +154,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => { listener
 export const subscribePeople = subscribe;
 export const usePeople = () => useSyncExternalStore(subscribe, peopleState);
 export const usePeopleOn = () => useSyncExternalStore(subscribe, () => state.on);
+export const usePeopleTick = () => useSyncExternalStore(subscribe, () => state.tick);
 export const usePeopleBadge = () => useSyncExternalStore(subscribe, () => needsReview(state.status));
 
 export const resetPeople = (patch: Partial<PeopleState> = {}) => { state = { ...EMPTY, ...patch }; listeners.forEach((l) => l()); };
@@ -198,13 +199,19 @@ export function setScanFolderTotal(open: string | null, n: number) {
 const replaced = new Set<() => void>();
 export const onFaceDataReplaced = (f: () => void) => { replaced.add(f); };
 
+function sameScan(a: ScanView, b: ScanView): boolean {
+  return a.kind === b.kind && a.done === b.done && a.total === b.total && a.left === b.left && a.reason === b.reason;
+}
+
 function applyStatus(s: FacesStatus, paused: boolean) {
   if (state.status && state.status.instance !== s.instance) replaced.forEach((f) => f());
   const before = state.scan.kind;
   const first = scanView(s, paused, scanCtx());
   notePace(first.kind, first.done);
   const scan = scanView(s, paused, scanCtx());
-  setPeople({ status: s, failed: false, paused, scan });
+  if (state.failed || state.paused !== paused || !sameScan(state.scan, scan) || JSON.stringify(state.status) !== JSON.stringify(s)) {
+    setPeople({ status: s, failed: false, paused, scan });
+  }
   setScanJob(scanJob(scan));
   // the scan ended: the lists are read once more, whatever the pointer is over
   if ((before === "scanning" || before === "paused") && scan.kind === "idle" && state.on) void refreshAll(true);
@@ -221,11 +228,15 @@ const bounded = <T,>(p: Promise<T>, ms = CALL_MS): Promise<T> => new Promise<T>(
 const sigOf = (s: FacesStatus | null) => (s ? JSON.stringify([s.totals, s.enabled, s.installed]) : "");
 let listSig = "", statusBusy = false;
 
+const pausedFor = async (s: FacesStatus): Promise<boolean> =>
+  api === real ? s.paused : bounded(api.paused()).catch(() => state.paused);
+
 export async function refreshStatus() {
   if (statusBusy) return;
   statusBusy = true;
   try {
-    const [s, paused] = await Promise.all([bounded(api.status()), bounded(api.paused()).catch(() => state.paused)]);
+    const s = await bounded(api.status());
+    const paused = await pausedFor(s);
     applyStatus(s, paused);
   } catch { if (!state.status) setPeople({ failed: true }); }
   finally { statusBusy = false; }
@@ -240,10 +251,11 @@ export async function refreshAll(force = false) {
   if (wait > 0 && !force) { schedule(wait); return; }
   reading = true; dirty = false; lastRead = Date.now();
   try {
-    const [s, paused, people, groups, unknown, ignored] = await Promise.all([
-      bounded(api.status()), bounded(api.paused()).catch(() => state.paused), bounded(api.people()), bounded(api.groups()),
+    const [s, people, groups, unknown, ignored] = await Promise.all([
+      bounded(api.status()), bounded(api.people()), bounded(api.groups()),
       bounded(api.list({ kind: "unknown" }, 0, UNKNOWN_PAGE)), bounded(api.list({ kind: "ignored" }, 0, UNKNOWN_PAGE)),
     ]);
+    const paused = await pausedFor(s);
     listSig = sigOf(s);
     // quiet: no pairs is a fine answer, and the lists never wait for it
     const pairs = await bounded(api.mergeSuggestions()).catch(() => state.suggestions);

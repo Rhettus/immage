@@ -90,6 +90,12 @@ export function usePlane(imgid: number | null | undefined): PlaneState {
     () => (imgid == null ? UNKNOWN : planeState(imgid)));
 }
 
+export function usePlaneUnknown(imgid: number | null | undefined): boolean {
+  return useSyncExternalStore(
+    (l) => { listeners.add(l); return () => { listeners.delete(l); }; },
+    () => (imgid == null ? UNKNOWN : planeState(imgid)).kind === "unknown");
+}
+
 const forget = (imgid: number) => {
   if (!states.has(imgid)) return;
   states = new Map(states);

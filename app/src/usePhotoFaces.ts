@@ -6,10 +6,10 @@
 // With `shown` (a key that changes with the edit's geometry), the open photo's faces as its picture shows them.
 import { useEffect, useState } from "react";
 import { orderFaces } from "./faceOverlayModel";
-import { peopleApi, usePeople, type PhotoFace } from "./peopleStore";
+import { peopleApi, usePeopleTick, type PhotoFace } from "./peopleStore";
 
 export function usePhotoFaces(path: string | null, on: boolean, shown?: string): { faces: PhotoFace[]; loading: boolean } {
-  const tick = usePeople().tick;
+  const tick = usePeopleTick();
   const [state, setState] = useState<{ path: string | null; faces: PhotoFace[] }>({ path: null, faces: [] });
   useEffect(() => {
     if (!path || !on) { setState({ path: null, faces: [] }); return; }

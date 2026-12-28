@@ -108,6 +108,7 @@ export function wantFaceSets(f: PeopleFilter | undefined) {
 
 // a change to the faces (naming, merging) makes every set stale: each is asked for again by the next wantFaceSets
 export function dropFaceSets() {
+  const had = cache.size > 0 || unavailable;
   stale = new Set(cache.keys()); unavailable = false;
-  bump();
+  if (had) bump();
 }

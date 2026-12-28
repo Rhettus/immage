@@ -3403,7 +3403,7 @@ export default function App() {
   const aidnPath = aidnImgid !== null ? current?.path : undefined;
   const aidnRaw = aidnImgid !== null ? session.current?.raw : undefined;
   // asked again whenever the state is unknown: Clear in Preferences forgets it
-  const aidnUnknown = aidenoiseQueue.usePlane(aidnImgid).kind === "unknown";
+  const aidnUnknown = aidenoiseQueue.usePlaneUnknown(aidnImgid);
   const aidnWas = useRef<number | null>(null);
   useEffect(() => {
     if (aidnImgid !== null) void aidenoiseQueue.want("open", aidnImgid, aidnPath, aidnRaw);
@@ -5673,7 +5673,7 @@ export default function App() {
   // again after a change to the faces makes the kept ones stale
   const faceSetsVersion = useFaceSetsVersion();
   useEffect(() => { wantFaceSets(filter.people); }, [filter.people, faceSetsVersion]);
-  const localCount = images.filter((i) => !isRemote(i)).length;
+  const localCount = useMemo(() => images.filter((i) => !isRemote(i)).length, [images]);
   useEffect(() => { setScanFolderTotal(folder, reading ? 0 : localCount); }, [folder, localCount, reading]);
   // leaving the grid leaves People, so G comes back to the grid
   useEffect(() => { if (!grid && peopleState().on) setPeopleOn(false); }, [grid]);
