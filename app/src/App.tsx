@@ -10365,29 +10365,42 @@ export default function App() {
   // mode makes that the plain click)
   // in focus mode a plain click is the solo one, and ⌥ opens a panel
   // alongside the others; either way a click on an open panel closes it
-  const renderLoupe = (id: string) => loupeEnabled ? (
+  const loupeShownRef = useRef(loupeShown);
+  loupeShownRef.current = loupeShown;
+  const attachLoupeDisplay = useCallback((id: string, display: HTMLCanvasElement | null) => {
+    if (!display) { loupeDisplays.current.delete(id); return; }
+    loupeDisplays.current.set(id, display);
+    const source = loupeCanvas.current;
+    if (loupeShownRef.current && source) {
+      resizeCanvas(display, source.width, source.height);
+      display.getContext("2d")!.drawImage(source, 0, 0);
+    }
+  }, []);
+  const detailLoupeCanvasRef = useCallback((el: HTMLCanvasElement | null) => attachLoupeDisplay("detail", el), [attachLoupeDisplay]);
+  const presenceLoupeCanvasRef = useCallback((el: HTMLCanvasElement | null) => attachLoupeDisplay("presence", el), [attachLoupeDisplay]);
+  const maskPresenceLoupeCanvasRef = useCallback((el: HTMLCanvasElement | null) => attachLoupeDisplay("mask-presence", el), [attachLoupeDisplay]);
+  const loupeDisabled = !current || cropping || before || baMode !== "off";
+  const makeLoupe = (id: string, canvasRef: (el: HTMLCanvasElement | null) => void) => loupeEnabled ? (
     <div className="detail-loupe" style={{ padding: "8px 12px" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
         <span>100%</span>
-        <button className={`tool${loupePicking ? " on" : ""}`} disabled={!current || cropping || before || baMode !== "off"}
+        <button className={`tool${loupePicking ? " on" : ""}`} disabled={loupeDisabled}
           aria-label={t("app.loupe.pick", { area: id })} aria-pressed={loupePicking} title={t("app.loupe.pickPoint")}
           onClick={() => setLoupePicking((v) => !v)}><Pipette size={16} /></button>
       </div>
       <div style={{ width: 160, height: 160, margin: "0 auto", display: "grid", placeItems: "center", background: "#121212", overflow: "hidden", position: "relative" }}>
-        <canvas ref={(display) => {
-          if (!display) { loupeDisplays.current.delete(id); return; }
-          loupeDisplays.current.set(id, display);
-          const source = loupeCanvas.current;
-          if (loupeShown && source) {
-            resizeCanvas(display, source.width, source.height);
-            display.getContext("2d")!.drawImage(source, 0, 0);
-          }
-        }} style={{ display: loupeShown ? "block" : "none" }} />
+        <canvas ref={canvasRef} style={{ display: loupeShown ? "block" : "none" }} />
         {!loupeShown && <span style={{ position: "absolute", padding: 8, textAlign: "center" }}>{current ? t("app.loupe.preparing") : t("app.loupe.openPhoto")}</span>}
       </div>
       {loupePicking && <div role="status">{t("app.loupe.pickHelp")}</div>}
     </div>
   ) : undefined;
+  const detailLoupeEl = useMemo(() => makeLoupe("detail", detailLoupeCanvasRef),
+    [loupeEnabled, loupePicking, loupeDisabled, loupeShown, !!current, detailLoupeCanvasRef]);
+  const presenceLoupeEl = useMemo(() => makeLoupe("presence", presenceLoupeCanvasRef),
+    [loupeEnabled, loupePicking, loupeDisabled, loupeShown, !!current, presenceLoupeCanvasRef]);
+  const maskPresenceLoupeEl = useMemo(() => makeLoupe("mask-presence", maskPresenceLoupeCanvasRef),
+    [loupeEnabled, loupePicking, loupeDisabled, loupeShown, !!current, maskPresenceLoupeCanvasRef]);
 
   const togglePanel = (id: string, alt = false) =>
     setOpenPanels((old) => {
@@ -12791,6 +12804,74 @@ export default function App() {
     </TetheringCard>}
   </>;
 
+  const hasCurrent = !!current;
+  const toneToolsEl = useMemo(() => (
+    <div className="tone-tools">
+      <button className="btn small" disabled={!hasCurrent || values.neg_on === 1}
+              title={t(values.neg_on === 1 ? "app.tone.negativeHint"
+                : values.tm_mode === 1 ? "app.tone.agxHint" : "app.tone.basicHint")}
+              onClick={() => void runAutoTone()}>{t("app.action.auto")}</button>
+    </div>
+  ), [hasCurrent, values.neg_on, values.tm_mode]);
+  const denoiseImgid = session.current?.imgid ?? null;
+  const denoiseRaw = session.current?.raw ?? false;
+  const aidnProfiled = (values.nr_luminance ?? 0) > 0 || (values.nr_color ?? 0) > 0;
+  const denoiseToolsEl = useMemo(() => (<>
+    {aidnEdit && (
+      <AiDenoiseStatus imgid={denoiseImgid} on={values.aidn_on === 1} profiled={aidnProfiled} />
+    )}
+    {aidnDng && session.current && !denoiseRaw ? !aidnEdit && <div className="note-plain">{t("app.denoise.rawOnly")}</div>
+    : aidnRemote
+      ? <div className="denoise-tools">
+          <button className="btn small" disabled={aiBusy || denoiseRunning || !!moveDialog || !!folderMoveDialog}
+                  onClick={() => void saveImmichForDenoise(currentEntry!)}>{t("app.denoise.saveLocal")}</button>
+          <span className="note-plain">{t("app.denoise.saveLocalHint")}</span>
+        </div>
+    : aidnDng && (
+      <div className="denoise-tools">
+        <button className="btn small" disabled={!hasCurrent || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
+                title={denoiseRunning ? t("app.denoise.running") : undefined}
+                onClick={openDenoiseDng}>{t("app.denoise.action")}</button>
+        <span className="note-plain">{t("app.enhance.denoiseHint")}</span>
+      </div>
+    )}
+  </>), [aidnEdit, denoiseImgid, values.aidn_on, aidnProfiled, aidnDng, denoiseRaw, aidnRemote, hasCurrent, aiBusy, denoiseRunning, generativeBusy, recipeLoading, !!moveDialog, !!folderMoveDialog]);
+  const wbAsShotTemp = session.current?.neutral.temp;
+  const wbAsShotTint = session.current?.neutral.tint;
+  const wbToolsEl = useMemo(() => (
+    <WBTools values={{ temp: values.temp, tint: values.tint }}
+             asShot={wbAsShotTemp !== undefined && wbAsShotTint !== undefined ? { temp: wbAsShotTemp, tint: wbAsShotTint } : null}
+             picking={picking} disabled={!hasCurrent || values.bw_mode === 1} negative={values.neg_on === 1}
+             onPick={() => setPicking(!pickingRef.current)}
+             onAuto={() => void startWB(null)}
+             onPreset={(wb) => changeMany([["temp", wb.temp], ["tint", wb.tint]])} />
+  ), [values.temp, values.tint, wbAsShotTemp, wbAsShotTint, picking, hasCurrent, values.bw_mode, values.neg_on]);
+  const hslPicking = hslPick?.scope === "global" ? hslPick.mode : null;
+  const hslPinned = globalCustomHslActive && hslRangePinned;
+  const customHslProp = useMemo(() => ({
+    colors: customHsl,
+    activeIndex: customHslIndex,
+    picking: hslPicking,
+    rangePreviewPinned: hslPinned,
+    onSelectIndex: setCustomHslIndex,
+    onChange: (colors: typeof customHsl) => editCustomHsl(colors),
+    onPick: (mode: typeof hslPicking) => {
+      const curIdx = Math.min(customHslIndex, Math.max(0, customHsl.length - 1));
+      startHslPick("global", mode, mode === "repick" ? curIdx : undefined);
+    },
+    onPreviewToggle: toggleHslRange,
+    onRangeHover: hoverHslRange,
+    onTabActive: setHslCustomTabOpen,
+  }), [customHsl, customHslIndex, hslPicking, hslPinned]);
+  const lookSizeVal = lookViewSize();
+  const lookAspectVal = full.current ? full.current.w / full.current.h : 0;
+  const lookViewProp = useMemo(() => ({
+    size: lookSizeVal,
+    aspect: lookAspectVal,
+    show: (f: HTMLCanvasElement | null) => lookShow(f),
+    resumeBase: () => resumeBase(),
+  }), [lookSizeVal, lookAspectVal]);
+
   return (
     <CheckerViewer.Provider value={{ host: current && !grid && !cropping && !preview && !before && !holding
       && !sheet && !cellsPage && baMode === "off" && compare === null ? checkerHost : null,
@@ -13741,7 +13822,7 @@ export default function App() {
                                 count: faceBoxes?.length ?? null, error: faceFail, pick: facePick, picked: facePicked.length,
                                 onPick: setFacePick, onCreate: createFaceMask, onClose: () => setMaskTool(null),
                                 onSetUp: () => { setPrefsCard("ai-models/face"); setPrefsOpen("general"); } }}
-                        aiBusy={aiBusy} focusMode={focusMode} presenceLoupe={renderLoupe("mask-presence")}
+                        aiBusy={aiBusy} focusMode={focusMode} presenceLoupe={maskPresenceLoupeEl}
                         onSelect={(name) => { setMaskSel(name); setShapeSel(0); }}
                         onShape={setShapeSel}
                         onShapeMode={(k) => editShapes((sh) => sh.map((x, i) => (i === k
@@ -14151,64 +14232,16 @@ export default function App() {
             && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
             <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} instances={photoInstances} onJumpAdvanced={jumpToAdvanced} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
                        values={values} session={session.current} disabled={!current} onChange={change}
-                       detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
-                       presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
+                       detailLoupe={p.id === "detail" ? detailLoupeEl : undefined}
+                       presenceLoupe={p.id === "basic" ? presenceLoupeEl : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
-                       lookView={p.id === "basic" ? { size: lookViewSize(), aspect: full.current ? full.current.w / full.current.h : 0, show: lookShow, resumeBase } : undefined}
-                       toneTools={p.id === "basic" ? (
-                         <div className="tone-tools">
-                           <button className="btn small" disabled={!current || values.neg_on === 1}
-                                   title={t(values.neg_on === 1 ? "app.tone.negativeHint"
-                                     : values.tm_mode === 1 ? "app.tone.agxHint" : "app.tone.basicHint")}
-                                   onClick={() => void runAutoTone()}>{t("app.action.auto")}</button>
-                         </div>
-                       ) : undefined}
-                       denoiseTools={p.id === "detail" ? (<>
-                         {aidnEdit && (
-                           <AiDenoiseStatus imgid={session.current?.imgid ?? null} on={values.aidn_on === 1}
-                             profiled={(values.nr_luminance ?? 0) > 0 || (values.nr_color ?? 0) > 0} />
-                         )}
-                         {aidnDng && session.current && !session.current.raw ? !aidnEdit && <div className="note-plain">{t("app.denoise.rawOnly")}</div>
-                         : aidnRemote
-                           ? <div className="denoise-tools">
-                               <button className="btn small" disabled={aiBusy || denoiseRunning || !!moveDialog || !!folderMoveDialog}
-                                       onClick={() => void saveImmichForDenoise(currentEntry!)}>{t("app.denoise.saveLocal")}</button>
-                               <span className="note-plain">{t("app.denoise.saveLocalHint")}</span>
-                             </div>
-                         : aidnDng && (
-                           <div className="denoise-tools">
-                             <button className="btn small" disabled={!current || aiBusy || denoiseRunning || generativeBusy || recipeLoading}
-                                     title={denoiseRunning ? t("app.denoise.running") : undefined}
-                                     onClick={openDenoiseDng}>{t("app.denoise.action")}</button>
-                             <span className="note-plain">{t("app.enhance.denoiseHint")}</span>
-                           </div>
-                         )}
-                       </>) : undefined}
+                       lookView={p.id === "basic" ? lookViewProp : undefined}
+                       toneTools={p.id === "basic" ? toneToolsEl : undefined}
+                       denoiseTools={p.id === "detail" ? denoiseToolsEl : undefined}
                        denoiseHidden={p.id === "detail" && !aidnEdit}
-                       wbTools={p.id === "basic" ? (
-                         <WBTools values={values} asShot={session.current
-                                    ? { temp: session.current.neutral.temp, tint: session.current.neutral.tint } : null}
-                                  picking={picking} disabled={!current || values.bw_mode === 1} negative={values.neg_on === 1}
-                                  onPick={() => setPicking(!pickingRef.current)}
-                                  onAuto={() => void startWB(null)}
-                                  onPreset={(wb) => changeMany([["temp", wb.temp], ["tint", wb.tint]])} />
-                       ) : undefined}
+                       wbTools={p.id === "basic" ? wbToolsEl : undefined}
                        onOptionPreview={setOptPreview}
-                       customHsl={p.id === "hsl" ? {
-                         colors: customHsl,
-                         activeIndex: customHslIndex,
-                         picking: hslPick?.scope === "global" ? hslPick.mode : null,
-                         rangePreviewPinned: globalCustomHslActive && hslRangePinned,
-                         onSelectIndex: setCustomHslIndex,
-                         onChange: (colors) => editCustomHsl(colors),
-                         onPick: (mode) => {
-                           const curIdx = Math.min(customHslIndex, Math.max(0, customHsl.length - 1));
-                           startHslPick("global", mode, mode === "repick" ? curIdx : undefined);
-                         },
-                         onPreviewToggle: toggleHslRange,
-                         onRangeHover: hoverHslRange,
-                         onTabActive: setHslCustomTabOpen,
-                       } : undefined}
+                       customHsl={p.id === "hsl" ? customHslProp : undefined}
                        onAuto={p.id === "bw" ? () => {
                          if (session.current && autoPending.current.start(session.current)) baseStale.current = true;
                        } : undefined} /></Profiler>

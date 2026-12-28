@@ -327,6 +327,7 @@ export class Session {
   // own sliders hides the shared one (Contrast under the equalizer) without
   // applying it: the module that held it keeps the edit. Modules that share
   // the sliders hold them only while shown
+  private adjustedCache = new Map<string, number[]>();
   adjustedModules(control: string): number[] {
     const c = MODULE_CHOICES.find((x) => x.control === control);
     if (!c) return [];
@@ -339,7 +340,11 @@ export class Session {
       const here = c.options.find((o) => o.value === cur);
       out.add(here && !here.controls.length ? cur : this.sharedHolder[control] ?? c.options.find((o) => !o.controls.length)!.value);
     }
-    return [...out];
+    const next = [...out];
+    const prev = this.adjustedCache.get(control);
+    if (prev && prev.length === next.length && prev.every((v, i) => v === next[i])) return prev;
+    this.adjustedCache.set(control, next);
+    return next;
   }
   // a raw file rather than a JPEG, HEIC or other rendered one
   raw = true;
