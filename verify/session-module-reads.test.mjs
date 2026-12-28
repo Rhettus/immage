@@ -54,6 +54,7 @@ async function openSession(extraInvoke) {
     if (cmd === "open_image") return { imgid: 7, sensor_width: 128, sensor_height: 96, orientation: 0, raw: true, ldr: false, fresh: false, edited: false, look: null };
     if (cmd === "get_params") return { modules: state };
     if (cmd === "history") return [];
+    if (cmd === "masks") return [];
     if (cmd === "spots") return { spots: [] };
     if (cmd === "hsl_custom") return { colors: [] };
     if (cmd === "settings_set") return null;

@@ -29,9 +29,10 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 globalThis.addEventListener ??= () => {};
 const { Session } = await import('../app/src/session.ts');
 const { MODULE_CHOICES } = await import('../app/src/manifest.ts');
-// adjustedModules reads only values, neutral, usedModules, openedModule and sharedHolder
+// adjustedModules reads only values, neutral, usedModules, openedModule and sharedHolder,
+// and keeps its last answer in adjustedCache
 const adjusted = (state, control) => Session.prototype.adjustedModules.call(
-  { values: {}, neutral: {}, usedModules: {}, openedModule: {}, sharedHolder: {}, ...state }, control).sort();
+  { values: {}, neutral: {}, usedModules: {}, openedModule: {}, sharedHolder: {}, adjustedCache: new Map(), ...state }, control).sort();
 const clarity = MODULE_CHOICES.find(c => c.id === 'clarity');
 const own = clarity.options.find(o => o.controls.length);
 const other = clarity.options.find(o => o !== own).value;
