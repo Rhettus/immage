@@ -183,9 +183,17 @@ impl Source {
         each: &mut dyn FnMut(Row) -> bool,
     ) -> Result<(), String> {
         let Some((scope, params)) = self.scope(args) else { return Ok(()) };
-        let conn = CatalogDb::reader(&self.runtime.join(FILE)).map_err(|e| e.to_string())?;
+        let db_path = self.runtime.join(FILE);
+        let conn = CatalogDb::reader(&db_path).map_err(|e| e.to_string())?;
+        let inline_read = cache.is_some_and(|c| c.same_db(&db_path));
         let mut w = Where::default();
         w.and(scope, params);
+        if inline_read {
+            w.and(
+                "NOT EXISTS (SELECT 1 FROM variants v WHERE v.photo_id = p.id AND v.copy_key = '' AND v.metadata_json IS NOT NULL)",
+                [],
+            );
+        }
         if let Some((filter, name)) = narrow {
             compile(&mut w, filter, name);
         }
@@ -207,9 +215,13 @@ impl Source {
             after = last.id;
             let full = stored.len() == BATCH;
             let paths: Vec<String> = stored.iter().map(|s| self.path(s)).collect();
-            let known = match cache {
-                Some(cache) => cache.read_originals(&paths)?,
-                None => vec![false; paths.len()],
+            let known = if inline_read {
+                vec![false; paths.len()]
+            } else {
+                match cache {
+                    Some(cache) => cache.read_originals(&paths)?,
+                    None => vec![false; paths.len()],
+                }
             };
             let mut keywords = keywords_of(&conn, &stored)?;
             for ((photo, path), known) in stored.into_iter().zip(paths).zip(known) {

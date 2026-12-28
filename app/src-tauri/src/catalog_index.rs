@@ -1015,14 +1015,22 @@ impl CatalogIndex {
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
 
+    pub fn same_db(&self, path: &Path) -> bool {
+        self.db.path == path
+    }
+
     pub fn original_metadata(&self, paths: &[&str]) -> Result<Vec<Option<String>>, String> {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
         let conn = self.db.read().map_err(|e| e.to_string())?;
+        let roots = load_source_roots(&conn)?;
         let mut out = Vec::with_capacity(paths.len());
         let mut query = conn
             .prepare_cached("SELECT metadata_json FROM variants WHERE photo_id=?1 AND copy_key=''")
             .map_err(|e| e.to_string())?;
         for p in paths {
-            let meta = match find_photo_id(&conn, p)? {
+            let meta = match find_photo_id_with_roots(&conn, p, &roots)? {
                 Some(pid) => query
                     .query_row([pid], |r| r.get::<_, Option<String>>(0))
                     .optional()
@@ -1036,13 +1044,17 @@ impl CatalogIndex {
     }
 
     pub fn read_originals(&self, paths: &[String]) -> Result<Vec<bool>, String> {
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
         let conn = self.db.read().map_err(|e| e.to_string())?;
+        let roots = load_source_roots(&conn)?;
         let mut query = conn
             .prepare_cached("SELECT EXISTS(SELECT 1 FROM variants WHERE photo_id=?1 AND copy_key='' AND metadata_json IS NOT NULL)")
             .map_err(|e| e.to_string())?;
         let mut out = Vec::with_capacity(paths.len());
         for p in paths {
-            let found = match find_photo_id(&conn, p)? {
+            let found = match find_photo_id_with_roots(&conn, p, &roots)? {
                 Some(pid) => query.query_row([pid], |r| r.get(0)).map_err(|e| e.to_string())?,
                 None => false,
             };
