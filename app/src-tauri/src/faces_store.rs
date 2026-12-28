@@ -506,6 +506,7 @@ impl FaceStore {
     pub fn from_connection(mut db: Connection) -> Result<Self, String> {
         db.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
         let _ = db.pragma_update(None, "journal_mode", "WAL");
+        let _ = db.pragma_update(None, "synchronous", "NORMAL");
         // deleted names and faces are overwritten, not left in free pages
         db.pragma_update(None, "secure_delete", true).map_err(|e| e.to_string())?;
         db.pragma_update(None, "foreign_keys", true).map_err(|e| e.to_string())?;
@@ -540,7 +541,12 @@ impl FaceStore {
         }
         // photos whose faces are in the displayed orientation (every scan since the RAW preview rotation fix writes one;
         // the rows of earlier scans of RAW files may hold faces of the unturned preview, see `rotate_photo`)
-        db.execute_batch("CREATE TABLE IF NOT EXISTS rot_done (path TEXT PRIMARY KEY) WITHOUT ROWID;").map_err(|e| e.to_string())?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS rot_done (path TEXT PRIMARY KEY) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS faces_suggested ON faces(suggested_person) WHERE suggested_person IS NOT NULL;
+             CREATE INDEX IF NOT EXISTS photos_companion ON photos(companion_of) WHERE companion_of IS NOT NULL;",
+        )
+        .map_err(|e| e.to_string())?;
         Self::link_stored_pairs(&mut db)?;
         Ok(Self { db: Mutex::new(db), epoch: Default::default(), undo: Mutex::new(Vec::new()), path: None, kept: Default::default(), lost: Default::default() })
     }
@@ -1086,13 +1092,29 @@ impl FaceStore {
         let db = self.db()?;
         let mut q = db
             .prepare(
-                "SELECT p.id,p.name,p.state,
-                   (SELECT COUNT(*) FROM faces f WHERE f.person_id=p.id AND f.state='confirmed'),
-                   (SELECT COUNT(DISTINCT ph.shot) FROM faces f JOIN photos ph ON ph.path=f.path WHERE f.person_id=p.id AND f.state='confirmed'),
-                   p.cover_face_id,p.cover_manual,
-                   (SELECT COUNT(*) FROM faces f WHERE f.suggested_person=p.id AND f.state='unreviewed' AND f.person_id IS NULL),
-                   p.uid
-                 FROM people p WHERE p.state='active' OR (?1 AND p.state='ignored')
+                "WITH confirmed AS (
+                   SELECT f.person_id, COUNT(*) AS faces, COUNT(DISTINCT ph.shot) AS photos
+                   FROM faces f
+                   JOIN photos ph ON ph.path = f.path
+                   WHERE f.person_id IS NOT NULL AND f.state = 'confirmed'
+                   GROUP BY f.person_id
+                 ),
+                 suggested AS (
+                   SELECT f.suggested_person AS person_id, COUNT(*) AS suggestions
+                   FROM faces f
+                   WHERE f.suggested_person IS NOT NULL AND f.state = 'unreviewed' AND f.person_id IS NULL
+                   GROUP BY f.suggested_person
+                 )
+                 SELECT p.id, p.name, p.state,
+                        COALESCE(c.faces, 0),
+                        COALESCE(c.photos, 0),
+                        p.cover_face_id, p.cover_manual,
+                        COALESCE(s.suggestions, 0),
+                        p.uid
+                 FROM people p
+                 LEFT JOIN confirmed c ON c.person_id = p.id
+                 LEFT JOIN suggested s ON s.person_id = p.id
+                 WHERE p.state = 'active' OR (?1 AND p.state = 'ignored')
                  ORDER BY p.name COLLATE NOCASE",
             )
             .map_err(|e| e.to_string())?;
@@ -1200,19 +1222,55 @@ impl FaceStore {
 
     pub fn totals(&self) -> Result<FaceTotals, String> {
         let db = self.db()?;
-        let one = |sql: &str| -> Result<u32, String> { db.query_row(sql, [], |r| r.get(0)).map_err(|e| e.to_string()) };
+        let (photos, failed_photos): (u32, u32) = db
+            .query_row(
+                "SELECT COUNT(DISTINCT CASE WHEN status='done' THEN shot END),
+                        COALESCE(SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END), 0)
+                 FROM photos",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|e| e.to_string())?;
         let shown = format!("NOT {HIDDEN_DOUBTFUL}");
+        let (faces, unreviewed, suggestions, unknown, ignored_faces): (u32, u32, u32, u32, u32) = db
+            .query_row(
+                &format!(
+                    "SELECT
+                       COALESCE(SUM(CASE WHEN state<>'rejected' AND {shown} THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN state='unreviewed' AND person_id IS NULL AND {shown} THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN state='unreviewed' AND person_id IS NULL AND suggested_person IS NOT NULL THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN state='unreviewed' AND person_id IS NULL AND suggested_person IS NULL AND cluster_id IS NULL AND {shown} THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN state='rejected' OR {HIDDEN_DOUBTFUL} THEN 1 ELSE 0 END), 0)
+                     FROM faces"
+                ),
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .map_err(|e| e.to_string())?;
+        let (people, ignored_people): (u32, u32) = db
+            .query_row(
+                "SELECT
+                   COALESCE(SUM(CASE WHEN state='active' THEN 1 ELSE 0 END), 0),
+                   COALESCE(SUM(CASE WHEN state='ignored' THEN 1 ELSE 0 END), 0)
+                 FROM people",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|e| e.to_string())?;
+        let groups: u32 = db
+            .query_row("SELECT COUNT(*) FROM clusters", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
         Ok(FaceTotals {
-            photos: one("SELECT COUNT(DISTINCT shot) FROM photos WHERE status='done'")?,
-            faces: one(&format!("SELECT COUNT(*) FROM faces WHERE state<>'rejected' AND {shown}"))?,
-            people: one("SELECT COUNT(*) FROM people WHERE state='active'")?,
-            unreviewed: one(&format!("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND {shown}"))?,
-            groups: one("SELECT COUNT(*) FROM clusters")?,
-            suggestions: one("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND suggested_person IS NOT NULL")?,
-            unknown: one(&format!("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND suggested_person IS NULL AND cluster_id IS NULL AND {shown}"))?,
-            ignored_faces: one(&format!("SELECT COUNT(*) FROM faces WHERE state='rejected' OR {HIDDEN_DOUBTFUL}"))?,
-            ignored_people: one("SELECT COUNT(*) FROM people WHERE state='ignored'")?,
-            failed_photos: one("SELECT COUNT(*) FROM photos WHERE status='failed'")?,
+            photos,
+            faces,
+            people,
+            unreviewed,
+            groups,
+            suggestions,
+            unknown,
+            ignored_faces,
+            ignored_people,
+            failed_photos,
         })
     }
 
@@ -3009,5 +3067,159 @@ mod tests {
         let d = s.doubtable("m1", 1.0).unwrap();
         let (a, b) = (("/d/IMG_1.cr3".to_string(), "fp".to_string()), ("/d/IMG_1.jpg".to_string(), "fp2".to_string()));
         assert_eq!(d, [Doubtable { id: raw[0], files: vec![a.clone(), b.clone()], person_share: None }, Doubtable { id: jpg[0], files: vec![a, b], person_share: None }]);
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_faces_store_queries() {
+        let s = store();
+        {
+            let mut db = s.db().unwrap();
+            let tx = db.transaction().unwrap();
+            for i in 1..=200i64 {
+                let state = if i % 10 == 0 { "ignored" } else { "active" };
+                tx.execute(
+                    "INSERT INTO people(id,name,state,created_at,uid) VALUES(?1,?2,?3,1,?4)",
+                    params![i, format!("Person {i:03}"), state, format!("uid-{i:03}")],
+                )
+                .unwrap();
+            }
+            let zero_lm = vec![0u8; 40];
+            let zero_emb = vec![0u8; 512];
+            for i in 0..10_000i64 {
+                let path = format!("/lib/dir_{}/IMG_{i:05}.jpg", i / 500);
+                let shot = format!("/lib/dir_{}/img_{:05}", i / 500, i / 2);
+                let comp: Option<String> = if i % 2 == 1 {
+                    Some(format!("/lib/dir_{}/IMG_{:05}.jpg", i / 500, i - 1))
+                } else {
+                    None
+                };
+                let status = if i % 200 == 0 { "failed" } else { "done" };
+                tx.execute(
+                    "INSERT INTO photos(path,fingerprint,model,scanned_at,width,height,status,companion_of,shot)
+                     VALUES(?1,'fp','m1',1,4000,3000,?2,?3,?4)",
+                    params![path, status, comp, shot],
+                )
+                .unwrap();
+                if status == "done" {
+                    for f in 0..2i64 {
+                        let fid = i * 2 + f + 1;
+                        let (person_id, state, suggested_person, doubt): (Option<i64>, &str, Option<i64>, i64) = match fid % 10 {
+                            0..=3 => (Some((fid % 180) + 1), "confirmed", None, 0),
+                            4..=5 => (None, "unreviewed", Some((fid % 180) + 1), 0),
+                            6 => (None, "rejected", None, 0),
+                            7 => (None, "unreviewed", None, 1),
+                            _ => (None, "unreviewed", None, 0),
+                        };
+                        tx.execute(
+                            "INSERT INTO faces(id,path,x,y,w,h,score,lm,frontal,roll,aligned,emb,model,person_id,state,suggested_person,doubt)
+                             VALUES(?1,?2,0.1,0.1,0.2,0.2,0.9,?3,0.9,0,1,?4,'m1',?5,?6,?7,?8)",
+                            params![fid, path, zero_lm, zero_emb, person_id, state, suggested_person, doubt],
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+            tx.commit().unwrap();
+        }
+
+        // Measure AFTER (with new indexes and rewritten queries)
+        let t0 = std::time::Instant::now();
+        let after_people = s.list_people(true).unwrap();
+        let after_people_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        let after_totals = s.totals().unwrap();
+        let after_totals_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        {
+            let db = s.db().unwrap();
+            let mut q = db.prepare("SELECT path FROM photos WHERE companion_of=?1").unwrap();
+            for i in (0..1000i64).step_by(2) {
+                let p = format!("/lib/dir_{}/IMG_{i:05}.jpg", i / 500);
+                let _: Vec<String> = q.query_map([&p], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+            }
+        }
+        let after_comp_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        // Drop the new indexes and measure BEFORE (old queries without new indexes)
+        {
+            let db = s.db().unwrap();
+            db.execute_batch("DROP INDEX faces_suggested; DROP INDEX photos_companion;").unwrap();
+        }
+        let t0 = std::time::Instant::now();
+        let before_people: Vec<PersonRow> = {
+            let db = s.db().unwrap();
+            let mut q = db
+                .prepare(
+                    "SELECT p.id,p.name,p.state,
+                       (SELECT COUNT(*) FROM faces f WHERE f.person_id=p.id AND f.state='confirmed'),
+                       (SELECT COUNT(DISTINCT ph.shot) FROM faces f JOIN photos ph ON ph.path=f.path WHERE f.person_id=p.id AND f.state='confirmed'),
+                       p.cover_face_id,p.cover_manual,
+                       (SELECT COUNT(*) FROM faces f WHERE f.suggested_person=p.id AND f.state='unreviewed' AND f.person_id IS NULL),
+                       p.uid
+                     FROM people p WHERE p.state='active' OR (?1 AND p.state='ignored')
+                     ORDER BY p.name COLLATE NOCASE",
+                )
+                .unwrap();
+            q.query_map([true], |r| {
+                Ok(PersonRow {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    state: r.get(2)?,
+                    faces: r.get(3)?,
+                    photos: r.get(4)?,
+                    cover_face_id: r.get(5)?,
+                    cover_manual: r.get::<_, i64>(6)? != 0,
+                    suggestions: r.get(7)?,
+                    uid: r.get(8)?,
+                })
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+        };
+        let before_people_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        let before_totals = {
+            let db = s.db().unwrap();
+            let one = |sql: &str| -> u32 { db.query_row(sql, [], |r| r.get(0)).unwrap() };
+            let shown = format!("NOT {HIDDEN_DOUBTFUL}");
+            FaceTotals {
+                photos: one("SELECT COUNT(DISTINCT shot) FROM photos WHERE status='done'"),
+                faces: one(&format!("SELECT COUNT(*) FROM faces WHERE state<>'rejected' AND {shown}")),
+                people: one("SELECT COUNT(*) FROM people WHERE state='active'"),
+                unreviewed: one(&format!("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND {shown}")),
+                groups: one("SELECT COUNT(*) FROM clusters"),
+                suggestions: one("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND suggested_person IS NOT NULL"),
+                unknown: one(&format!("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND suggested_person IS NULL AND cluster_id IS NULL AND {shown}")),
+                ignored_faces: one(&format!("SELECT COUNT(*) FROM faces WHERE state='rejected' OR {HIDDEN_DOUBTFUL}")),
+                ignored_people: one("SELECT COUNT(*) FROM people WHERE state='ignored'"),
+                failed_photos: one("SELECT COUNT(*) FROM photos WHERE status='failed'"),
+            }
+        };
+        let before_totals_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        {
+            let db = s.db().unwrap();
+            let mut q = db.prepare("SELECT path FROM photos WHERE companion_of=?1").unwrap();
+            for i in (0..1000i64).step_by(2) {
+                let p = format!("/lib/dir_{}/IMG_{i:05}.jpg", i / 500);
+                let _: Vec<String> = q.query_map([&p], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+            }
+        }
+        let before_comp_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        assert_eq!(before_people, after_people, "list_people results must match identically");
+        assert_eq!(before_totals, after_totals, "totals results must match identically");
+        eprintln!(
+            "FaceStore bench (10k photos, 20k faces, 200 people):\n  list_people: {before_people_ms:.2} ms -> {after_people_ms:.2} ms ({:.1}x)\n  totals:      {before_totals_ms:.2} ms -> {after_totals_ms:.2} ms ({:.1}x)\n  companion x500: {before_comp_ms:.2} ms -> {after_comp_ms:.2} ms ({:.1}x)",
+            before_people_ms / after_people_ms.max(0.001),
+            before_totals_ms / after_totals_ms.max(0.001),
+            before_comp_ms / after_comp_ms.max(0.001),
+        );
     }
 }
