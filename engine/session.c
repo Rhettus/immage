@@ -41,6 +41,9 @@ void session_pipe_ready(void)
 
 void session_changed(dt_dev_pixelpipe_change_t flags)
 {
+  // Temporary preview instances live only on _s.ppipe and are discarded before
+  // session_preview() returns, so _s.pipe and the followers must not see them.
+  if(_s.in_preview) return;
   // a conversion turned on or off, by a set, an undo or a paste, takes the
   // masks' Dehaze across negadoctor with it
   if(masks_place_haze())
@@ -3806,7 +3809,9 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err)
   const char *look = json_object_get_string_member_with_default(req, "look", NULL);
   GList *saved_forms = _s.dev.forms;
   if(look) _s.dev.forms = dt_masks_dup_forms_deep(saved_forms, NULL);
+  _s.in_preview = TRUE;
   const gboolean ok = _preview_render(req, ow, oh, err);
+  _s.in_preview = FALSE;
   if(look)
   {
     g_list_free_full(_s.dev.forms, (GDestroyNotify)dt_masks_free_form);
@@ -3814,18 +3819,10 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err)
   }
   if(gen != _s.iop_gen)
   {
-    // Drop nodes before freeing modules they reference. cleanup_nodes keeps
-    // the preview backbuffer, which the caller still needs to write out.
-    dt_dev_pixelpipe_cleanup_nodes(&_s.pipe);
+    // Only _s.ppipe ever created nodes for these temporary instances; cleanup_nodes
+    // keeps the preview backbuffer, which the caller still needs to write out.
     if(_s.ppipe_ok) dt_dev_pixelpipe_cleanup_nodes(&_s.ppipe);
-    // the followers drop their nodes only, as the main pipe does, and keep
-    // their caches: they rebuild the nodes at their next frame (the iop_gen
-    // bump below, session_follower_ready), and pieces the preview did not
-    // touch keep their hashes. destroying them made the first drag frame
-    // after the Look pad's map run from the raw (1.1 s on an i7-9750H)
-    if(_s.drag.ok) dt_dev_pixelpipe_cleanup_nodes(&_s.drag.pipe);
-    if(_s.base.ok) dt_dev_pixelpipe_cleanup_nodes(&_s.base.pipe);
-    if(_s.check.ok) dt_dev_pixelpipe_cleanup_nodes(&_s.check.pipe);
+    _s.ppipe_gen = -1;
     for(GList *l = _s.dev.iop; l; l = g_list_next(l))
       if(!g_list_find(saved_iop, l->data))
       {
@@ -3837,8 +3834,7 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err)
     g_list_free_full(_s.dev.iop_order_list, free);
     _s.dev.iop_order_list = saved_order;
     dt_ioppr_resync_modules_order(&_s.dev);
-    _s.iop_gen++;
-    session_changed(DT_DEV_PIPE_REMOVE);
+    _s.iop_gen = gen;
   }
   else
   {

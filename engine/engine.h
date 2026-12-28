@@ -157,6 +157,9 @@ typedef struct dt_engine_session_t
   dt_engine_follower_t check;
   // bumped whenever an instance is added, so each pipe rebuilds its nodes
   int iop_gen, ppipe_gen;
+  // true while session_preview() is creating temporary preview-only instances:
+  // keeps session_changed() from tearing down _s.pipe and the followers
+  gboolean in_preview;
   // edits made since the last save, which quitting saves
   gboolean unsaved;
   // the client is showing its Before view, whose settings the engine holds
