@@ -20,60 +20,71 @@ const SAME_HUE = 20;          // degrees: a pick this near a square is that squa
 
 export const hueDistance = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 
-// a pixel's hue and its weight as a color: chroma, 0 for one too gray,
-// too dark or too light to say which color it is (HSL's saturation is high
-// for any near-black pixel)
-function colorOf(r: number, g: number, b: number): { h: number; w: number } {
-  const [h, s, l] = hsl(r / 255, g / 255, b / 255);
-  if (s < NEUTRAL_SAT || l < 0.06 || l > 0.96) return { h, w: 0 };
-  // each colorful pixel counts once, however vivid: weighting by chroma let a
-  // large, slightly colored background (a blue sky behind a bird) bury a
-  // small subject's color (a hummingbird's orange throat, 3% of the colorful
-  // pixels but under 1% of the chroma)
-  return { h, w: 1 };
-}
-
-// the color of the pixels within half a window of `hue`, the vivid ones
-// counting most (by chroma squared): a plain mean of a bird's orange throat
-// and its brown feathers is a dark brown nobody sees in the photo
-function swatchAt(px: Uint8ClampedArray, hue: number): Swatch {
-  let r = 0, g = 0, b = 0, n = 0;
-  for (let i = 0; i < px.length; i += 4) {
-    const c = colorOf(px[i], px[i + 1], px[i + 2]);
-    if (!c.w || hueDistance(c.h, hue) > (WINDOW + 0.5) * (360 / BINS)) continue;
-    const chroma = (Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2])) / 255;
-    const w = chroma * chroma;
-    r += w * px[i]; g += w * px[i + 1]; b += w * px[i + 2]; n += w;
-  }
-  if (!n) return { hue, rgb: [128, 128, 128] };
-  const rgb: RGB = [r / n, g / n, b / n];
-  return { hue: hsl(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255)[0], rgb };
-}
-
 // up to `max` main colors of a frame (RGBA, display-referred), the most
 // weight first: each a 50 degree window of hues, so a color spread over
 // neighbors (red-brown leaves) counts whole, and the next at least 50
-// degrees from it
+// degrees from it. Single pass: accumulates per-bin counts and chroma-squared
+// weighted RGB directly in typed arrays so each swatch window is summed in O(1).
 export function extractPalette(px: Uint8ClampedArray, max = 3): Swatch[] {
   const bins = new Float64Array(BINS);
+  const binR = new Float64Array(BINS);
+  const binG = new Float64Array(BINS);
+  const binB = new Float64Array(BINS);
+  const binW = new Float64Array(BINS);
+  const inv255 = 1 / 255;
+  const binScale = BINS / 360;
+  let total = 0;
+
   for (let i = 0; i < px.length; i += 4) {
-    const c = colorOf(px[i], px[i + 1], px[i + 2]);
-    if (c.w) bins[Math.floor(c.h / (360 / BINS)) % BINS] += c.w;
+    const r8 = px[i], g8 = px[i + 1], b8 = px[i + 2];
+    const max8 = r8 > g8 ? (r8 > b8 ? r8 : b8) : (g8 > b8 ? g8 : b8);
+    const min8 = r8 < g8 ? (r8 < b8 ? r8 : b8) : (g8 < b8 ? g8 : b8);
+    const d8 = max8 - min8;
+    if (d8 === 0) continue;
+    const sum8 = max8 + min8;
+    const l = sum8 * (0.5 * inv255);
+    if (l < 0.06 || l > 0.96) continue;
+    const s = l > 0.5 ? d8 / (510 - sum8) : d8 / sum8;
+    if (s < NEUTRAL_SAT) continue;
+    const h = (max8 === r8
+      ? (g8 - b8) / d8 + (g8 < b8 ? 6 : 0)
+      : max8 === g8
+      ? (b8 - r8) / d8 + 2
+      : (r8 - g8) / d8 + 4) * 60;
+    const b = Math.floor(h * binScale) % BINS;
+    bins[b] += 1;
+    total += 1;
+    const chroma = d8 * inv255;
+    const w = chroma * chroma;
+    binR[b] += w * r8;
+    binG[b] += w * g8;
+    binB[b] += w * b8;
+    binW[b] += w;
   }
-  const total = bins.reduce((a, b) => a + b, 0);
   if (!total) return [];
-  const win = Array.from(bins, (_, i) => {
+  const win = new Float64Array(BINS);
+  for (let i = 0; i < BINS; i++) {
     let s = 0;
     for (let k = -WINDOW; k <= WINDOW; k++) s += bins[(i + k + BINS) % BINS];
-    return s;
-  });
-  const used = new Array(BINS).fill(false), out: Swatch[] = [];
+    win[i] = s;
+  }
+  const used = new Uint8Array(BINS), out: Swatch[] = [];
   while (out.length < max) {
     let best = -1;
     for (let i = 0; i < BINS; i++) if (!used[i] && (best < 0 || win[i] > win[best])) best = i;
     if (best < 0 || win[best] < total * MIN_SHARE) break;
-    for (let k = -2 * WINDOW - 1; k <= 2 * WINDOW + 1; k++) used[(best + k + BINS) % BINS] = true;
-    out.push(swatchAt(px, (best + 0.5) * (360 / BINS)));
+    for (let k = -2 * WINDOW - 1; k <= 2 * WINDOW + 1; k++) used[(best + k + BINS) % BINS] = 1;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let k = -WINDOW; k <= WINDOW; k++) {
+      const j = (best + k + BINS) % BINS;
+      r += binR[j]; g += binG[j]; b += binB[j]; n += binW[j];
+    }
+    if (!n) {
+      out.push({ hue: (best + 0.5) * (360 / BINS), rgb: [128, 128, 128] });
+    } else {
+      const rgb: RGB = [r / n, g / n, b / n];
+      out.push({ hue: hsl(rgb[0] * inv255, rgb[1] * inv255, rgb[2] * inv255)[0], rgb });
+    }
   }
   return out;
 }
