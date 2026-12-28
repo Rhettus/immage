@@ -123,13 +123,20 @@ export function lookParts(x: number, y: number): { side: "bright" | "dark" | "cr
 
 // ------------------------------------------------------------- the live map
 
-// the map's grid: 3 x 3 renders of the photo at the view's size, i across
-// (Soft, center, Crisp), j down (Bright, center, Dark). between them the
-// page blends the nearest four, in the pad's eased units, so a drag shows
-// at once over the photo and on the pad's surface; the engine renders the
+// the map's grid: 3 x 3 renders of the photo, i across (Soft, center,
+// Crisp), j down (Bright, center, Dark). small ones fill the pad's surface;
+// between those at the view's size the page blends the nearest four, in the
+// pad's eased units, so a drag shows at once over the photo; the engine renders the
 // exact look when the drag ends
 export const MAP_GRID = 3;
 export const gridLook = (i: number, j: number) => ({ x: -100 + 100 * i, y: 100 - 100 * j });
+// the long side of a surface frame: enough for a photo of this aspect (width
+// over height) to cover a pad of w x h screen pixels, in steps of 50
+export function surfaceSize(w: number, h: number, aspect: number): number {
+  const a = aspect > 0 && Number.isFinite(aspect) ? aspect : 1.5;
+  const across = Math.max(w, h * a);
+  return Math.max(200, Math.ceil(Math.max(across, across / a) / 50) * 50);
+}
 export const gridKey = (i: number, j: number) => `${i},${j}`;
 
 // the center first, then the corners, then the edges' middles
@@ -138,8 +145,7 @@ export const mapOrder = (): [number, number][] =>
 
 // the frames around the dot at (x, y) first, nearest first, then the rest
 // in mapOrder: after an edit the part of the pad the dot is on is the look
-// in use, and the far parts can wait. `near` of them make the first batch
-export const NEAR_FRAMES = 4;
+// in use, and the far parts can wait
 export function mapOrderFrom(x: number, y: number): [number, number][] {
   const { i, j, fx, fy } = blendAt(x, y);
   const around: [[number, number], number][] = [

@@ -370,9 +370,20 @@ test('after an edit the frames around the dot come first, nearest first, then th
   // near the Bright and Sharp corner: the top right frame, then its neighbours
   const order = L.mapOrderFrom(90, 90);
   assert.equal(key(order[0]), '2,0');
-  assert.deepEqual(order.slice(0, L.NEAR_FRAMES).map(key).sort(), ['1,0', '1,1', '2,0', '2,1']);
+  assert.deepEqual(order.slice(0, 4).map(key).sort(), ['1,0', '1,1', '2,0', '2,1']);
   for (const [x, y] of [[0, 0], [90, 90], [-40, 70], [100, -100]])
     assert.deepEqual(L.mapOrderFrom(x, y).map(key).sort(), all);
+});
+
+test('a surface frame covers the pad at its own pixels, whatever the photo\'s shape', () => {
+  for (const [w, h] of [[270, 180], [540, 360]]) for (const a of [1.5, 4 / 3, 1, 2 / 3, 3]) {
+    const long = L.surfaceSize(w, h, a);
+    const fw = a >= 1 ? long : long * a, fh = a >= 1 ? long / a : long;
+    assert.ok(fw >= w - 1e-6 && fh >= h - 1e-6, `${w}x${h} at ${a}: ${long}`);
+  }
+  // no size or shape known yet
+  assert.equal(L.surfaceSize(0, 0, 0), 200);
+  assert.equal(L.surfaceSize(270, 180, 1.5), 300);
 });
 
 test('frames of two edits are brought up to the edit now; frames of one edit stay', async () => {

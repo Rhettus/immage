@@ -2711,7 +2711,7 @@ export default function App() {
       setHoverShown("panel");
     }
   };
-  // the long side the photo is shown at, for the Look pad's map frames
+  // the long side the photo is shown at, for the Look pad's drag frames
   const lookViewSize = () => {
     const f = full.current, z = viewZ.current;
     const shown = f && z ? Math.round(Math.max(f.w, f.h) * z) : 0;
@@ -14123,7 +14123,7 @@ export default function App() {
                        detailLoupe={p.id === "detail" ? renderLoupe("detail") : undefined}
                        presenceLoupe={p.id === "basic" ? renderLoupe("presence") : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
-                       lookView={p.id === "basic" ? { size: lookViewSize(), show: lookShow, resumeBase } : undefined}
+                       lookView={p.id === "basic" ? { size: lookViewSize(), aspect: full.current ? full.current.w / full.current.h : 0, show: lookShow, resumeBase } : undefined}
                        toneTools={p.id === "basic" ? (
                          <div className="tone-tools">
                            <button className="btn small" disabled={!current || values.neg_on === 1}

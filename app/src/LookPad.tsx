@@ -11,10 +11,11 @@ import { editsOnCpu } from "./Preferences";
 import { PreviewCache } from "./Presets";
 import type { Session } from "./session";
 import type { Values } from "./manifest";
-import { blendAt, clampLook, gridKey, gridLook, lookParts, LOOK_STRENGTH, LOOK_X, LOOK_Y, MAP_GRID, mapOrderFrom, mixedFrames, NEAR_FRAMES } from "./lookPadModel";
+import { blendAt, clampLook, gridKey, gridLook, lookParts, LOOK_STRENGTH, LOOK_X, LOOK_Y, MAP_GRID, mapOrderFrom, mixedFrames, surfaceSize } from "./lookPadModel";
 import { t } from "./i18n";
 
 let nextGesture = 0;
+const frames = Array.from({ length: 9 }, (_, n) => gridKey(n % 3, Math.floor(n / 3)));
 
 // the words for the pad's position: "Bright 62 · Crisp 30", or Neutral
 export const lookText = (x: number, y: number) => {
@@ -78,108 +79,129 @@ function drawBlend(out: HTMLCanvasElement, row: HTMLCanvasElement, frames: Image
   g.globalAlpha = 1;
 }
 
-// the live map: the 3 x 3 renders of the edit with the pad elsewhere, at
-// the size the photo is shown, on the engine while it is otherwise idle
-// (PreviewCache: one render at a time, each waiting for the session to be
-// idle, so it yields to every edit, drag, hover preview and render; only
-// the first batch goes before a base render); only while the section is
-// open and the window is visible. it draws the pad's surface, and is not
-// rendered again as sliders move (lookMapKey). once all nine are in, a
-// drag shows on the photo at once, while no slider has moved since
-// how long after the last edit the frames around the dot are rendered,
-// and on the CPU the rest
-const NEAR_AFTER_MS = 600, FAR_AFTER_CPU_MS = 4000;
-function useLookMap(session: Session | null, mapKey: string, size: number, visible: boolean,
+// the live map: the edit with the pad at each of 3 x 3 places, rendered
+// twice, on the engine while it is otherwise idle (PreviewCache: one render
+// at a time, each waiting for the session to be idle, so it yields to every
+// edit, drag, hover preview and render), only while the section is open and
+// the window is visible, and not again as sliders move (lookMapKey):
+// - `surface`: small, as large as the pad needs (surfaceSize), for the nine
+//   parts it draws. these come first, and only they go before a base render
+// - `drag`: at the size the photo is shown. once all nine are in, a drag
+//   shows on the photo at once, while no slider has moved since
+// how long after the last edit each begins; on the CPU each large frame
+// holds the engine for long enough that they wait for a longer pause
+const SURFACE_AFTER_MS = 250, DRAG_AFTER_MS = 600, DRAG_AFTER_CPU_MS = 4000;
+function useLookMap(session: Session | null, mapKey: string, size: number, aspect: number, visible: boolean,
                     canvas: React.RefObject<HTMLCanvasElement | null>, dot: React.RefObject<{ x: number; y: number }>,
                     resumeBase: () => void, edit: React.RefObject<string>, editNow: string) {
   // the edit (editKey) each frame was rendered with
-  const frameEdit = useRef(new Map<string, string>());
-  // a base render stopped for the pad's first frames: asked for again once
-  // they are in. only until the first batch of this photo at this size is in,
-  // so the sharp photo waits for one batch of the pad (about 5 s on an
-  // i7-9750H's CPU), never for a refresh
+  const surfaceEdit = useRef(new Map<string, string>());
+  const dragEdit = useRef(new Map<string, string>());
+  // a base render stopped for the pad's surface: asked for again once that
+  // is in. only until the first surface of this photo is in, so the sharp
+  // photo waits for nine small renders, never for a refresh
   const stoppedBase = useRef(false);
   const resume = useRef(resumeBase);
   resume.current = resumeBase;
   const live = useRef(session);
   live.current = session;
+  const shape = useRef(aspect);
+  shape.current = aspect;
   const [tick, setTick] = useState(0);
-  const cache = useRef<PreviewCache | null>(null);
-  cache.current ??= new PreviewCache(
-    // not in the Before view or a peek: the engine renders those settings then
+  // the photo and how many frames its surface has had
+  const filled = useRef({ photo: null as number | null, n: 0 });
+  const photo = session?.imgid ?? null;
+  // not in the Before view or a peek: the engine renders those settings then
+  const free = (s: Session | null) => !!s?.idle && !s.comparing && document.visibilityState === "visible";
+  const surface = useRef<PreviewCache | null>(null);
+  surface.current ??= new PreviewCache(
     () => {
-      const s = live.current;
+      const s = live.current, had = filled.current;
+      const first = had.photo !== (s?.imgid ?? null) || had.n < MAP_GRID * MAP_GRID;
       if (s && !s.idle && s.idleButBase && s.baseCanWait && !s.comparing && document.visibilityState === "visible"
-          && cache.current!.queued && !padHasFrames()) stoppedBase.current = s.stopBase() || stoppedBase.current;
-      return !!s?.idle && !s.comparing && document.visibilityState === "visible";
+          && surface.current!.queued && first) stoppedBase.current = s.stopBase() || stoppedBase.current;
+      return free(s);
     },
     () => {
-      const k = fillKey();
-      filled.current = { key: k, n: filled.current.key === k ? filled.current.n + 1 : 1 };
+      const at = live.current?.imgid ?? null;
+      filled.current = { photo: at, n: filled.current.photo === at ? filled.current.n + 1 : 1 };
       setTick((n) => n + 1);
     },
     // the renders over, or dropped (a key change, the section folded): a
     // base stopped for them is asked for again
-    () => resumeIfDone());
-  // the surface has its first batch of frames of this photo at the map's size
-  const filled = useRef({ key: "", n: 0 });
-  const fillKey = () => `${live.current?.imgid ?? ""}|${sizeRef.current}`;
-  const padHasFrames = () => filled.current.key === fillKey() && filled.current.n >= NEAR_FRAMES;
-  const resumeIfDone = () => {
-    if (stoppedBase.current && !cache.current?.pending) { stoppedBase.current = false; resume.current(); }
-  };
-  const sizeRef = useRef(size);
-  sizeRef.current = size;
-  const key = visible && session && size ? `${size}|${mapKey}` : "";
-  const photo = session?.imgid ?? null;
+    () => {
+      if (stoppedBase.current && !surface.current?.pending) { stoppedBase.current = false; resume.current(); }
+    });
+  const cache = useRef<PreviewCache | null>(null);
+  cache.current ??= new PreviewCache(() => !surface.current!.pending && free(live.current), () => setTick((n) => n + 1));
+  const surfaceKey = visible && session && size ? mapKey : "";
+  const key = surfaceKey && `${size}|${mapKey}`;
   // a new photo starts a new map
-  useEffect(() => { cache.current!.clear(); frameEdit.current.clear(); setTick((n) => n + 1); }, [photo]);
-  // one of the map's frames, noted with the edit it was rendered with, for a
+  useEffect(() => {
+    surface.current!.clear(); cache.current!.clear();
+    surfaceEdit.current.clear(); dragEdit.current.clear();
+    setTick((n) => n + 1);
+  }, [photo]);
+  // the nine renders, those around the dot first, as that part of the pad is
+  // the look in use; each noted with the edit it was rendered with, for a
   // drag's blend (renderedWith) and mixedFrames
-  const job = (s: Session, [i, j]: [number, number]) => ({
-    key: gridKey(i, j),
-    run: async () => {
-      const e = edit.current;
-      const f = await s.preview(size, { [LOOK_X]: gridLook(i, j).x, [LOOK_Y]: gridLook(i, j).y });
-      frameEdit.current.set(gridKey(i, j), e);
-      return f;
-    },
-  });
+  const jobs = (s: Session, at: number, edits: Map<string, string>) =>
+    mapOrderFrom(dot.current.x, dot.current.y).map(([i, j]) => ({
+      key: gridKey(i, j),
+      run: async () => {
+        const e = edit.current;
+        const f = await s.preview(at, { [LOOK_X]: gridLook(i, j).x, [LOOK_Y]: gridLook(i, j).y });
+        edits.set(gridKey(i, j), e);
+        return f;
+      },
+    }));
+  // the size of the surface on show, kept for the frames rendered again
+  const surfaceAt = useRef(0);
+  useEffect(() => {
+    const c = surface.current!;
+    if (!surfaceKey || !session) { c.clear(); return; }
+    c.invalidate();
+    const timer = window.setTimeout(() => {
+      const box = canvas.current?.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      surfaceAt.current = Math.min(size, surfaceSize((box?.width ?? 0) * dpr, (box?.height ?? 0) * dpr, shape.current));
+      c.request(jobs(session, surfaceAt.current, surfaceEdit.current));
+    }, SURFACE_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [surfaceKey, session]);
+  const dragAfter = () => editsOnCpu() ? DRAG_AFTER_CPU_MS : DRAG_AFTER_MS;
   useEffect(() => {
     const c = cache.current!;
     if (!key || !session) { c.clear(); return; }
     c.invalidate();
-    // once editing pauses: the frames around the dot first, as that part of
-    // the pad is the look in use; on the CPU, where each frame holds the
-    // engine for about a second, the far ones only once editing has paused
-    // a while longer
-    const order = () => mapOrderFrom(dot.current.x, dot.current.y);
-    const near = window.setTimeout(() => c.request(order().slice(0, NEAR_FRAMES).map((p) => job(session, p))), NEAR_AFTER_MS);
-    const far = window.setTimeout(() => c.request(order().map((p) => job(session, p))), editsOnCpu() ? FAR_AFTER_CPU_MS : NEAR_AFTER_MS);
-    return () => { window.clearTimeout(near); window.clearTimeout(far); };
+    const timer = window.setTimeout(() => c.request(jobs(session, size, dragEdit.current)), dragAfter());
+    return () => window.clearTimeout(timer);
   }, [key, session, size]);
   // a slider moved while the nine rendered left two edits side by side: once
   // all are in and editing pauses, those of the edit before render again
-  useEffect(() => {
-    const c = cache.current!;
+  const evenOut = (c: PreviewCache, edits: Map<string, string>, after: number, at: () => number) => {
     if (!key || !session || c.pending) return;
-    const all = mapOrderFrom(dot.current.x, dot.current.y);
-    if (!all.every(([i, j]) => c.isFresh(gridKey(i, j))) || !mixedFrames(frameEdit.current, editNow).length) return;
+    if (!frames.every((f) => c.isFresh(f)) || !mixedFrames(edits, editNow).length) return;
     const timer = window.setTimeout(() => {
-      const again = new Set(mixedFrames(frameEdit.current, edit.current));
+      const again = new Set(mixedFrames(edits, edit.current));
       c.expire([...again]);
-      c.request(all.filter(([i, j]) => again.has(gridKey(i, j))).map((p) => job(session, p)));
-    }, editsOnCpu() ? FAR_AFTER_CPU_MS : NEAR_AFTER_MS);
+      c.request(jobs(session, at(), edits).filter((j) => again.has(j.key)));
+    }, after);
     return () => window.clearTimeout(timer);
-  }, [key, session, size, editNow, tick]);
-  useEffect(() => () => { cache.current!.clear(); if (stoppedBase.current) resume.current(); }, []);
+  };
+  useEffect(() => evenOut(surface.current!, surfaceEdit.current, DRAG_AFTER_MS, () => surfaceAt.current),
+    [key, session, editNow, tick]);
+  useEffect(() => evenOut(cache.current!, dragEdit.current, dragAfter(), () => size), [key, session, size, editNow, tick]);
+  useEffect(() => () => {
+    surface.current!.clear(); cache.current!.clear();
+    if (stoppedBase.current) resume.current();
+  }, []);
   // the pad's surface: one photo across the whole pad, each ninth of it
   // from the frame of that part of the pad (top left Bright and Soft,
   // bottom right Dark and Crisp), at the screen's own pixels, with faint
   // lines between the parts. a part whose frame is not in yet shows the
   // center frame's; one of another size (a crop since) is not part of this map
   useLayoutEffect(() => {
-    const el = canvas.current, c = cache.current!;
+    const el = canvas.current, c = surface.current!;
     if (!el) return;
     const center = c.get(gridKey(1, 1));
     const box = el.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -212,8 +234,7 @@ function useLookMap(session: Session | null, mapKey: string, size: number, visib
     }
     g.stroke();
   }, [tick, canvas]);
-  const frames = Array.from({ length: 9 }, (_, n) => gridKey(n % 3, Math.floor(n / 3)));
-  // the nine frames of the current edit, when all are in
+  // the nine large frames of the current edit, when all are in
   const ready = (): ImageBitmap[] | null => {
     const c = cache.current!;
     if (!key) return null;
@@ -221,22 +242,24 @@ function useLookMap(session: Session | null, mapKey: string, size: number, visib
     const bs = frames.map((f) => c.get(f)!);
     return bs.every((b) => b.width === bs[0].width && b.height === bs[0].height) ? bs : null;
   };
-  // how many of the nine are in for the current edit, null when no map is wanted
-  const done = key ? frames.filter((f) => cache.current!.isFresh(f)).length : null;
+  // how many of the surface's nine are in for the current edit, null when no
+  // map is wanted
+  const done = key ? frames.filter((f) => surface.current!.isFresh(f)).length : null;
   // a drag's frames stay open until it ends, though the map may replace them
   const hold = (bs: ImageBitmap[]) => cache.current!.hold(bs);
-  // all nine frames rendered with this edit
-  const renderedWith = (e: string) => frames.every((f) => frameEdit.current.get(f) === e);
+  // all nine large frames rendered with this edit
+  const renderedWith = (e: string) => frames.every((f) => dragEdit.current.get(f) === e);
   return { ready, done, hold, renderedWith };
 }
 
-export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, visible, disabled, onChange, onShow, onLive }: {
+export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, aspect, visible, disabled, onChange, onShow, onLive }: {
   x: number; y: number;   // look_x, look_y: -100..100
   edit: string;           // editKey of the values: see there
   resumeBase: () => void; // asks again for a base render the pad stopped
   session: Session | null;
   mapKey: string;         // lookMapKey: a new one renders the map again
-  viewSize: number;       // the long side the photo is shown at: the map's frames render at it
+  viewSize: number;       // the long side the photo is shown at: a drag's frames render at it
+  aspect: number;         // the photo's width over its height
   visible: boolean;       // the section is open: the map renders only then
   disabled: boolean;
   onChange: (entries: [string, number][], gesture?: number) => void;
@@ -257,7 +280,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, vis
   dot.current = { x, y };
   const editNow = useRef(edit);
   editNow.current = edit;
-  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, visible && !disabled, canvas, dot, resumeBase, editNow, edit);
+  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, aspect, visible && !disabled, canvas, dot, resumeBase, editNow, edit);
   const blend = useRef<{ out: HTMLCanvasElement; row: HTMLCanvasElement; raf: number } | null>(null);
   const hand = useRef({ onShow, onLive });
   hand.current = { onShow, onLive };
@@ -369,7 +392,6 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, vis
           <line className="look-axis" x1={-100} y1={0} x2={100} y2={0} />
           {(shownX || shownY) ? <line className="look-pull" x1={0} y1={0} x2={shownX} y2={-shownY} /> : null}
         </svg>
-        {/* until the nine are in, a drag waits for the engine at each move */}
         {done !== null && done < 9 && !held && (
           <span className="look-status" role="status">{t("fields.look.preparing", { done, total: 9 })}</span>
         )}

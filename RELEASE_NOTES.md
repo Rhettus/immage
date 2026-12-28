@@ -223,8 +223,9 @@ Performance
 - **Thumbnails:** When a folder opens, thumbnails already on screen are no
   longer read from the disk a second time.
 - **Look pad:** The pad's pictures no longer render again each time you move a
-  slider, unless they are still being made. After you open a photo, the parts of the pad around the dot come
-  first, and on a computer without a GPU the rest follow once you pause.
+  slider, unless they are still being made. The pad fills in with small
+  pictures first. The larger ones that let the photo follow the dot come
+  after them, and on a computer without a GPU they wait until you pause.
 - **Texture, Clarity, Dehaze, Noise Reduction and Grain without a GPU:** These
   sliders now show the photo while you drag and settle soon after you release.
   Before, each move could take several seconds, and the photo did not change

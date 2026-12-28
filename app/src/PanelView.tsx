@@ -149,7 +149,7 @@ export type PanelProps = {
   colorValues?: Values;
   // the Look pad's live drag over the photo (App): the long side the photo
   // is shown at, and the blend to show there (null: back to the render)
-  lookView?: { size: number; show: (frame: HTMLCanvasElement | null) => void; resumeBase: () => void };
+  lookView?: { size: number; aspect: number; show: (frame: HTMLCanvasElement | null) => void; resumeBase: () => void };
 };
 
 // the values Basic's Colors squares read: the HSL sliders, Profile and
@@ -235,8 +235,9 @@ export function PanelView(props: PanelProps) {
   const onPreview = useLiveEvent(props.onPreview);
   const lookShow = useLiveEvent((frame: HTMLCanvasElement | null) => props.lookView?.show(frame));
   const lookSize = props.lookView?.size ?? 0;
+  const lookAspect = props.lookView?.aspect ?? 0;
   const lookResume = useLiveEvent(() => props.lookView?.resumeBase());
-  const lookView = useMemo(() => ({ size: lookSize, show: lookShow, resumeBase: lookResume }), [lookSize, lookShow, lookResume]);
+  const lookView = useMemo(() => ({ size: lookSize, aspect: lookAspect, show: lookShow, resumeBase: lookResume }), [lookSize, lookAspect, lookShow, lookResume]);
   const auto = useLiveEvent(() => props.onAuto?.());
   const option = useLiveEvent((preview: OptionPreview | null) => props.onOptionPreview?.(preview));
   const onTurn = useLiveEvent((how: Turn) => props.onTurn?.(how));
@@ -554,7 +555,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                   if (c.id === "look_x") return <LookPad key="look-pad" x={values.look_x ?? 0} y={values.look_y ?? 0}
                     edit={editKey(values)}
                     session={session} mapKey={lookKey ?? ""} visible={open && !closed.has(`${p.id}/${s.title}`)}
-                    viewSize={lookView?.size ?? 0} onShow={(f) => lookView?.show(f)} onLive={setLookLive}
+                    viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0} onShow={(f) => lookView?.show(f)} onLive={setLookLive}
                     resumeBase={() => lookView?.resumeBase()}
                     disabled={disabled || !controlUsable(c, values, session?.raw)}
                     onChange={(entries, gesture) => onChangeMany(entries, fieldText(s.title), gesture)} />;
