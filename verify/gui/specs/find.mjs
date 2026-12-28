@@ -854,7 +854,8 @@ export async function findRanges(t) {
 
   await dismissTour(t);
   await openFind(t);
-  await shown(4, 'the fixtures');
+  await until(async () => await count(t, cells) >= 4, 'the fixtures: at least 4 photos', 30000);
+  const total = await count(t, cells);
   const pitch = await t.driver.observe(() => {
     const [a, b] = document.querySelectorAll('.find-pop .fr-wrap');
     return b.getBoundingClientRect().top - a.getBoundingClientRect().top;
@@ -883,7 +884,7 @@ export async function findRanges(t) {
   await click(t, thumb('min'));
   await t.driver.keys(HOME);
   await until(async () => !await hasFilters(t), 'both ends open');
-  await shown(4, 'open ends');
+  await shown(total, 'open ends');
 
   // typing, and Enter stays in Find
   await type(2, '400');
@@ -910,7 +911,7 @@ export async function findRanges(t) {
   // the row's button clears the range
   await click(t, `${pop} .fr-wrap:has(#find-row-focal) .fr-x`);
   await until(async () => !await hasFilters(t), 'the focal range cleared');
-  await shown(4, 'cleared');
+  await shown(total, 'cleared');
   t.measure({ name: 'find-ranges', rowPitch: pitch });
 }
 

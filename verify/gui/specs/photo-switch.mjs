@@ -31,8 +31,17 @@ async function setExposure(t, steps) {
   await panel(t, 'basic');
   const at = await reveal(t, rangeSelector('exposure'));
   await t.driver.point(at.x, at.y);
+  const before = await exposure(t);
   for (let i = 0; i < steps; i++) await t.driver.keys(RIGHT);
-  return exposure(t);
+  let last = await exposure(t);
+  await until(async () => {
+    await pause(150);
+    const now = await exposure(t);
+    const settled = now !== before && now === last;
+    last = now;
+    return settled;
+  }, 'exposure settled', 5000);
+  return last;
 }
 // the edit is on disk and no later write is on its way
 async function saved(t, file, before) {

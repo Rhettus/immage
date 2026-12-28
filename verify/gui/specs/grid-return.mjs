@@ -11,7 +11,7 @@ export const gridReturnFixtures = Array.from({ length: 150 }, (_, i) => `return-
 export const gridReturnPair = 'grid-pair';
 
 const grid = '.filmstrip.grid';
-const stackButton = '.tool[aria-label="stack RAW+JPEG pairs in this view"]';
+const stackButton = '.tool[aria-label="stack RAW, JPEG and DNG versions in this view"]';
 const layoutButton = '.right > .panel-head [data-library-layout]';
 const present = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
 const stacking = t => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed'), stackButton);

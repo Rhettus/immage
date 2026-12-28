@@ -328,9 +328,10 @@ export class AppDriver {
     await this.guard();
     this.log({ action: 'keys', keys });
     await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard',
-      // WebKitWebDriver types an uppercase letter as lowercase unless Shift is
-      // held for it ("Menu renamed" arrived as "menu renamed")
-      actions: keys.flatMap(value => /^[A-Z]$/.test(value)
+      // WebKitWebDriver types an uppercase letter or shifted symbol unshifted
+      // unless Shift is held for it ("Menu renamed" arrived as "menu renamed",
+      // ">" arrived as ".")
+      actions: keys.flatMap(value => /^[A-Z~!@#$%^&*()_+{}|:"<>?]$/.test(value)
         ? [{ type: 'keyDown', value: '\uE008' }, { type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'keyUp', value: '\uE008' }]
         : [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
   }
