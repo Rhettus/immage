@@ -759,46 +759,91 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     a.set = root.scrollTop;
     measure.current();
   }, [gridSize, grid, fixedGrid]);
-  // thumbnails scrolled into view jump the loader's queue
+  // persistent IntersectionObserver across scroll windows: only newly mounted
+  // cells are observed and removed cells unobserved, avoiding churn that
+  // previously hid and re-requested every visible thumbnail on each scroll step
+  const justifiedRef = useRef(justified);
+  justifiedRef.current = justified;
+  const arrangedRef = useRef(arranged);
+  arrangedRef.current = arranged;
+  const thumbObserver = useRef<{
+    seen: IntersectionObserver;
+    observed: Set<Element>;
+    visible: Map<Element, number | string>;
+  } | null>(null);
   useEffect(() => {
     const root = strip.current;
-    if (!root) return;
+    if (!root || nothing) return;
+    const observed = new Set<Element>();
     const visible = new Map<Element, number | string>();
+    const idOf = (el: Element) => {
+      const d = (el as HTMLElement).dataset;
+      const imgid = d.imgid ?? d.cardPhoto;
+      return imgid !== undefined ? Number(imgid) : d.known!;
+    };
     const seen = new IntersectionObserver((entries) => {
-      // a known photo's cell by its knownKey()
-      const id = (e: IntersectionObserverEntry) => {
-        const d = (e.target as HTMLElement).dataset;
-        const imgid = d.imgid ?? d.cardPhoto;
-        return imgid !== undefined ? Number(imgid) : d.known!;
-      };
-      const ids = [...new Set(entries.filter((e) => e.isIntersecting).map(id))];
+      const ids = [...new Set(entries.filter((e) => e.isIntersecting).map((e) => idOf(e.target)))];
       for (const entry of entries) {
-        if (entry.isIntersecting) visible.set(entry.target, id(entry));
+        if (entry.isIntersecting) visible.set(entry.target, idOf(entry.target));
         else visible.delete(entry.target);
       }
       const stillVisible = new Set(visible.values());
-      const hidden = entries.filter((e) => !e.isIntersecting).map(id).filter((id) => !stillVisible.has(id));
-      loader.show(ids, true);
-      loader.show(hidden, false);
-      if (justified && !arranged) {
+      const hidden = entries.filter((e) => !e.isIntersecting).map((e) => idOf(e.target)).filter((id) => !stillVisible.has(id));
+      if (ids.length) loader.show(ids, true);
+      if (hidden.length) loader.show(hidden, false);
+      const j = justifiedRef.current;
+      if (j && !arrangedRef.current) {
         for (const entry of entries) {
           const index = Number((entry.target as HTMLElement).dataset.justifiedIndex);
-          const imgid = id(entry);
+          const imgid = idOf(entry.target);
           if (entry.isIntersecting && typeof imgid === "number" && Number.isInteger(index)) {
-            loader.requestDisplaySize(imgid, Math.max(justified.photoWidth[index], justified.photoHeight[index]) * window.devicePixelRatio);
+            loader.requestDisplaySize(imgid, Math.max(j.photoWidth[index], j.photoHeight[index]) * window.devicePixelRatio);
           }
         }
       }
       if (ids.length) loader.request(ids, true);
     }, { root });
-    root.querySelectorAll<HTMLElement>(".thumb[data-imgid], .thumb[data-known], [data-card-photo]").forEach((el) => {
-      if (el.dataset.mediaKind !== "video" || Number(el.dataset.imgid) < 0) seen.observe(el);
-    });
+    thumbObserver.current = { seen, observed, visible };
     return () => {
       seen.disconnect();
-      loader.show([...new Set(visible.values())], false);
+      if (visible.size) loader.show([...new Set(visible.values())], false);
+      observed.clear();
+      visible.clear();
+      thumbObserver.current = null;
     };
-  }, [images, loader, grid, justified, win.first, win.last, bandRows]);
+  }, [loader, nothing]);
+  useEffect(() => {
+    const root = strip.current;
+    const obs = thumbObserver.current;
+    if (!root || !obs) return;
+    const currentEls = new Set<Element>();
+    root.querySelectorAll<HTMLElement>(".thumb[data-imgid], .thumb[data-known], [data-card-photo]").forEach((el) => {
+      if (el.dataset.mediaKind !== "video" || Number(el.dataset.imgid) < 0) currentEls.add(el);
+    });
+    const removedIds: (number | string)[] = [];
+    for (const el of obs.observed) {
+      if (!currentEls.has(el)) {
+        obs.seen.unobserve(el);
+        obs.observed.delete(el);
+        const visId = obs.visible.get(el);
+        if (visId !== undefined) {
+          obs.visible.delete(el);
+          removedIds.push(visId);
+        }
+      }
+    }
+    if (removedIds.length) {
+      const stillVisible = new Set(obs.visible.values());
+      const hidden = [...new Set(removedIds)].filter((id) => !stillVisible.has(id));
+      if (hidden.length) loader.show(hidden, false);
+    }
+    for (const el of currentEls) {
+      if (!obs.observed.has(el)) {
+        obs.observed.add(el);
+        obs.seen.observe(el);
+      }
+    }
+  }, [images, loader, grid, justified, win.first, win.last, bandRows, nothing]);
   // the cells are memoized, and call through this, so a folder's next
   // batch or a new selection redraws only the cells that changed
   const on = useRef({ onPick, onDouble, onMenu, onMeta, onMark, onPress, onToggleStack, hoverVideo });
@@ -816,15 +861,22 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     toggledSection.current = group.geo && dockedRows(group.geo.rows).some((n) => group.geo!.rows[n].key === key) ? key : null;
     arranged?.onToggle(key, alt);
   };
-  const tile = (index: number): React.CSSProperties => justified && index < justified.ids.length
-    ? {
+  const tileStyles = useMemo(() => new Map<number, React.CSSProperties>(), [justified]);
+  const tile = (index: number): React.CSSProperties => {
+    if (!justified || index >= justified.ids.length) return cell;
+    let cached = tileStyles.get(index);
+    if (!cached) {
+      cached = {
         position: "absolute",
         insetInlineStart: `calc(var(--justified-padding) + ${justified.x[index]}px)`,
         top: `calc(var(--justified-padding) + ${justified.y[index]}px)`,
         width: justified.photoWidth[index],
         height: justified.rowHeights[justified.rowByIndex[index]],
-      }
-    : cell;
+      };
+      tileStyles.set(index, cached);
+    }
+    return cached;
+  };
   const cellCount = arranged ? (justified?.ids.length ?? 0) : count;
   const first = Math.min(win.first, cellCount);
   const last = Math.min(win.last, cellCount);
