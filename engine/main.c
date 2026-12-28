@@ -1308,9 +1308,10 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   const gboolean saved_bypass = pipe->bypass_blendif;
   if(wavelet_piece)
   {
-    // A diagnostic changes display state as well as pixels. Process its
-    // follower afresh and keep its output off ordinary frame cachelines.
-    dt_dev_pixelpipe_cache_flush(pipe);
+    // A diagnostic changes display state as well as pixels. Invalidate only
+    // from this module onward so upstream modules (demosaic, lens, exposure)
+    // remain cached on _s.drag, and mix the mode into piece->hash.
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, wavelet_piece->module->iop_order, "diagnostic");
     wavelet_hash = wavelet_piece->hash;
     wavelet_piece->hash = dt_hash(dt_hash(wavelet_hash, "wavelet", 7),
                                   &wavelet_scale, sizeof(wavelet_scale));
@@ -1319,7 +1320,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t tone_hash = DT_INVALID_HASH;
   if(tone_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, tone_piece->module->iop_order, "diagnostic");
     tone_hash = tone_piece->hash;
     const char *tag = satcurve_mask ? "satcurvergb_mask" : filmic_mask ? "filmic_mask" : "tone_mask";
     tone_piece->hash = dt_hash(tone_hash, tag, strlen(tag));
@@ -1328,7 +1329,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t colorzones_hash = DT_INVALID_HASH;
   if(colorzones_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, colorzones_piece->module->iop_order, "diagnostic");
     colorzones_hash = colorzones_piece->hash;
     colorzones_piece->hash = dt_hash(dt_hash(colorzones_hash, "colorzones_mask", 15),
                                      &colorzones_channel, sizeof(colorzones_channel));
@@ -1337,7 +1338,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t contrast_hash = DT_INVALID_HASH;
   if(contrast_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, contrast_piece->module->iop_order, "diagnostic");
     contrast_hash = contrast_piece->hash;
     contrast_piece->hash = dt_hash(dt_hash(contrast_hash, "contrastntexture_mask", 21),
                                    &contrast_band, sizeof(contrast_band));
@@ -1346,7 +1347,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t color_hash = DT_INVALID_HASH;
   if(color_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, color_piece->module->iop_order, "diagnostic");
     color_hash = color_piece->hash;
     color_piece->hash = dt_hash(dt_hash(color_hash, "color_mask", 10), &color_mode, sizeof(color_mode));
     display_color_mask(color_piece, color_mode);
@@ -1354,7 +1355,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t balance_hash = DT_INVALID_HASH;
   if(balance_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, balance_piece->module->iop_order, "diagnostic");
     balance_hash = balance_piece->hash;
     dt_hash_t hash = dt_hash(balance_hash, "color_balance_mask", sizeof("color_balance_mask") - 1);
     hash = dt_hash(hash, &balance_mode, sizeof(balance_mode));
