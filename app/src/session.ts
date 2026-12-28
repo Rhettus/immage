@@ -2137,29 +2137,45 @@ export class Session {
 
   // a card's settings from the engine; fields are the schema's paths
   async loadAdvanced(op: string, priority: number, fields: string[]) {
-    const key = `${op}#${priority}`;
-    this.advancedFields.set(key, fields);
-    const before = this.advanced.get(key);
-    const reply = await traced("get_params", () => commands.getParams({ [`${op}@${priority}`]: fields }));
-    // An external card reload can finish after the pump dispatched a newer
-    // optimistic edit and removed it from advancedDirty.
-    if (op === "retouch" && before !== this.advanced.get(key)) return this.advanced.get(key);
-    const info = reply.modules[`${op}@${priority}`];
-    if (info) {
-      const pending = op === "retouch" ? this.advancedDirty.get(key) : undefined;
-      const enabled = pending?.enabled ?? this.maskCardEnabled(op, priority, info.enabled);
-      this.advanced.set(key, { op, priority, enabled,
-        params: { ...info.params, ...pending?.params }, defaults: { ...info.defaults }, noiseProfiles: info.noise_profiles ?? undefined });
-      if (op === "retouch") {
-        const opened = this.openedRetouchScales.get(key) ?? {};
-        for (const [field, value] of Object.entries(info.params)) {
-          if (field.startsWith("shape_scale:") && !(field in opened)) opened[field] = value;
-        }
-        this.openedRetouchScales.set(key, opened);
-      }
+    await this.loadAdvancedBatch([{ op, priority, fields }]);
+    return this.advanced.get(`${op}#${priority}`);
+  }
+
+  // loads several cards' settings in a single get_params IPC
+  async loadAdvancedBatch(items: Array<{ op: string; priority: number; fields: string[] }>) {
+    if (!items.length) return;
+    const req: Record<string, string[]> = {};
+    const before = new Map<string, AdvancedState | undefined>();
+    for (const { op, priority, fields } of items) {
+      const key = `${op}#${priority}`;
+      this.advancedFields.set(key, fields);
+      before.set(key, this.advanced.get(key));
+      req[`${op}@${priority}`] = fields;
     }
-    if (op === "liquify" && !this.pipeless) await this.loadLiquify(priority);
-    return this.advanced.get(key);
+    const reply = await traced("get_params", () => commands.getParams(req));
+    const liquifyPriorities: number[] = [];
+    for (const { op, priority } of items) {
+      const key = `${op}#${priority}`;
+      // An external card reload can finish after the pump dispatched a newer
+      // optimistic edit and removed it from advancedDirty.
+      if (op === "retouch" && before.get(key) !== this.advanced.get(key)) continue;
+      const info = reply.modules[`${op}@${priority}`];
+      if (info) {
+        const pending = op === "retouch" ? this.advancedDirty.get(key) : undefined;
+        const enabled = pending?.enabled ?? this.maskCardEnabled(op, priority, info.enabled);
+        this.advanced.set(key, { op, priority, enabled,
+          params: { ...info.params, ...pending?.params }, defaults: { ...info.defaults }, noiseProfiles: info.noise_profiles ?? undefined });
+        if (op === "retouch") {
+          const opened = this.openedRetouchScales.get(key) ?? {};
+          for (const [field, value] of Object.entries(info.params)) {
+            if (field.startsWith("shape_scale:") && !(field in opened)) opened[field] = value;
+          }
+          this.openedRetouchScales.set(key, opened);
+        }
+      }
+      if (op === "liquify" && !this.pipeless) liquifyPriorities.push(priority);
+    }
+    if (liquifyPriorities.length) await Promise.all(liquifyPriorities.map((p) => this.loadLiquify(p)));
   }
 
   async loadLiquify(priority: number): Promise<LiquifyState | undefined> {
@@ -2645,12 +2661,14 @@ export class Session {
   // after a Simple slider sent its module: cards on that module read back
   // a new instance's card reads the fields its module's other cards read
   private async loadNewCards() {
+    const batch: Array<{ op: string; priority: number; fields: string[] }> = [];
     for (const i of this.instances) {
       const k = `${i.op}#${i.priority}`;
       if (this.advanced.has(k)) continue;
       const fields = [...this.advancedFields].find(([f]) => f.startsWith(`${i.op}#`))?.[1];
-      if (fields && (i.owner === null || i.owner === "mask")) await this.loadAdvanced(i.op, i.priority, fields);
+      if (fields && (i.owner === null || i.owner === "mask")) batch.push({ op: i.op, priority: i.priority, fields });
     }
+    await this.loadAdvancedBatch(batch);
   }
 
   private staleAdvanced(op: string) {

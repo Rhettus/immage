@@ -327,24 +327,34 @@ export function AdvancedGroup({ id, title, open, onToggle, session, revision = 0
   const focusMode = loadFocusMode();
   const [loaded, setLoaded] = useState<{ session: Session; schemas: Map<string, ModuleSchema> } | null>(null);
   // the cards this group could show, and the data they need, once per photo
+  // (deferred until the group is open or targeted by module search)
+  const wantLoad = open || !!pick;
   useEffect(() => {
-    if (!session) return;
+    if (!session || !wantLoad) return;
+    if (loaded?.session === session) return;
     let live = true;
     void (async () => {
       const insts = await session.loadInstances();
-      const found = new Map<string, ModuleSchema>();
+      const matched: Array<{ i: Instance; layout: NonNullable<ReturnType<typeof layoutFor>> }> = [];
+      const ops = new Set<string>();
       for (const i of insts) {
         const layout = i.owner === null ? layoutFor(i.op, id) : undefined;
         if (!layout) continue;
         if (layout.existingOnly && !i.in_history && !i.enabled) continue;
-        // the schema even with no instance to show: Add module needs it
-        found.set(i.op, await schemaOf(i.op));
-        if (shows(layout, i)) await session.loadAdvanced(i.op, i.priority, cardFields(layout));
+        matched.push({ i, layout });
+        ops.add(i.op);
       }
-      if (live) setLoaded({ session, schemas: found });
+      const batch = matched
+        .filter(({ i, layout }) => shows(layout, i))
+        .map(({ i, layout }) => ({ op: i.op, priority: i.priority, fields: cardFields(layout) }));
+      const [schemaEntries] = await Promise.all([
+        Promise.all([...ops].map(async (op) => [op, await schemaOf(op)] as const)),
+        session.loadAdvancedBatch(batch),
+      ]);
+      if (live) setLoaded({ session, schemas: new Map(schemaEntries) });
     })().catch(() => {});
     return () => { live = false; };
-  }, [session, id]);
+  }, [session, id, wantLoad]);   // eslint-disable-line react-hooks/exhaustive-deps
   // a card for each instance the photo uses: on, in its history, or added or
   // changed here. the rest wait in Add module. cards follow the group's
   // curated order, a module's instances together in pipe order
@@ -704,16 +714,20 @@ export function AdvancedMaskCards({ mask, session, revision = 0, record, photos,
     void (async () => {
       await session.loadInstances();
       const owned = session.instances.filter((i) => i.owner === "mask" && i.mask === mask);
-      const found = new Map<string, ModuleSchema>();
+      const matched: Array<{ i: Instance; layout: typeof LAYOUTS[number] }> = [];
+      const ops = new Set<string>();
       for (const i of owned) {
         const layout = LAYOUTS.find((l) => l.op === i.op && !l.instance) ?? LAYOUTS.find((l) => l.op === i.op);
         if (!layout) continue;
-        const schema = await schemaOf(i.op);
-        found.set(i.op, schema);
-        await session.loadAdvanced(i.op, i.priority, cardFields(layout));
+        matched.push({ i, layout });
+        ops.add(i.op);
       }
+      const [schemaEntries] = await Promise.all([
+        Promise.all([...ops].map(async (op) => [op, await schemaOf(op)] as const)),
+        session.loadAdvancedBatch(matched.map(({ i, layout }) => ({ op: i.op, priority: i.priority, fields: cardFields(layout) }))),
+      ]);
       if (live) setLoaded({ session, mask, signature: session.instances.filter((i) => i.owner === "mask" && i.mask === mask)
-        .map((i) => `${i.op}#${i.priority}`).join(","), schemas: found });
+        .map((i) => `${i.op}#${i.priority}`).join(","), schemas: new Map(schemaEntries) });
     })().catch(() => {});
     return () => { live = false; };
   }, [session, mask, signature]);
