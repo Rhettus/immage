@@ -221,6 +221,7 @@ export class Session {
   // The editor supplies its current engine epoch only while this session owns it.
   readoutEpoch: () => number | null = () => null;
   private pipeActivity = 0;
+  private editActivity = 0;              // the part of it that is a module edit
 
   // modules switched off for the moment without touching their settings,
   // such as crop while the crop tool shows the whole image
@@ -702,6 +703,7 @@ export class Session {
   private coalesceWait?: number;
   private submitEdits(coalesce: boolean) {
     this.pipeActivity++;
+    this.editActivity++;
     // An in-flight job already batches input until it completes. Leave no
     // animation callback blocking its next round once the engine is free.
     // flushEdits also lets the busy pump cancel an obsolete base immediately.
@@ -1172,17 +1174,29 @@ export class Session {
     if (epoch === null || this.gone || this.before || this.viewing) return null;
     // Passive diagnostics yield to the normal edit and preview schedule.
     if (flush) this.flushEdits();
-    const activity = this.pipeActivity;
-    const current = () => !this.gone && !this.before && !this.viewing
-      && this.readoutEpoch() === epoch && this.pipeActivity === activity;
-    try {
-      await this.settled();
-      if (!current()) return null;
-      const result = await read(epoch);
-      return current() && this.idle ? result : null;
-    } catch (error) {
-      if (current()) throw error;
-      return null;
+    const edits = this.editActivity, asked = this.pipeActivity;
+    // a newer edit ends the read: the card asks again for that one
+    const wanted = () => !this.gone && !this.before && !this.viewing
+      && this.readoutEpoch() === epoch && this.editActivity === edits;
+    // a render that ran meanwhile (this edit's own, a pan, the base) makes the
+    // result unsure, and no one asks again for it: read once more after it
+    for (;;) {
+      try {
+        await this.settled();
+      } catch (error) {
+        if (wanted() && this.pipeActivity === asked) throw error;
+        return null;
+      }
+      if (!wanted()) return null;
+      const activity = this.pipeActivity;
+      try {
+        const result = await read(epoch);
+        if (!wanted()) return null;
+        if (this.pipeActivity === activity && this.idle) return result;
+      } catch (error) {
+        if (!wanted()) return null;
+        if (this.pipeActivity === activity) throw error;
+      }
     }
   }
 

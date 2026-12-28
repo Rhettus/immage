@@ -219,6 +219,21 @@ test("readModule guards null/dead/before state, epoch change, mid-flight edits, 
   d.resolve({ exposure: 0.25 });
   assert.equal(await r5, null);
 
+  // a render that is no edit (a pan, the base) reads again, not nothing
+  await session.settled();
+  d = deferred();
+  started = deferred();
+  const r6 = session.exposureInfo(INST);
+  await started.promise;
+  const first = d;
+  d = deferred();
+  started = deferred();
+  await session.pump();
+  first.resolve({ exposure: 1 });
+  await started.promise;
+  d.resolve({ exposure: 2 });
+  assert.deepEqual(await r6, { exposure: 2 });
+
   // Abandoned session returns null
   session.abandon();
   assert.equal(await session.filmicAuto(INST), null);

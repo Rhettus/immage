@@ -590,6 +590,12 @@ Bug fixes
   copied to it. Before, it showed an internal text name instead.
 - **Preferences:** Selectors such as **Window renderer** and **Lens correction
   method** now show their labels in full. Before, some labels were cut off.
+- **Advanced:** The histogram in **Tone equalizer**, the computed exposure in
+  **Exposure**, the curve in **Filmic RGB** and the handles of **Graduated
+  density** no longer stay empty when you open the module while the photo is
+  still updating.
+- **Preferences:** The Discord button under **About** now opens the current
+  invite to the Immage server.
 
 ## 0.53.0
 
