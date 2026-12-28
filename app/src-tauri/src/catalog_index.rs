@@ -112,6 +112,9 @@ pub struct Candidate {
     pub embedding: Option<Vec<u8>>,
 }
 
+/// A variant's copy key, original fingerprint, edited fingerprint and metadata JSON.
+pub type VariantMetadata = (String, String, String, String);
+
 /// Search, warm-metadata, and CLIP analysis facade backed by `CatalogDb`.
 pub struct CatalogIndex {
     db: Arc<CatalogDb>,
@@ -874,13 +877,13 @@ impl CatalogIndex {
     }
 
     #[cfg(test)]
-    pub fn path_metadata(&self, path: &str) -> Result<Vec<(String, String, String, String)>, String> {
+    pub fn path_metadata(&self, path: &str) -> Result<Vec<VariantMetadata>, String> {
         Ok(self.path_metadata_batch(&[path])?.into_iter().next().unwrap_or_default())
     }
 
     /// Reads cached variant metadata for many paths on a single read-only SQLite
     /// connection and a single `load_source_roots` pass.
-    pub fn path_metadata_batch(&self, paths: &[&str]) -> Result<Vec<Vec<(String, String, String, String)>>, String> {
+    pub fn path_metadata_batch(&self, paths: &[&str]) -> Result<Vec<Vec<VariantMetadata>>, String> {
         if paths.is_empty() {
             return Ok(Vec::new());
         }

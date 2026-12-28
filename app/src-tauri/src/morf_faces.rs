@@ -389,8 +389,8 @@ fn decode_face(f: &AccelFaceItem, expected_dims: usize) -> Option<NewFace> {
         return None;
     }
     let mut emb = Vec::with_capacity(expected_dims);
-    for chunk in bytes.chunks_exact(4) {
-        let v = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    for chunk in bytes.as_chunks::<4>().0 {
+        let v = f32::from_le_bytes(*chunk);
         if !v.is_finite() {
             return None;
         }
