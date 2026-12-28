@@ -31,6 +31,14 @@ static void _follow(dt_engine_follower_t *f, const dt_dev_pixelpipe_change_t fla
   f->pending = f->pending ? f->pending | flags | DT_DEV_PIPE_SYNCH : flags;
 }
 
+void session_pipe_ready(void)
+{
+  if(_s.pipeless || !_s.pipe_pending) return;
+  _s.pipe.changed |= _s.pipe_pending;
+  dt_dev_pixelpipe_change(&_s.pipe, &_s.dev);
+  _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;
+}
+
 void session_changed(dt_dev_pixelpipe_change_t flags)
 {
   // a conversion turned on or off, by a set, an undo or a paste, takes the
@@ -42,8 +50,16 @@ void session_changed(dt_dev_pixelpipe_change_t flags)
   }
   if(!_s.pipeless)
   {
-    _s.pipe.changed |= flags;
-    dt_dev_pixelpipe_change(&_s.pipe, &_s.dev);
+    if(flags & DT_DEV_PIPE_REMOVE)
+    {
+      _s.pipe.changed |= _s.pipe_pending | flags;
+      _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;
+      dt_dev_pixelpipe_change(&_s.pipe, &_s.dev);
+    }
+    else
+    {
+      _s.pipe_pending = _s.pipe_pending ? _s.pipe_pending | flags | DT_DEV_PIPE_SYNCH : flags;
+    }
   }
   _follow(&_s.drag, flags);
   _follow(&_s.base, flags);
@@ -53,6 +69,7 @@ void session_changed(dt_dev_pixelpipe_change_t flags)
 gboolean session_distort(dt_dev_pixelpipe_t *pipe, const gboolean back, const double iop_order,
                          const dt_dev_transform_direction_t direction, float *pts, const size_t n)
 {
+  if(pipe == &_s.pipe) session_pipe_ready();
   dt_dev_pixelpipe_iop_t *flip = NULL;
   for(GList *l = pipe->nodes; l; l = g_list_next(l))
   {
@@ -106,6 +123,7 @@ void session_close_session(void)
   dt_dev_cleanup(&_s.dev);
   _s.open = FALSE;
   _s.pipeless = FALSE;
+  _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;
   _s.unsaved = FALSE;
   _s.before = FALSE;
   _s.fresh = FALSE;
@@ -808,6 +826,7 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
                                   &_s.pipe.processed_width, &_s.pipe.processed_height);
   _s.imgid = imgid;
   _s.open = TRUE;
+  _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;
   _s.fresh = _s.baseline = fresh;
   return TRUE;
 }

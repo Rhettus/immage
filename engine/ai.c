@@ -3177,6 +3177,7 @@ static void _plane_view(_denoise_job_t *job, const int fw, const int fh)
 {
   job->qw = 0;
   if(!_s.open || _s.pipeless || _s.imgid != job->meta.id || fw <= 0 || fh <= 0) return;
+  session_pipe_ready();
   const dt_dev_pixelpipe_iop_t *aidn = NULL, *last = NULL;
   for(const GList *l = _s.pipe.nodes; l; l = g_list_next(l))
   {

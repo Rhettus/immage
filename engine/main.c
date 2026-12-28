@@ -1099,6 +1099,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_engine_follower_t *f = diagnostic || json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
     : json_object_get_boolean_member_with_default(req, "base", FALSE) ? &_s.base : NULL;
   if(f && !session_follower_ready(f, err)) return FALSE;
+  if(!f) session_pipe_ready();
   dt_dev_pixelpipe_t *pipe = f ? &f->pipe : &_s.pipe;
   dt_dev_pixelpipe_iop_t *wavelet_piece = NULL;
   void (*display_scale)(dt_dev_pixelpipe_iop_t *, int) = NULL;

@@ -5944,6 +5944,7 @@ gboolean masks_satcurvergb_histogram(dt_iop_module_t *target, JsonBuilder *b, ch
 gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
                                   float a, float b_val, float c, float d, JsonBuilder *b, char **err)
 {
+  session_pipe_ready();
   dt_dev_pixelpipe_t *pipe = &_s.pipe;
   if(!pipe || pipe->processed_width <= 0 || pipe->processed_height <= 0)
   {

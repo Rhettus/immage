@@ -136,6 +136,9 @@ typedef struct dt_engine_session_t
   dt_imgid_t imgid;
   dt_develop_t dev;
   dt_dev_pixelpipe_t pipe;
+  // changes deferred on the main pipe until it renders or is queried (drags
+  // render on `_s.drag` and do not need synchronous main-pipe commits)
+  dt_dev_pixelpipe_change_t pipe_pending;
   dt_mipmap_buffer_t buf;
   // a second, small pipe on the same develop for previews (`preview`), so
   // trying a setting never touches the edit or the main pipe's cache
@@ -373,6 +376,7 @@ void engine_trim_memory(void);
 
 // session.c
 void session_changed(const dt_dev_pixelpipe_change_t flags);
+void session_pipe_ready(void);
 // points through the open photo's `pipe` at full size, `back` toward the input,
 // for positions an edit stores or the page shows. flip mirrors about the last
 // pixel at the scale its piece last ran at (flip.c, _mirror), so darktable's own

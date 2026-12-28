@@ -857,7 +857,7 @@ gboolean liquify_set(JsonObject *req, JsonBuilder *b, char **err)
   }
   else
   {
-    _commit_direct_pipe(&_s.pipe, mod);
+    if(!_s.pipe_pending) _commit_direct_pipe(&_s.pipe, mod);
     if(_s.drag.ok && !_s.drag.pending) _commit_direct_pipe(&_s.drag.pipe, mod);
     if(_s.base.ok && !_s.base.pending) _commit_direct_pipe(&_s.base.pipe, mod);
     if(_s.check.ok && !_s.check.pending) _commit_direct_pipe(&_s.check.pipe, mod);
