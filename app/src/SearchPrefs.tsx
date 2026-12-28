@@ -40,11 +40,11 @@ export function SearchAnalysisRows() {
   const rootByPath = new Map((status?.roots ?? []).map(r => [r.path, r]));
   const dirPaths = [...new Set([...rootByPath.keys(), ...providerByPath.keys()])].sort();
   return <>
-    <PrefRow label={t("library.cache.background")} summary={queue ? t(queue.paused ? "library.cache.queuePaused" : "library.cache.queueRunning", { active: queue.active, queued: queue.queued }) : t("library.cache.reading")}
+    <PrefRow id="Background analysis" label={t("library.cache.background")} summary={queue ? t(queue.paused ? "library.cache.queuePaused" : "library.cache.queueRunning", { active: queue.active, queued: queue.queued }) : t("library.cache.reading")}
       hint={t("library.cache.backgroundHint")}>
       <button className="btn small" disabled={busy || !queue} onClick={() => void run(() => commands.searchPause(!queue!.paused))}>{queue?.paused ? t("library.cache.resume") : t("library.cache.pause")}</button>
     </PrefRow>
-    <PrefRow label={t("library.cache.analysis")} summary={count ? t("library.cache.analysedPhotos", { photos: count.analysed_photos.toLocaleString(), analyses: count.analyses.toLocaleString() }) : status ? t("library.cache.unavailable") : t("library.cache.reading")}
+    <PrefRow id="Clear embeddings" label={t("library.cache.analysis")} summary={count ? t("library.cache.analysedPhotos", { photos: count.analysed_photos.toLocaleString(), analyses: count.analyses.toLocaleString() }) : status ? t("library.cache.unavailable") : t("library.cache.reading")}
       hint={t("catalog.prefs.clearEmbeddingsHint")}>
       <button className="btn small" disabled={busy || !count || count.analyses === 0} onClick={() => void run(() => commands.catalogClearEmbeddings())}>{t("catalog.prefs.clearEmbeddings")}</button>
     </PrefRow>

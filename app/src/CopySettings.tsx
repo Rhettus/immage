@@ -76,7 +76,7 @@ export type Clip = {
 const KEY = "immage.copy.groups";
 // the groups a selection saved as a bare list, before it kept the groups the
 // dialog had: every one but those added since, which it never showed
-const ADDED_SINCE_LIST = new Set(["basic:Look"]);
+const ADDED_SINCE_LIST = new Set(["basic:Look", "detail:AI Denoise"]);
 const defaultOn = (id: string) => !OFF_BY_DEFAULT.includes(id);
 // the saved choice, with a group added to the dialog since it was saved
 // ticked as a new choice is, rather than left out of every copy unseen

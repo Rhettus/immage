@@ -502,6 +502,7 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.scroll"), summary: t("prefs.row.scroll.summary"), rowId: "Scroll adjusts sliders", keywords: "wheel mouse" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.scrollstep"), rowId: "Scroll amount", keywords: "wheel slider step" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.opengen"), summary: t("prefs.row.opengen.summary"), rowId: "Open generated photos", keywords: "hdr panorama denoise" },
+    { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.aidenoise"), summary: t("prefs.row.aidenoise.summary"), rowId: "AI Denoise", keywords: "in place dng generative remove ai denoise" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.posformat"), summary: t("prefs.row.posformat.summary"), rowId: "Generated positive format", keywords: "dng tiff negative film" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.negwarn"), summary: t("prefs.row.negwarn.summary"), rowId: "Warn before converting a negative", keywords: "film negative" },
     { tab: "general", cardTitle: t("mapkey.card"), label: t("mapkey.row"), rowId: "Place search", keywords: "map location gps" },
@@ -513,6 +514,8 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
     { tab: "general", cardTitle: t("prefs.card.startup"), label: t("prefs.row.tour"), summary: t("prefs.row.tour.hint"), rowId: "Quick start guide", keywords: "tour onboarding" },
     { tab: "general", cardTitle: t("prefs.card.assistant"), label: t("prefs.row.assistant"), summary: t("prefs.row.assistant.hint"), rowId: "Let an assistant edit the open photo", card: "assistant", keywords: "mcp ai assistant" },
     { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.autoIndex"), rowId: "Automatic indexing", card: "catalog", keywords: "catalog index" },
+    { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("library.cache.background"), rowId: "Background analysis", card: "catalog", keywords: "smart search pause resume background" },
+    { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.clearEmbeddings"), rowId: "Clear embeddings", card: "catalog", keywords: "smart search embeddings analysis clear" },
     { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.excluded"), rowId: "Excluded folders", card: "catalog" },
     { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.rebuild"), summary: t("catalog.prefs.rebuildSummary"), rowId: "Rebuild catalog", card: "catalog" },
     { tab: "general", cardTitle: t("prefs.card.backup"), label: t("prefs.row.backup"), summary: t("prefs.row.backup.summary"), rowId: "Backup", keywords: "restore export import settings" },
@@ -577,6 +580,12 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
 
     // External editors / Plugins
     { tab: "plugins", cardTitle: t("prefs.tab.plugins"), label: t("plugins.add.programs"), keywords: "edit in external editor photocraft helicon macro pureraw dxo" },
+
+    // Faces / People
+    { tab: "faces", cardTitle: t("prefs.faces.people"), label: t("prefs.faces.switch"), rowId: "People", card: "faces/people", keywords: "people faces recognition scan preview" },
+    { tab: "faces", cardTitle: t("prefs.faces.people"), label: t("prefs.faces.matching"), rowId: "Recognizer", card: "faces/people", keywords: "sface arcface recognizer faces people" },
+    { tab: "faces", cardTitle: t("prefs.faces.recognition"), label: t("prefs.faces.strictness"), rowId: "Same person strictness", card: "faces/recognition", keywords: "faces people grouping strict balanced loose" },
+    { tab: "faces", cardTitle: t("prefs.faces.recognition"), label: t("prefs.faces.detail"), rowId: "Scan thoroughness", card: "faces/recognition", keywords: "faces people scan thorough balanced" },
 
     // About
     { tab: "about", cardTitle: t("prefs.card.updates"), label: t("prefs.row.autoupdate"), summary: t("prefs.row.autoupdate.summary"), rowId: "Check automatically", keywords: "version release" },

@@ -281,9 +281,11 @@ pub(crate) async fn remove_inplace(app: AppHandle, state: State<'_, AppState>, j
         else { Err(format!("not-answering:{}", dir.display())) }
     }).await.map_err(|e| e.to_string())??;
 
-    state.request("remove_inplace", json!({
-        "cmd": "export_hold", "job": job, "imgids": [imgid],
-    }))?;
+    let t = state.tagged.clone();
+    let tag = t.tag();
+    tauri::async_runtime::spawn_blocking(move || {
+        t.request(tag, json!({ "cmd": "export_hold", "job": job, "imgids": [imgid] }))
+    }).await.map_err(|e| e.to_string())??;
     let t = state.tagged.clone();
     let result = tauri::async_runtime::spawn_blocking(move || merge(app, t, job, req))
         .await.map_err(|e| e.to_string()).and_then(|r| r);
