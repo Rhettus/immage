@@ -86,6 +86,15 @@ If the engine stops again after every start, create a
 If the engine stops answering instead of restarting, use the restart button in
 the message that appears.
 
+### The window stops responding on Linux with NVIDIA
+
+On X11 with an NVIDIA graphics card, Immage's window could stop responding
+after a long session, though it could still be closed. The AppImage now turns
+off WebKit's DMA-BUF renderer on these systems, which avoids it. To turn the
+DMA-BUF renderer back on, start Immage with
+`WEBKIT_DISABLE_DMABUF_RENDERER=0 ./Immage.AppImage`. If the window still stops
+responding, create a [support bundle](#support-bundle) and report it.
+
 ## An edit is not saved
 
 Immage saves each edit beside the photo. If it cannot, **Edits are not being

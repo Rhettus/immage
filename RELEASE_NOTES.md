@@ -256,6 +256,8 @@ Performance
 
 Bug fixes
 
+- **Linux:** On X11 with an NVIDIA graphics card, Immage no longer stops
+  responding after a long session of editing or browsing photos.
 - **Windows:** Nikon High Efficiency RAW photos (HE and HE★) from the Z6 III, Z8,
   Z9 and Z f now open for editing, as on Linux and macOS. So do Sony ARW 6
   compressed photos, and RAW photos from the Canon EOS C50, EOS R50 V,

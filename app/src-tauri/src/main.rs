@@ -382,6 +382,23 @@ fn places(resources: &std::path::Path, data: &std::path::Path) -> Places {
     Places { engine: std::env::var_os("DT_ENGINE_BIN").map(PathBuf::from).unwrap_or(engine), looks, models }
 }
 
+// WebKit's web process inherits this limit. On X11 with NVIDIA, every
+// composited redraw can leak sync_file descriptors (the driver's eglWaitSync),
+// and at a desktop launch's soft limit of 1024 the web process runs out of
+// descriptors and the window stops responding. The AppImage launcher turns the
+// DMA-BUF renderer off there; the hard limit is headroom for what still leaks.
+#[cfg(target_os = "linux")]
+fn raise_fd_limit() {
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit and setrlimit only read and write the struct passed
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < limit.rlim_max {
+            limit.rlim_cur = limit.rlim_max;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        }
+    }
+}
+
 fn main() {
     let mut context = tauri::generate_context!();
     // the command line ends here, with no window, webview or engine
@@ -393,6 +410,8 @@ fn main() {
         }));
     }
     // before GTK and WebKit start, and before any other thread
+    #[cfg(target_os = "linux")]
+    raise_fd_limit();
     #[cfg(target_os = "linux")]
     renderer::init(&context.config().identifier).expect("cannot select the webview renderer");
     // Tauri otherwise creates configured windows before setup. Wait until the
@@ -786,6 +805,17 @@ mod catalog_fakefs;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // run under `prlimit --nofile=1024:` to start from a desktop launch's limit
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fd_limit_is_raised_to_the_hard_limit() {
+        raise_fd_limit();
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: getrlimit only writes the struct passed
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) }, 0);
+        assert_eq!(limit.rlim_cur, limit.rlim_max);
+    }
 
     #[test]
     fn async_workers_leave_room_beside_engine_waiters() {

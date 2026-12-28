@@ -34,6 +34,7 @@ class LauncherTests(unittest.TestCase):
 printf 'EXEC=%s SELECTED=%s GDK=%s LD=%s HELPERS=%s\\n' "$0" "$IMMAGE_WEBKIT_SELECTED" "${GDK_BACKEND:-}" "${LD_LIBRARY_PATH:-}" "${WEBKIT_EXEC_PATH:-}"
 printf 'ARG=<%s>\\n' "$@"
 printf 'GBM_DISABLE=<%s>\\n' "${WEBKIT_DMABUF_RENDERER_DISABLE_GBM-unset}"
+printf 'DMABUF_DISABLE=<%s>\\n' "${WEBKIT_DISABLE_DMABUF_RENDERER-unset}"
 printf 'GST=<%s|%s|%s|%s|%s>\\n' "${GST_PLUGIN_SYSTEM_PATH_1_0-unset}" "${GST_PLUGIN_PATH_1_0-unset}" "${GST_PLUGIN_PATH-unset}" "${GST_PLUGIN_SCANNER_1_0-unset}" "${GST_REGISTRY_1_0-unset}"
 '''
         self.write(self.app / 'AppRun.bundled', script)
@@ -164,6 +165,35 @@ printf 'libwebkit2gtk-4.1.so.0 => %s/libwebkit2gtk-4.1.so.0 (0x123)\\n' "$TEST_H
         result = self.run_launcher(IMMAGE_WEBKIT='system')
         self.assertIn('SELECTED=system', result.stdout)
         self.assertIn('GBM_DISABLE=<unset>', result.stdout)
+
+    def test_nvidia_x11_disables_dmabuf_renderer(self):
+        for env in ({'IMMAGE_WEBKIT': 'auto'}, {'IMMAGE_WEBKIT': 'system'},
+                    {'IMMAGE_WEBKIT': 'bundled'}, {'TEST_BAD_LIBS': 'yes'}):
+            with self.subTest(env=env):
+                result = self.run_launcher(**env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('DMABUF_DISABLE=<1>', result.stdout)
+                self.assertIn('DMABUF-disable=1', result.stderr)
+
+    def test_explicit_dmabuf_override_wins(self):
+        for value in ('0', '1', ''):
+            with self.subTest(value=value):
+                result = self.run_launcher(WEBKIT_DISABLE_DMABUF_RENDERER=value)
+                self.assertIn(f'DMABUF_DISABLE=<{value}>', result.stdout)
+
+    def test_wayland_leaves_dmabuf_renderer_on(self):
+        for mode in ('auto', 'system'):
+            with self.subTest(mode=mode):
+                result = self.run_launcher(IMMAGE_WEBKIT=mode, XDG_SESSION_TYPE='wayland')
+                self.assertIn('DMABUF_DISABLE=<unset>', result.stdout)
+
+    def test_non_nvidia_leaves_dmabuf_renderer_on(self):
+        if Path('/proc/driver/nvidia/version').exists():
+            self.skipTest('real NVIDIA host overrides DRM fixture')
+        self.write(self.tools / 'readlink', '#!/bin/sh\nprintf /drivers/amdgpu\n')
+        for mode in ('auto', 'system'):
+            with self.subTest(mode=mode):
+                self.assertIn('DMABUF_DISABLE=<unset>', self.run_launcher(IMMAGE_WEBKIT=mode).stdout)
 
     def test_bundled_reads_only_packaged_gstreamer(self):
         (self.app / 'usr/lib/gstreamer-1.0').mkdir(parents=True)

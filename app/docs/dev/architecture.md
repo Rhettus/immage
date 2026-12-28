@@ -2934,6 +2934,20 @@ reported machines, not automated GUI passes or measurements across hardware.
 The launcher tests cover scoped defaults, explicit on/off overrides and no
 changes on Wayland, non-NVIDIA, ambiguous backend or fallback paths.
 
+X11 plus NVIDIA also defaults `WEBKIT_DISABLE_DMABUF_RENDERER` to `1` when it
+is unset, in system and bundled mode alike; an explicit value, `0` included,
+is kept. NVIDIA's `eglWaitSync` leaks an `anon_inode:sync_file` descriptor in
+WebKit's DMA-BUF path (its GLFence) on each composited redraw: about 28 per
+photo stepped in the editor, measured with the 580 driver on a GTX 1080. The web process inherits a desktop launch's soft
+`RLIMIT_NOFILE` of 1024, so it hit `EMFILE` and the window stopped responding.
+With the DMA-BUF renderer off the descriptor count stayed at 35;
+`__NV_DISABLE_EXPLICIT_SYNC=1` did not help and turning off 2D canvas
+acceleration only halved the leak. Both launch messages record
+`DMABUF-disable`. `main()` also raises the soft `RLIMIT_NOFILE` to the hard
+limit before GTK starts (`raise_fd_limit`), so WebKit's processes inherit the
+headroom on every Linux launch, including `npm run tauri dev`, which does not
+go through the launcher.
+
 `repack_appimage.sh` installs the selector and repacks with the AppImage output
 plugin, reusing the base image's runtime instead of downloading another.
 `build_appimage.sh` uses Tauri's cached output plugin and regenerates updater
