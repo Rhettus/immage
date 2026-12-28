@@ -1770,7 +1770,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     let out = storage.path(&format!("thumb-{tag}.rgba"));
     let listed = caches.listed.clone();
     let known = caches.thumbs.clone();
-    let (name, reply, mut pixels) = tauri::async_runtime::spawn_blocking(move || {
+    let (name, stale, embedded, width, height, pixels, source_jpeg) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         // the cache name stats the photo and its sidecar: here, off the async
         // runtime, as a stuck drive's stat would hold its worker
         let name = path.filter(|_| !proof).and_then(|p| cache::refresh(&listed, Path::new(&p), version.unwrap_or(0), size).map(|n| (p, n)));
@@ -1795,28 +1795,42 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
             .and_then(|reply| Ok((name, reply, frame_output::FrameOutput::read(&out).map_err(|e| format!("thumb: {e}"))?)));
         storage.remove(&out);
         drop(storage);
-        got
+        let (name, reply, mut pixels) = got?;
+        // the photo's file changed but its old pixels were in use (open,
+        // exporting), or were served unchecked: shown, not kept
+        let stale = reply.get("stale").and_then(|v| v.as_bool()).unwrap_or(false);
+        let embedded = reply.get("source").and_then(|v| v.as_str()) == Some("embedded");
+        // Native-resolution previews may come from the independent export pipe.
+        // Decode off the async runtime and keep the original JPEG bytes for disk caching.
+        let (width, height, source_jpeg) = if reply.get("encoding").and_then(|v| v.as_str()) == Some("jpeg") {
+            let jpeg = std::mem::take(&mut pixels);
+            let need_rgba = !cache_only || name.as_ref().is_some_and(|(_, _, a)| a.is_some() && embedded && !stale);
+            if need_rgba {
+                let image = image::load_from_memory(&jpeg).map_err(|e| format!("preview: {e}"))?.to_rgba8();
+                let (w, h) = (image.width(), image.height());
+                pixels = image.into_raw();
+                (w, h, Some(jpeg))
+            } else {
+                let (w, h) = image::ImageReader::new(std::io::Cursor::new(&jpeg))
+                    .with_guessed_format()
+                    .map_err(|e| format!("preview: {e}"))?
+                    .into_dimensions()
+                    .map_err(|e| format!("preview: {e}"))?;
+                (w, h, Some(jpeg))
+            }
+        } else {
+            // the thumbnail cache leaves the fourth byte at 0, which a canvas takes
+            // for fully transparent
+            for a in pixels.iter_mut().skip(3).step_by(4) {
+                *a = 255;
+            }
+            let ThumbReply { width, height } = serde_json::from_value(reply).map_err(|e| format!("thumb: unexpected reply: {e}"))?;
+            (width, height, None)
+        };
+        Ok((name, stale, embedded, width, height, pixels, source_jpeg))
     })
     .await
     .map_err(|e| e.to_string())??;
-    // the photo's file changed but its old pixels were in use (open,
-    // exporting), or were served unchecked: shown, not kept
-    let stale = reply.get("stale").and_then(|v| v.as_bool()).unwrap_or(false);
-    let embedded = reply.get("source").and_then(|v| v.as_str()) == Some("embedded");
-    // Native-resolution previews may come from the independent export pipe.
-    // Normalize both sources to the same RGBA frame protocol.
-    let reply = if reply.get("encoding").and_then(|v| v.as_str()) == Some("jpeg") {
-        let image = image::load_from_memory(&pixels).map_err(|e| format!("preview: {e}"))?.to_rgba8();
-        let dimensions = json!({ "width": image.width(), "height": image.height() });
-        pixels = image.into_raw();
-        dimensions
-    } else { reply };
-    // the thumbnail cache leaves the fourth byte at 0, which a canvas takes
-    // for fully transparent
-    for a in pixels.iter_mut().skip(3).step_by(4) {
-        *a = 255;
-    }
-    let ThumbReply { width, height } = serde_json::from_value(reply).map_err(|e| format!("thumb: unexpected reply: {e}"))?;
     let mut out = Vec::with_capacity(8 + if cache_only { 0 } else { pixels.len() });
     out.extend_from_slice(&width.to_le_bytes());
     out.extend_from_slice(&height.to_le_bytes());
@@ -1825,7 +1839,11 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     if let Some((photo, name, analysis)) = name.filter(|_| !stale) {
         let thumbs = caches.thumbs.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Ok(jpeg) = cache::encode_jpeg(&pixels, width, height) {
+            let jpeg = match source_jpeg {
+                Some(bytes) => Ok(bytes),
+                None => cache::encode_jpeg(&pixels, width, height),
+            };
+            if let Ok(jpeg) = jpeg {
                 if thumbs.write(&name, &jpeg).is_ok() && size > 0 && !prefer_source && !camera_preview && !edited_preview {
                     thumbs.set_known(Path::new(&photo), version.unwrap_or(0), size, &name);
                 }

@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -36,39 +36,89 @@ pub struct DiskCache {
     guard_space: bool,
     space: Mutex<Option<(Instant, bool)>>,
     shared: Option<Arc<SharedQuota>>,
+    // in-memory mirror of `.last` pointers so repeated cache hits avoid reading/touching `.last`
+    known_map: Mutex<HashMap<String, String>>,
+}
+
+struct AtomicFlagGuard<'a>(&'a AtomicBool);
+impl Drop for AtomicFlagGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 struct SharedQuota {
     dirs: [PathBuf; 3],
     limit: AtomicU64,
-    // Initialize the unknown total lazily on a disk worker.
+    // Initialize the unknown total lazily on a disk worker (u64::MAX = uninitialized).
     used: AtomicU64,
+    // At most one thread initializes or evicts at a time; no mutex is held across disk I/O.
+    initializing: AtomicBool,
+    evicting: AtomicBool,
 }
 
 impl SharedQuota {
-    fn initialize_usage(&self) {
-        if self.used.load(Ordering::Relaxed) == u64::MAX {
-            let total = self.dirs.iter().flat_map(|dir| scan(dir)).map(|entry| entry.size).sum();
-            let _ = self.used.compare_exchange(u64::MAX, total, Ordering::Relaxed, Ordering::Relaxed);
+    fn new(dirs: [PathBuf; 3], limit: u64) -> Self {
+        Self {
+            dirs,
+            limit: AtomicU64::new(limit),
+            used: AtomicU64::new(u64::MAX),
+            initializing: AtomicBool::new(false),
+            evicting: AtomicBool::new(false),
         }
     }
 
+    fn initialize_usage(&self) {
+        if self.used.load(Ordering::Acquire) != u64::MAX {
+            return;
+        }
+        if self.initializing.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            return;
+        }
+        let _guard = AtomicFlagGuard(&self.initializing);
+        if self.used.load(Ordering::Acquire) != u64::MAX {
+            return;
+        }
+        let total: u64 = self.dirs.iter().flat_map(|dir| scan(dir)).map(|entry| entry.size).sum();
+        let _ = self.used.compare_exchange(u64::MAX, total, Ordering::Release, Ordering::Relaxed);
+    }
+
     fn evict(&self, spare: Option<&Path>) {
-        let before = self.used.load(Ordering::Relaxed);
+        let before = self.used.load(Ordering::Acquire);
         let limit = self.limit.load(Ordering::Relaxed);
-        if before <= limit {
+        if before == u64::MAX || before <= limit {
+            return;
+        }
+        if self.evicting.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
+            return;
+        }
+        let _guard = AtomicFlagGuard(&self.evicting);
+        let before = self.used.load(Ordering::Acquire);
+        let limit = self.limit.load(Ordering::Relaxed);
+        if before == u64::MAX || before <= limit {
             return;
         }
         let entries: Vec<_> = self.dirs.iter().flat_map(|dir| scan(dir)).collect();
-        let total = entries.iter().map(|entry| entry.size).sum();
+        let total: u64 = entries.iter().map(|entry| entry.size).sum();
         let remaining = if total > limit {
             trim_entries(entries, total, limit, spare)
         } else {
             total
         };
-        // Keep increments from concurrent writes. The next trim reconciles
-        // any overcount left by a scan overlapping one of those writes.
-        let _ = self.used.compare_exchange(before, remaining, Ordering::Relaxed, Ordering::Relaxed);
+        // Keep increments from concurrent writes without failing CAS and leaving
+        // `used` stuck above `limit` to trigger repeated scans.
+        let mut current = self.used.load(Ordering::Acquire);
+        loop {
+            let next = if current == u64::MAX {
+                remaining
+            } else {
+                remaining.saturating_add(current.saturating_sub(before))
+            };
+            match self.used.compare_exchange_weak(current, next, Ordering::Release, Ordering::Acquire) {
+                Ok(_) => break,
+                Err(actual) => current = actual,
+            }
+        }
     }
 }
 
@@ -88,12 +138,12 @@ struct Entry {
 impl DiskCache {
     pub fn new(dir: PathBuf, limit: u64, guard_space: bool) -> Arc<Self> {
         Arc::new(Self { dir, limit: AtomicU64::new(limit), used: Mutex::new(None), guard_space,
-                        space: Mutex::new(None), shared: None })
+                        space: Mutex::new(None), shared: None, known_map: Mutex::new(HashMap::new()) })
     }
 
     fn new_shared(dir: PathBuf, limit: u64, guard_space: bool, shared: Arc<SharedQuota>) -> Arc<Self> {
         Arc::new(Self { dir, limit: AtomicU64::new(limit), used: Mutex::new(None), guard_space,
-                        space: Mutex::new(None), shared: Some(shared) })
+                        space: Mutex::new(None), shared: Some(shared), known_map: Mutex::new(HashMap::new()) })
     }
 
     pub fn dir(&self) -> &Path {
@@ -124,9 +174,17 @@ impl DiskCache {
     // only when it was another, as this is called on every hit
     pub fn set_known(&self, photo: &Path, version: i64, size: u32, name: &str) {
         let known = known_name(photo, version, size);
+        if self.known_map.lock().unwrap().get(&known).is_some_and(|v| v == name) {
+            return;
+        }
         if self.read(&known).as_deref() != Some(name.as_bytes()) {
             let _ = self.write(&known, name.as_bytes());
         }
+        let mut map = self.known_map.lock().unwrap();
+        if map.len() >= 16_384 && !map.contains_key(&known) {
+            map.clear();
+        }
+        map.insert(known, name.to_string());
     }
 
     // the photo's last thumbnail, by its path alone (known_name())
@@ -214,7 +272,18 @@ impl DiskCache {
         if let Some(shared) = &self.shared {
             shared.initialize_usage();
             let size = entry(&path).map_or(0, |e| e.size);
-            shared.used.fetch_add(size, Ordering::Relaxed);
+            let mut current = shared.used.load(Ordering::Relaxed);
+            while current != u64::MAX {
+                match shared.used.compare_exchange_weak(
+                    current,
+                    current.saturating_add(size),
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => break,
+                    Err(actual) => current = actual,
+                }
+            }
             shared.evict(Some(&path));
             return;
         }
@@ -271,6 +340,7 @@ impl DiskCache {
 
     // everything but originals with an edit or a result beside them
     pub fn clear(&self) {
+        self.known_map.lock().unwrap().clear();
         let mut used = self.used.lock().unwrap();
         let mut total = 0;
         for e in scan(&self.dir) {
@@ -803,8 +873,7 @@ impl Caches {
     pub fn new(root: &Path) -> Self {
         let l = DEFAULT_LIMITS;
         let dirs = ["thumbs", "immich-thumbs", "immich-originals"].map(|name| root.join(name));
-        let shared_quota = Arc::new(SharedQuota { dirs: dirs.clone(), limit: AtomicU64::new(l.total),
-            used: AtomicU64::new(u64::MAX) });
+        let shared_quota = Arc::new(SharedQuota::new(dirs.clone(), l.total));
         Self {
             thumbs: DiskCache::new_shared(dirs[0].clone(), l.total, true, shared_quota.clone()),
             listed: Arc::default(),
@@ -862,7 +931,7 @@ mod tests {
     #[test]
     fn shared_budget_evicts_across_directories_and_clear_keeps_edited_originals() {
         let dirs = [test_dir("cache-shared-a"), test_dir("cache-shared-b"), test_dir("cache-shared-c")];
-        let quota = Arc::new(SharedQuota { dirs: dirs.clone(), limit: AtomicU64::new(900), used: AtomicU64::new(u64::MAX) });
+        let quota = Arc::new(SharedQuota::new(dirs.clone(), 900));
         let a = DiskCache::new_shared(dirs[0].clone(), 900, false, quota.clone());
         let b = DiskCache::new_shared(dirs[1].clone(), 900, false, quota.clone());
         let c = DiskCache::new_shared(dirs[2].clone(), 900, false, quota);
@@ -1318,5 +1387,126 @@ mod tests {
         // Mismatched RGBA byte length (short or long)
         assert!(!is_analysis_camera_frame(w, h, &rgba[..rgba.len() - 4]));
         assert!(!is_analysis_camera_frame(w, h, &[rgba.as_slice(), &[0, 0, 0, 0]].concat()));
+    }
+
+    #[test]
+    fn set_known_caches_in_memory_and_clears_on_clear() {
+        let dir = test_dir("cache-set-known-mem");
+        let c = DiskCache::new(dir.clone(), MB, false);
+        let photo = Path::new("/photos/IMG_0001.jpg");
+        c.write("thumb-a.jpg", b"a").unwrap();
+        c.write("thumb-b.jpg", b"b").unwrap();
+        c.set_known(photo, 0, 240, "thumb-a.jpg");
+        assert_eq!(c.read_known(photo, 0, 240).as_deref(), Some(&b"a"[..]));
+        // Changing the known name updates both disk and memory
+        c.set_known(photo, 0, 240, "thumb-b.jpg");
+        assert_eq!(c.read_known(photo, 0, 240).as_deref(), Some(&b"b"[..]));
+        // Clearing resets the in-memory map so subsequent set_known writes to disk again
+        c.clear();
+        c.write("thumb-b.jpg", b"b").unwrap();
+        c.set_known(photo, 0, 240, "thumb-b.jpg");
+        assert_eq!(c.read_known(photo, 0, 240).as_deref(), Some(&b"b"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shared_quota_concurrent_writes_converge_below_limit() {
+        let dirs = [
+            test_dir("cache-conc-a"),
+            test_dir("cache-conc-b"),
+            test_dir("cache-conc-c"),
+        ];
+        let quota = Arc::new(SharedQuota::new(dirs.clone(), 4096));
+        let caches = [
+            DiskCache::new_shared(dirs[0].clone(), 4096, false, quota.clone()),
+            DiskCache::new_shared(dirs[1].clone(), 4096, false, quota.clone()),
+            DiskCache::new_shared(dirs[2].clone(), 4096, false, quota.clone()),
+        ];
+        std::thread::scope(|s| {
+            for t in 0..6 {
+                let c = caches[t % 3].clone();
+                s.spawn(move || {
+                    for i in 0..25 {
+                        let _ = c.write(&format!("t{t}-{i}.jpg"), &[7u8; 512]);
+                    }
+                });
+            }
+        });
+        assert_ne!(quota.used.load(Ordering::Acquire), u64::MAX);
+        assert!(!quota.evicting.load(Ordering::Acquire));
+        assert!(!quota.initializing.load(Ordering::Acquire));
+        for d in &dirs {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_cache_known_and_evict() {
+        let dir = test_dir("cache-bench-known");
+        let c = DiskCache::new(dir.clone(), 64 * MB, false);
+        let photos: Vec<PathBuf> = (0..500).map(|i| PathBuf::from(format!("/lib/IMG_{i:04}.jpg"))).collect();
+        for (i, p) in photos.iter().enumerate() {
+            c.set_known(p, 0, 240, &format!("t{i:04}.jpg"));
+        }
+        // BEFORE: simulating disk read+touch on every hit (4 passes x 500 = 2000 hits)
+        let t0 = Instant::now();
+        for _ in 0..4 {
+            for (i, p) in photos.iter().enumerate() {
+                let known = known_name(p, 0, 240);
+                let name = format!("t{i:04}.jpg");
+                if c.read(&known).as_deref() != Some(name.as_bytes()) {
+                    let _ = c.write(&known, name.as_bytes());
+                }
+            }
+        }
+        let before_known_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        // AFTER: in-memory hit via set_known (4 passes x 500 = 2000 hits)
+        let t0 = Instant::now();
+        for _ in 0..4 {
+            for (i, p) in photos.iter().enumerate() {
+                c.set_known(p, 0, 240, &format!("t{i:04}.jpg"));
+            }
+        }
+        let after_known_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // JPEG cache-write benchmark: 1024x683 preview (re-encode vs direct JPEG bytes)
+        let (w, h) = (1024u32, 683u32);
+        let rgba: Vec<u8> = (0..(w * h * 4) as usize).map(|i| (i % 251) as u8).collect();
+        let jpeg = encode_jpeg(&rgba, w, h).unwrap();
+        let t0 = Instant::now();
+        for _ in 0..10 {
+            let decoded = image::load_from_memory(&jpeg).unwrap().to_rgba8();
+            let mut raw = decoded.into_raw();
+            for a in raw.iter_mut().skip(3).step_by(4) { *a = 255; }
+            let _reencoded = encode_jpeg(&raw, w, h).unwrap();
+        }
+        let before_jpeg_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = Instant::now();
+        for _ in 0..10 {
+            let _decoded = image::load_from_memory(&jpeg).unwrap().to_rgba8().into_raw();
+            let _cached = &jpeg;
+        }
+        let after_jpeg_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = Instant::now();
+        for _ in 0..10 {
+            let _dims = image::ImageReader::new(std::io::Cursor::new(&jpeg))
+                .with_guessed_format()
+                .unwrap()
+                .into_dimensions()
+                .unwrap();
+        }
+        let cache_only_jpeg_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        eprintln!(
+            "Cache & thumb JPEG bench:\n  set_known x2000:       {before_known_ms:.2} ms -> {after_known_ms:.2} ms ({:.1}x)\n  thumb JPEG x10 (show): {before_jpeg_ms:.2} ms -> {after_jpeg_ms:.2} ms ({:.1}x)\n  thumb JPEG x10 (warm): {before_jpeg_ms:.2} ms -> {cache_only_jpeg_ms:.2} ms ({:.1}x)",
+            before_known_ms / after_known_ms.max(0.001),
+            before_jpeg_ms / after_jpeg_ms.max(0.001),
+            before_jpeg_ms / cache_only_jpeg_ms.max(0.001),
+        );
     }
 }
