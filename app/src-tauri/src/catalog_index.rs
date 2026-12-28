@@ -60,7 +60,7 @@ pub struct PendingAnalysis {
     pub needs_edited: bool,
 }
 
-/// One photo version for `SearchCache::upsert_metadata_batch`.
+/// One photo version for `CatalogIndex::upsert_metadata_batch`.
 pub struct BatchItem<'a> {
     pub path: &'a str,
     pub copy_key: &'a str,
@@ -113,7 +113,7 @@ pub struct Candidate {
 }
 
 /// Search, warm-metadata, and CLIP analysis facade backed by `CatalogDb`.
-pub struct SearchCache {
+pub struct CatalogIndex {
     db: Arc<CatalogDb>,
     excluded: RwLock<Vec<PathBuf>>,
     accelerator: RwLock<Option<PathBuf>>,
@@ -286,7 +286,7 @@ fn photo_abs_path(roots: &HashMap<i64, String>, source_id: i64, rel_path: &str) 
     roots.get(&source_id).map_or_else(|| rel_path.to_string(), |r| join_path(r, rel_path))
 }
 
-impl SearchCache {
+impl CatalogIndex {
     /// Wraps an existing shared `CatalogDb` handle (the production path).
     pub fn from_catalog(db: Arc<CatalogDb>, excluded: Vec<PathBuf>, accelerator: Option<PathBuf>) -> Self {
         Self {
@@ -1778,10 +1778,10 @@ impl SearchCache {
 mod tests {
     use super::*;
 
-    fn cache() -> SearchCache {
+    fn cache() -> CatalogIndex {
         let dir = tempfile::tempdir().unwrap();
         let (db, _) = CatalogDb::open_or_recover(&dir.path().join("catalog.sqlite")).unwrap();
-        SearchCache {
+        CatalogIndex {
             db: Arc::new(db),
             excluded: RwLock::new(Vec::new()),
             accelerator: RwLock::new(None),
@@ -1870,7 +1870,7 @@ mod tests {
     }
 
     /// Rows the writer has changed so far: a call that writes nothing leaves it alone.
-    fn writes(c: &SearchCache) -> u64 {
+    fn writes(c: &CatalogIndex) -> u64 {
         c.db.exec_priority(|conn| Ok(conn.total_changes())).unwrap()
     }
 
@@ -2216,7 +2216,7 @@ mod tests {
     fn bytes(v: &[f32]) -> Vec<u8> {
         v.iter().flat_map(|x| x.to_le_bytes()).collect()
     }
-    fn store(cache: &SearchCache, variant: i64, subject: &str, fingerprint: &str, model: &str, v: &[f32]) {
+    fn store(cache: &CatalogIndex, variant: i64, subject: &str, fingerprint: &str, model: &str, v: &[f32]) {
         assert!(cache
             .put_analysis(variant, subject, fingerprint, crate::local_search::ANALYSIS_VERSION, model, &bytes(v))
             .unwrap());

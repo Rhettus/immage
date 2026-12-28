@@ -975,7 +975,7 @@ pub(crate) async fn folder_move(
     };
     let workers = transfer_workers(settings.get(crate::settings::THUMB_THREADS));
     let thumbs = caches.thumbs.clone();
-    let index = state.search_cache.clone();
+    let index = state.catalog_index.clone();
     let forget_app = app.clone();
     bounded(cancel, false, move |ctx| {
         let permit = WorkerPermit::try_acquire().ok_or("Transfers are busy")?;
@@ -1017,7 +1017,7 @@ pub(crate) async fn folder_move(
 }
 
 fn rebase_index(
-    index: &crate::search_cache::SearchCache,
+    index: &crate::catalog_index::CatalogIndex,
     source: &Path,
     target: &Path,
 ) -> Result<(), String> {

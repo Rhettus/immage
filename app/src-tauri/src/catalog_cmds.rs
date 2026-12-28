@@ -1318,7 +1318,7 @@ pub async fn catalog_set_excluded(app: AppHandle, path: String, excluded: bool) 
         crate::catalog_settings::set_excluded(&s, Path::new(&path), excluded)?;
         let effective = crate::catalog_settings::effective_excluded_resolved(&s);
         let state = app.state::<AppState>();
-        if let Some(cache) = state.search_cache.as_ref() {
+        if let Some(cache) = state.catalog_index.as_ref() {
             cache.set_excluded(effective);
         }
         let accel = crate::catalog_container::accelerator_root(&state.runtime);
@@ -1341,7 +1341,7 @@ pub async fn catalog_clear_embeddings(app: AppHandle) -> Result<(), String> {
             .lock()
             .map_err(|_| "Cache control lock poisoned")?;
         let cache = state
-            .search_cache
+            .catalog_index
             .as_ref()
             .ok_or("Library Index is unavailable")?;
         state.analysis_queue.cancel();
@@ -1525,7 +1525,7 @@ mod tests {
     fn browsed_photos_in_an_excluded_folder_are_forgotten_too() {
         let (_d, s, db, photos) = rig();
         let db = Arc::new(db);
-        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let cache = crate::catalog_index::CatalogIndex::from_catalog(db.clone(), Vec::new(), None);
         for f in ["Exports/a.jpg", "b.jpg"] {
             cache.upsert_variant(photos.join(f).to_str().unwrap(), "", "o", "e", None, None, None).unwrap();
         }
@@ -2002,7 +2002,7 @@ mod tests {
         let ctl = ScanControl::default();
         assert_eq!(run_scan(&db, &fs, &src, &o, &ScanConfig::for_network(false), &ctl, &mut |_| {}).unwrap().state, "complete");
         run_metadata(&db, &fs, &src, &MetaConfig::for_network(false), &ctl, &mut |_| {}).unwrap();
-        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let cache = crate::catalog_index::CatalogIndex::from_catalog(db.clone(), Vec::new(), None);
         let cache = Arc::new(cache);
         crate::search_discovery::tests::run_all(&cache);
         assert_eq!(cache.pending_analyses(0, 8).unwrap().len(), 2);
@@ -2012,7 +2012,7 @@ mod tests {
     fn a_rebuild_reads_every_version_again_and_keeps_its_analyses() {
         let (_d, _s, db, photos) = rig();
         let db = Arc::new(db);
-        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let cache = crate::catalog_index::CatalogIndex::from_catalog(db.clone(), Vec::new(), None);
         let v = cache.upsert_variant(photos.join("a.jpg").to_str().unwrap(), "", "o", "e", None, None, None).unwrap();
         cache.store_metadata(v.id, "{}").unwrap();
         cache.put_analysis(v.id, "original", "o", 1, "m", &[1]).unwrap();

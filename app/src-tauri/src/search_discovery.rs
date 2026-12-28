@@ -7,7 +7,7 @@
 //! analysis queue, and writes only versions that are new or changed. Never opens a photo.
 use crate::analysis_queue::{AnalysisQueue, Job};
 use crate::cache;
-use crate::search_cache::{BatchItem, SearchCache};
+use crate::catalog_index::{BatchItem, CatalogIndex};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 const BATCH: usize = 200;
 
 /// Queues `ids`, or every source of the Library Index. A source already queued stays so.
-pub(crate) fn submit(cache: &Arc<SearchCache>, queue: &AnalysisQueue, runtime: &Path, ids: Option<Vec<i64>>) {
+pub(crate) fn submit(cache: &Arc<CatalogIndex>, queue: &AnalysisQueue, runtime: &Path, ids: Option<Vec<i64>>) {
     let ids = match ids.map_or_else(|| cache.indexed_sources(), Ok) {
         Ok(ids) => ids,
         Err(e) => return eprintln!("search discovery: {e}"),
@@ -34,7 +34,7 @@ pub(crate) fn submit(cache: &Arc<SearchCache>, queue: &AnalysisQueue, runtime: &
 /// `submit` for a command or a job, once the app runs.
 pub(crate) fn submit_for(app: &tauri::AppHandle, ids: Option<Vec<i64>>) {
     let Some(state) = tauri::Manager::try_state::<crate::AppState>(app) else { return };
-    if let Some(cache) = state.search_cache.as_ref() {
+    if let Some(cache) = state.catalog_index.as_ref() {
         submit(cache, &state.analysis_queue, &state.runtime, ids);
     }
 }
@@ -47,7 +47,7 @@ struct Row {
     metadata: Option<String>,
 }
 
-fn discover(cache: &SearchCache, runtime: &Path, id: i64, job: &Job) -> Result<(), String> {
+fn discover(cache: &CatalogIndex, runtime: &Path, id: i64, job: &Job) -> Result<(), String> {
     for (dir_id, dir) in cache.source_dirs(id)? {
         if job.cancelled() {
             return Ok(());
@@ -130,7 +130,7 @@ pub(crate) mod tests {
     use crate::catalog_sources::{add_source, AddOptions};
 
     /// Runs the pass for every source and waits for it.
-    pub(crate) fn run_all(cache: &Arc<SearchCache>) {
+    pub(crate) fn run_all(cache: &Arc<CatalogIndex>) {
         let queue = AnalysisQueue::new(1, 16);
         submit(cache, &queue, Path::new("/none"), None);
         let (tx, rx) = std::sync::mpsc::channel();
@@ -140,7 +140,7 @@ pub(crate) mod tests {
     }
 
     /// An indexed folder with `files`, as a scan leaves it.
-    fn rig(files: &[&str]) -> (tempfile::TempDir, PathBuf, Arc<CatalogDb>, Arc<SearchCache>) {
+    fn rig(files: &[&str]) -> (tempfile::TempDir, PathBuf, Arc<CatalogDb>, Arc<CatalogIndex>) {
         let dir = tempfile::tempdir().unwrap();
         let photos = std::fs::canonicalize(dir.path()).unwrap().join("Photos");
         for f in files {
@@ -153,15 +153,15 @@ pub(crate) mod tests {
         let dirs: HashSet<String> = files.iter().map(|f| f.rsplit_once('/').map_or("", |(d, _)| d).to_string()).collect();
         db.exec(move |c| {
             for d in dirs {
-                crate::search_cache::ensure_dir_chain(c, id, &d)?;
+                crate::catalog_index::ensure_dir_chain(c, id, &d)?;
             }
             Ok(())
         })
         .unwrap();
-        let cache = Arc::new(SearchCache::from_catalog(db.clone(), Vec::new(), None));
+        let cache = Arc::new(CatalogIndex::from_catalog(db.clone(), Vec::new(), None));
         (dir, photos, db, cache)
     }
-    fn keys(cache: &SearchCache, path: &Path) -> Vec<String> {
+    fn keys(cache: &CatalogIndex, path: &Path) -> Vec<String> {
         let mut v: Vec<_> = cache.path_variants(path.to_str().unwrap()).unwrap().into_iter().map(|v| v.copy_key).collect();
         v.sort();
         v

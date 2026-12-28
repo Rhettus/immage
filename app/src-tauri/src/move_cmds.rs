@@ -1178,9 +1178,9 @@ fn transfer_photo(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &Ctx, open
     transfer_photo_indexed(u, dest, copy, keep, ctx, open, None, None)
 }
 
-type SearchSnapshot = (crate::search_cache::Asset, Vec<crate::search_cache::Variant>);
+type SearchSnapshot = (crate::catalog_index::Asset, Vec<crate::catalog_index::Variant>);
 
-fn search_snapshot(index: &crate::search_cache::SearchCache, source: &Path) -> Option<SearchSnapshot> {
+fn search_snapshot(index: &crate::catalog_index::CatalogIndex, source: &Path) -> Option<SearchSnapshot> {
     let variants = index.path_variants(source.to_str()?).ok()?;
     let asset = index.asset(variants.first()?.asset_id).ok()??;
     let listed = Mutex::new(crate::cache::Listed::default());
@@ -1200,7 +1200,7 @@ fn search_snapshot(index: &crate::search_cache::SearchCache, source: &Path) -> O
 }
 
 fn transfer_search_snapshot(
-    index: &crate::search_cache::SearchCache, (asset, variants): SearchSnapshot,
+    index: &crate::catalog_index::CatalogIndex, (asset, variants): SearchSnapshot,
     target: &Path, moved: bool,
 ) -> Result<bool, String> {
     let listed = Mutex::new(crate::cache::Listed::default());
@@ -1222,7 +1222,7 @@ type Placed2<'a> = &'a dyn Fn(&Path, &Path, bool);
 
 #[allow(clippy::too_many_arguments)]
 fn transfer_photo_indexed(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &Ctx, open: Opener,
-    index: Option<&crate::search_cache::SearchCache>, placed: Option<Placed2>) -> TransferResult {
+    index: Option<&crate::catalog_index::CatalogIndex>, placed: Option<Placed2>) -> TransferResult {
     let original = file_names(u);
     let mut reservation = DestinationReservation::try_new(dest, &original, u);
     let mut selected = original;
@@ -1449,7 +1449,7 @@ pub(crate) async fn move_files(app: AppHandle, state: State<'_, AppState>, setti
         tauri::async_runtime::spawn_blocking(move || check_dest(&d)).await.map_err(|e| e.to_string())??;
     }
     let units = units(&app, &state, &req).await?;
-    let index = state.search_cache.clone();
+    let index = state.catalog_index.clone();
     let conn = tauri_plugin_immporter::immich_connection(&app).map(Arc::new);
     tauri::async_runtime::spawn_blocking(move || {
         let d = dest.clone();
@@ -1834,7 +1834,7 @@ pub(crate) async fn rename_files(app: AppHandle, items: Vec<RenameItem>) -> Resu
                 stopped = true;
                 continue;
             };
-            let index = state.search_cache.as_deref();
+            let index = state.catalog_index.as_deref();
             let snapshot = index.and_then(|index| search_snapshot(index, source));
             if let Err(error) = rename_unit_files(unit, dir, &plan.names) {
                 plan.row.error = Some(error);
@@ -1931,7 +1931,7 @@ mod rename_tests {
         std::fs::write(&source, b"raw").unwrap();
         let listed = Mutex::new(crate::cache::Listed::default());
         let (original, edited) = crate::cache::listed_metadata_fingerprints(&listed, &source, 0).unwrap();
-        let index = crate::search_cache::SearchCache::open(&dir.path().join("search.sqlite")).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
         let row = index.upsert_variant(&text(&source), "", &original, &edited, None, None, None).unwrap();
         index.store_metadata(row.id, &json!({"path": text(&source), "filename": "before.NEF"}).to_string()).unwrap();
         index.put_analysis(row.id, "original", &original, 1, "test-model", b"original").unwrap();
@@ -2041,7 +2041,7 @@ mod tests {
             std::fs::create_dir_all(&src).unwrap(); std::fs::create_dir_all(&dest).unwrap();
             let unit=photo(&src,"A.CR3");
             let path=src.join("A.CR3");
-            let index=crate::search_cache::SearchCache::open(&temp.path().join("cache.sqlite")).unwrap();
+            let index=crate::catalog_index::CatalogIndex::open(&temp.path().join("cache.sqlite")).unwrap();
             let listed=Mutex::new(crate::cache::Listed::default());
             let mut originals=Vec::new();
             for version in [0,1] {

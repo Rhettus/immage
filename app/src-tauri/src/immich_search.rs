@@ -545,7 +545,7 @@ impl Immich {
         canonical_local: Option<&Path>,
         args: &crate::local_search::LocalSearchArgs,
         seed_asset: Option<&str>,
-        cache: &crate::search_cache::SearchCache,
+        cache: &crate::catalog_index::CatalogIndex,
         cancelled: impl Fn() -> bool,
     ) -> Result<crate::local_search::LocalPage, String> {
         use crate::local_search::{LocalHit, LocalPage};
@@ -797,7 +797,7 @@ fn asset_to_library_image(local_path: &str, a: &Asset) -> crate::typed_library::
 }
 
 fn enrich_immich_hit(
-    cache: &crate::search_cache::SearchCache,
+    cache: &crate::catalog_index::CatalogIndex,
     local_path: &str,
     a: &Asset,
 ) -> (
@@ -1144,7 +1144,7 @@ mod tests {
         std::fs::write(dir.join("hidden/h.jpg"), b"h").unwrap();
         std::fs::write(dir.join("morf/m.jpg"), b"m").unwrap();
 
-        let cache = crate::search_cache::SearchCache::open(&dir.join("cache.sqlite")).unwrap();
+        let cache = crate::catalog_index::CatalogIndex::open(&dir.join("cache.sqlite")).unwrap();
         let map = PathMap {
             immich: "/mnt/photos".into(),
             local: dir.to_string_lossy().into(),
@@ -1288,7 +1288,7 @@ mod tests {
         std::fs::write(dir.join("a.jpg"), b"a").unwrap();
         std::fs::write(dir.join("b.jpg"), b"b").unwrap();
         std::fs::write(dir.join("c.jpg"), b"c").unwrap();
-        let cache = crate::search_cache::SearchCache::open(&dir.join("cache.sqlite")).unwrap();
+        let cache = crate::catalog_index::CatalogIndex::open(&dir.join("cache.sqlite")).unwrap();
         let map = PathMap { immich: "/mnt/photos".into(), local: dir.to_string_lossy().into() };
         let mut server = mockito::Server::new();
         let seed = "11111111-1111-1111-1111-111111111111";

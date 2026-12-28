@@ -216,7 +216,7 @@ fn seed_rejected(seed: Option<&Seed>, reason: &str) -> bool {
 /// and takes no lock.
 fn resolve_seed(
     app: &AppHandle,
-    cache: &crate::search_cache::SearchCache,
+    cache: &crate::catalog_index::CatalogIndex,
     runtime: &Path,
     morf_config: &morf_photo::Config,
     providers: &ActiveProviders,
@@ -399,7 +399,7 @@ fn immich_client_for(
 #[allow(clippy::too_many_arguments)]
 fn run_local_query(
     app: &AppHandle,
-    cache: &crate::search_cache::SearchCache,
+    cache: &crate::catalog_index::CatalogIndex,
     models: &crate::clip_models::Models,
     engine: &crate::engine::Tagged,
     runtime: &Path,
@@ -546,7 +546,7 @@ trait SearchBackend {
 
 struct TauriSearchBackend<'a> {
     app: &'a AppHandle,
-    cache: &'a crate::search_cache::SearchCache,
+    cache: &'a crate::catalog_index::CatalogIndex,
     models: &'a crate::clip_models::Models,
     engine: &'a crate::engine::Tagged,
     clip_providers: &'a clip_providers::ProbeCache,
@@ -644,7 +644,7 @@ impl SearchBackend for TauriSearchBackend<'_> {
 #[allow(clippy::too_many_arguments)]
 fn run_library_smart_search(
     app: &AppHandle,
-    cache: &crate::search_cache::SearchCache,
+    cache: &crate::catalog_index::CatalogIndex,
     models: &crate::clip_models::Models,
     engine: &crate::engine::Tagged,
     clip_providers: &clip_providers::ProbeCache,
@@ -1028,7 +1028,7 @@ fn run_library_smart_search_with(
 #[allow(clippy::too_many_arguments)]
 fn run_seeded_folder(
     app: &AppHandle,
-    cache: &crate::search_cache::SearchCache,
+    cache: &crate::catalog_index::CatalogIndex,
     models: &crate::clip_models::Models,
     engine: &crate::engine::Tagged,
     clip_providers: &clip_providers::ProbeCache,
@@ -1151,7 +1151,7 @@ pub async fn local_search(
 ) -> Result<LocalPage, String> {
     args.validate()?;
     let cache = state
-        .search_cache
+        .catalog_index
         .clone()
         .ok_or("Local metadata cache is unavailable")?;
     let ticket = state.local_search_requests.begin(request_id)?;
@@ -1400,7 +1400,7 @@ pub async fn local_search_seed(
     path: String,
     version: u32,
 ) -> Result<Option<String>, String> {
-    let Some(cache) = state.search_cache.clone() else {
+    let Some(cache) = state.catalog_index.clone() else {
         return Ok(None);
     };
     tauri::async_runtime::spawn_blocking(move || seed(&cache, &path, version))
@@ -1409,7 +1409,7 @@ pub async fn local_search_seed(
 }
 
 fn seed(
-    cache: &crate::search_cache::SearchCache,
+    cache: &crate::catalog_index::CatalogIndex,
     path: &str,
     version: u32,
 ) -> Result<Option<String>, String> {
@@ -1929,7 +1929,7 @@ mod seed_tests {
     fn clicked_version_resolves_its_own_cache_identity() {
         let dir = tempfile::tempdir().unwrap();
         let cache =
-            crate::search_cache::SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+            crate::catalog_index::CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let a = cache
             .upsert_variant("/photos/a.jpg", "", "source", "edit", None, None, None)
             .unwrap();

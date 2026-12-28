@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 use crate::{
-    analysis_queue, clip_models, clip_providers, search_cache, settings, AppState,
+    analysis_queue, clip_models, clip_providers, catalog_index, settings, AppState,
 };
 use tauri::{AppHandle, Manager, State};
 pub const PAUSED: &str = "immage.analysisPaused";
 #[derive(serde::Serialize, specta::Type)]
 pub struct SearchStatus {
-    pub counts: Option<search_cache::Counts>,
-    pub roots: Vec<search_cache::RootStatus>,
+    pub counts: Option<catalog_index::Counts>,
+    pub roots: Vec<catalog_index::RootStatus>,
     pub queue: analysis_queue::Status,
     pub model: clip_models::ModelStatus,
     /// The CLIP package is on disk (checked off the event loop): photo-content
@@ -25,7 +25,7 @@ pub struct SearchStatus {
 #[tauri::command]
 #[specta::specta]
 pub async fn search_status(app: AppHandle, state: State<'_, AppState>) -> Result<SearchStatus, String> {
-    let cache = state.search_cache.clone();
+    let cache = state.catalog_index.clone();
     let queue = state.analysis_queue.status();
     let model = state.clip_models.status();
     let models = state.clip_models.clone();
@@ -92,7 +92,7 @@ pub async fn search_cache_clear(app: AppHandle, rebuild: bool) -> Result<(), Str
                 .lock()
                 .map_err(|_| "Cache control lock poisoned")?;
             let cache = state
-                .search_cache
+                .catalog_index
                 .as_ref()
                 .ok_or("Metadata cache is unavailable")?;
             state.analysis_queue.cancel();

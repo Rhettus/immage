@@ -282,7 +282,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         Some(false) => return Err(format!("folder not found: {path}")),
         Some(true) => {}
     }
-    if let Some(index) = state.search_cache.clone() {
+    if let Some(index) = state.catalog_index.clone() {
         let observed = path.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let volume = volumes::volume_online(&observed);
@@ -352,7 +352,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             return Err("superseded".into());
         }
         let batch = &files[done..total.min(done + size)];
-        let cached_index = state.search_cache.clone();
+        let cached_index = state.catalog_index.clone();
         let runtime = state.runtime.clone();
         let cached_listing = listed_cache.clone();
         let candidates = batch.to_vec();
@@ -409,7 +409,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         // blocking pool. It yields to the folder read (no lock is held while
         // the engine works) and is skipped once another folder supersedes this
         // read. Not awaited: a slow cache write never delays folder-progress.
-        if let Some(index) = state.search_cache.clone() {
+        if let Some(index) = state.catalog_index.clone() {
             let listed = listed_cache.clone();
             let mut metadata = got.clone();
             metadata.extend(cached.iter().filter(|row| row["media_kind"] == "video").cloned());
@@ -682,7 +682,7 @@ fn validate_cached_folder_metadata(
 }
 
 fn cached_folder_metadata_batch(
-    index: Option<&crate::search_cache::SearchCache>, listed: &Mutex<cache::Listed>, paths: &[PathBuf],
+    index: Option<&crate::catalog_index::CatalogIndex>, listed: &Mutex<cache::Listed>, paths: &[PathBuf],
 ) -> Vec<Option<Vec<Value>>> {
     let Some(index) = index else { return vec![None; paths.len()]; };
     let mut lookup_indices = Vec::new();
@@ -710,7 +710,7 @@ fn cached_folder_metadata_batch(
 // or negative (unsupported-file) results are persisted here.
 #[cfg(test)]
 fn cached_folder_metadata(
-    index: Option<&crate::search_cache::SearchCache>, listed: &Mutex<cache::Listed>, path: &Path,
+    index: Option<&crate::catalog_index::CatalogIndex>, listed: &Mutex<cache::Listed>, path: &Path,
 ) -> Option<Vec<Value>> {
     let index = index?;
     let rows = index.path_metadata(path.to_str()?).ok()?;
@@ -721,7 +721,7 @@ fn cached_folder_metadata(
 // index. The engine's imgid is deliberately omitted: it exists only for this
 // process and must never become the persistent search identity.
 pub(crate) fn index_imported_metadata(
-    index: Option<&crate::search_cache::SearchCache>,
+    index: Option<&crate::catalog_index::CatalogIndex>,
     listed: &std::sync::Mutex<cache::Listed>,
     images: &[Value],
 ) {
@@ -748,7 +748,7 @@ pub(crate) fn index_imported_metadata(
         };
         rows.push(Row { path: path.into(), key, original, edited, ns, raw, offset, json });
     }
-    let items: Vec<_> = rows.iter().map(|r| crate::search_cache::BatchItem {
+    let items: Vec<_> = rows.iter().map(|r| crate::catalog_index::BatchItem {
         path: &r.path, copy_key: &r.key, original: &r.original, edited: &r.edited,
         capture_time_ns: r.ns, capture_time_raw: r.raw.as_deref(),
         timezone_offset_seconds: r.offset, metadata: r.json.as_deref(),
@@ -759,14 +759,14 @@ pub(crate) fn index_imported_metadata(
 }
 
 fn mutation_metadata_snapshot(
-    index: &crate::search_cache::SearchCache,
+    index: &crate::catalog_index::CatalogIndex,
     path: &str,
     copy_key: &str,
-) -> Result<Option<crate::search_cache::PendingAnalysis>, String> {
+) -> Result<Option<crate::catalog_index::PendingAnalysis>, String> {
     let Some(variant) = index.variant(path, copy_key)? else { return Ok(None) };
     let Some(asset) = index.asset(variant.asset_id)? else { return Ok(None) };
     if asset.path != path { return Ok(None) }
-    Ok(Some(crate::search_cache::PendingAnalysis {
+    Ok(Some(crate::catalog_index::PendingAnalysis {
         variant_id: variant.id,
         asset_id: asset.id,
         path: asset.path,
@@ -778,7 +778,7 @@ fn mutation_metadata_snapshot(
     }))
 }
 
-fn metadata_refresh_key(row: &crate::search_cache::PendingAnalysis) -> String {
+fn metadata_refresh_key(row: &crate::catalog_index::PendingAnalysis) -> String {
     // after_success assigns a fresh random edited fingerprint on each
     // invalidation; save/open refreshes for the same photo therefore don't
     // deduplicate one another across invalidation generations.
@@ -794,7 +794,7 @@ struct PreparedMetadata {
 // File stats and serialization can block on a NAS; prepare them before taking
 // Job::commit's queue lock. The publication step below is only the CAS query.
 fn prepare_mutation_metadata(
-    row: &crate::search_cache::PendingAnalysis,
+    row: &crate::catalog_index::PendingAnalysis,
     image: &Value,
 ) -> Result<Option<PreparedMetadata>, String> {
     let Some(path) = image.get("path").and_then(Value::as_str) else { return Ok(None) };
@@ -814,8 +814,8 @@ fn prepare_mutation_metadata(
 }
 
 fn publish_mutation_metadata(
-    index: &crate::search_cache::SearchCache,
-    row: &crate::search_cache::PendingAnalysis,
+    index: &crate::catalog_index::CatalogIndex,
+    row: &crate::catalog_index::PendingAnalysis,
     prepared: PreparedMetadata,
 ) -> Result<bool, String> {
     index.finish_analysis_metadata(
@@ -827,8 +827,8 @@ fn publish_mutation_metadata(
 }
 
 fn cache_mutation_metadata(
-    index: &crate::search_cache::SearchCache,
-    row: &crate::search_cache::PendingAnalysis,
+    index: &crate::catalog_index::CatalogIndex,
+    row: &crate::catalog_index::PendingAnalysis,
     image: &Value,
 ) -> Result<bool, String> {
     let Some(prepared) = prepare_mutation_metadata(row, image)? else { return Ok(false) };
@@ -839,7 +839,7 @@ fn cache_mutation_metadata(
 // Re-read the engine's authoritative metadata and repopulate the disposable
 // search index without making a successful edit depend on cache availability.
 pub(crate) async fn refresh_search_metadata(state: &AppState, imgid: i64) {
-    let Some(index) = state.search_cache.clone() else { return };
+    let Some(index) = state.catalog_index.clone() else { return };
     let Some(photo) = state.tagged.known_photo(imgid) else { return };
     let copy_key = if photo.version == 0 { String::new() } else { format!("version:{}", photo.version) };
     let row = match mutation_metadata_snapshot(&index, &photo.path, &copy_key) {
@@ -869,7 +869,7 @@ pub(crate) async fn refresh_search_metadata(state: &AppState, imgid: i64) {
 // Lifecycle refreshes run on the bounded shared queue so opening the next
 // photo never waits on metadata I/O for the one just left.
 pub(crate) fn queue_search_metadata_refresh(state: &AppState, photo: crate::library_ids::Photo) {
-    let Some(index) = state.search_cache.clone() else { return };
+    let Some(index) = state.catalog_index.clone() else { return };
     let copy_key = if photo.version == 0 { String::new() } else { format!("version:{}", photo.version) };
     let row = match mutation_metadata_snapshot(&index, &photo.path, &copy_key) {
         Ok(Some(row)) => row,
@@ -1052,7 +1052,7 @@ pub(crate) async fn register_capture(
     check_orf: Option<bool>,
 ) -> Result<FolderReply, String> {
     let engine = state.tagged.clone();
-    let index = state.search_cache.clone();
+    let index = state.catalog_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let file = Path::new(&path);
         if !file.is_absolute() || !photo_candidate(file)
@@ -1151,7 +1151,7 @@ pub(crate) fn refresh_video_search_metadata(app: &AppHandle, path: &Path, marks:
     row["rejected"] = json!(marks.rejected);
     row["labels"] = json!(marks.labels);
     row["keywords"] = json!(marks.keywords);
-    index_imported_metadata(state.search_cache.as_deref(), &Mutex::new(cache::Listed::default()), &[row]);
+    index_imported_metadata(state.catalog_index.as_deref(), &Mutex::new(cache::Listed::default()), &[row]);
 }
 
 // Collect only library metadata. The decoder opens the original on demand.
@@ -1469,7 +1469,7 @@ pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, en
     // the local copy of the catalog shows them gone at once, not when the server re-indexes
     crate::mirror_notes::gone(&state, gone.clone());
     for photo in copies { crate::mirror_notes::copy_removed(&state, Some(photo)); }
-    if let Some(index)=&state.search_cache {
+    if let Some(index)=&state.catalog_index {
         for path in &gone { if let Err(e)=index.remove_path(path) { eprintln!("search cache trash: {e}"); } }
     }
     // only once the files are gone: a new file at the same path then
@@ -1556,7 +1556,7 @@ pub(crate) async fn on_network_share(paths: Vec<String>) -> Vec<bool> {
 pub(crate) async fn create_virtual_copy(state: State<'_, AppState>, imgid: i64) -> Result<LibraryImage, String> {
     let reply = state.request("create_virtual_copy", json!({ "cmd": "copy", "imgid": imgid }))?;
     if let Some(image)=reply.get("image") {
-        index_imported_metadata(state.search_cache.as_deref(), &Mutex::new(cache::Listed::default()), std::slice::from_ref(image));
+        index_imported_metadata(state.catalog_index.as_deref(), &Mutex::new(cache::Listed::default()), std::slice::from_ref(image));
     }
     let copy = serde_json::from_value::<CopyReply>(reply).map(|r| r.image).map_err(|e| format!("copy: unexpected reply: {e}"))?;
     let made = copy.clone();
@@ -2046,7 +2046,7 @@ pub(crate) async fn cache_clear(state: State<'_, AppState>, caches: State<'_, Ca
 #[specta::specta]
 pub(crate) async fn meta(state: State<'_, AppState>, imgid: i64) -> Result<bindings::MetaReply, String> {
     let reply = state.request("meta", json!({ "cmd": "meta", "imgid": imgid }))?;
-    if let (Some(index), Some(image)) = (state.search_cache.clone(), reply.get("image").cloned()) {
+    if let (Some(index), Some(image)) = (state.catalog_index.clone(), reply.get("image").cloned()) {
         tauri::async_runtime::spawn_blocking(move || index_imported_metadata(Some(&index), &Mutex::new(cache::Listed::default()), &[image]))
             .await.map_err(|e| e.to_string())?;
     }
@@ -2352,7 +2352,7 @@ mod tests {
     #[ignore = "manual metadata cache benchmark"]
     fn benchmark_warm_folder_metadata() {
         let dir=tempfile::tempdir().unwrap();let photos=dir.path().join("photos");std::fs::create_dir(&photos).unwrap();
-        let index=crate::search_cache::SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let index=crate::catalog_index::CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let fixture:Value=serde_json::from_str(include_str!("../tests/engine-replies/import.json")).unwrap();
         let mut metadata=Vec::new();
         for n in 0..1000 { let path=photos.join(format!("photo-{n:04}.jpg"));std::fs::write(&path,b"synthetic source").unwrap();
@@ -2388,7 +2388,7 @@ mod tests {
         let photo = temp.path().join("a.tif");
         std::fs::write(&photo, b"pixels").unwrap();
         std::fs::write(temp.path().join("a.tif.xmp"), b"original edit").unwrap();
-        let index = crate::search_cache::SearchCache::open(&temp.path().join("cache.sqlite")).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&temp.path().join("cache.sqlite")).unwrap();
         let fixture: Value = serde_json::from_str(include_str!("../tests/engine-replies/import.json")).unwrap();
         let mut original = fixture[2]["reply"]["images"][0].clone();
         original["path"] = json!(photo); original["filename"] = json!("a.tif");
@@ -2437,7 +2437,7 @@ mod tests {
         let photo = dir.join("a.jpg");
         std::fs::write(&photo, b"original pixels").unwrap();
         let cache_path = dir.join("search.sqlite");
-        let index = crate::search_cache::SearchCache::open(&cache_path).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&cache_path).unwrap();
         let mut listed = cache::Listed::default();
         let mut files = Vec::new();
         folder_files(&dir, false, &HashSet::new(), &mut files, &mut listed);
@@ -2621,7 +2621,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let photo = dir.path().join("edited.jpg");
         std::fs::write(&photo, b"disposable photo bytes").unwrap();
-        let index = crate::search_cache::SearchCache::open(&dir.path().join("search.sqlite")).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
         let fixture: Value = serde_json::from_str(include_str!("../tests/engine-replies/import.json")).unwrap();
         let mut image = fixture[2]["reply"]["images"][0].clone();
         image["imgid"] = json!(712);

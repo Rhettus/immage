@@ -1007,7 +1007,7 @@ fn adopt_photos(c: &Connection, from: i64, to: i64, at: &str) -> Result<(), Stri
     };
     for (dir, rel) in dirs {
         let rel = join(&rel);
-        let into = crate::search_cache::ensure_dir_chain(c, to, &rel)?;
+        let into = crate::catalog_index::ensure_dir_chain(c, to, &rel)?;
         let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
         // a photo both sources knew stays with the first; the other row goes with its source
         c.execute(
@@ -1541,7 +1541,7 @@ mod tests {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
         let db = std::sync::Arc::new(CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap());
-        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let cache = crate::catalog_index::CatalogIndex::from_catalog(db.clone(), Vec::new(), None);
         add_source(&db, &root.join("Birds"), &AddOptions::default()).unwrap();
         // two in the source, at its root and below, and one in a folder that was only opened
         let paths = ["Birds/a.jpg", "Birds/2026/b.jpg", "Loose/c.jpg"].map(|f| root.join(f).to_str().unwrap().to_string());

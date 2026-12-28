@@ -23,7 +23,7 @@ use crate::{
     immich_search::SearchArgs,
     local_search::LocalSearchArgs,
     morf_photo::{library_image, ExifFields, VersionFields},
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     search_filters::{self as sf, GridFilter},
     stats_sources::{index_roots, CatalogRoot},
     typed_library::LibraryImage,
@@ -178,7 +178,7 @@ impl Source {
         args: &LocalSearchArgs,
         narrow: Option<(&GridFilter, Option<&str>)>,
         after: i64,
-        cache: Option<&SearchCache>,
+        cache: Option<&CatalogIndex>,
         cancelled: &dyn Fn() -> bool,
         each: &mut dyn FnMut(Row) -> bool,
     ) -> Result<(), String> {
@@ -443,7 +443,7 @@ mod tests {
     struct Library {
         dir: tempfile::TempDir,
         _db: CatalogDb,
-        cache: SearchCache,
+        cache: CatalogIndex,
     }
 
     /// An index of /pics: photos by (name under it, state, rating, taken day of 2024-05).
@@ -479,7 +479,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let cache = SearchCache::open(&dir.path().join("search.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
         Library { dir, _db: db, cache }
     }
 

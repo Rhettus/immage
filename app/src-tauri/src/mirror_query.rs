@@ -9,7 +9,7 @@
 //!
 //! Threads and locks. Everything here opens its own read-only connection
 //! (`morf_mirror::open_reader`) and holds no lock: no `Mirror.state`, no
-//! `Mirror.overrides`, no `SearchCache` lock, nothing shared. The overrides
+//! `Mirror.overrides`, no `CatalogIndex` lock, nothing shared. The overrides
 //! (what Immage changed itself and the server has not indexed yet) are a copy
 //! the caller took first (`Mirror::snapshot`) and hands over in `Source`.
 //! Callers run it on a blocking thread (never the event loop) and give a

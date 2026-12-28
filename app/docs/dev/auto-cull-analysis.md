@@ -104,7 +104,7 @@ default. The planner receives a concrete tier.
 Smart search stores an embedding per photo in the search cache (`analyses`),
 from the same 1024 px preview and the same model. A Very accurate run asks
 for a stored vector first, then the cull's own cache, and only then computes
-one ([search_cache.rs](../../src-tauri/src/search_cache.rs) `reusable_embedding`):
+one ([catalog_index.rs](../../src-tauri/src/catalog_index.rs) `reusable_embedding`):
 
 - the file must still be the one the vector was made from (its stored
   fingerprint is the file's stamp now), with the pinned model revision and

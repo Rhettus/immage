@@ -3,7 +3,7 @@
 //! Exact bounded-memory retrieval over disposable, model-versioned vectors.
 use crate::{
     immich_search::SearchArgs,
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     search_filters::{self, GridFilter},
     typed_library::LibraryImage,
 };
@@ -287,7 +287,7 @@ impl ProviderMetadata {
 
 #[cfg(test)]
 pub(crate) fn retrieve(
-    cache: &SearchCache,
+    cache: &CatalogIndex,
     args: &LocalSearchArgs,
     roots: &[PathBuf],
     hidden: &[PathBuf],
@@ -298,7 +298,7 @@ pub(crate) fn retrieve(
 }
 
 pub fn retrieve_with_provider(
-    cache: &SearchCache,
+    cache: &CatalogIndex,
     args: &LocalSearchArgs,
     roots: &[PathBuf],
     hidden: &[PathBuf],
@@ -645,7 +645,7 @@ pub fn retrieve_with_provider(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::search_cache::Variant;
+    use crate::catalog_index::Variant;
 
     #[test]
     fn a_seed_is_a_smart_image_query_without_text() {
@@ -719,7 +719,7 @@ mod tests {
         v[1] = y;
         v
     }
-    fn seed(cache: &SearchCache, path: &Path, version: u32, vector: &[f32]) -> Variant {
+    fn seed(cache: &CatalogIndex, path: &Path, version: u32, vector: &[f32]) -> Variant {
         let edit = format!("edit-{version}");
         let variant = cache
             .upsert_variant(
@@ -770,7 +770,7 @@ mod tests {
     }
     struct Fixture {
         _dir: tempfile::TempDir,
-        cache: SearchCache,
+        cache: CatalogIndex,
         roots: Vec<PathBuf>,
         hidden: Vec<PathBuf>,
         a: Variant,
@@ -778,7 +778,7 @@ mod tests {
     }
     fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let root = dir.path().join("photos");
         let other = dir.path().join("other");
         let a = seed(&cache, &root.join("a.jpg"), 0, &unit(1.0, 0.0));
@@ -1109,7 +1109,7 @@ mod tests {
     fn crosses_candidate_batches_and_detects_a_change_between_pages() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cache.sqlite");
-        let cache = SearchCache::open(&path).unwrap();
+        let cache = CatalogIndex::open(&path).unwrap();
         let root = dir.path().join("photos");
         for n in 0..270 {
             seed(

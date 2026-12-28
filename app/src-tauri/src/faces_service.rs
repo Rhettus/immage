@@ -26,7 +26,7 @@ use crate::{
     volumes::MountSnapshot,
     frame_output::FrameOutput,
     search_analysis::{library_selection, now_ms, selected, AnalysisProgress, SHARE_QUIET},
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     tags_health::{Gate, Health, Kind, Ledger, Reason, MAX_PHOTO_TRIES},
 };
 use serde_json::json;
@@ -379,7 +379,7 @@ impl Drop for Control {
 }
 
 struct Service {
-    cache: Option<Arc<SearchCache>>,
+    cache: Option<Arc<CatalogIndex>>,
     models: Arc<Models>,
     store: Arc<FaceStore>,
     queue: Arc<AnalysisQueue>,
@@ -416,7 +416,7 @@ struct Service {
 
 #[allow(clippy::too_many_arguments)]
 pub fn start(
-    cache: Option<Arc<SearchCache>>,
+    cache: Option<Arc<CatalogIndex>>,
     models: Arc<Models>,
     store: Arc<FaceStore>,
     queue: Arc<AnalysisQueue>,
@@ -1228,7 +1228,7 @@ pub fn is_seed(f: &Unnamed) -> bool {
 /// Which of the candidates sit in a photo that does not read as one of people. Uses the precomputed
 /// Accelerator `person_share` when present, falling back to Smart search's stored CLIP vector.
 /// Reads the search cache only, once per file; the face store is not held.
-fn doubtful_photos(cache: Option<&SearchCache>, candidates: &[Doubtable]) -> HashSet<i64> {
+fn doubtful_photos(cache: Option<&CatalogIndex>, candidates: &[Doubtable]) -> HashSet<i64> {
     let mut shares: HashMap<&(String, String), Option<f32>> = HashMap::new();
     let mut weak = HashSet::new();
     for c in candidates {
@@ -1450,7 +1450,7 @@ mod tests {
     fn only_a_stored_vector_that_reads_as_no_people_casts_doubt() {
         use crate::local_search::{ANALYSIS_VERSION as A, MODEL_VERSION as M};
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         // the food prompt's own vector, and the person one's
         let prompts = include_bytes!("../data/face_prompts.f32");
         for (path, row) in [("/p/food.jpg", 10), ("/p/person.jpg", 0)] {
@@ -1461,7 +1461,7 @@ mod tests {
         let c = |id: i64, files: &[&str]| Doubtable { id, files: files.iter().map(|p| file(p)).collect(), person_share: None };
         let weak = doubtful_photos(Some(&cache), &[c(1, &["/p/food.jpg"]), c(2, &["/p/person.jpg"]), c(3, &["/p/none.jpg"]), c(4, &["/p/none.jpg", "/p/food.jpg"])]);
         assert_eq!(weak, HashSet::from([1, 4]));
-        // Accelerator-synced person_share works even without a local SearchCache
+        // Accelerator-synced person_share works even without a local CatalogIndex
         let synced = doubtful_photos(
             None,
             &[

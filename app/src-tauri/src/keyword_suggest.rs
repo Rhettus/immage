@@ -120,7 +120,7 @@ fn score(photo: &[f32]) -> Vec<KeywordScore> {
 
 /// Smart search's stored vector of this copy, when it still describes the file.
 #[cfg(test)]
-fn cached_vector(cache: &crate::search_cache::SearchCache, photo: &KeywordPhoto) -> Option<Vec<f32>> {
+fn cached_vector(cache: &crate::catalog_index::CatalogIndex, photo: &KeywordPhoto) -> Option<Vec<f32>> {
     let path = Path::new(&photo.path);
     let (original, edited) = crate::cache::listed_metadata_fingerprints(&Mutex::new(crate::cache::Listed::default()), path, photo.version)?;
     let copy_key = if photo.version == 0 { String::new() } else { format!("version:{}", photo.version) };
@@ -138,7 +138,7 @@ fn cull_vector(store: &crate::cull_store::Store, photo: &KeywordPhoto) -> Option
 /// local reads, so a photo the cull embedded costs the Accelerator no request.
 #[cfg(test)]
 fn stored_vector(
-    cache: Option<&crate::search_cache::SearchCache>,
+    cache: Option<&crate::catalog_index::CatalogIndex>,
     cull: Option<&crate::cull_store::Store>,
     photo: &KeywordPhoto,
     remote: impl FnOnce() -> Option<Vec<f32>>,
@@ -161,7 +161,7 @@ fn lookup(app: &AppHandle, photos: &[KeywordPhoto]) -> Vec<KeywordScores> {
 
     let answering: Vec<bool> = photos.iter().map(|p| crate::volumes::answering(Path::new(&p.path))).collect();
     let mut cached_vectors: Vec<Option<Vec<f32>>> = vec![None; photos.len()];
-    if let Some(cache) = state.search_cache.as_deref() {
+    if let Some(cache) = state.catalog_index.as_deref() {
         let mut req_idx = Vec::new();
         let mut req_owned: Vec<(String, String, String, String)> = Vec::new();
         for (i, photo) in photos.iter().enumerate() {
@@ -307,7 +307,7 @@ mod tests {
         let file = dir.path().join("a.jpg");
         std::fs::write(&file, b"one").unwrap();
         let photo = KeywordPhoto { path: file.to_string_lossy().into_owned(), version: 0 };
-        let cache = crate::search_cache::SearchCache::open(&dir.path().join("search.sqlite")).unwrap();
+        let cache = crate::catalog_index::CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
         let cull = crate::cull_store::Store::open(&dir.path().join("cull")).unwrap();
         let get = |remote: Option<Vec<f32>>| stored_vector(Some(&cache), Some(&cull), &photo, || remote);
         assert_eq!(get(None), None);

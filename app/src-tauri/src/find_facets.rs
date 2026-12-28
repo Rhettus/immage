@@ -33,7 +33,7 @@ use crate::{
     local_search::{self, LocalSearchArgs},
     local_search_cmds, mirror_overrides::Overrides, mirror_query,
     morf_photo,
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     search_filters::{self as sf, GridFilter},
     typed_library::LibraryImage,
     AppState,
@@ -381,7 +381,7 @@ fn covered(scopes: &[(PathBuf, bool)], path: &Path) -> bool {
 
 /// Counts for the search's folders; `cancelled` is polled between batches.
 pub(crate) fn facets(
-    cache: Option<&SearchCache>,
+    cache: Option<&CatalogIndex>,
     runtime: &Path,
     overrides: &Overrides,
     args: &FindFacetsArgs,
@@ -505,7 +505,7 @@ pub async fn find_facets(
     request_id: u64,
 ) -> Result<FacetReply, String> {
     let ticket = state.local_search_requests.begin(request_id)?;
-    let cache: Option<Arc<SearchCache>> = state.search_cache.clone();
+    let cache: Option<Arc<CatalogIndex>> = state.catalog_index.clone();
     let runtime = state.runtime.clone();
     let overrides = state.mirror.snapshot();
     tauri::async_runtime::spawn_blocking(move || {

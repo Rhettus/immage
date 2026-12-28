@@ -1422,7 +1422,7 @@ fn reset_schema(conn: &Connection) -> Result<(), rusqlite::Error> {
     ))
 }
 
-// A damaged file is kept aside for inspection, as SearchCache::open does. No
+// A damaged file is kept aside for inspection, as CatalogIndex::open does. No
 // in-memory fallback: without a usable file Immage runs without a mirror.
 fn open_or_quarantine(path: &Path) -> Option<Connection> {
     let first = match open_conn(path) {

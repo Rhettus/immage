@@ -700,7 +700,7 @@ mod tests {
         assert_eq!((got.assets_imported, got.analyses_imported), (3, 4));
         // a browsed folder is not one the user added
         assert_eq!(list_sources(&db.read().unwrap()).unwrap().len(), 0);
-        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let cache = crate::catalog_index::CatalogIndex::from_catalog(db.clone(), Vec::new(), None);
         let v = cache.variant("/photos/2026/keep.jpg", "version:1").unwrap().unwrap();
         assert_eq!(cache.analysis(v.id, "edited", 1, "m1").unwrap(), Some(vec![5, 6, 7, 8]));
         assert_eq!(v.capture_time_raw.as_deref(), Some("2026:01:01 12:00:00"));
@@ -791,7 +791,7 @@ mod tests {
         seed_legacy_v7(&dir.path().join(LEGACY_FILE));
         let db = std::sync::Arc::new(CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap());
         // the folder was opened before the import got to it, and the file is another picture by now
-        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let cache = crate::catalog_index::CatalogIndex::from_catalog(db.clone(), Vec::new(), None);
         let v = cache.upsert_variant("/photos/2026/keep.jpg", "", "orig-new", "edit-new", None, None, None).unwrap();
         migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
         assert_eq!(cache.analysis(v.id, "original", 1, "m1").unwrap(), None);
@@ -806,7 +806,7 @@ mod tests {
         let original: String = Connection::open(&legacy).unwrap()
             .query_row("SELECT original_fingerprint FROM assets WHERE id=1", [], |r| r.get(0)).unwrap();
         let db = std::sync::Arc::new(CatalogDb::open(&dir.path().join(CATALOG_FILE)).unwrap());
-        let cache = crate::search_cache::SearchCache::from_catalog(db.clone(), Vec::new(), None);
+        let cache = crate::catalog_index::CatalogIndex::from_catalog(db.clone(), Vec::new(), None);
         let v = cache.upsert_variant("/photos/2026/keep.jpg", "", &original, "edit-new", None, None, None).unwrap();
         migrate_legacy_search_cache(dir.path(), &db, &[], None).unwrap();
         assert_eq!(cache.variant("/photos/2026/keep.jpg", "").unwrap().unwrap().edited_fingerprint, "edit-new");

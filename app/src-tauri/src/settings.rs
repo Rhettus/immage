@@ -219,7 +219,7 @@ pub async fn settings_set(
     if library_changed {
         if let Some(state) = tauri::Manager::try_state::<crate::AppState>(&app) {
             let runtime = state.runtime.clone();
-            let cache = state.search_cache.clone();
+            let cache = state.catalog_index.clone();
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let s = tauri::Manager::state::<Settings>(&app);

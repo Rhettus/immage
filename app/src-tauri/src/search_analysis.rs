@@ -6,7 +6,7 @@ use crate::{
     clip_providers::{ActiveProviders, ClipProvider, ProbeCache},
     engine::Tagged,
     frame_output::FrameOutput,
-    search_cache::{PendingAnalysis, SearchCache},
+    catalog_index::{PendingAnalysis, CatalogIndex},
 };
 use serde_json::json;
 use std::{
@@ -150,7 +150,7 @@ impl Drop for Control {
 }
 struct Service {
     app: Option<AppHandle>,
-    cache: Arc<SearchCache>,
+    cache: Arc<CatalogIndex>,
     models: Arc<Models>,
     providers: Arc<ProbeCache>,
     queue: Arc<AnalysisQueue>,
@@ -190,7 +190,7 @@ fn row_needs_local_work(
 #[allow(clippy::too_many_arguments)]
 pub fn start(
     app: AppHandle,
-    cache: Option<Arc<SearchCache>>,
+    cache: Option<Arc<CatalogIndex>>,
     models: Arc<Models>,
     providers: Arc<ProbeCache>,
     queue: Arc<AnalysisQueue>,
@@ -662,7 +662,7 @@ fn probe_availability(rows: Vec<(i64, String)>, stop: &AtomicBool) -> Availabili
 /// offline. Pages by id with the cache lock held for one page at a time; None
 /// when stopped or on an error, so a partial count is never stored.
 fn count_backlog(
-    cache: &SearchCache,
+    cache: &CatalogIndex,
     selection: &serde_json::Value,
     providers: &ActiveProviders,
     stop: &AtomicBool,
@@ -676,7 +676,7 @@ fn count_backlog(
 
 /// count_backlog leaving out rows under the given unmounted share roots.
 fn count_backlog_without(
-    cache: &SearchCache,
+    cache: &CatalogIndex,
     selection: &serde_json::Value,
     providers: &ActiveProviders,
     stop: &AtomicBool,
@@ -795,7 +795,7 @@ mod tests {
     #[test]
     fn backlog_counts_selected_photos_across_pages() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         for i in 0..5 {
             cache
                 .upsert_variant(&format!("/photos/{i}.jpg"), "", "s", "e", None, None, None)
@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn backlog_excludes_morfphoto_and_immich_delegated_clip_variants() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         // morfPhoto folder: both metadata-missing and metadata-ready variants skipped
         cache.upsert_variant("/nas/morf/raw.orf", "", "s", "e", None, None, None).unwrap();
         let m_edit = cache.upsert_variant("/nas/morf/edited.orf", "", "s", "e", None, None, None).unwrap();
@@ -891,7 +891,7 @@ mod tests {
     #[test]
     fn backlog_leaves_out_morfphoto_folder_and_network_mounts() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         for p in ["/mnt/Pic/a.jpg", "/mnt/nas/b.jpg", "/mnt/Pictures/c.jpg", "/local/d.jpg"] {
             cache.upsert_variant(p, "", "s", "e", None, None, None).unwrap();
         }
@@ -912,7 +912,7 @@ mod tests {
     #[test]
     fn backlog_leaves_out_unmounted_share_roots() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         for p in ["/mnt/nas/a.jpg", "/mnt/nas/b/c.jpg", "/mnt/nas2/d.jpg", "/local/e.jpg"] {
             cache.upsert_variant(p, "", "s", "e", None, None, None).unwrap();
         }
@@ -931,7 +931,7 @@ mod tests {
     #[test]
     fn backlog_leaves_out_analysed_photos() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let v = cache
             .upsert_variant("/photos/a.jpg", "", "s", "e", None, None, None)
             .unwrap();
@@ -979,7 +979,7 @@ mod tests {
     #[test]
     fn backlog_leaves_out_unavailable_photos_until_they_return() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let a_path = dir.path().join("a.jpg");
         let b_path = dir.path().join("b.jpg");
         let a_path = a_path.to_str().unwrap();
@@ -1078,7 +1078,7 @@ mod tests {
     #[test]
     fn backlog_skips_excluded_catalog_paths() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         cache.upsert_variant("/photos/keep.jpg", "", "s1", "e1", None, None, None).unwrap();
         cache.upsert_variant("/photos/exports/skip.jpg", "", "s2", "e2", None, None, None).unwrap();
         cache.set_excluded(vec![PathBuf::from("/photos/exports")]);
@@ -1095,7 +1095,7 @@ mod tests {
     #[test]
     fn failed_render_is_not_pending_until_the_file_changes() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let v = cache
             .upsert_variant("/photos/a.dng", "", "source", "edit", None, None, None)
             .unwrap();
@@ -1123,7 +1123,7 @@ mod tests {
     #[test]
     fn failed_render_is_retried_by_another_app_version_or_after_a_while() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let v = cache
             .upsert_variant("/photos/a.dng", "", "source", "edit", None, None, None)
             .unwrap();
@@ -1147,7 +1147,7 @@ mod tests {
     #[test]
     fn pending_rows_share_originals_and_require_current_model_versions() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let a = cache
             .upsert_variant("/photos/a.jpg", "", "source", "edit", None, None, None)
             .unwrap();
@@ -1201,7 +1201,7 @@ mod tests {
     #[test]
     fn metadata_backfill_cannot_recreate_cleared_or_changed_rows() {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let a = cache
             .upsert_variant("/photos/a.jpg", "", "source", "edit", None, None, None)
             .unwrap();
@@ -1277,7 +1277,7 @@ mod tests {
             2,
         )
         .unwrap();
-        let cache = Arc::new(SearchCache::open(&dir.path().join("search.sqlite")).unwrap());
+        let cache = Arc::new(CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap());
         let variant = cache
             .upsert_variant(
                 photo.to_str().unwrap(),
@@ -1343,7 +1343,7 @@ for line in sys.stdin:
             )
             .unwrap();
         let mut engine = crate::engine::Engine::spawn(&bin, &runtime, &runtime).unwrap();
-        engine.set_search_cache(Some(cache.clone()));
+        engine.set_catalog_index(Some(cache.clone()));
         let service = Arc::new(Service {
             app: None,
             cache: cache.clone(),
@@ -1458,7 +1458,7 @@ for line in sys.stdin:
         let listed = Mutex::new(crate::cache::Listed::default());
         let (orig_c, edit_c) = crate::cache::listed_metadata_fingerprints(&listed, &changed, 0).unwrap();
         let (orig_b, edit_b) = crate::cache::listed_metadata_fingerprints(&listed, &broken, 0).unwrap();
-        let cache = Arc::new(SearchCache::open(&dir.path().join("search.sqlite")).unwrap());
+        let cache = Arc::new(CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap());
         let vc = cache
             .upsert_variant(changed.to_str().unwrap(), "", &orig_c, &edit_c, None, None, None)
             .unwrap();
@@ -1504,7 +1504,7 @@ for line in sys.stdin:
             .set("immage.library", &json!({"folders":[dir.path()],"hidden":[]}).to_string())
             .unwrap();
         let mut engine = crate::engine::Engine::spawn(&bin, &runtime, &runtime).unwrap();
-        engine.set_search_cache(Some(cache.clone()));
+        engine.set_catalog_index(Some(cache.clone()));
         let service = Arc::new(Service {
             app: None,
             cache: cache.clone(),

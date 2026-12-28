@@ -496,10 +496,10 @@ fn xmp_history_is_basic(xmp: &str) -> bool {
 }
 
 /// The photo's CLIP embedding when Smart search already computed it and it still describes the
-/// file (search_cache.rs `reusable_embedding` has the rules: the file's stamp, the pinned model,
+/// file (catalog_index.rs `reusable_embedding` has the rules: the file's stamp, the pinned model,
 /// the original analysis for any copy, an edited one only for a copy with no sidecar). The
 /// fingerprints are read the way Smart search reads them (`cache::listed_metadata_fingerprints`).
-fn search_embedding(cache: &crate::search_cache::SearchCache, target: &CullTarget) -> Option<Vec<f32>> {
+fn search_embedding(cache: &crate::catalog_index::CatalogIndex, target: &CullTarget) -> Option<Vec<f32>> {
     let path = Path::new(&target.path);
     let (original, edited) = crate::cache::listed_metadata_fingerprints(&Mutex::new(crate::cache::Listed::default()), path, target.version)?;
     let copy_key = if target.version == 0 { String::new() } else { format!("version:{}", target.version) };
@@ -513,7 +513,7 @@ fn search_embedding(cache: &crate::search_cache::SearchCache, target: &CullTarge
 /// the cull embedded. A RAW, an edited copy or a photo Smart search does not know yet is left to
 /// Smart search's own pass. Called only when no reusable vector was found, so nothing current is
 /// replaced; a failure only costs Smart search the work it would have done anyway.
-fn share_embedding(cache: &crate::search_cache::SearchCache, target: &CullTarget, values: &[f32]) {
+fn share_embedding(cache: &crate::catalog_index::CatalogIndex, target: &CullTarget, values: &[f32]) {
     let path = Path::new(&target.path);
     if !copy_is_unedited(path, target.version) {
         return;
@@ -540,7 +540,7 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
     });
     let mut embedding = if want_clip {
         let state = app.state::<AppState>();
-        state.search_cache.as_deref().and_then(|cache| search_embedding(cache, target)).or_else(|| store.and_then(|s| s.embedding(target, size, modified_ms)))
+        state.catalog_index.as_deref().and_then(|cache| search_embedding(cache, target)).or_else(|| store.and_then(|s| s.embedding(target, size, modified_ms)))
     } else {
         None
     };
@@ -614,7 +614,7 @@ fn gather(app: &AppHandle, store: Option<&Store>, target: &CullTarget, size: i64
                 if let Some(store) = store {
                     let _ = store.embedding_put(target, size, modified_ms, &values);
                 }
-                if let Some(cache) = app.state::<AppState>().search_cache.as_deref() {
+                if let Some(cache) = app.state::<AppState>().catalog_index.as_deref() {
                     share_embedding(cache, target, &values);
                 }
                 embedding = Some(values);
@@ -895,7 +895,7 @@ pub(crate) async fn cull_clip_missing(app: AppHandle, items: Vec<CullScopeItem>)
                 let target = CullTarget { path: item.path.clone(), version: item.version };
                 // file_identity asks the drive first; the lookups below read the file and its sidecar
                 let Some((size, modified)) = cull_apply::file_identity(Path::new(&item.path)) else { return true };
-                let from_search = state.search_cache.as_deref().is_some_and(|cache| search_embedding(cache, &target).is_some());
+                let from_search = state.catalog_index.as_deref().is_some_and(|cache| search_embedding(cache, &target).is_some());
                 !from_search && !store.as_ref().is_some_and(|s| s.embedding(&target, size, modified).is_some())
             })
             .count() as u32)
@@ -1427,7 +1427,7 @@ mod tests {
     fn reusable_share_of_a_real_library() {
         let db = std::env::var("IMMAGE_SEARCH_DB").expect("IMMAGE_SEARCH_DB");
         let list = std::fs::read_to_string(std::env::var("IMMAGE_CULL_PHOTOS").expect("IMMAGE_CULL_PHOTOS")).unwrap();
-        let cache = crate::search_cache::SearchCache::open(Path::new(&db)).unwrap();
+        let cache = crate::catalog_index::CatalogIndex::open(Path::new(&db)).unwrap();
         let (mut hits, mut total, mut unedited) = (0, 0, 0);
         for path in list.lines().filter(|l| !l.is_empty()) {
             total += 1;

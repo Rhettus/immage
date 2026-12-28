@@ -7,7 +7,7 @@
 
 mod cache;
 mod stall_watch;
-mod search_cache;
+mod catalog_index;
 mod search_analysis;
 mod search_discovery;
 mod library_ids;
@@ -159,7 +159,7 @@ use crate::app_cmds::supervise;
 
 struct AppState {
     // disposable local search metadata; darktable's catalog remains in-memory
-    search_cache: Option<Arc<search_cache::SearchCache>>,
+    catalog_index: Option<Arc<catalog_index::CatalogIndex>>,
     // the local copy of the morfPhoto catalog; its sync thread owns the file
     mirror: Arc<morf_mirror::Mirror>,
     analysis_queue: Arc<analysis_queue::AnalysisQueue>,
@@ -280,7 +280,7 @@ impl AppState {
                 }
                 match result {
                     Ok((affected, out)) => {
-                        link.update_search_cache(affected);
+                        link.update_catalog_index(affected);
                         return Ok(out);
                     }
                     Err(e) if e == engine::NEEDS_IMPORT => continue,
@@ -528,22 +528,22 @@ fn main() {
                     None
                 }
             };
-            let search_cache = catalog_db
+            let catalog_index = catalog_db
                 .as_ref()
-                .map(|db| Arc::new(search_cache::SearchCache::from_catalog(db.clone(), startup_excluded.clone(), startup_accel.clone())));
+                .map(|db| Arc::new(catalog_index::CatalogIndex::from_catalog(db.clone(), startup_excluded.clone(), startup_accel.clone())));
             let resource_level = engine::resource_level(&runtime);
             let gpu_edits = engine::gpu_edits(&runtime);
             let engine = Engine::spawn(&bin, &runtime, &models_dir)
                 .map_err(|e| format!("cannot start {}: {e}", bin.display()))?;
             // after the spawn, which may start engine.log afresh
             stall_watch::start(app.handle().clone(), runtime.join("engine.log"));
-            engine.set_search_cache(search_cache.clone());
+            engine.set_catalog_index(catalog_index.clone());
             let analysis_queue = Arc::new(analysis_queue::AnalysisQueue::new(engine::thumb_threads(&runtime) as usize, 256));
             analysis_queue.pause(settings::read_key(&runtime,search_cmds::PAUSED).as_deref()==Some("1"));
             if let Some(db) = catalog_db.clone() {
                 let handle = app.handle().clone();
                 let rt = runtime.clone();
-                let discovery = search_cache.clone().map(|cache| (cache, analysis_queue.clone()));
+                let discovery = catalog_index.clone().map(|cache| (cache, analysis_queue.clone()));
                 tauri::async_runtime::spawn_blocking(move || {
                     let s = handle.state::<settings::Settings>();
                     let accel = catalog_container::accelerator_root(&rt);
@@ -608,7 +608,7 @@ fn main() {
             // faces.sqlite and the scan service open on first use, not here (people.rs)
             let people = people::Lazy::new(runtime.join("faces.sqlite"), {
                 let (cache, models, queue, engine, output, runtime) =
-                    (search_cache.clone(), faces_models.clone(), analysis_queue.clone(), engine.tagged(), frame_output.clone(), runtime.clone());
+                    (catalog_index.clone(), faces_models.clone(), analysis_queue.clone(), engine.tagged(), frame_output.clone(), runtime.clone());
                 move |store| faces_service::start(cache.clone(), models.clone(), store, queue.clone(), engine.clone(), output.clone(), runtime.clone(), faces_emit.clone())
             });
             app.manage(pack_cmds::AiState { packs, faces: faces_models, people,
@@ -629,7 +629,7 @@ fn main() {
             }
             let search_analysis = search_analysis::start(
                 app.handle().clone(),
-                search_cache.clone(),
+                catalog_index.clone(),
                 clip_models.clone(),
                 clip_providers.clone(),
                 analysis_queue.clone(),
@@ -640,7 +640,7 @@ fn main() {
             app.manage(AppState {
                 mirror,
                 search_analysis,
-                search_cache,
+                catalog_index,
                 analysis_queue,
                 search_clear_lock: Mutex::new(()),
                 local_search_requests: Arc::new(local_search_cmds::Requests::default()),

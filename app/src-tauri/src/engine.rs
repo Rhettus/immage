@@ -81,7 +81,7 @@ pub struct Link {
     exited: String,
     events: Mutex<Arc<dyn Fn(Value) + Send + Sync>>,
     library_ids: Mutex<crate::library_ids::LibraryIds>,
-    search_cache: Mutex<Option<Arc<crate::search_cache::SearchCache>>>,
+    catalog_index: Mutex<Option<Arc<crate::catalog_index::CatalogIndex>>>,
     // when the user last opened, rendered or browsed photos (mark_active), in ms after `started`
     // (0: the app's start). background work that may hold the engine's
     // import for long, as Smart search reading a network drive, waits for
@@ -207,7 +207,7 @@ impl Link {
             exited: format!("the engine exited; see {}", runtime.join("engine.log").display()),
             events: Mutex::new(Arc::new(|_| {})),
             library_ids: Mutex::new(Default::default()),
-            search_cache: Mutex::new(None),
+            catalog_index: Mutex::new(None),
             started: Instant::now(),
             active_ms: AtomicU64::new(0),
             holds: Holds::default(),
@@ -232,7 +232,7 @@ impl Link {
 
     fn after_success(&self, req: &Value, reply: &Value) {
         let affected = self.note_ids(req, reply);
-        self.update_search_cache(affected);
+        self.update_catalog_index(affected);
     }
 
     // what the request changed of the photos' ids, and which is open: in the
@@ -243,9 +243,9 @@ impl Link {
 
     // the search cache's SQLite work for those photos, once the Engine mutex
     // is let go (AppState::request)
-    pub(crate) fn update_search_cache(&self, affected: Vec<(crate::library_ids::Photo, bool)>) {
+    pub(crate) fn update_catalog_index(&self, affected: Vec<(crate::library_ids::Photo, bool)>) {
         if affected.is_empty() { return; }
-        let cache=self.search_cache.lock().unwrap().clone();
+        let cache=self.catalog_index.lock().unwrap().clone();
         if let Some(cache)=cache {
             let updates: Vec<(String, String, bool)> = affected.into_iter().map(|(photo, removed)| {
                 let key = if photo.version == 0 { String::new() } else { format!("version:{}", photo.version) };
@@ -1280,8 +1280,8 @@ impl Engine {
         Ok(())
     }
 
-    pub fn set_search_cache(&self, cache: Option<Arc<crate::search_cache::SearchCache>>) {
-        *self.link.search_cache.lock().unwrap() = cache;
+    pub fn set_catalog_index(&self, cache: Option<Arc<crate::catalog_index::CatalogIndex>>) {
+        *self.link.catalog_index.lock().unwrap() = cache;
     }
 
     pub fn epoch(&self) -> u64 {
@@ -1356,7 +1356,7 @@ impl Engine {
     }
 
     // request() without its id and search cache work, which the caller does
-    // (Link::note_ids under the lock, update_search_cache after it): the
+    // (Link::note_ids under the lock, update_catalog_index after it): the
     // request as sent, and the reply. a cached photo not imported yet is
     // NEEDS_IMPORT, before anything is sent
     pub fn request_unsettled(&mut self, mut req: Value) -> Result<(Value, Value), String> {
