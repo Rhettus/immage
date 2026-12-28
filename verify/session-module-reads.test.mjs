@@ -9,6 +9,8 @@ import { registerHooks } from "node:module";
 
 globalThis.window = globalThis;
 globalThis.addEventListener = () => {};
+globalThis.requestAnimationFrame = (f) => setTimeout(f, 16);
+globalThis.cancelAnimationFrame = clearTimeout;
 const storage = new Map();
 globalThis.localStorage = {
   getItem: (k) => storage.get(k) ?? null,
@@ -65,6 +67,7 @@ async function openSession(extraInvoke) {
   return { session, errors };
 }
 
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const INST = { priority: 1, name: "filmicrgb" };
 
 test("pickModuleArea gates arming, passes point mode, and delivers current replies/errors", async () => {
@@ -210,14 +213,19 @@ test("readModule guards null/dead/before state, epoch change, mid-flight edits, 
   d.reject(new Error("real read failure"));
   await assert.rejects(r4, /real read failure/);
 
-  // Mid-flight edit advances pipeActivity -> readModule returns null
+  // Mid-flight edit: the card's readout is read again for the edited photo
   d = deferred();
   started = deferred();
   const r5 = session.exposureInfo(INST);
   await started.promise;
+  const beforeEdit = d;
+  d = deferred();
+  started = deferred();
   session.set("exposure", 0.25);
+  beforeEdit.resolve({ exposure: 0 });
+  await started.promise;
   d.resolve({ exposure: 0.25 });
-  assert.equal(await r5, null);
+  assert.deepEqual(await r5, { exposure: 0.25 });
 
   // a render that is no edit (a pan, the base) reads again, not nothing
   await session.settled();
@@ -237,4 +245,137 @@ test("readModule guards null/dead/before state, epoch change, mid-flight edits, 
   // Abandoned session returns null
   session.abandon();
   assert.equal(await session.filmicAuto(INST), null);
+});
+
+test("Auto gives way to a reset made since, while a card's readout reads again and shares the newest answer", async () => {
+  const calls = [];
+  const { session } = await openSession((cmd) => {
+    if (!/^(filmic_pick|exposure_info)$/.test(cmd)) return {};
+    const call = { cmd, ...deferred() };
+    calls.push(call);
+    return call.promise;
+  });
+  session.readoutEpoch = () => 40;
+  const asked = async (n) => { while (calls.length < n) await new Promise((r) => setTimeout(r, 5)); };
+
+  const auto = session.filmicAuto(INST);
+  await asked(1);
+  session.setModuleState({ op: "filmicrgb", priority: 1 }, { enabled: false });
+  calls[0].resolve({ white_point_source: 4 });
+  assert.equal(await auto, null, "Auto does not land on the reset");
+  await session.settled();
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(calls.length, 1, "Auto is not asked again");
+
+  // a drag's readouts of one card: only the last asks the engine, for all
+  const drag = [1, 2, 3].map(() => session.exposureInfo(INST));
+  await asked(2);
+  await session.pump();
+  calls[1].resolve({ exposure: 1 });
+  await asked(3);
+  calls[2].resolve({ exposure: 2 });
+  assert.deepEqual(await Promise.all(drag), [{ exposure: 2 }, { exposure: 2 }, { exposure: 2 }]);
+  assert.equal(calls.length, 3);
+
+  // one that a render ran over gives way to a newer one
+  const older = session.exposureInfo(INST);
+  await asked(4);
+  const newest = session.exposureInfo(INST);
+  await session.pump();
+  calls[3].resolve({ exposure: 3 });
+  await asked(5);
+  calls[4].resolve({ exposure: 4 });
+  assert.deepEqual(await Promise.all([older, newest]), [{ exposure: 4 }, { exposure: 4 }]);
+  assert.equal(calls.length, 5);
+
+  // however many renders run over it, it is read in the end, and not kept
+  const pans = session.exposureInfo(INST);
+  for (let n = 6; n <= 8; n++) { await asked(n); await session.pump(); calls[n - 1].resolve({ exposure: n }); }
+  await asked(9);
+  calls[8].resolve({ exposure: 9 });
+  assert.deepEqual(await pans, { exposure: 9 });
+  await wait(0);
+  assert.equal(session.readouts.size, 0);
+});
+
+test("a render does not lose an Auto click, and an edit does not lose a drag's last move", async () => {
+  const calls = [];
+  const { session } = await openSession((cmd) => {
+    if (!/^(filmic_pick|graduatednd_points)$/.test(cmd)) return {};
+    const call = { cmd, ...deferred() };
+    calls.push(call);
+    return call.promise;
+  });
+  session.readoutEpoch = () => 50;
+  const asked = async (n) => { while (calls.length < n) await new Promise((r) => setTimeout(r, 5)); };
+
+  const auto = session.filmicAuto(INST);
+  await asked(1);
+  await session.pump();
+  calls[0].resolve({ white_point_source: 1 });
+  await asked(2);
+  calls[1].resolve({ white_point_source: 2 });
+  assert.deepEqual(await auto, { white_point_source: 2 });
+
+  // reading the photo's removals is no edit
+  const heal = session.filmicAuto(INST);
+  await asked(3);
+  await session.direct(async () => ({}), false);
+  calls[2].resolve({ white_point_source: 3 });
+  assert.deepEqual(await heal, { white_point_source: 3 });
+
+  // the move before it put its own edit in while this one was read
+  const GND = { priority: 0, name: "" };
+  const place = () => session.graduatedndPoints(GND, "to_grad", 0, 0, 1, 1);
+  const move = place();
+  await asked(4);
+  session.set("exposure", 0.5, true);
+  calls[3].resolve({ rotation: 3, offset: 40 });
+  assert.deepEqual(await move, { rotation: 3, offset: 40 });
+  await session.settled();
+
+  // two moves answered in the wrong order: the older one is dropped
+  const first = place(), last = place();
+  await asked(6);
+  calls[5].resolve({ rotation: 6 });
+  assert.deepEqual(await last, { rotation: 6 });
+  calls[4].resolve({ rotation: 5 });
+  assert.equal(await first, null);
+
+  // an undo or Reset right after the drag stays
+  const undone = place();
+  await asked(7);
+  session.setModuleState({ op: "graduatednd", priority: 0 }, { enabled: false });
+  calls[6].resolve({ rotation: 7 });
+  assert.equal(await undone, null);
+});
+
+test("every edit that skips submitEdits ends an Auto click", async () => {
+  const mask = { type: "ellipse", x: .5, y: .5, rx: .2, ry: .2, angle: 0, feather: .2 };
+  const edits = {
+    set: (s) => s.set("exposure", 1),
+    setSpots: (s) => s.setSpots([]),
+    setLookAmount: (s) => s.setLookAmount(40),
+    setLook: (s) => s.setLook("/none.cube", "none"),
+    resetModules: (s) => s.resetModules(),
+    setModuleState: (s) => s.setModuleState({ op: "exposure", priority: 0 }, { enabled: false }),
+    addMask: (s) => s.addMask("n", [mask]),
+  };
+  for (const [name, edit] of Object.entries(edits)) {
+    const call = deferred(), started = deferred();
+    let n = 0;
+    const { session } = await openSession((cmd) => {
+      if (cmd !== "filmic_pick") return {};
+      n++; started.resolve();
+      return call.promise;
+    });
+    session.readoutEpoch = () => 60;
+    const auto = session.filmicAuto(INST);
+    await started.promise;
+    edit(session);
+    call.resolve({ white_point_source: 4 });
+    assert.equal(await auto, null, name);
+    assert.equal(n, 1, name);
+    session.abandon();
+  }
 });

@@ -111,6 +111,10 @@ const DRAFT_STEPS = [1, 0.7, 0.5];
 // no draft for this long ends a drag (settleDraftSize); a drag of fewer
 // timed frames than this says too little to resize the next one, unless each
 // took over this many times the target: a drag that slow has only a frame or two
+// a module's reading that a render ran over: how long the engine must have
+// been left alone before it is read again, at first and at most
+const READ_QUIET_MS = 150;
+const READ_QUIET_MAX_MS = 2400;
 const DRAG_PAUSE_MS = 400, DRAG_MIN_FRAMES = 3, DRAG_FAR_OVER = 2;
 const draftSteps = new Map<string, number>();
 export type DraftLimits = { target: number; smallest: number; start?: number };
@@ -221,7 +225,9 @@ export class Session {
   // The editor supplies its current engine epoch only while this session owns it.
   readoutEpoch: () => number | null = () => null;
   private pipeActivity = 0;
-  private editActivity = 0;              // the part of it that is a module edit
+  // edits asked for, whichever queue they take: pipeActivity counts renders too
+  private editActivity = 0;
+  private stepActivity = 0;              // the part of it that is no drag or slider under way
 
   // modules switched off for the moment without touching their settings,
   // such as crop while the crop tool shows the whole image
@@ -701,9 +707,16 @@ export class Session {
 
   private editFrame: number | null = null;
   private coalesceWait?: number;
+  // an edit that does not go through submitEdits
+  private pumpEdit() {
+    this.editActivity++;
+    this.stepActivity++;
+    void this.pump();
+  }
   private submitEdits(coalesce: boolean) {
     this.pipeActivity++;
     this.editActivity++;
+    if (!coalesce) this.stepActivity++;
     // An in-flight job already batches input until it completes. Leave no
     // animation callback blocking its next round once the engine is free.
     // flushEdits also lets the busy pump cancel an obsolete base immediately.
@@ -830,13 +843,13 @@ export class Session {
 
   filmicDiagnostics(instance: Pick<Instance, "priority">) {
     const key = `filmicrgb@${instance.priority}`;
-    return this.readModule(async () => (await commands.getParams({ [key]: [] })).modules[key], false);
+    return this.readout("filmic", instance, async () => (await commands.getParams({ [key]: [] })).modules[key]);
   }
 
   filmicMask(instance: Pick<Instance, "priority" | "name">) {
-    return this.readModule(() => renderFrame({
+    return this.readout("filmicMask", instance, () => renderFrame({
       width: 960, height: 960, filmicMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
-    }), false);
+    }));
   }
 
   rgbLevelsAuto(instance: Pick<Instance, "priority" | "name">, channel: number) {
@@ -858,7 +871,8 @@ export class Session {
 
   agxDiagnostics(instance: Pick<Instance, "priority">, flush = true) {
     const key = `agx@${instance.priority}`;
-    return this.readModule(async () => (await commands.getParams({ [key]: [] })).modules[key], flush);
+    const read = async () => (await commands.getParams({ [key]: [] })).modules[key];
+    return flush ? this.readModule(read) : this.readout("agx", instance, read);
   }
 
   toneequalAuto(instance: Pick<Instance, "priority" | "name">, action: "exposure" | "contrast") {
@@ -866,52 +880,52 @@ export class Session {
   }
 
   toneequalHistogram(instance: Pick<Instance, "priority" | "name">) {
-    return this.readModule((epoch) => commands.toneequalHistogram(this.imgid, instance.priority, instance.name, epoch), false);
+    return this.readout("toneequal", instance, (epoch) => commands.toneequalHistogram(this.imgid, instance.priority, instance.name, epoch));
   }
 
   satcurvergbHistogram(instance: Pick<Instance, "priority" | "name">) {
-    return this.readModule((epoch) => commands.satcurvergbHistogram(this.imgid, instance.priority, instance.name, epoch), false);
+    return this.readout("satcurvergb", instance, (epoch) => commands.satcurvergbHistogram(this.imgid, instance.priority, instance.name, epoch));
   }
 
   toneequalMask(instance: Pick<Instance, "priority" | "name">) {
-    return this.readModule(() => renderFrame({
+    return this.readout("toneequalMask", instance, () => renderFrame({
       width: 960, height: 960, toneMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
-    }), false);
+    }));
   }
 
   colorequalMask(instance: Pick<Instance, "priority" | "name">, mode: number) {
-    return this.readModule(() => renderFrame({
+    return this.readout(`colorequalMask:${mode}`, instance, () => renderFrame({
       width: 960, height: 960, colorMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode },
-    }), false);
+    }));
   }
 
   colorzonesMask(instance: Pick<Instance, "priority" | "name">, mode: number) {
-    return this.readModule(() => renderFrame({
+    return this.readout(`colorzonesMask:${mode}`, instance, () => renderFrame({
       width: 960, height: 960, colorzonesMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode },
-    }), false);
+    }));
   }
 
   satcurvergbMask(instance: Pick<Instance, "priority" | "name">) {
-    return this.readModule(() => renderFrame({
+    return this.readout("satcurvergbMask", instance, () => renderFrame({
       width: 960, height: 960, satcurvergbMask: { imgid: this.imgid, priority: instance.priority, name: instance.name },
-    }), false);
+    }));
   }
 
   // band: 0 coarse, 1 medium, 2 fine details, 3 the base detail level's low pass
   contrastntextureMask(instance: Pick<Instance, "priority" | "name">, band: number) {
-    return this.readModule(() => renderFrame({
+    return this.readout(`contrastntextureMask:${band}`, instance, () => renderFrame({
       width: 960, height: 960, contrastntextureMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, mode: band },
-    }), false);
+    }));
   }
 
   colorBalanceMask(
     instance: Pick<Instance, "priority" | "name">,
     settings: Pick<ColorBalanceMaskPreview, "mode" | "checker1" | "checker2" | "checkerSize">,
   ) {
-    return this.readModule(() => renderFrame({
+    return this.readout(`colorBalanceMask:${JSON.stringify(settings)}`, instance, () => renderFrame({
       width: 960, height: 960,
       colorBalanceMask: { imgid: this.imgid, priority: instance.priority, name: instance.name, ...settings },
-    }), false);
+    }));
   }
 
   profilegammaAuto(instance: Pick<Instance, "priority" | "name">) {
@@ -919,7 +933,7 @@ export class Session {
   }
 
   exposureInfo(instance: Pick<Instance, "priority" | "name">) {
-    return this.readModule((epoch) => commands.exposureInfo(this.imgid, instance.priority, instance.name, epoch), false);
+    return this.readout("exposure", instance, (epoch) => commands.exposureInfo(this.imgid, instance.priority, instance.name, epoch));
   }
 
   exposurePick(instance: Pick<Instance, "priority" | "name">, target: number,
@@ -1144,10 +1158,11 @@ export class Session {
     mode: "from_grad" | "to_grad",
     a: number, b: number, c = 0, d = 0,
   ): Promise<Record<string, number> | null> {
-    return this.readModule(async (epoch) => {
+    const read = async (epoch: number) => {
       const r = await commands.graduatedndPoints(this.imgid, instance.priority, instance.name, mode, a, b, c, d, epoch);
       return (r && typeof r === "object" ? r : null) as Record<string, number> | null;
-    }, false);
+    };
+    return mode === "to_grad" ? this.placeModule(read) : this.readout("graduatednd", instance, read);
   }
 
   private pickModuleArea<T>(read: (area: [number, number, number, number], epoch: number, sampleHue: boolean, shift: boolean) => Promise<T | null>,
@@ -1169,18 +1184,21 @@ export class Session {
     }, point);
   }
 
-  private async readModule<T>(read: (epoch: number) => Promise<T>, flush = true): Promise<T | null> {
+  // one reading of a module. a render that ran meanwhile (a pan, the base)
+  // makes the result unsure, so it is read again once the engine is left alone.
+  // "click": asked for by the user (Auto). an edit made since ends it, or it
+  // would land on a Reset or an undo. "readout": shown by a card (`readout`)
+  private async readModule<T>(read: (epoch: number) => Promise<T>, kind: "click" | "readout" = "click",
+                              newer: () => Promise<T | null> | null = () => null): Promise<T | null> {
     const epoch = this.readoutEpoch();
     if (epoch === null || this.gone || this.before || this.viewing) return null;
     // Passive diagnostics yield to the normal edit and preview schedule.
-    if (flush) this.flushEdits();
+    if (kind === "click") this.flushEdits();
     const edits = this.editActivity, asked = this.pipeActivity;
-    // a newer edit ends the read: the card asks again for that one
     const wanted = () => !this.gone && !this.before && !this.viewing
-      && this.readoutEpoch() === epoch && this.editActivity === edits;
-    // a render that ran meanwhile (this edit's own, a pan, the base) makes the
-    // result unsure, and no one asks again for it: read once more after it
-    for (;;) {
+      && this.readoutEpoch() === epoch && (kind === "readout" || this.editActivity === edits);
+    // each time a render ran over it, the next read waits for a longer pause
+    for (let quiet = READ_QUIET_MS; ; quiet = Math.min(2 * quiet, READ_QUIET_MAX_MS)) {
       try {
         await this.settled();
       } catch (error) {
@@ -1188,16 +1206,64 @@ export class Session {
         return null;
       }
       if (!wanted()) return null;
+      // a drag asks once a step: only the last of those waiting reads
+      const last = newer();
+      if (last) return last;
       const activity = this.pipeActivity;
       try {
         const result = await read(epoch);
-        if (!wanted()) return null;
-        if (this.pipeActivity === activity && this.idle) return result;
+        if (wanted() && this.pipeActivity === activity && this.idle) return result;
       } catch (error) {
+        if (wanted() && this.pipeActivity === activity) throw error;
+      }
+      // a pan or a run of renders goes first
+      for (let seen = -1; seen !== this.pipeActivity;) {
         if (!wanted()) return null;
-        if (this.pipeActivity === activity) throw error;
+        const later = newer();
+        if (later) return later;
+        seen = this.pipeActivity;
+        await new Promise((r) => setTimeout(r, quiet));
       }
     }
+  }
+
+  // where a drag on the photo puts a module: geometry only, which the drag's
+  // own edits and renders do not change, so its last move always counts. any
+  // other edit (undo, Reset) ends it, and a move never lands on a later one
+  private placeAsked = 0;
+  private placeDone = 0;
+  private async placeModule<T>(read: (epoch: number) => Promise<T>): Promise<T | null> {
+    const epoch = this.readoutEpoch(), steps = this.stepActivity, turn = ++this.placeAsked;
+    const wanted = () => !this.gone && !this.before && !this.viewing && this.readoutEpoch() === epoch
+      && this.stepActivity === steps && turn > this.placeDone;
+    if (epoch === null || !wanted()) return null;
+    try {
+      await this.settled();
+      if (!wanted()) return null;
+      const result = await read(epoch);
+      if (!wanted()) return null;
+      this.placeDone = turn;
+      return result;
+    } catch (error) {
+      if (wanted()) throw error;
+      return null;
+    }
+  }
+
+  // a readout a card shows by itself. one that has to read again gives way to
+  // a newer one of the same kind and instance, and takes its answer
+  private readouts = new Map<string, Promise<unknown>>();
+  private readout<T>(kind: string, instance: Pick<Instance, "priority">, read: (epoch: number) => Promise<T>): Promise<T | null> {
+    const key = `${kind}@${instance.priority}`;
+    const mine: Promise<T | null> = this.readModule(read, "readout", () => {
+      const last = this.readouts.get(key) as Promise<T | null> | undefined;
+      return !last || last === mine ? null : last;
+    });
+    this.readouts.set(key, mine);
+    // not kept once it is there: a mask preview is a whole frame
+    const done = () => { if (this.readouts.get(key) === mine) this.readouts.delete(key); };
+    mine.then(done, done);
+    return mine;
   }
 
   async refreshMaskStates() {
@@ -1296,9 +1362,11 @@ export class Session {
   // engine edits sent outside the pump (rasterfileEdit, compressHistory,
   // pasteAdvanced): a close waits for them, as the next open could overtake one
   private directs = 0;
-  private async direct<T>(f: () => Promise<T>): Promise<T> {
+  // `edit` is false for one that only reads
+  private async direct<T>(f: () => Promise<T>, edit = true): Promise<T> {
     if (this.closing) throw Error("the photo is being closed");
     this.directs++;
+    if (edit) { this.editActivity++; this.stepActivity++; }
     try { return await f(); } finally { this.directs--; }
   }
 
@@ -1365,7 +1433,7 @@ export class Session {
     this.spots = orderSpots(spots);
     this.spotsDirty = true;
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
   // a fill and blur layer's settings, those given
@@ -1374,7 +1442,7 @@ export class Session {
     this.layers = this.layers.map((l, k) => (k === layer ? { ...l, ...patch } : l));
     this.fillDirty.add(layer);
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
   // every layer's settings at once (undo), with the spots that go with them
@@ -1383,7 +1451,7 @@ export class Session {
     this.layers = layers.length ? layers : [DEFAULT_FILL];
     this.layers.forEach((_, k) => this.fillDirty.add(k));
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
   // a new, empty layer at the end, with the default settings; its index
@@ -1490,7 +1558,7 @@ export class Session {
     this.edited = true;
     this.dirtyShapes.add(name);
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
   setShapes(name: string, shapes: Shape[]) {
@@ -1499,7 +1567,7 @@ export class Session {
     this.edited = true;
     this.dirtyShapes.add(name);
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
   // every map of the control: Highlights and Shadows have one per module the
@@ -1652,7 +1720,7 @@ export class Session {
     // the refinement rides on an instance's blend parameters
     if (isRefined(m)) { this.markLocal(to, [REFINE_CARRIER]); return; }
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
   // every adjustment of the mask back to neutral, its tool choices, shape,
@@ -1696,7 +1764,7 @@ export class Session {
       this.maskStatesPending.set(name, next);
       this.edited = true;
       this.needRender = true;
-      void this.pump();
+      this.pumpEdit();
     }
   }
 
@@ -1735,7 +1803,7 @@ export class Session {
       this.sentMasks.add(to);
       this.renames.push([name, to]);
       this.needRender = true;
-      void this.pump();
+      this.pumpEdit();
     }
   }
 
@@ -1755,16 +1823,18 @@ export class Session {
     if (this.sentMasks.has(name)) this.deletedMasks.push(name);
     this.edited = true;
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
-  private markLocal(name: string, ops: string[]) {
+  // `edit` is false where the pump marks what an edit it sends changes
+  private markLocal(name: string, ops: string[], edit = true) {
     const set = this.dirtyLocal.get(name) ?? new Set<string>();
     ops.forEach((op) => set.add(op));
     this.dirtyLocal.set(name, set);
     this.edited = true;
     this.needRender = true;
-    void this.pump();
+    if (edit) this.pumpEdit();
+    else void this.pump();
   }
 
   // the engine calls for a mask's pending changes; false when nothing went
@@ -1919,7 +1989,7 @@ export class Session {
     this.lookAmount = v;
     this.wantLookAmount = v;
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
   // put a look on, or with null take it off
@@ -1931,7 +2001,7 @@ export class Session {
     if (this.before) return;
     this.wantLook = path;
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
   // a small render of the image with `values` changed and, when `look` is
@@ -2077,7 +2147,7 @@ export class Session {
     if (this.closing) return;
     this.resetModulesPending = true;
     this.needRender = true;
-    void this.pump();
+    this.pumpEdit();
   }
 
   // a history item's instance switched, reset, or restored for undo
@@ -2090,7 +2160,7 @@ export class Session {
     if (h.priority == null) return;
     this.touched.add(instanceKey(h));
     this.modulePending.push({ key: instanceKey(h), op: h.op, priority: h.priority, req });
-    void this.pump();
+    this.pumpEdit();
   }
 
   // Advanced mode's module cards: the open photo's instances (pipe order),
@@ -2298,7 +2368,7 @@ export class Session {
   // with the other direct edits. false: the reply was dropped, because `still`
   // says the photo was left or its removals changed while the job ran
   async removalEdit(job: () => Promise<RemoveInplaceReply>, still: () => boolean, record?: () => void): Promise<boolean> {
-    const before = await this.direct(() => this.removalState());
+    const before = await this.direct(() => this.removalState(), false);
     const reply = await job();
     if (this.closing || this.gone || !still()) return false;
     return this.direct(() => this.applyRemoval(before, reply, still, record));
@@ -2333,7 +2403,7 @@ export class Session {
   // the boxes and masks of the removals the open photo has now; none while the
   // module is off
   async inPlaceRemovals(path: string): Promise<InPlaceRemoval[]> {
-    const now = await this.direct(() => this.removalState());
+    const now = await this.direct(() => this.removalState(), false);
     if (!now.enabled) return [];
     return (await commands.removalMasks(this.imgid, path, now.params)).removals;
   }
@@ -3618,7 +3688,7 @@ export class Session {
             // since the reset, whose module this has just switched off
             this.masks = this.masks.map((x) => (x.name === name ? { ...x, moduleEdits: { ...x.moduleEdits,
               ...Object.fromEntries(Object.entries(written).map(([op, p]) => [op, { ...p, ...x.moduleEdits?.[op] }])) } } : x));
-            if (m && maskHasSliders(m)) this.markLocal(name, Object.keys(written));
+            if (m && maskHasSliders(m)) this.markLocal(name, Object.keys(written), false);
           }
           this.maskResetPending.clear();
           for (const [name, queuedStates] of this.maskStatesPending) {
@@ -3772,7 +3842,7 @@ export class Session {
               if (extra) {
                 this.masks = this.masks.map((m) => m.name === inst.mask
                   ? { ...m, extra: [...new Set([...(m.extra ?? []), maskOp])] } : m);
-                this.markLocal(inst.mask, [maskOp]);
+                this.markLocal(inst.mask, [maskOp], false);
               }
             }
             this.draftKeep.add(op);
@@ -3832,7 +3902,7 @@ export class Session {
             this.maskCardsStale = false;
             await this.loadMasks();
             this.onShapes?.();
-            for (const [name, ops] of this.maskCardRefresh) this.markLocal(name, [...ops]);
+            for (const [name, ops] of this.maskCardRefresh) this.markLocal(name, [...ops], false);
             this.maskCardRefresh.clear();
           }
           const keys = [...this.advancedStale];
