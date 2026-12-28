@@ -11,7 +11,7 @@ from a photo with the edit on), removal (a removal's DNG keeps the edit), grain
 (a filled area is as grainy as the photo around it, not denoised, in a denoised
 DNG and denoised in place), stop,
 missing (the module did not load), planes (the cache folder), open (the plane of
-the open photo), parity (needs --release: the DNGs of an engine from before the
+the open photo, Amount and Detail), parity (needs --release: the DNGs of an engine from before the
 in-place edit, compared sample by sample). No group given runs them all.
 
 Needs build/ai-models (rawdenoise-nind, lama), benchmarking/corpus and libraw's
@@ -428,6 +428,17 @@ def opened(run):
     check(clean != noisy, 'the plane shows in the next frame')
     run.ok(draw)
     check(out.read_bytes() == clean, 'and stays')
+
+    def drawn(amount, detail):
+        run.ok({'cmd': 'set', 'op': 'aidenoise', 'params': {'amount': amount, 'detail': detail}, 'enabled': True})
+        run.ok(draw)
+        return out.read_bytes()
+
+    half, detailed = drawn(40, 0), drawn(100, 80)
+    check(0 < mean_difference(half, noisy) < mean_difference(clean, noisy), 'a lower Amount denoises less',
+          f'{mean_difference(half, noisy):.3f} of {mean_difference(clean, noisy):.3f}')
+    check(detailed != clean, 'Detail changes the frame', f'{mean_difference(detailed, clean):.3f}')
+    check(drawn(100, 0) == clean, 'and both put back, the frame is as before')
     for p in run.planes():
         p.unlink()
     run.ok({'cmd': 'aidenoise_cache', 'clear': True})

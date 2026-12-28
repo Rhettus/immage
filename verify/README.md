@@ -13,7 +13,7 @@ last time this was run.
 
 ```bash
 cmake --build build                      # the engine under test
-python3 -I verify/run.py                 # about 10 minutes; exits 1 on a failure
+python3 -I verify/run.py                 # about 20 minutes; exits 1 on a failure
 python3 -I verify/run.py --accept        # after publishing a release: its edit becomes the reference
 python3 -I verify/run.py --cpu           # the checks with edits on the CPU
 python3 -I verify/run.py --extended      # and the stress run (CPU heavy)
@@ -24,7 +24,10 @@ Between the harness and the timing check, `run.py` runs the headless engine
 scripts below: `export-output.py`, `paths.py`, `hostile-inputs.py --count 5`,
 `memory.py --compare`, `base-memory.py`, `export-metadata.py`, `sidecar-safety.py` and
 `reject-stars.py`, and `new-photo-reopen.test.mjs`, `camera-bias.test.mjs`,
-`curved-gradient.test.mjs` and `turned-positions.test.mjs` under Node, each with
+`curved-gradient.test.mjs`, `turned-positions.test.mjs` and
+`negative-export.test.mjs` under Node, and `aidenoise-inplace.py` (AI Denoise,
+which the sliders check cannot move without a prepared result; about 4 minutes
+on a CPU, and it needs `build/ai-models` and libraw's `unprocessed_raw`), each with
 the same `--engine`, its output in `engine-<name>.log` beside the report and
 a row in the report's Engine scripts table. `--extended` adds `stress.py`.
 `--accept` also re-records `verify/memory-baseline.json` (`memory.py --record`).

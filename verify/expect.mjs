@@ -127,6 +127,11 @@ export const GLOBAL = {
   temp: { delta: [1500, -1500], expect: { warm: 1 } },
   tint: { delta: [40, -40], expect: { magenta: 1 } },
   exposure: { delta: [1, -1], expect: { lum: 1 } },
+  // undoes the exposure compensation set on the camera: only a raw shot with
+  // some (DSC07636, +0.3 EV) has any to undo
+  exp_bias: { anyPhoto: true },
+  // Strength scales the pad's adjustments: none with the dot at the center
+  look_strength: { with: { look_x: 60, look_y: 40 } },
   highlights: { expect: { lumHi: 1 } },
   shadows: { expect: { lumLo: 1 } },
   whites: { expect: { lumHi: 1 } },
@@ -172,6 +177,9 @@ export const GLOBAL = {
   nr_luminance: { detail: true },
   nr_color: { detail: true },
   nr_detail: { with: { nr_luminance: 60 }, detail: true, raw: true },
+  // the raw passes through unchanged until its AI result is prepared
+  ...Object.fromEntries(["aidn_on", "aidn_amount", "aidn_detail"].map((id) =>
+    [id, { skip: "needs a prepared AI result: covered by aidenoise-inplace.py" }])),
 
   // each other method of the photo's sensor (optionsFor) changes the edges
   demosaic_method: { detail: true, raw: true },
