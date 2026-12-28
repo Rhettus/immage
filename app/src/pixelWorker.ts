@@ -52,6 +52,8 @@ export class PixelWorker {
     this.pump();
   }
   cancel(key: string) { this.latest.delete(key); this.pending.delete(key); }
+  // drop queued and in-flight results without tearing down the Worker thread
+  cancelAll() { this.pending.clear(); this.latest.clear(); }
   dispose() {
     if (this.watchdog !== null) clearTimeout(this.watchdog); this.watchdog = null;
     this.worker?.terminate(); this.worker = null; this.active = null;
@@ -105,11 +107,37 @@ export class PixelWorker {
       return;
     }
     try {
-      const pixels = perf.time("pixels.copy", () => job.task.pixels.slice());
-      perf.count("pixelBytesCopied", pixels.byteLength);
-      perf.time("worker.postMessage", () => this.worker!.postMessage({ id: job.id,
-        task: { ...job.task, pixels } }, [pixels.buffer]));
+      const copy = perf.time("pixels.copy", () => copyTaskForTransfer(job.task));
+      perf.count("pixelBytesCopied", copy.pixels.byteLength);
+      perf.time("worker.postMessage", () => this.worker!.postMessage({ id: job.id, task: copy }, [copy.pixels.buffer]));
       this.watchdog = setTimeout(() => this.fallback(), 10000);
     } catch { this.fallback(); }
   }
+}
+
+// Histogram only samples up to 400k pixels and shrinks to 400 px on the long
+// side, so downsampling large frames before transfer avoids copying 24-45 MB
+// synchronously on the main thread.
+const HISTOGRAM_TRANSFER_PIXELS = 400_000;
+function copyTaskForTransfer(task: PixelTask): PixelTask {
+  if (task.kind === "histogram" && task.width * task.height > HISTOGRAM_TRANSFER_PIXELS) {
+    const k = Math.sqrt((task.width * task.height) / HISTOGRAM_TRANSFER_PIXELS);
+    const w = Math.max(1, Math.round(task.width / k));
+    const h = Math.max(1, Math.round(task.height / k));
+    const src = task.pixels, sw = task.width, sh = task.height;
+    const pixels = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      const sy = Math.min(sh - 1, Math.floor(y * k)) * sw;
+      for (let x = 0; x < w; x++) {
+        const si = 4 * (sy + Math.min(sw - 1, Math.floor(x * k)));
+        const di = 4 * (y * w + x);
+        pixels[di] = src[si];
+        pixels[di + 1] = src[si + 1];
+        pixels[di + 2] = src[si + 2];
+        pixels[di + 3] = 255;
+      }
+    }
+    return { ...task, pixels, width: w, height: h };
+  }
+  return { ...task, pixels: task.pixels.slice() };
 }

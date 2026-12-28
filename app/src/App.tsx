@@ -3350,19 +3350,21 @@ export default function App() {
         if (session.current === owner && frameGenerations.histogram.matches(generation)) histograms.set(result as Histogram);
       });
   }));
-  const resetHistogram = () => {
+  const cancelHistogram = () => {
     frameGenerations.histogram.next();
     histogramUpdates.cancel();
-    histogramWorker.current?.dispose(); histogramWorker.current = null;
+    histogramWorker.current?.cancelAll();
   };
   useEffect(() => () => {
     pixelWorker.current?.dispose(); pixelWorker.current = null;
-    resetHistogram();
+    frameGenerations.histogram.next();
+    histogramUpdates.cancel();
+    histogramWorker.current?.dispose(); histogramWorker.current = null;
     resetCanvases();
   }, []);
   useEffect(() => {
-    pixelWorker.current?.dispose(); pixelWorker.current = null;
-    resetHistogram();
+    pixelWorker.current?.cancelAll();
+    cancelHistogram();
     histograms.set(null);
   }, [current]);
   const updateHistogram = (f: Frame) => {
@@ -10904,8 +10906,8 @@ export default function App() {
 
   const prepareCropView = () => {
     resetCanvases();
-    resetHistogram();
-    pixelWorker.current?.dispose(); pixelWorker.current = null;
+    cancelHistogram();
+    pixelWorker.current?.cancelAll();
     // Crop bypass changes coordinates. Discard every old image surface before
     // asking for the replacement, including clipping.
     for (const layer of [canvas, baseCanvas, clipSharp, clipBase, loupeCanvas]) {
