@@ -1952,17 +1952,19 @@ pub(crate) fn photo_id(state: State<'_, AppState>, path: String, version: i64) -
 }
 
 // keeps the edited photo's picture for its next open (opening_preview), as
-// the page last showed it once its edits were saved
+// the page last showed it once its edits were saved. Sent as base64 rather
+// than a JSON byte array to avoid multi-megabyte JSON number serialization.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn opening_preview_put(caches: State<'_, Caches>, path: String, version: i64, jpeg: Vec<u8>)
+pub(crate) async fn opening_preview_put(caches: State<'_, Caches>, path: String, version: i64, jpeg: String)
     -> Result<(), String> {
     let thumbs = caches.thumbs.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let photo = Path::new(&path);
         if !volumes::answering(photo) { return Err("the photo's drive does not answer".into()); }
         let name = opening_name(photo, version).ok_or("the photo cannot be read")?;
-        thumbs.write(&name, &jpeg)
+        let bytes = crate::morf_faces::decode_base64(&jpeg).ok_or("invalid opening preview encoding")?;
+        thumbs.write(&name, &bytes)
     }).await.map_err(|e| e.to_string())?
 }
 

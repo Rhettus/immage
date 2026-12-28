@@ -3774,8 +3774,18 @@ export default function App() {
     g.drawImage(bc, 0, 0, off.width, off.height);
     const blob = await off.convertToBlob({ type: "image/jpeg", quality: 0.88 }).catch(() => null);
     if (!blob || session.current !== s) return;
-    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
-    await commands.openingPreviewPut(at.path, version, bytes).catch(() => {});
+    const b64 = await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = typeof reader.result === "string" ? reader.result : "";
+        const comma = res.indexOf(",");
+        resolve(comma >= 0 ? res.slice(comma + 1) : null);
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+    if (!b64 || session.current !== s) return;
+    await commands.openingPreviewPut(at.path, version, b64).catch(() => {});
   };
   const MARGIN = 16; // CSS pixels around a fitted image
   // the vignette's guides, while its panel is open and it does something,
