@@ -104,9 +104,11 @@ export async function historyPaint(t) {
   // History open with Metadata beside it (focus mode's Alt+click adds a
   // card), so the column is taller than the window
   const head = await t.driver.observe(title, 'history');
-  if (head && !head.open) { await t.driver.point(head.x, head.y); await pause(500); }
+  // the headers can be below a small window's column: scroll to them first
+  const label = name => reveal(t, `.panel.${name} > .panel-title .panel-title-label`);
+  if (head && !head.open) { const h = await label('history'); await t.driver.point(h.x, h.y); await pause(500); }
   const meta = await t.driver.observe(title, 'metadata');
-  if (meta && !meta.open) { await t.driver.modifiedPoint('', meta.x, meta.y); await pause(500); }
+  if (meta && !meta.open) { const m = await label('metadata'); await t.driver.modifiedPoint('', m.x, m.y); await pause(500); }
 
   // one History step per drag: a drag of the same slider as the last step
   // merges into it, so cycle through four

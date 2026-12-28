@@ -211,6 +211,12 @@ export async function removalInPlace(t) {
   assert.equal(await rows(t), 1, 'AI Denoise keeps the removal listed');
   await paint(t, OTHER);
   await removeInPlace(t, 2);
+  // the removals changed, so the denoise is prepared again; until then the
+  // removed areas show without it (ai.c, _plane_skip)
+  await panel(t, 'detail');
+  const status = () => t.driver.observe(() => document.querySelector('.aidn-text')?.textContent ?? '');
+  await until(async () => { const text = await status(); return text && !/Ready/.test(text); }, 'AI Denoise prepares again', 30000);
+  await until(async () => /Ready/.test(await status()), 'AI Denoise is ready with both removals', LONG);
   const both = await shot(t);
   assertRemoved(t, 'second removal with AI Denoise', denoised, both, OTHER, [FIRST]);
   assertSame(t, 'the first object stays gone', denoised, both, FIRST, 2);

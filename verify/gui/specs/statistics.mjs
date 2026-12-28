@@ -209,6 +209,11 @@ export async function statistics(t) {
     return el && el.textContent.trim().length > 0 && !el.querySelector('.st-sk');
   }), 'Statistics numbers loaded', 30000);
   t.subcheck('open-from-header', true);
+  // the folder is indexed automatically (0.54), so the page starts at 0 photos
+  // and fills in as the index reads their metadata
+  await until(() => t.driver.observe(() =>
+    !/^0 of 0 /.test(document.querySelector('.st-fbar-count')?.textContent.trim() ?? '0 of 0 ')),
+    'the Library Index has read the photos', 120000);
 
   // --- (c) charts render with clickable marks ---
   const charts = await t.driver.observe(() => ({
@@ -388,9 +393,14 @@ export async function statistics(t) {
   const offered = await until(async () => { const now = await t.driver.observe(() => {
     const grid = document.querySelector('#top .st-top-grid');
     if (grid?.getAttribute('aria-busy') === 'true') return null; // still loading
-    const buttons = [...document.querySelectorAll('#top .st-top-actions .st-btn')];
-    const b = buttons.find(x => /^clear all$/i.test(x.textContent.trim()))
-      ?? buttons.find(x => /lower the threshold/i.test(x.textContent));
+    // the "best of each" card above the grid offers the same Clear all: at
+    // this window height it is the one in view, so prefer a button in view
+    const view = document.querySelector('.st-scroll').getBoundingClientRect();
+    const buttons = [...document.querySelectorAll('#top button')];
+    const shown = x => { const r = x.getBoundingClientRect(); return r.top >= view.top && r.bottom <= view.bottom; };
+    const offers = [...buttons.filter(x => /^clear all$/i.test(x.textContent.trim())),
+      ...buttons.filter(x => /lower the threshold/i.test(x.textContent))];
+    const b = offers.find(shown) ?? offers[0];
     if (b) {
       const r = b.getBoundingClientRect();
       const s = document.querySelector('.st-scroll').getBoundingClientRect();

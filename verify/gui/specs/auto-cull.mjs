@@ -876,7 +876,8 @@ export async function autoCullLearning(t) {
   });
   await click(t, backupButton);
   const index = await until(backupRow, 'Auto Cull learning backup selection');
-  const checkbox = `.backup-dialog label:nth-child(${index}) input`;
+  // each row is its own box since People added a note under one of them
+  const checkbox = `.backup-dialog [role="group"] > div:nth-child(${index}) input`;
   assert.equal((await t.driver.observe(inspect, checkbox)).checked, true);
   await click(t, checkbox);
   assert.equal((await t.driver.observe(inspect, checkbox)).checked, false);

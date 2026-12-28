@@ -81,6 +81,7 @@ export async function presetTileMenu(t) {
   await click(t, '[data-panel="editing-presets"] button[aria-label="Manage presets…"]');
   await until(() => has(t, `${panel} .preset-tools button.tool`), 'the Presets panel with its preset tools');
   const made = [];
+  let failed = null;
   for (const name of NAMES) {
     if ((await menuTiles(t)).filter(x => !x.look).length >= 4) break;
     await createPreset(t, name);
@@ -100,15 +101,23 @@ export async function presetTileMenu(t) {
       await click(t, more);
       await until(async () => !await has(t, menu), `${label}: the menu closes`);
     }
+  } catch (e) {
+    failed = e;
+    throw e;
   } finally {
-    // leave the user presets as found: delete the ones this case made, with the menu's two-step Delete
-    for (const name of made) {
-      if (!await has(t, tileOf(name))) continue;
-      await hoverMore(t, name);
-      await click(t, `${tileOf(name)} .more`);
-      await textButton(t, `${tileOf(name)} .tile-menu`, 'Delete');
-      await textButton(t, `${tileOf(name)} .tile-menu`, 'Delete: are you sure?');
-      await until(async () => !await has(t, tileOf(name)), `${name} deleted`);
+    // a cleanup that fails after a failed check must not replace its error
+    try {
+      // leave the user presets as found: delete the ones this case made, with the menu's two-step Delete
+      for (const name of made) {
+        if (!await has(t, tileOf(name))) continue;
+        await hoverMore(t, name);
+        await click(t, `${tileOf(name)} .more`);
+        await textButton(t, `${tileOf(name)} .tile-menu`, 'Delete');
+        await textButton(t, `${tileOf(name)} .tile-menu`, 'Delete: are you sure?');
+        await until(async () => !await has(t, tileOf(name)), `${name} deleted`);
+      }
+    } catch (e) {
+      if (!failed) throw e;
     }
   }
 }

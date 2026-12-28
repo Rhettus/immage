@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { Blocked, textButton } from '../support/scenario.mjs';
 import { click, inspect, reveal } from '../support/controls.mjs';
 import { until, pause } from '../support/webdriver.mjs';
-import { cell, row, dialog, dialogText, sha, exists, foldersCard, grip, rowAt } from './move-photos.mjs';
+import { cell, row, dialog, dialogText, sha, exists, foldersCard, indexSummary, grip, rowAt } from './move-photos.mjs';
 
 const ESC = '', ALT = '';
 const PAIRS = ['pair-a', 'pair-b', 'pair-c'];
@@ -79,6 +79,7 @@ export async function moveOptionFixtures(fixtures, root, { companions, subfolder
 
 async function openFixtureFolder(t, dest) {
   await foldersCard(t);
+  await indexSummary(t);
   if (!await present(t, row(dest))) {
     const twisty = await reveal(t, `${row(t.fixtureDir)} .twisty`);
     await t.driver.point(twisty.x, twisty.y);

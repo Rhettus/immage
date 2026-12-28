@@ -30,7 +30,8 @@ export async function sharedCachePrefs(t) {
     };
   }, root);
   const initial = await until(read, 'shared cache footprint');
-  assert.equal(initial.rows, 1);
+  // the shared row and, since 0.54, AI Denoise's prepared photos below it
+  assert.equal(initial.rows, 2);
   assert.equal(initial.limit, 7.5 * 1024 ** 3);
   assert.deepEqual(initial.breakdown, [
     'Standard library thumbnails: 128 MB', 'Edited photo previews: 192 MB',

@@ -80,7 +80,7 @@ export async function advancedSearch(t) {
     await until(async () => { const l = await rows(t); return l && l.findIndex(r => r.active) === 0; }, 'ArrowUp returns to the first row');
     await t.driver.keys(ENTER);
     await until(async () => { const b = await boxState(t); return !b.list && b.value === '' && b; }, 'Enter picks the row and clears the box');
-    let c = await until(async () => { const s = await cardState(t, 'basic', 'exposure'); return s.fresh && s; }, 'Enter flashes the Exposure card');
+    let c = await until(async () => { const s = await cardState(t, 'basic', 'exposure'); return s.fresh && s.panelOpen && s.open && s; }, 'Enter flashes and opens the Exposure card');
     assert(c.panelOpen && c.open, `Enter opens Basic and the card: ${JSON.stringify(c)}`);
 
     // 2. Escape clears the box and closes the list

@@ -976,7 +976,7 @@ export async function jobNotices(t) {
 
   const readNotice = () => t.driver.observe(() => {
     const n = [...document.querySelectorAll('.notice.activity[role="status"]')]
-      .find(n => /^Export \d+ of \d+ to /.test(n.textContent.trim()));
+      .find(n => /^Exported \d+ of \d+ to /.test(n.textContent.trim()));
     if (!n) return null;
     return { text: n.textContent.trim(), role: n.getAttribute('role'),
       buttons: [...n.querySelectorAll('button')].map(b => b.textContent.trim()),
