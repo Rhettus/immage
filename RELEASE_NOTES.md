@@ -239,6 +239,10 @@ Performance
   sliders now show the photo while you drag and settle soon after you release.
   Before, each move could take several seconds, and the photo did not change
   until then.
+- **Library Index and browsing:** Opening folders is faster, background
+  indexing and Smart search discovery wait until you pause instead of competing
+  with browsing or editing, and rating, flagging or editing photos in large
+  folders keeps the interface and keyword suggestions responsive.
 
 Bug fixes
 
