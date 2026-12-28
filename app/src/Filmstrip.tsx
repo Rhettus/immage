@@ -127,12 +127,32 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     images.flatMap((i) => "imgid" in i ? [[i.imgid, i] as const] : []),
   ) : null, [images, !!arranged]);
   const fixedGrid = libraryLayout === "grid" && !arranged;
-  const padding = (root: HTMLElement) => parseFloat(getComputedStyle(root).paddingTop) || 0;
-  const geometry = (root: HTMLElement) => {
+  // Cache computed CSS spacing across scroll ticks so 60-120 Hz scrolling does
+  // not call getComputedStyle() three times per event.
+  const cssMetricsRef = useRef<{
+    root: HTMLElement; grid: boolean; gap: number; pad: number; crossPad: number; paddingTop: number;
+  } | null>(null);
+  const readCssMetrics = (root: HTMLElement) => {
     const css = getComputedStyle(root);
-    const gap = parseFloat(grid ? css.rowGap : css.columnGap) || 0;
-    const pad = parseFloat(grid ? css.paddingTop : css.paddingInlineStart) || 0;
-    const crossPad = parseFloat(css.paddingInlineStart) || 0;
+    const paddingTop = parseFloat(css.paddingTop) || 0;
+    const m = {
+      root, grid,
+      gap: parseFloat(grid ? css.rowGap : css.columnGap) || 0,
+      pad: parseFloat(grid ? css.paddingTop : css.paddingInlineStart) || 0,
+      crossPad: parseFloat(css.paddingInlineStart) || 0,
+      paddingTop,
+    };
+    cssMetricsRef.current = m;
+    return m;
+  };
+  const cssMetrics = (root: HTMLElement) => {
+    const cached = cssMetricsRef.current;
+    return cached && cached.root === root && cached.grid === grid ? cached : readCssMetrics(root);
+  };
+  useLayoutEffect(() => { cssMetricsRef.current = null; }, [grid, cellSize, libraryLayout]);
+  const padding = (root: HTMLElement) => cssMetrics(root).paddingTop;
+  const geometry = (root: HTMLElement) => {
+    const { gap, pad, crossPad } = cssMetrics(root);
     return filmGeometry(grid, cellSize, gridColumn, gap, pad, crossPad, root.clientWidth);
   };
   // the scroll position along the strip, from its start: a right-to-left
@@ -192,6 +212,28 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   const wasArranged = useRef(setsMode);
   const wasInReviewView = useRef(inReviewView);
   const leavingSets = useRef(false);
+  const saveGridTimer = useRef<number | null>(null);
+  const pendingGridSave = useRef<Parameters<typeof saveGridPosition>[0] | null>(null);
+  const scheduleGridSave = (pos: Parameters<typeof saveGridPosition>[0]) => {
+    pendingGridSave.current = pos;
+    if (saveGridTimer.current !== null) window.clearTimeout(saveGridTimer.current);
+    saveGridTimer.current = window.setTimeout(() => {
+      saveGridTimer.current = null;
+      const next = pendingGridSave.current;
+      pendingGridSave.current = null;
+      if (next) saveGridPosition(next);
+    }, 200);
+  };
+  useEffect(() => () => {
+    if (saveGridTimer.current !== null) {
+      window.clearTimeout(saveGridTimer.current);
+      saveGridTimer.current = null;
+    }
+    if (pendingGridSave.current) {
+      saveGridPosition(pendingGridSave.current);
+      pendingGridSave.current = null;
+    }
+  }, []);
   const rememberView = (root: HTMLElement) => {
     if (inReviewView) { reflowAnchor.current = null; return; }
     if (!grid || !count) { reflowAnchor.current = null; return; }
@@ -209,7 +251,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (firstPhoto && !leavingSets.current && restoreGrid.current === null) flatView.current = { key: viewKey, photo: knownKey(firstPhoto), offset: start(first) - top, top };
     if (savedViewKey && !readingGrid && firstPhoto && restoreGrid.current === null &&
         (!matchingSavedGrid || consumedSavedGrid.current)) {
-      saveGridPosition({ key: savedViewKey, top, photo: knownKey(firstPhoto), offset: start(first) - top });
+      scheduleGridSave({ key: savedViewKey, top, photo: knownKey(firstPhoto), offset: start(first) - top });
     }
     const bottom = top + root.clientHeight;
     let chosen: number | undefined;
@@ -227,6 +269,15 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       first: anchorKey(first), firstOffset: start(first) - top,
       selected, selectedOffset: chosen === undefined ? 0 : start(chosen) - top,
     };
+    if (fixedGrid) {
+      const a = anchor.current;
+      if (!a || Math.abs(top - a.set) > 1) {
+        const chosenImg = chosen !== undefined ? images[chosen] : undefined;
+        const activeInView = !!chosenImg && "imgid" in chosenImg && chosenImg.imgid === current;
+        const idx = activeInView ? chosen! : first;
+        anchor.current = { index: idx, offset: start(idx) - top, set: -1 };
+      }
+    }
   };
   const [win, setWin] = useState<FilmWindow>({ first: 0, last: Math.min(count, 60), before: 0, after: 0 });
   const winRef = useRef(win);
@@ -597,7 +648,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const root = strip.current;
     if (!root) return;
     const update = () => measure.current();
-    const ro = new ResizeObserver(update);
+    const onResize = () => { cssMetricsRef.current = null; measure.current(); };
+    const ro = new ResizeObserver(onResize);
     ro.observe(root);
     root.addEventListener("scroll", update, { passive: true });
     return () => {
@@ -686,16 +738,10 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       if (fixedGrid) takeAnchor(e.clientX, e.clientY);
       zoom.current(Math.exp(-delta * 0.006));
     };
-    const scroll = () => {
-      const a = anchor.current;
-      if (fixedGrid && (!a || Math.abs(root.scrollTop - a.set) > 1)) takeAnchor();
-    };
     takeAnchor();
     root.addEventListener("wheel", wheel, { passive: false });
-    root.addEventListener("scroll", scroll, { passive: true });
     return () => {
       root.removeEventListener("wheel", wheel);
-      root.removeEventListener("scroll", scroll);
     };
   }, [grid, libraryLayout, !!arranged]);
   // The resize anchor belongs to the current visit to the grid.
