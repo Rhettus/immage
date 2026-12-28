@@ -499,8 +499,9 @@ Bug fixes
   photos as missing.
 - **Smart search:** A model download cut short by quitting Immage no longer
   leaves up to 608 MB on the disk.
-- **Library Index:** On macOS, an external drive is recognized when it is
-  plugged in again, and another drive is not taken for it.
+- **Library Index:** On macOS, external drives are recognized when plugged in
+  again without confusing them with other drives, and local folders on the
+  startup disk stay online after macOS updates.
 - **Virtual copies:** Removing the open copy when only the copy is listed, as in
   search results, closes it instead of leaving a photo that cannot be edited.
 - **Copy and paste:** Pasting HSL from a photo without custom colors removes the

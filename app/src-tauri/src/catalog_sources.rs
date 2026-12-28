@@ -353,9 +353,9 @@ pub fn identity_of(e: &MountEntry, uuid_of: &dyn Fn(&str) -> Option<String>) -> 
     }
 }
 
-/// The UUID of the volume mounted at `mount_point`.
+/// The raw `ATTR_VOL_UUID` of the volume mounted at `mount_point`.
 #[cfg(target_os = "macos")]
-fn uuid_at_mount_point(mount_point: &str) -> Option<String> {
+fn raw_uuid_at_mount_point(mount_point: &str) -> Option<String> {
     #[repr(C, packed(4))]
     struct Reply {
         length: u32,
@@ -374,6 +374,20 @@ fn uuid_at_mount_point(mount_point: &str) -> Option<String> {
         return None;
     }
     Some(uuid::Uuid::from_bytes(uuid).to_string())
+}
+
+/// The persistent UUID of the volume mounted at `mount_point`. On macOS Catalina+, `/` is a
+/// read-only APFS Sealed System Volume snapshot whose `ATTR_VOL_UUID` changes on every OS update,
+/// while user folders under `/` live on `/System/Volumes/Data` via firmlinks and keep its
+/// persistent volume UUID.
+#[cfg(target_os = "macos")]
+fn uuid_at_mount_point(mount_point: &str) -> Option<String> {
+    if mount_point == "/" {
+        if let Some(u) = raw_uuid_at_mount_point("/System/Volumes/Data") {
+            return Some(u);
+        }
+    }
+    raw_uuid_at_mount_point(mount_point)
 }
 
 /// The UUID of the volume mounted from `device`. macOS numbers its device nodes anew when a drive
@@ -1098,6 +1112,27 @@ pub fn reconcile(db: &CatalogDb, table: &MountTable, uuid_of: &dyn Fn(&str) -> O
                 s.volume_key = id.key;
             }
         }
+        if s.mount_path.as_deref() == Some("/") && s.kind == "local" && s.fs_type == "apfs" {
+            // macOS Sealed System Volume: `/` is an APFS snapshot whose UUID and device node
+            // change on OS updates; adopt the persistent Data volume UUID when `/` is mounted
+            // alongside `/System/Volumes/Data`.
+            if table.real_at_point("/System/Volumes/Data").is_some() {
+                if let Some(id) = table
+                    .real_at_point("/")
+                    .filter(|e| e.fs_type == "apfs")
+                    .map(|e| identity_of(e, uuid_of))
+                    .filter(|id| id.key.starts_with("uuid:") && id.key != s.volume_key)
+                {
+                    let (sid, key) = (s.id, id.key.clone());
+                    db.exec(move |c| {
+                        c.execute("UPDATE sources SET volume_key=?2 WHERE id=?1", params![sid, key])
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    })?;
+                    s.volume_key = id.key;
+                }
+            }
+        }
         let a = availability(table, &s, uuid_of);
         if let Availability::Online { mount_point, .. } = &a {
             if s.mount_path.as_deref() != Some(mount_point.as_str()) {
@@ -1651,5 +1686,43 @@ mod tests {
         let s = reconcile(&db, &moved, &swapped).unwrap().remove(0);
         assert!(matches!(&s.availability, Availability::Online { abs_root, .. } if abs_root == "/Volumes/T7 1/Photos"), "{:?}", s.availability);
         assert_eq!(now(&mac(&[("/dev/disk4s1", "/Volumes/T7")]), &|_| Some("OTHER".into())).1, false);
+    }
+
+    #[test]
+    fn a_mac_root_source_migrates_from_stale_snapshot_uuid_to_data_volume_uuid() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+        db.exec(|c| {
+            c.execute(
+                "INSERT INTO sources(name,kind,volume_key,fs_type,mount_path,rel_root,created_at) VALUES('Pictures','local','uuid:OLD-SSV-SNAPSHOT','apfs','/','Users/rhett/Pictures',1)",
+                [],
+            ).map_err(|e| e.to_string())?;
+            c.execute(
+                "INSERT INTO sources(name,kind,volume_key,fs_type,mount_path,rel_root,created_at) VALUES('Downloads','local','dev:/dev/disk3s1s1','apfs','/','Users/rhett/Downloads',1)",
+                [],
+            ).map_err(|e| e.to_string())?;
+            // an external APFS drive with a different UUID must still stay offline
+            c.execute(
+                "INSERT INTO sources(name,kind,volume_key,fs_type,mount_path,rel_root,created_at) VALUES('T7','drive','uuid:MISSING-DRIVE','apfs','/Volumes/T7','Photos',1)",
+                [],
+            ).map_err(|e| e.to_string())?;
+            Ok(())
+        }).unwrap();
+        let table = mac(&[("/dev/disk2s1s1", "/"), ("/dev/disk2s5", "/System/Volumes/Data"), ("/dev/disk4s1", "/Volumes/T7")]);
+        // `/` resolves to the persistent Data volume UUID, same as `/System/Volumes/Data`
+        let uuid = |d: &str| match d {
+            "/dev/disk2s1s1" | "/dev/disk2s5" => Some("DATA-VOL-UUID".to_string()),
+            "/dev/disk4s1" => Some("OTHER-EXT-UUID".to_string()),
+            _ => None,
+        };
+        let statuses = reconcile(&db, &table, &uuid).unwrap();
+        assert_eq!(statuses[0].source.volume_key, "uuid:DATA-VOL-UUID");
+        assert!(matches!(&statuses[0].availability, Availability::Online { mount_point, abs_root }
+            if mount_point == "/" && abs_root == "/Users/rhett/Pictures"), "{:?}", statuses[0].availability);
+        assert_eq!(statuses[1].source.volume_key, "uuid:DATA-VOL-UUID");
+        assert!(matches!(&statuses[1].availability, Availability::Online { mount_point, abs_root }
+            if mount_point == "/" && abs_root == "/Users/rhett/Downloads"), "{:?}", statuses[1].availability);
+        assert_eq!(statuses[2].source.volume_key, "uuid:MISSING-DRIVE");
+        assert!(matches!(&statuses[2].availability, Availability::Offline { .. }), "{:?}", statuses[2].availability);
     }
 }
