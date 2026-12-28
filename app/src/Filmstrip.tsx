@@ -850,6 +850,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   on.current = { onPick, onDouble, onMenu, onMeta, onMark, onPress, onToggleStack, hoverVideo };
   const openKnown = useRef(onOpenKnown);
   openKnown.current = onOpenKnown;
+  const tileStyles = useMemo(() => new Map<number, React.CSSProperties>(), [justified]);
   // an empty grid still covers the photo, and says why it is empty
   if (nothing) {
     if (arranged) return <div className="filmstrip grid empty" onContextMenu={onBackMenu}>
@@ -861,7 +862,6 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     toggledSection.current = group.geo && dockedRows(group.geo.rows).some((n) => group.geo!.rows[n].key === key) ? key : null;
     arranged?.onToggle(key, alt);
   };
-  const tileStyles = useMemo(() => new Map<number, React.CSSProperties>(), [justified]);
   const tile = (index: number): React.CSSProperties => {
     if (!justified || index >= justified.ids.length) return cell;
     let cached = tileStyles.get(index);
