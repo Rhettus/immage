@@ -9,7 +9,7 @@
 import { ChevronDown, Flag } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { commands, type Named } from "./commands";
-import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE_TABS, facetsWithin, ORIENTATIONS, rangeOf, rangePatch, rejectedOptions,
+import { aspectRatio, bodyLabel, dateOfBound, EXPOSURE_TABS, facetWithin, ORIENTATIONS, rangeOf, rangePatch, rejectedOptions,
          settingCleared, settingOn, TEXT_FIELDS, timeOfBound,
          type ExposureKey, type Facets, type RangedKey, type Filter, type GpsFilter, type Orientation, type TextField } from "./filter";
 import { shownValues, type LibraryFacets } from "./libraryFacets";
@@ -546,7 +546,7 @@ export function FilterEditor({ cat, state, send, images, local, server, immich =
   const patchSearch = (p: Partial<ImmichSearch>) => send({ ...state, search: { ...s, ...p } });
   const patchFilter = (p: Partial<Filter>, now = true) => send({ ...state, filter: { ...f, ...p } }, now);
   // a list from the library when it has one, else from the photos shown
-  const list: List = (key, clear) => library?.[key] ?? facetsWithin(images, f, clear)[key];
+  const list: List = (key, clear) => library?.[key] ?? facetWithin(images, f, clear, key);
   const byName = !!library;
   switch (cat) {
     case "rating":
