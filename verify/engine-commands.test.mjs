@@ -135,6 +135,24 @@ test('every command sent to the engine exists in engine/main.c', () => {
   assert.deepEqual(missing, []);
 });
 
+// Tagged::request waits for a reply with its tag. The main loop's replies have
+// none, so a command only it answers would leave the caller waiting for good,
+// and fail the next ordinary request with "engine reply without rid"
+function taggedCommands(src) {
+  src = src.replace(/^mod tests \{[\s\S]*$/m, '');
+  return [...src.matchAll(/\.request(?:_with_progress)?\(\s*tag\s*,\s*json!\(\{\s*"cmd"\s*:\s*"([a-z_0-9]+)"/g)].map((m) => m[1]);
+}
+
+test('a tagged request goes only to a command that replies with its tag', () => {
+  const main = read('engine/main.c');
+  const at = main.indexOf('static gpointer _read_requests(');
+  const routed = new Set([...main.slice(at, main.indexOf('\n}\n', at))
+    .matchAll(/!g_strcmp0\(\s*cmd\s*,\s*"([a-z_0-9]+)"\s*\)/g)].map((m) => m[1]));
+  const found = ls('app/src-tauri/src/', '.rs').flatMap((f) => taggedCommands(read(f)).map((n) => [f, n]));
+  assert.ok(found.length > 5, `only ${found.length} tagged requests found in app/src-tauri/src/`);
+  assert.deepEqual(found.filter(([, n]) => !routed.has(n)).map(([f, n]) => `${f}: sends "${n}" tagged`), []);
+});
+
 test('engine commands nobody sends (informational)', (t) => {
   const unused = engineList.filter((n) => !sent.has(n));
   t.diagnostic(`${unused.length} of ${engine.size} unsent: ${unused.join(' ')}`);
