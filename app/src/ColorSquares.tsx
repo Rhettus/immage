@@ -22,8 +22,17 @@ import { t } from "./i18n";
 
 type Entry = { swatch: Swatch; added: boolean };
 // the squares of each photo this session: kept in memory only, as they
-// are a view of the HSL sliders, which the photo keeps
+// are a view of the HSL sliders, which the photo keeps (bounded LRU)
+const KEPT_MAX = 200;
 const kept = new Map<number, { key: string; list: Entry[] }>();
+function setKept(photo: number, entry: { key: string; list: Entry[] }) {
+  kept.delete(photo);
+  kept.set(photo, entry);
+  if (kept.size > KEPT_MAX) {
+    const oldest = kept.keys().next().value;
+    if (oldest !== undefined) kept.delete(oldest);
+  }
+}
 // once a photo opens, or its profile or Treatment changes, the colors
 // follow its new frames for at least this long after the first, and on
 // until the session is idle: the first frames may still be the old look
@@ -143,14 +152,14 @@ export function ColorSquares({ values, histograms, session, disabled, onChange }
   }, [picking]);
   const keep = (next: Entry[]) => {
     setList(next);
-    if (photo !== null) kept.set(photo, { key, list: next });
+    if (photo !== null) setKept(photo, { key, list: next });
   };
   // the photo's own colors, found again for a new photo or a new profile
   // or Treatment; the ones added by hand stay
   useEffect(() => {
     if (photo === null) { setList([]); return; }
     const was = kept.get(photo);
-    if (was?.key === key) { setList(was.list); return; }
+    if (was?.key === key) { setKept(photo, was); setList(was.list); return; }
     setStatus("");
     const read = () => {
       const h = histograms.get();
@@ -159,7 +168,7 @@ export function ColorSquares({ values, histograms, session, disabled, onChange }
       const added = (kept.get(photo)?.list ?? was?.list ?? []).filter((e) => e.added);
       const next = [...found, ...added.filter((e) => findSwatch(found.map((f) => f.swatch), e.swatch.hue) < 0)]
         .slice(0, MAX_SWATCHES);
-      kept.set(photo, { key, list: next });
+      setKept(photo, { key, list: next });
       setList(next);
     };
     read();
