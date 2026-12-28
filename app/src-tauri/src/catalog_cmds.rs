@@ -465,8 +465,32 @@ fn remove_and_keep_out(db: &CatalogDb, settings: &crate::settings::Settings, id:
     sources::remove_source(db, id)
 }
 
+/// Quiet spell before background auto-scans start, so launch and active
+/// browsing/editing are not contended by directory walkers and metadata readers.
+const AUTO_SCAN_QUIET: Duration = Duration::from_secs(2);
+const AUTO_SCAN_QUIET_POLL: Duration = Duration::from_millis(100);
+
+fn wait_for_quiet_app(app: &AppHandle) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match app.try_state::<AppState>() {
+            Some(state) => {
+                if state.tagged.quiet_for() >= AUTO_SCAN_QUIET {
+                    return;
+                }
+            }
+            None => {
+                if std::time::Instant::now() >= deadline {
+                    return;
+                }
+            }
+        }
+        std::thread::sleep(AUTO_SCAN_QUIET_POLL);
+    }
+}
+
 /// Starts background scan + metadata jobs for newly registered or pending
-/// `auto` local sources. Never blocks the caller.
+/// `auto` local sources. Never blocks the caller; yields to active UI/engine work.
 pub(crate) fn start_auto_scans(app: &AppHandle, ids: Vec<i64>) {
     if ids.is_empty() {
         return;
@@ -479,6 +503,7 @@ pub(crate) fn start_auto_scans(app: &AppHandle, ids: Vec<i64>) {
         .name("catalog-auto-scan".into())
         .spawn(move || {
             for id in ids {
+                wait_for_quiet_app(&app);
                 // a sync offers a source until its scan ends
                 if cat.scans.lock().unwrap().iter().any(|a| a.source_id == id) || !still_offered(&cat.db, id) {
                     continue;

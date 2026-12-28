@@ -543,7 +543,7 @@ fn main() {
             if let Some(db) = catalog_db.clone() {
                 let handle = app.handle().clone();
                 let rt = runtime.clone();
-                let discovery = catalog_index.clone().map(|cache| (cache, analysis_queue.clone()));
+                let discovery = catalog_index.clone().map(|cache| (cache, analysis_queue.clone(), engine.tagged()));
                 tauri::async_runtime::spawn_blocking(move || {
                     let s = handle.state::<settings::Settings>();
                     let accel = catalog_container::accelerator_root(&rt);
@@ -555,7 +555,7 @@ fn main() {
                         }
                     };
                     let ex = catalog_settings::effective_excluded_resolved(&s);
-                    if let Some((cache, _)) = discovery.as_ref() {
+                    if let Some((cache, _, _)) = discovery.as_ref() {
                         cache.set_excluded(ex.clone());
                     }
                     match catalog_migrate_cache::migrate_legacy_search_cache(&rt, &db, &ex, accel.as_deref()) {
@@ -570,8 +570,8 @@ fn main() {
                     }
                     // after the import, whose rows scans and discovery would otherwise make first
                     catalog_cmds::start_auto_scans(&handle, added);
-                    if let Some((cache, queue)) = discovery {
-                        search_discovery::submit(&cache, &queue, &rt, None);
+                    if let Some((cache, queue, tagged)) = discovery {
+                        search_discovery::submit(&cache, &queue, &rt, None, Arc::new(move || tagged.quiet_for()));
                     }
                 });
             }

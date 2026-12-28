@@ -11,20 +11,45 @@ use crate::catalog_index::{BatchItem, CatalogIndex};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Rows in one write, so a folder the user opens meanwhile waits for few of them.
 const BATCH: usize = 200;
+/// Quiet spell required before touching disk or SQLite so startup and active
+/// browsing/editing are never contended by background discovery.
+const QUIET: Duration = Duration::from_secs(2);
+const QUIET_POLL: Duration = Duration::from_millis(100);
+
+pub(crate) type QuietFn = Arc<dyn Fn() -> Duration + Send + Sync>;
+
+/// Waits with no locks held until the user has been quiet for `grace` or the job
+/// is cancelled. Returns `false` if cancelled.
+fn wait_for_quiet(quiet_for: &dyn Fn() -> Duration, job: &Job, grace: Duration, poll: Duration) -> bool {
+    while quiet_for() < grace {
+        if job.cancelled() {
+            return false;
+        }
+        std::thread::sleep(poll);
+    }
+    !job.cancelled()
+}
 
 /// Queues `ids`, or every source of the Library Index. A source already queued stays so.
-pub(crate) fn submit(cache: &Arc<CatalogIndex>, queue: &AnalysisQueue, runtime: &Path, ids: Option<Vec<i64>>) {
+pub(crate) fn submit(
+    cache: &Arc<CatalogIndex>,
+    queue: &AnalysisQueue,
+    runtime: &Path,
+    ids: Option<Vec<i64>>,
+    quiet_for: QuietFn,
+) {
     let ids = match ids.map_or_else(|| cache.indexed_sources(), Ok) {
         Ok(ids) => ids,
         Err(e) => return eprintln!("search discovery: {e}"),
     };
     for id in ids {
-        let (cache, runtime) = (cache.clone(), runtime.to_path_buf());
+        let (cache, runtime, quiet_for) = (cache.clone(), runtime.to_path_buf(), quiet_for.clone());
         queue.submit(format!("search:discover:{id}"), move |job| {
-            if let Err(e) = discover(&cache, &runtime, id, &job) {
+            if let Err(e) = discover(&cache, &runtime, id, &job, quiet_for.as_ref(), QUIET, QUIET_POLL) {
                 eprintln!("search discovery: {e}");
             }
         });
@@ -35,7 +60,8 @@ pub(crate) fn submit(cache: &Arc<CatalogIndex>, queue: &AnalysisQueue, runtime: 
 pub(crate) fn submit_for(app: &tauri::AppHandle, ids: Option<Vec<i64>>) {
     let Some(state) = tauri::Manager::try_state::<crate::AppState>(app) else { return };
     if let Some(cache) = state.catalog_index.as_ref() {
-        submit(cache, &state.analysis_queue, &state.runtime, ids);
+        let tagged = state.tagged.clone();
+        submit(cache, &state.analysis_queue, &state.runtime, ids, Arc::new(move || tagged.quiet_for()));
     }
 }
 
@@ -47,9 +73,20 @@ struct Row {
     metadata: Option<String>,
 }
 
-fn discover(cache: &CatalogIndex, runtime: &Path, id: i64, job: &Job) -> Result<(), String> {
+fn discover(
+    cache: &CatalogIndex,
+    runtime: &Path,
+    id: i64,
+    job: &Job,
+    quiet_for: &dyn Fn() -> Duration,
+    grace: Duration,
+    poll: Duration,
+) -> Result<(), String> {
+    if !wait_for_quiet(quiet_for, job, grace, poll) {
+        return Ok(());
+    }
     for (dir_id, dir) in cache.source_dirs(id)? {
-        if job.cancelled() {
+        if !wait_for_quiet(quiet_for, job, grace, poll) {
             return Ok(());
         }
         let dir = PathBuf::from(dir);
@@ -132,11 +169,41 @@ pub(crate) mod tests {
     /// Runs the pass for every source and waits for it.
     pub(crate) fn run_all(cache: &Arc<CatalogIndex>) {
         let queue = AnalysisQueue::new(1, 16);
-        submit(cache, &queue, Path::new("/none"), None);
+        submit(cache, &queue, Path::new("/none"), None, Arc::new(|| Duration::MAX));
         let (tx, rx) = std::sync::mpsc::channel();
         assert!(queue.submit("done".into(), move |_| tx.send(()).unwrap()));
         rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
         assert_eq!(queue.status().failed, 0);
+    }
+
+    #[test]
+    fn yields_while_user_active_and_runs_when_quiet() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (_dir, _photos, _db, cache) = rig(&["a.jpg"]);
+        let quiet = Arc::new(AtomicBool::new(false));
+        let q = quiet.clone();
+        let queue = AnalysisQueue::new(1, 16);
+        let id = cache.indexed_sources().unwrap()[0];
+        let c = cache.clone();
+        assert!(queue.submit("yield-test".into(), move |job| {
+            let _ = discover(
+                &c,
+                Path::new("/none"),
+                id,
+                &job,
+                &move || if q.load(Ordering::Acquire) { Duration::from_secs(10) } else { Duration::ZERO },
+                Duration::from_millis(50),
+                Duration::from_millis(10),
+            );
+        }));
+        std::thread::sleep(Duration::from_millis(40));
+        // Still busy: discovery must not have written variants yet.
+        assert_eq!(cache.pending_analyses(0, 10).unwrap().len(), 0);
+        quiet.store(true, Ordering::Release);
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(queue.submit("done".into(), move |_| tx.send(()).unwrap()));
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(cache.pending_analyses(0, 10).unwrap().len(), 1);
     }
 
     /// An indexed folder with `files`, as a scan leaves it.
@@ -218,7 +285,7 @@ pub(crate) mod tests {
         assert!(queue.submit("d".into(), move |job| {
             in_tx.send(()).unwrap();
             go.recv().unwrap();
-            discover(&c, Path::new("/none"), 1, &job).unwrap();
+            discover(&c, Path::new("/none"), 1, &job, &|| Duration::MAX, QUIET, QUIET_POLL).unwrap();
             out_tx.send(()).unwrap();
         }));
         inside.recv().unwrap();
