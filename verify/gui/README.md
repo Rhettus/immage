@@ -344,7 +344,7 @@ Run on 0.53.0: all pass. Each seeds its own launch, so each runs alone.
 ## Reset Photo case
 
 Run `--case reset-photo-sidecar` on its own. The runner seeds a copyright, a creator and a keyword for edited photos.
-It checks when a reset in the grid removes the sidecar, with and without **Also delete the sidecar**, and its undo and
+It checks when a reset in the grid (the photo menu's **Adjustments › Reset Adjustments**) removes the sidecar, with and without **Also delete the sidecar**, and its undo and
 redo.
 
 ## Photo switch and grid cases

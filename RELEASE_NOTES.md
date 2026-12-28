@@ -88,6 +88,10 @@ Improvements
   The setting is off by default. Thanks to Satyajit Sarangi.
 - **Larger Preferences window:** Preferences is wider and taller, so more
   settings fit without scrolling.
+- **Adjustments in the Grid menu:** Right-click a photo in Grid view and open
+  **Adjustments** to copy its adjustments, paste them on the photos you
+  right-clicked or selected, or reset them. **Reset Photo** is now
+  **Adjustments › Reset Adjustments**. Thanks to Satyajit Sarangi.
 - **Copy Settings and Advanced mode:** Each group in **Copy Settings** now also
   copies what you changed on its modules in Advanced mode. **Profiled Denoise**
   copies the whole module, for example, without **Advanced modules** checked.

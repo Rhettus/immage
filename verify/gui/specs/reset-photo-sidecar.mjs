@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Reset Photo in the Library grid and the photo's sidecar (#143): a reset removes a sidecar that holds only the edit
+// Reset Adjustments (formerly Reset Photo) in the Library grid and the photo's sidecar (#143): a reset removes a sidecar that holds only the edit
 // and what Preferences adds to edited photos (run.mjs seeds a copyright, a creator and a keyword), keeps one with a
 // rating, and "Also delete the sidecar" removes that too. Undo brings back the edit, the metadata and the sidecar.
 //
@@ -55,7 +55,12 @@ export async function resetPhotoSidecar(t) {
     const c = await reveal(t, cell);
     await t.driver.rightClick(c.x, c.y);
     await until(() => has(t, '.context-menu'), 'the photo menu');
-    const b = await reveal(t, '.context-menu button', 'Reset Photo');
+    // Reset Adjustments is in the menu's Adjustments submenu, which opens on hover
+    const p = await reveal(t, '.context-menu .has-sub > button', 'Adjustments');
+    await t.driver.move(p.x, p.y);
+    await until(() => t.driver.observe(() => [...document.querySelectorAll('.context-menu.submenu')]
+      .some(e => getComputedStyle(e).display !== 'none')), 'the Adjustments submenu');
+    const b = await reveal(t, '.context-menu.submenu button', 'Reset Adjustments');
     await t.driver.point(b.x, b.y);
     await until(() => has(t, dialog), 'the Reset photo dialog');
   };

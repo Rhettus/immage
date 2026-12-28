@@ -47,12 +47,12 @@ the photo's tone mapper, exposure compensation, orientation and modules added
 in darktable. Undo restores the history as one step.
 
 **Photo › Discard History** is not available in Library Grid view. There,
-right-click edited photos and choose **Reset Photo** or
-**Reset N Photos…**. Immage asks for confirmation. You can skip future prompts
+right-click edited photos and choose **Adjustments › Reset Adjustments**.
+Immage asks for confirmation. You can skip future prompts
 for grid resets and **Reset all** by checking **Don’t show this confirmation
 again**. Unedited photos in a mixed selection are skipped.
 
-**Start over** and **Reset Photo** keep the photo's rating, color labels,
+**Start over** and **Reset Adjustments** keep the photo's rating, color labels,
 keywords and other metadata. If the XMP sidecar held only the edit, Immage
 removes the sidecar. The **Copyright**, **Creator** and keywords that Immage
 adds to edited photos from **Preferences** do not keep the sidecar. Immage keeps
@@ -64,8 +64,8 @@ Undo writes the sidecar again.
 Return a photo to how it came from the camera, without your ratings or
 keywords.
 
-1. In Library Grid view, right-click the edited photo and choose **Reset
-   Photo**. For several photos, choose **Reset N Photos…**.
+1. In Library Grid view, right-click the edited photo and choose
+   **Adjustments › Reset Adjustments**. For several photos, select them first.
 2. Check **Also delete the sidecar**. This also deletes the rating, color
    labels, keywords and other metadata you added. Metadata from the camera
    stays.
@@ -133,6 +133,15 @@ Use the buttons at the bottom of the right panel in the editor or Grid view:
 2. Select the target photos and choose **Paste** (⇧⌘V). With no selection,
    Paste applies to the open photo. **Previous** (⌥⌘V) applies the chosen
    settings from the previous photo to the open or selected photo.
+
+In Library Grid view you can also use the right-click menu:
+
+1. Right-click the photo to copy from and choose **Adjustments › Copy
+   Adjustments…**. The photo does not have to be selected. Select the settings
+   to copy, then select **Copy**.
+2. Right-click a photo, or one photo of a selection, and choose **Adjustments ›
+   Paste Adjustments**. The adjustments go on that photo, or on every selected
+   photo. **Paste Adjustments** is unavailable until you copy adjustments.
 
 Copy Settings includes profile, treatment, white balance, tone, presence,
 curves, color, detail, lens corrections, transform, effects, crop, look, masks

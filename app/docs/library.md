@@ -216,7 +216,8 @@ Right-click a photo or selection for:
 - Rating, Color Label, Reject/Unreject, Keywords…
 - Edit In, Move/Copy to Folder, Create/Remove Virtual Copy
 - HDR/Panorama Merge, Adjust Capture Time, Transform (rotate/flip)
-- Reset Photo, Show in Library, Show in Finder, Import Parent Folder, Show in Immich, Delete Rejected Photo
+- Adjustments: Copy Adjustments…, Paste Adjustments and Reset Adjustments ([Copying settings](history-and-sync.md#copying-settings-to-other-photos))
+- Show in Library, Show in Finder, Import Parent Folder, Show in Immich, Delete Rejected Photo
 
 <a id="metadata"></a>
 ## Read and change metadata

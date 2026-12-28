@@ -584,6 +584,12 @@ export default function App() {
   const [copying, setCopying] = useState(false);
   const clip = useRef<Clip | null>(null);
   const [hasClip, setHasClip] = useState(false);
+  // the photo a grid photo's Adjustments > Copy Adjustments… copies from, while
+  // its dialog is open: the photo right-clicked, which may not be selected
+  const copyFromMenu = useRef<ImageEntry | null>(null);
+  // the photo open when that dialog opened: reading another photo closes it,
+  // so it is opened again as the dialog closes, copied or not
+  const reopenAfterCopy = useRef<{ path: string; imgid: number | null } | null>(null);
   const previous = useRef<Clip | null>(null);
   // the quick start guide: by itself on first start, then from the title bar
   const [touring, setTouring] = useState(() => !tourSeen());
@@ -8284,7 +8290,7 @@ export default function App() {
     if (!target.some((t) => t.name === maskSel)) setMaskSel(target[0]?.name ?? null);
   };
   const copySource = () =>
-    gridRef.current ? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current) : null;
+    !gridRef.current ? null : copyFromMenu.current ?? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current);
   // the Advanced modules of the photo Copy Settings would copy, for its
   // dialog. a grid photo is opened in the background, as copying it does
   const readCopyModules = async (wanted: () => boolean): Promise<CopyModule[]> => {
@@ -8432,9 +8438,11 @@ export default function App() {
     ...newPhotoDefaultsFor([...BUILTIN_PRESETS, ...presetsRef.current].find(p => p.id === newPhotosRef.current)),
     jpegCrop: loadNewPhotosJpegCrop(),
   });
+  // `chosen`: the photos to paste on, as a grid photo's right-click menu names
+  // them, in place of the selection or the open photo
   const pasteSettings = async (previousClip?: Clip | (() => Clip | undefined), editingPreset?: {
     name: string; targets: ImageEntry[]; grid: boolean; options: PasteOptions;
-  }) => {
+  }, chosen?: ImageEntry[]) => {
     if (!(previousClip ?? clip.current) || croppingRef.current || pastingRef.current || aiBusy) return;
     const clicked = currentRef.current, onNext = !gridRef.current && !editingPreset && opensAsked.current > 0;
     await batchTurn({ label: t("app.status.pastePreparing"), done: 0, total: 0 }, async () => {
@@ -8450,6 +8458,7 @@ export default function App() {
         ? (inspectedRef.current ?? (active ? imagesRef.current.find(i => isOpen(i, active)) : null) ?? cell)
         : (imagesRef.current.find(i => isOpen(i, active)) ?? cell);
       const { targets, skipped } = editingPreset ? { targets: editingPreset.targets, skipped: 0 }
+        : chosen ? pasteTargets(chosen, new Set(chosen.map((i) => i.imgid)), null, (i) => !localPhoto(i))
         : pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
       if (!targets.length) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
       let frozen = structuredClone(c), options = editingPreset?.options;
@@ -14333,6 +14342,8 @@ export default function App() {
       const copies = local.filter((i) => i.copy);
       const transformable = grid ? transformTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
       const resettable = grid ? resetTargets(fileMenu.targets, behindRaw, (i) => !localPhoto(i)) : [];
+      // a paste changes exactly the photos clicked or selected, not their stacked partners (pasteTargets)
+      const pastable = grid ? fileMenu.selected.filter(localPhoto) : [];
       const jumpTarget = showInLibraryTarget(hit, { activeSearch: !!immich, currentFolder: folder, grid, roots: folders });
       const immichItems = immichMenuState({ immichBase, immichSearch: immich?.search, hit, photoUrl, searchUrl });
       return (
@@ -14375,6 +14386,16 @@ export default function App() {
                   captureCount={local.length} onCaptureTime={() => startCaptureAdjustment(local, hit)}
                   canUndoCapture={captureUndo.length > 0} onUndoCapture={startCaptureUndo}
                   onTransform={transformable.length ? (how) => void transformPhotos(transformable, how) : undefined}
+                  adjust={grid ? {
+                    copy: hit && localPhoto(hit) && !cropping ? () => {
+                      copyFromMenu.current = hit;
+                      const open = currentRef.current;
+                      reopenAfterCopy.current = open && !isOpen(hit) ? { path: open.path, imgid: open.imgid } : null;
+                      setCopying(true);
+                    } : undefined,
+                    paste: hasClip && pastable.length && !cropping ? () => void pasteSettings(undefined, undefined, pastable) : undefined,
+                    pasteCount: Math.max(1, pastable.length),
+                  } : undefined}
                   resetCount={resettable.length}
                   onReset={resettable.length ? () => requestResetPhotos(resettable) : undefined}
                   copyable={sources.length} copies={copies.length === local.length ? copies.length : 0}
@@ -14504,8 +14525,16 @@ export default function App() {
     )}
     {touring && <Tour onClose={endTour} />}
     {dropping && <div className="drop-target"><span>{t("app.dropTarget")}</span></div>}
-    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules} onClose={() => setCopying(false)}
-                             inPlace={denoiseMode === "inplace" || values.aidn_on === 1} />}
+    {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules}
+                            inPlace={denoiseMode === "inplace" || values.aidn_on === 1}
+                            onClose={() => {
+                              copyFromMenu.current = null;
+                              setCopying(false);
+                              const was = reopenAfterCopy.current;
+                              reopenAfterCopy.current = null;
+                              // queued after the copy, which runs in its own engine turn
+                              if (was) void engineTurn(async () => { if (!session.current) await reopenAfterBatch(was); });
+                            }} />}
     {hdrMerging && <HdrDialog count={hdrMerging.length} onRun={(align) => runHdrMerge(hdrMerging, align)}
                               onClose={() => setHdrMerging(null)} />}
     {panoMerging && <PanoDialog photos={panoMerging}

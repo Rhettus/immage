@@ -9,7 +9,7 @@ import { isRemote } from "./immich";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { parentDir } from "./paths";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { t } from "./i18n";
+import { formatNumber, t } from "./i18n";
 
 // what the system's file manager is called
 export const TRASH = navigator.userAgent.includes("Windows") ? "Recycle Bin" : "Trash";
@@ -47,11 +47,11 @@ export function useMenuClose(onClose: () => void) {
   return ref;
 }
 
-// a photo's right-click menu: Edit In, Show in Finder, as Lightroom's, and
+// a photo's right-click menu: Edit In, Show in Finder, Adjustments, as Lightroom's, and
 // Delete, for rejected photos only; for Immich results, the photo or the
 // whole search in Immich's web app. any click elsewhere, a scroll or Escape
 // closes it
-export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate, captureCount, onCaptureTime, canUndoCapture, onUndoCapture, onTransform, resetCount, onReset, x, y, copyable, copies, mergeable, stitchable, reveal, rejected, photo, results, parentFolder, onImportParent, editIn, onCopy,
+export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate, captureCount, onCaptureTime, canUndoCapture, onUndoCapture, onTransform, adjust, resetCount, onReset, x, y, copyable, copies, mergeable, stitchable, reveal, rejected, photo, results, parentFolder, onImportParent, editIn, onCopy,
                     onRemoveCopies, onMergeHdr, onMergePano, onDenoise, denoiseBusy, onDelete, onEditIn, onEditInOpen, onSetUpPlugins, onShowInLibrary, onClose }: {
   // an Auto Cull under review: the verdict of the photos, each entry only when it would change something
   cull?: { keep?: () => void; reject?: () => void; best?: () => void; undo?: () => void; remove?: () => void; move?: () => void; pickUp?: () => void } | null;
@@ -66,6 +66,10 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
   captureCount: number; onCaptureTime: () => void;
   canUndoCapture: boolean; onUndoCapture: () => void;
   onTransform?: (how: Turn) => void;
+  // the Adjustments submenu (Library Grid view only): copy from the clicked
+  // photo, paste on the photos the menu acts on, and reset them. undefined
+  // leaves the submenu out; an action left undefined is shown disabled
+  adjust?: { copy?: () => void; paste?: () => void; pasteCount: number };
   resetCount?: number; onReset?: () => void;
   x: number; y: number;
   copyable: number;                       // how many photos a virtual copy can be made of
@@ -201,8 +205,22 @@ export function FileMenu({ cull, onSimilar, onKeywords, onMoveTo, onRename, rate
           </div>
         </div>
       )}
-      {!!resetCount && resetCount > 0 && onReset && <button onClick={() => { onClose(); onReset(); }}>
-        {resetCount > 1 ? t("library.menu.resetPhotosMany", { count: resetCount }) : t("library.menu.resetPhotoOne")}</button>}
+      {adjust && (
+        <div className="has-sub">
+          <button>{t("library.menu.adjustments")}</button>
+          <div className="context-menu submenu">
+            <button disabled={!adjust.copy} onClick={() => { onClose(); adjust.copy?.(); }}>
+              {t("library.menu.copyAdjustments")}</button>
+            <button disabled={!adjust.paste} title={adjust.paste ? undefined : t("library.menu.pasteAdjustmentsHint")}
+                    onClick={() => { onClose(); adjust.paste?.(); }}>
+              {t("library.menu.pasteAdjustments", { n: adjust.pasteCount, count: formatNumber(adjust.pasteCount) })}</button>
+            <div className="menu-sep" />
+            <button disabled={!resetCount || !onReset} title={resetCount ? undefined : t("library.menu.resetAdjustmentsHint")}
+                    onClick={() => { onClose(); onReset?.(); }}>
+              {t("library.menu.resetAdjustments", { n: resetCount || 1, count: formatNumber(resetCount || 1) })}</button>
+          </div>
+        </div>
+      )}
       {copyable > 0 && <>
         <button onClick={() => { onClose(); onCopy(); }}>
           {copyable > 1 ? t("library.menu.createCopies", { count: copyable }) : t("library.menu.createCopy")}</button>
