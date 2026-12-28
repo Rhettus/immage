@@ -4096,6 +4096,8 @@
   "people.tile.photos_other": "{count} fotos",
   "people.tile.toReview_one": "{count} para revisar",
   "people.tile.toReview_other": "{count} para revisar",
+  "people.tile.unlikely": "Rosto pouco provável",
+  "people.tile.unlikely.title": "Provavelmente não é uma pessoa. Restaure se for.",
   "people.group.hint": "Parece ser uma pessoa",
   "people.group.name": "Grupo sem nome",
   "people.scope.folder": "Pasta: {name}",

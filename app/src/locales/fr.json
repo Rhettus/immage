@@ -4211,6 +4211,8 @@
   "people.tile.photos_other": "{count} photos",
   "people.tile.toReview_one": "{count} à vérifier",
   "people.tile.toReview_other": "{count} à vérifier",
+  "people.tile.unlikely": "Visage peu probable",
+  "people.tile.unlikely.title": "Probablement pas une personne. Rétablir si c'en est une.",
   "people.group.hint": "Semble être la même personne",
   "people.group.name": "Groupe sans nom",
   "people.scope.folder": "Dossier : {name}",

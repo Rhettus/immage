@@ -34,7 +34,8 @@ export const tileLabel = (tile: Tile, byId: ReadonlyMap<number, string>): { name
     case "person": return { name: tile.name, sub: t("people.tile.photos", { n: tile.photos, count: formatNumber(tile.photos) }) };
     case "group": return { name: t("people.group.name"), title: t("people.group.hint"), sub: t("people.tile.faces", { n: tile.size, count: formatNumber(tile.size) }) };
     case "maybe": return { name: t("people.suggest.maybe", { name: tile.name }), sub: t("people.tile.faces", { n: tile.size, count: formatNumber(tile.size) }) };
-    case "face": return {
+    case "face": if (tile.doubtful) return { name: t("people.tile.unlikely"), sub: "", title: t("people.tile.unlikely.title") };
+      return {
       name: tile.person != null && byId.has(tile.person) ? byId.get(tile.person)!
         : tile.maybe != null && byId.has(tile.maybe) ? t("people.suggest.maybe", { name: byId.get(tile.maybe)! }) : t("people.face.unnamed"),
       sub: "" };

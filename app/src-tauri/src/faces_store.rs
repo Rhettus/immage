@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 pub const MAX_NAME: usize = 80;
 const UNDO_DEPTH: usize = 20;
 
@@ -107,7 +107,21 @@ ALTER TABLE faces ADD COLUMN eye_model TEXT;
 ALTER TABLE people ADD COLUMN uid TEXT;
 UPDATE people SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL;
 CREATE UNIQUE INDEX people_uid ON people(uid);
+", "
+-- the unlikely faces (faces_doubt.rs): the SFace embedding's length before normalising (NULL = unknown), whether
+-- the last grouping set the face aside, and whether the user restored it (never set aside again)
+ALTER TABLE faces ADD COLUMN strength REAL;
+ALTER TABLE faces ADD COLUMN doubt INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE faces ADD COLUMN vouched INTEGER NOT NULL DEFAULT 0;
 "];
+
+/// A face set aside as doubtful and hidden for it: naming it or a "not a face" answer overrules the grouping.
+macro_rules! hidden_doubtful {
+    () => {
+        "(doubt=1 AND state='unreviewed' AND person_id IS NULL)"
+    };
+}
+const HIDDEN_DOUBTFUL: &str = hidden_doubtful!();
 
 /// The shot a file belongs to: its folder (a trailing `Processed` folder is the folder it was made from) and its
 /// file name without extension, lower case. A RAW, its JPG and the same-named copy in `Processed/` are one shot;
@@ -196,6 +210,8 @@ pub struct NewFace {
     pub roll: f32,
     pub aligned: bool,
     pub emb: Vec<f32>,
+    /// The embedding's length before normalising (SFace only).
+    pub strength: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
@@ -213,6 +229,8 @@ pub struct FaceRow {
     pub suggested_person: Option<i64>,
     pub suggested_sim: Option<f32>,
     pub cluster_id: Option<i64>,
+    /// Set aside as probably no face, and nobody has said otherwise.
+    pub doubtful: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
@@ -251,7 +269,7 @@ pub struct FaceTotals {
     pub suggestions: u32,
     /// Unreviewed faces nobody is suggested for and no group holds (the loose ones).
     pub unknown: u32,
-    /// Faces marked "not a face" (the Ignored section).
+    /// Faces marked "not a face" or set aside as doubtful (the Ignored section).
     pub ignored_faces: u32,
     /// People who were removed and can be restored.
     pub ignored_people: u32,
@@ -351,6 +369,17 @@ pub struct Unnamed {
     pub px: f32,
     pub score: f32,
     pub frontal: f32,
+    pub strength: Option<f32>,
+    /// The user restored it: never set aside as doubtful.
+    pub vouched: bool,
+}
+
+/// An unnamed face the grouping may set aside, with the files whose CLIP vector can speak for its photo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Doubtable {
+    pub id: i64,
+    /// (path, fingerprint) of each file of the shot, the mirrored one first: a pair's faces share one answer.
+    pub files: Vec<(String, String)>,
 }
 
 /// Where a list of faces comes from.
@@ -364,7 +393,7 @@ pub enum FaceFilter {
     /// Unreviewed faces with no suggestion and no group.
     Unknown,
     Photo { path: String },
-    /// Faces marked "not a face".
+    /// Faces marked "not a face", then those set aside as doubtful.
     Ignored,
 }
 
@@ -376,6 +405,8 @@ struct FaceState {
     suggested_person: Option<i64>,
     suggested_sim: Option<f64>,
     cluster_id: Option<i64>,
+    doubt: i64,
+    vouched: i64,
 }
 #[derive(Debug, Clone)]
 struct PersonState {
@@ -436,9 +467,10 @@ fn face_from(r: &rusqlite::Row) -> rusqlite::Result<FaceRow> {
         suggested_person: r.get(10)?,
         suggested_sim: r.get::<_, Option<f64>>(11)?.map(|v| v as f32),
         cluster_id: r.get(12)?,
+        doubtful: r.get(13)?,
     })
 }
-const FACE_COLS: &str = "id,path,x,y,w,h,score,frontal,person_id,state,suggested_person,suggested_sim,cluster_id";
+const FACE_COLS: &str = concat!("id,path,x,y,w,h,score,frontal,person_id,state,suggested_person,suggested_sim,cluster_id,", hidden_doubtful!());
 
 fn iou(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> f64 {
     let iw = ((a.0 + a.2).min(b.0 + b.2) - a.0.max(b.0)).max(0.0);
@@ -583,6 +615,18 @@ impl FaceStore {
                 .map_err(|e| e.to_string())
         };
         let answered = faces(from, "<>")?;
+        // a face the user restored is still unreviewed: that answer is copied on its own
+        let restored: Vec<(f64, f64, f64, f64)> = db
+            .prepare("SELECT x,y,w,h FROM faces WHERE path=?1 AND vouched=1")
+            .and_then(|mut q| q.query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).and_then(|m| m.collect()))
+            .map_err(|e| e.to_string())?;
+        if !restored.is_empty() {
+            for (id, bbox, _, _) in faces(to, "=")? {
+                if restored.iter().any(|b| iou(*b, bbox) >= SAME_FACE) {
+                    db.execute("UPDATE faces SET vouched=1,doubt=0 WHERE id=?1", [id]).map_err(|e| e.to_string())?;
+                }
+            }
+        }
         if answered.is_empty() {
             return Ok(());
         }
@@ -648,12 +692,13 @@ impl FaceStore {
             bbox: (f64, f64, f64, f64),
             person: Option<i64>,
             state: String,
+            vouched: bool,
         }
         let mut old: Vec<Old> = Vec::new();
         {
-            let mut q = tx.prepare("SELECT id,x,y,w,h,person_id,state FROM faces WHERE path=?1").map_err(|e| e.to_string())?;
+            let mut q = tx.prepare("SELECT id,x,y,w,h,person_id,state,vouched FROM faces WHERE path=?1").map_err(|e| e.to_string())?;
             let rows = q
-                .query_map([path], |r| Ok(Old { id: r.get(0)?, bbox: (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?), person: r.get(5)?, state: r.get(6)? }))
+                .query_map([path], |r| Ok(Old { id: r.get(0)?, bbox: (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?), person: r.get(5)?, state: r.get(6)?, vouched: r.get(7)? }))
                 .map_err(|e| e.to_string())?;
             for row in rows {
                 old.push(row.map_err(|e| e.to_string())?);
@@ -736,8 +781,8 @@ impl FaceStore {
                 _ => (None, "unreviewed".to_string()),
             };
             tx.execute(
-                "INSERT INTO faces(id,path,x,y,w,h,score,lm,frontal,roll,aligned,emb,model,person_id,state) VALUES(?15,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-                params![path, f.x, f.y, f.w, f.h, f.score, emb_blob(&f.lm), f.frontal, f.roll, f.aligned, emb_blob(&f.emb), model, person, state, next],
+                "INSERT INTO faces(id,path,x,y,w,h,score,lm,frontal,roll,aligned,emb,model,person_id,state,strength,vouched) VALUES(?15,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?16,?17)",
+                params![path, f.x, f.y, f.w, f.h, f.score, emb_blob(&f.lm), f.frontal, f.roll, f.aligned, emb_blob(&f.emb), model, person, state, next, f.strength, inherit.is_some_and(|o| o.vouched)],
             )
             .map_err(|e| e.to_string())?;
             let id = next;
@@ -787,7 +832,7 @@ impl FaceStore {
     pub fn new_faces_of(&self, path: &str) -> Result<Vec<NewFace>, String> {
         let db = self.db()?;
         let mut q = db
-            .prepare("SELECT x,y,w,h,score,lm,frontal,roll,aligned,emb FROM faces WHERE path=?1 AND state<>'rejected' ORDER BY id")
+            .prepare("SELECT x,y,w,h,score,lm,frontal,roll,aligned,emb,strength FROM faces WHERE path=?1 AND state<>'rejected' ORDER BY id")
             .map_err(|e| e.to_string())?;
         let rows = q
             .query_map([path], |r| {
@@ -803,6 +848,7 @@ impl FaceStore {
                     roll: r.get(7)?,
                     aligned: r.get::<_, i64>(8)? != 0,
                     emb: emb_from(&r.get::<_, Vec<u8>>(9)?),
+                    strength: r.get(10)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -992,16 +1038,19 @@ impl FaceStore {
     }
 
     pub fn list_faces(&self, filter: &FaceFilter, offset: u32, limit: u32) -> Result<Vec<FaceRow>, String> {
+        let unknown = format!("state='unreviewed' AND person_id IS NULL AND suggested_person IS NULL AND cluster_id IS NULL AND NOT {HIDDEN_DOUBTFUL} AND ?1=0");
+        let ignored = format!("(state='rejected' OR {HIDDEN_DOUBTFUL}) AND ?1=0");
         let (clause, arg): (&str, rusqlite::types::Value) = match filter {
             FaceFilter::Person { id } => ("person_id=?1 AND state<>'rejected'", (*id).into()),
             FaceFilter::Cluster { id } => ("cluster_id=?1 AND state='unreviewed' AND person_id IS NULL", (*id).into()),
             FaceFilter::Suggested { id } => ("suggested_person=?1 AND state='unreviewed' AND person_id IS NULL", (*id).into()),
-            FaceFilter::Unknown => ("state='unreviewed' AND person_id IS NULL AND suggested_person IS NULL AND cluster_id IS NULL AND ?1=0", 0i64.into()),
+            FaceFilter::Unknown => (&unknown, 0i64.into()),
             FaceFilter::Photo { path } => ("path=?1 AND state<>'rejected'", path.clone().into()),
-            FaceFilter::Ignored => ("state='rejected' AND ?1=0", 0i64.into()),
+            FaceFilter::Ignored => (&ignored, 0i64.into()),
         };
         let order = match filter {
             FaceFilter::Suggested { .. } => "suggested_sim DESC, id",
+            FaceFilter::Ignored => "state='rejected' DESC, score DESC, id",
             _ => "score DESC, id",
         };
         let db = self.db()?;
@@ -1092,13 +1141,18 @@ impl FaceStore {
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
 
-    /// Takes faces back from "not a face".
+    /// Takes faces back from "not a face" or from the doubtful ones, and vouches for them: no grouping sets them
+    /// aside again.
     pub fn unignore_faces(&self, faces: &[i64]) -> Result<(), String> {
         let db = self.db()?;
         let ids = Self::with_twins(&db, faces)?;
         let undo = Undo { label: "Restore".into(), faces: Self::snapshot_faces(&db, &ids)?, ..Undo::default() };
         for id in &ids {
-            db.execute("UPDATE faces SET state='unreviewed' WHERE id=?1 AND state='rejected'", [id]).map_err(|e| e.to_string())?;
+            db.execute(
+                "UPDATE faces SET state='unreviewed',vouched=1,doubt=0 WHERE id=?1 AND (state='rejected' OR (state='unreviewed' AND person_id IS NULL))",
+                [id],
+            )
+            .map_err(|e| e.to_string())?;
         }
         drop(db);
         self.push_undo(undo);
@@ -1126,15 +1180,16 @@ impl FaceStore {
     pub fn totals(&self) -> Result<FaceTotals, String> {
         let db = self.db()?;
         let one = |sql: &str| -> Result<u32, String> { db.query_row(sql, [], |r| r.get(0)).map_err(|e| e.to_string()) };
+        let shown = format!("NOT {HIDDEN_DOUBTFUL}");
         Ok(FaceTotals {
             photos: one("SELECT COUNT(DISTINCT shot) FROM photos WHERE status='done'")?,
-            faces: one("SELECT COUNT(*) FROM faces WHERE state<>'rejected'")?,
+            faces: one(&format!("SELECT COUNT(*) FROM faces WHERE state<>'rejected' AND {shown}"))?,
             people: one("SELECT COUNT(*) FROM people WHERE state='active'")?,
-            unreviewed: one("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL")?,
+            unreviewed: one(&format!("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND {shown}"))?,
             groups: one("SELECT COUNT(*) FROM clusters")?,
             suggestions: one("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND suggested_person IS NOT NULL")?,
-            unknown: one("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND suggested_person IS NULL AND cluster_id IS NULL")?,
-            ignored_faces: one("SELECT COUNT(*) FROM faces WHERE state='rejected'")?,
+            unknown: one(&format!("SELECT COUNT(*) FROM faces WHERE state='unreviewed' AND person_id IS NULL AND suggested_person IS NULL AND cluster_id IS NULL AND {shown}"))?,
+            ignored_faces: one(&format!("SELECT COUNT(*) FROM faces WHERE state='rejected' OR {HIDDEN_DOUBTFUL}"))?,
             ignored_people: one("SELECT COUNT(*) FROM people WHERE state='ignored'")?,
             failed_photos: one("SELECT COUNT(*) FROM photos WHERE status='failed'")?,
         })
@@ -1254,10 +1309,10 @@ impl FaceStore {
             sets.deny = paths(&format!("SELECT DISTINCT path FROM faces WHERE state='confirmed' AND person_id IN ({})", marks(exclude.len())), ids(&exclude))?;
         }
         if f.unnamed {
-            narrow(&mut sets, paths("SELECT DISTINCT path FROM faces WHERE state='unreviewed' AND person_id IS NULL", vec![])?);
+            narrow(&mut sets, paths(&format!("SELECT DISTINCT path FROM faces WHERE state='unreviewed' AND person_id IS NULL AND NOT {HIDDEN_DOUBTFUL}"), vec![])?);
         }
         if f.none {
-            narrow(&mut sets, paths("SELECT path FROM photos p WHERE status='done' AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.path=p.path AND f.state<>'rejected')", vec![])?);
+            narrow(&mut sets, paths(&format!("SELECT path FROM photos p WHERE status='done' AND NOT EXISTS (SELECT 1 FROM faces f WHERE f.path=p.path AND f.state<>'rejected' AND NOT {HIDDEN_DOUBTFUL})"), vec![])?);
         }
         Ok(sets)
     }
@@ -1290,13 +1345,13 @@ impl FaceStore {
         let db = self.db()?;
         let mut q = db
             .prepare(
-                "SELECT f.id,f.emb,MAX(f.w*p.width, f.h*p.height),f.score,f.frontal FROM faces f JOIN photos p ON p.path=f.path
+                "SELECT f.id,f.emb,MAX(f.w*p.width, f.h*p.height),f.score,f.frontal,f.strength,f.vouched FROM faces f JOIN photos p ON p.path=f.path
                  WHERE f.state='unreviewed' AND f.person_id IS NULL AND f.model=?1 ORDER BY f.id",
             )
             .map_err(|e| e.to_string())?;
         let faces: Vec<Unnamed> = q
             .query_map([model], |r| {
-                Ok(Unnamed { id: r.get(0)?, emb: emb_from(&r.get::<_, Vec<u8>>(1)?), skip: Vec::new(), px: r.get::<_, f64>(2)? as f32, score: r.get::<_, f64>(3)? as f32, frontal: r.get::<_, f64>(4)? as f32 })
+                Ok(Unnamed { id: r.get(0)?, emb: emb_from(&r.get::<_, Vec<u8>>(1)?), skip: Vec::new(), px: r.get::<_, f64>(2)? as f32, score: r.get::<_, f64>(3)? as f32, frontal: r.get::<_, f64>(4)? as f32, strength: r.get(5)?, vouched: r.get(6)? })
             })
             .map_err(|e| e.to_string())?
             .collect::<Result<_, _>>()
@@ -1309,6 +1364,36 @@ impl FaceStore {
         }
         Ok(faces.into_iter().map(|mut u| { u.skip = rej.remove(&u.id).unwrap_or_default(); u }).collect())
     }
+    /// The unnamed faces of this model with a detector score under `below` that the user has not vouched for. A
+    /// read of this store only: the caller looks the vectors up after it, without this store's lock.
+    pub fn doubtable(&self, model: &str, below: f32) -> Result<Vec<Doubtable>, String> {
+        let db = self.db()?;
+        let mut q = db
+            .prepare(
+                "SELECT f.id,p.path,p.shot,p.companion_of FROM faces f JOIN photos p ON p.path=f.path
+                 WHERE f.state='unreviewed' AND f.person_id IS NULL AND f.vouched=0 AND f.model=?1 AND f.score<?2 ORDER BY f.id",
+            )
+            .map_err(|e| e.to_string())?;
+        type Row = (i64, String, Option<String>, Option<String>);
+        let rows: Vec<Row> = q
+            .query_map(params![model, f64::from(below)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .and_then(|m| m.collect())
+            .map_err(|e| e.to_string())?;
+        // every file of a pair in the same order, the mirrored one first: its faces are judged by one vector
+        let mut pair = db
+            .prepare("SELECT path,fingerprint FROM photos WHERE path=?2 OR (shot=?1 AND (path=?3 OR companion_of=?2 OR companion_of=?3)) ORDER BY companion_of IS NOT NULL, path")
+            .map_err(|e| e.to_string())?;
+        rows.into_iter()
+            .map(|(id, path, shot, primary)| {
+                let files: Vec<(String, String)> = pair
+                    .query_map(params![shot, path, primary], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .and_then(|m| m.collect())
+                    .map_err(|e| e.to_string())?;
+                Ok(Doubtable { id, files })
+            })
+            .collect()
+    }
+
     /// The embeddings of each group (made by this model), for comparing groups with each other and with people.
     pub fn group_members(&self, model: &str) -> Result<Members, String> {
         let db = self.db()?;
@@ -1337,19 +1422,19 @@ impl FaceStore {
         Ok(out)
     }
 
-    /// Replaces every suggestion and group of the unreviewed faces: `suggestions` is (face, person, cosine),
-    /// `groups` the face ids of each cluster with its representative.
+    /// Replaces every suggestion, group and doubt of the unreviewed faces: `suggestions` is (face, person, cosine),
+    /// `groups` the face ids of each cluster with its representative, `doubtful` the faces set aside.
     #[cfg(test)]
     pub fn set_analysis(&self, suggestions: &[(i64, i64, f32)], groups: &[(i64, Vec<i64>)]) -> Result<(), String> {
-        self.set_analysis_at(self.epoch(), suggestions, groups)
+        self.set_analysis_at(self.epoch(), suggestions, groups, &[])
     }
     /// `set_analysis` for an analysis that read the faces at `epoch`: one read before Delete all or a restore names faces
     /// and people that are not there any more, so it writes nothing.
-    pub fn set_analysis_at(&self, epoch: u64, suggestions: &[(i64, i64, f32)], groups: &[(i64, Vec<i64>)]) -> Result<(), String> {
+    pub fn set_analysis_at(&self, epoch: u64, suggestions: &[(i64, i64, f32)], groups: &[(i64, Vec<i64>)], doubtful: &[i64]) -> Result<(), String> {
         let mut db = self.db()?;
         self.same_epoch(epoch)?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
-        tx.execute("UPDATE faces SET suggested_person=NULL,suggested_sim=NULL,cluster_id=NULL WHERE state='unreviewed' AND person_id IS NULL", []).map_err(|e| e.to_string())?;
+        tx.execute("UPDATE faces SET suggested_person=NULL,suggested_sim=NULL,cluster_id=NULL,doubt=0 WHERE state='unreviewed' AND person_id IS NULL", []).map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM clusters", []).map_err(|e| e.to_string())?;
         for (face, person, sim) in suggestions {
             tx.execute("UPDATE faces SET suggested_person=?2,suggested_sim=?3 WHERE id=?1 AND state='unreviewed' AND person_id IS NULL", params![face, person, f64::from(*sim)])
@@ -1362,6 +1447,11 @@ impl FaceStore {
                 tx.execute("UPDATE faces SET cluster_id=?2 WHERE id=?1", params![m, id]).map_err(|e| e.to_string())?;
             }
         }
+        for face in doubtful {
+            // restored or named since the analysis read it: the user's answer stands
+            tx.execute("UPDATE faces SET doubt=1 WHERE id=?1 AND vouched=0 AND state='unreviewed' AND person_id IS NULL", [face])
+                .map_err(|e| e.to_string())?;
+        }
         tx.commit().map_err(|e| e.to_string())
     }
 
@@ -1371,8 +1461,8 @@ impl FaceStore {
         let mut out = Vec::new();
         for id in ids {
             if let Some(s) = db
-                .query_row("SELECT id,person_id,state,suggested_person,suggested_sim,cluster_id FROM faces WHERE id=?1", [id], |r| {
-                    Ok(FaceState { id: r.get(0)?, person_id: r.get(1)?, state: r.get(2)?, suggested_person: r.get(3)?, suggested_sim: r.get(4)?, cluster_id: r.get(5)? })
+                .query_row("SELECT id,person_id,state,suggested_person,suggested_sim,cluster_id,doubt,vouched FROM faces WHERE id=?1", [id], |r| {
+                    Ok(FaceState { id: r.get(0)?, person_id: r.get(1)?, state: r.get(2)?, suggested_person: r.get(3)?, suggested_sim: r.get(4)?, cluster_id: r.get(5)?, doubt: r.get(6)?, vouched: r.get(7)? })
                 })
                 .optional()
                 .map_err(|e| e.to_string())?
@@ -1522,7 +1612,8 @@ impl FaceStore {
             }
         }
         for id in &ids {
-            db.execute("UPDATE faces SET person_id=NULL,state='unreviewed',suggested_person=NULL,suggested_sim=NULL,cluster_id=NULL WHERE id=?1", [id]).map_err(|e| e.to_string())?;
+            // it had a name, so it is a face: losing the name does not set it aside as doubtful
+            db.execute("UPDATE faces SET vouched=MAX(vouched, person_id IS NOT NULL),doubt=CASE WHEN person_id IS NULL THEN doubt ELSE 0 END,person_id=NULL,state='unreviewed',suggested_person=NULL,suggested_sim=NULL,cluster_id=NULL WHERE id=?1", [id]).map_err(|e| e.to_string())?;
         }
         for p in touched {
             if let Some(ps) = Self::snapshot_person(&db, p)? {
@@ -1547,11 +1638,11 @@ impl FaceStore {
             }
             db.execute("INSERT OR IGNORE INTO person_rejections(face_id,person_id) VALUES(?1,?2)", params![id, person]).map_err(|e| e.to_string())?;
             db.execute(
-                "UPDATE faces SET person_id=NULL,state='unreviewed',cluster_id=NULL WHERE id=?1 AND person_id=?2",
+                "UPDATE faces SET vouched=1,doubt=0,person_id=NULL,state='unreviewed',cluster_id=NULL WHERE id=?1 AND person_id=?2",
                 params![id, person],
             )
             .map_err(|e| e.to_string())?;
-            db.execute("UPDATE faces SET suggested_person=NULL,suggested_sim=NULL WHERE id=?1 AND suggested_person=?2", params![id, person]).map_err(|e| e.to_string())?;
+            db.execute("UPDATE faces SET vouched=1,doubt=0,suggested_person=NULL,suggested_sim=NULL WHERE id=?1 AND suggested_person=?2", params![id, person]).map_err(|e| e.to_string())?;
         }
         Self::refresh_cover(&db, person)?;
         drop(db);
@@ -1673,8 +1764,8 @@ impl FaceStore {
         let tx = db.transaction().map_err(|e| e.to_string())?;
         for f in &u.faces {
             tx.execute(
-                "UPDATE faces SET person_id=?2,state=?3,suggested_person=?4,suggested_sim=?5,cluster_id=?6 WHERE id=?1",
-                params![f.id, f.person_id, f.state, f.suggested_person, f.suggested_sim, f.cluster_id],
+                "UPDATE faces SET person_id=?2,state=?3,suggested_person=?4,suggested_sim=?5,cluster_id=?6,doubt=?7,vouched=?8 WHERE id=?1",
+                params![f.id, f.person_id, f.state, f.suggested_person, f.suggested_sim, f.cluster_id, f.doubt, f.vouched],
             )
             .map_err(|e| e.to_string())?;
         }
@@ -1738,13 +1829,18 @@ impl FaceStore {
             .prepare("SELECT id FROM faces WHERE cluster_id=?1 OR cluster_id=?2")
             .and_then(|mut s| s.query_map(params![from, into], |r| r.get(0)).and_then(|m| m.collect()))
             .map_err(|e| e.to_string())?;
-        let mut undo = Undo { label: "Merge groups".into(), faces: Self::snapshot_faces(&db, &moved)?, clusters: vec![a, b], ..Undo::default() };
+        let members = Self::with_twins(&db, &moved)?;
+        let mut undo = Undo { label: "Merge groups".into(), faces: Self::snapshot_faces(&db, &members)?, clusters: vec![a, b], ..Undo::default() };
         for (x, y) in ka.iter().zip(&kb) {
             let (lo, hi) = (*x.min(y), *x.max(y));
             let had = db.execute("INSERT OR IGNORE INTO face_links(face_a,face_b) VALUES(?1,?2)", params![lo, hi]).map_err(|e| e.to_string())? > 0;
             if had {
                 undo.links_added.push((lo, hi));
             }
+        }
+        // the user called them one person: none of them is set aside as doubtful later
+        for id in &members {
+            db.execute("UPDATE faces SET vouched=1,doubt=0 WHERE id=?1", [id]).map_err(|e| e.to_string())?;
         }
         db.execute("UPDATE faces SET cluster_id=?2 WHERE cluster_id=?1", params![from, into]).map_err(|e| e.to_string())?;
         db.execute("DELETE FROM clusters WHERE id=?1", [from]).map_err(|e| e.to_string())?;
@@ -1916,7 +2012,7 @@ mod tests {
         let mut emb = vec![0.0; 128];
         emb[0] = e0;
         emb[1] = (1.0 - e0 * e0).max(0.0).sqrt();
-        NewFace { x, y: 0.2, w: 0.2, h: 0.25, score: 0.9, lm: [0.0; 10], frontal: 0.8, roll: 1.0, aligned: true, emb }
+        NewFace { x, y: 0.2, w: 0.2, h: 0.25, score: 0.9, lm: [0.0; 10], frontal: 0.8, roll: 1.0, aligned: true, emb, strength: None }
     }
     fn scan(s: &FaceStore, path: &str, faces: &[NewFace]) -> Vec<i64> {
         s.put_scan(path, "fp", "m1", 1000, 800, faces, None).unwrap()
@@ -2325,12 +2421,25 @@ mod tests {
         assert_eq!((g.len(), g[0].size, g[0].id), (1, 5, b));
         assert_eq!(s.list_faces(&FaceFilter::Cluster { id: b }, 0, 10).unwrap().len(), 5);
         assert!(!s.face_links().unwrap().is_empty(), "the join is remembered for the next analysis");
+        assert!(s.unnamed("m1").unwrap().iter().all(|u| u.vouched == ids[..5].contains(&u.id)), "no member is set aside later");
         assert_eq!(s.can_undo().as_deref(), Some("Merge groups"));
         s.undo_last().unwrap();
         let g = s.list_clusters().unwrap();
         assert_eq!(g.iter().map(|c| c.size).collect::<Vec<_>>(), [3, 2]);
         assert_eq!(s.face(ids[0]).unwrap().unwrap().cluster_id, Some(a));
         assert!(s.face_links().unwrap().is_empty());
+        assert!(s.unnamed("m1").unwrap().iter().all(|u| !u.vouched));
+    }
+
+    #[test]
+    fn turning_down_a_suggestion_does_not_set_the_face_aside() {
+        let s = store();
+        let ids = scan(&s, "/a.jpg", &[nf(0.05, 1.0), nf(0.35, 0.8)]);
+        let p = s.create_person("Ana", &ids[..1]).unwrap();
+        s.set_analysis(&[(ids[1], p, 0.6)], &[]).unwrap();
+        s.reject_for_person(p, &ids[1..]).unwrap();
+        doubt(&s, &ids[1..]);
+        assert!(!s.face(ids[1]).unwrap().unwrap().doubtful);
     }
 
     #[test]
@@ -2508,7 +2617,7 @@ mod tests {
         let a = scan(&s, "/a.jpg", &[nf(0.1, 1.0), nf(0.5, 0.2)]);
         let before = s.epoch();
         s.delete_all().unwrap();
-        assert!(s.set_analysis_at(before, &[], &[(a[0], vec![a[0], a[1]])]).is_err(), "an analysis read before");
+        assert!(s.set_analysis_at(before, &[], &[(a[0], vec![a[0], a[1]])], &[]).is_err(), "an analysis read before");
         assert!(s.mark_rotated_at(before, "/a.jpg").is_err());
         assert!(s.rotate_photo_at(before, "/a.jpg", 6).is_err());
         assert!(s.meta_set_at(before, "folders", "[]").is_err(), "a folder scan's bookkeeping");
@@ -2724,5 +2833,125 @@ mod tests {
         let t = s.totals().unwrap();
         assert_eq!((t.photos, t.faces, t.people, t.groups), (0, 0, 0, 0));
         assert!(s.list_people(true).unwrap().is_empty() && s.can_undo().is_none());
+    }
+
+    fn doubt(s: &FaceStore, faces: &[i64]) {
+        s.set_analysis_at(s.epoch(), &[], &[], faces).unwrap();
+    }
+
+    #[test]
+    fn a_version_five_store_keeps_its_faces_with_no_doubt() {
+        let old = Connection::open_in_memory().unwrap();
+        old.execute_batch(&format!("BEGIN; {} PRAGMA user_version = 5; COMMIT;", LADDER[..5].concat())).unwrap();
+        old.execute_batch(
+            "INSERT INTO photos(path,fingerprint,model,scanned_at,width,height,shot) VALUES('/a.jpg','fp','m1',1,1000,800,'/a');
+             INSERT INTO faces(id,path,x,y,w,h,score,lm,frontal,roll,aligned,emb,model) VALUES(1,'/a.jpg',0.1,0.1,0.2,0.2,0.5,x'',1,0,1,x'0000803f','m1');",
+        )
+        .unwrap();
+        let s = FaceStore::from_connection(old).unwrap();
+        assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION);
+        assert!(!s.face(1).unwrap().unwrap().doubtful);
+        let u = s.unnamed("m1").unwrap();
+        assert_eq!((u.len(), u[0].strength, u[0].vouched), (1, None, false));
+    }
+
+    #[test]
+    fn a_face_that_loses_its_name_is_not_set_aside() {
+        let s = store();
+        let ids = scan(&s, "/a.jpg", &[nf(0.05, 1.0), nf(0.35, 0.8), nf(0.65, 0.5)]);
+        doubt(&s, &ids);
+        let p = s.create_person("Ana", &ids[..2]).unwrap();
+        s.unassign(&[ids[0]]).unwrap();
+        s.reject_for_person(p, &[ids[1]]).unwrap();
+        // one that never had a name stays aside
+        s.unassign(&[ids[2]]).unwrap();
+        for grouped_again in [false, true] {
+            if grouped_again {
+                doubt(&s, &ids);
+            }
+            let hidden: Vec<bool> = ids.iter().map(|i| s.face(*i).unwrap().unwrap().doubtful).collect();
+            assert_eq!(hidden, [false, false, true]);
+        }
+    }
+
+    #[test]
+    fn doubtful_faces_leave_the_lists_and_counts_and_appear_in_ignored() {
+        use crate::search_filters::PeopleFilter;
+        let s = store();
+        let ids = scan(&s, "/a.jpg", &[nf(0.05, 1.0), nf(0.35, 0.8), nf(0.65, 0.5)]);
+        let only = scan(&s, "/b.jpg", &[nf(0.1, 0.9)]);
+        s.reject_faces(&[ids[2]]).unwrap();
+        doubt(&s, &[ids[0], only[0]]);
+        let t = s.totals().unwrap();
+        assert_eq!((t.faces, t.unreviewed, t.unknown, t.ignored_faces, t.groups), (1, 1, 1, 3, 0));
+        let listed = |f: FaceFilter, from: u32, n: u32| s.list_faces(&f, from, n).unwrap().into_iter().map(|f| f.id).collect::<Vec<_>>();
+        assert_eq!(listed(FaceFilter::Unknown, 0, 10), [ids[1]]);
+        assert_eq!(listed(FaceFilter::Ignored, 0, 10), [ids[2], ids[0], only[0]], "rejected first");
+        assert_eq!(listed(FaceFilter::Ignored, 1, 1), [ids[0]]);
+        // the open photo still shows it
+        assert_eq!(s.photo_faces("/b.jpg").unwrap()[0].state, "unassigned");
+        assert!(s.faces_of_photo("/b.jpg").unwrap()[0].doubtful);
+        let passes = |f: PeopleFilter, path: &str| s.filter_paths(&f).unwrap().passes(path);
+        assert!(passes(PeopleFilter { none: true, ..Default::default() }, "/b.jpg"));
+        assert!(!passes(PeopleFilter { unnamed: true, ..Default::default() }, "/b.jpg"));
+        assert!(passes(PeopleFilter { unnamed: true, ..Default::default() }, "/a.jpg"));
+        // the next grouping decides again
+        doubt(&s, &[]);
+        assert_eq!(s.totals().unwrap().ignored_faces, 1);
+    }
+
+    #[test]
+    fn a_restore_vouches_and_undo_takes_it_back() {
+        let s = store();
+        let ids = scan(&s, "/a.jpg", &[nf(0.1, 1.0), nf(0.5, 0.2)]);
+        s.reject_faces(&[ids[1]]).unwrap();
+        doubt(&s, &[ids[0]]);
+        s.unignore_faces(&ids).unwrap();
+        assert!(s.unnamed("m1").unwrap().iter().all(|u| u.vouched));
+        assert_eq!(s.totals().unwrap().ignored_faces, 0);
+        assert!(s.doubtable("m1", 1.0).unwrap().is_empty());
+        doubt(&s, &ids);
+        assert_eq!(s.totals().unwrap().ignored_faces, 0, "a vouched face is never set aside");
+        s.undo_last().unwrap();
+        assert!(s.face(ids[0]).unwrap().unwrap().doubtful);
+        assert_eq!(s.face(ids[1]).unwrap().unwrap().state, "rejected");
+        assert!(s.unnamed("m1").unwrap().iter().all(|u| !u.vouched));
+    }
+
+    #[test]
+    fn a_rescan_and_a_twin_keep_a_face_vouched() {
+        let s = store();
+        let raw = scan(&s, "/d/IMG_1.cr3", &[nf(0.1, 1.0)]);
+        doubt(&s, &raw);
+        s.unignore_faces(&raw).unwrap();
+        let again = scan(&s, "/d/IMG_1.cr3", &[NewFace { strength: Some(6.0), ..nf(0.1, 1.0) }]);
+        assert!(s.unnamed("m1").unwrap()[0].vouched);
+        let copy = s.new_faces_of("/d/IMG_1.cr3").unwrap();
+        assert_eq!(copy[0].strength, Some(6.0));
+        let jpg = s.put_scan("/d/IMG_1.jpg", "fp", "m1", 1000, 800, &copy, Some("/d/IMG_1.cr3")).unwrap();
+        let u = s.unnamed("m1").unwrap();
+        assert!(u.iter().filter(|u| u.id == again[0] || u.id == jpg[0]).all(|u| u.vouched && u.strength == Some(6.0)), "{u:?}");
+    }
+
+    #[test]
+    fn naming_a_doubtful_face_shows_it_again() {
+        let s = store();
+        let ids = scan(&s, "/a.jpg", &[nf(0.1, 1.0)]);
+        doubt(&s, &ids);
+        s.create_person("Ann", &ids).unwrap();
+        let f = s.face(ids[0]).unwrap().unwrap();
+        assert!(!f.doubtful && f.state == "confirmed");
+        assert_eq!((s.totals().unwrap().faces, s.totals().unwrap().ignored_faces), (1, 0));
+    }
+
+    #[test]
+    fn a_doubtable_face_brings_the_files_of_its_pair() {
+        let s = store();
+        let raw = scan(&s, "/d/IMG_1.cr3", &[nf(0.1, 1.0)]);
+        let jpg = s.put_scan("/d/IMG_1.jpg", "fp2", "m1", 1000, 800, &[nf(0.1, 1.0)], Some("/d/IMG_1.cr3")).unwrap();
+        assert!(s.doubtable("m1", 0.8).unwrap().is_empty(), "the detector is sure");
+        let d = s.doubtable("m1", 1.0).unwrap();
+        let (a, b) = (("/d/IMG_1.cr3".to_string(), "fp".to_string()), ("/d/IMG_1.jpg".to_string(), "fp2".to_string()));
+        assert_eq!(d, [Doubtable { id: raw[0], files: vec![a.clone(), b.clone()] }, Doubtable { id: jpg[0], files: vec![a, b] }]);
     }
 }

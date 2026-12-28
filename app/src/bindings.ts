@@ -1641,7 +1641,7 @@ export type FaceFilter = { kind: "person"; id: number } | { kind: "cluster"; id:
 { kind: "suggested"; id: number } | 
 /**  Unreviewed faces with no suggestion and no group. */
 { kind: "unknown" } | { kind: "photo"; path: string } | 
-/**  Faces marked "not a face". */
+/**  Faces marked "not a face", then those set aside as doubtful. */
 { kind: "ignored" };
 
 export type FaceRow = {
@@ -1658,6 +1658,8 @@ export type FaceRow = {
 	suggested_person: number | null,
 	suggested_sim: number | null,
 	cluster_id: number | null,
+	/**  Set aside as probably no face, and nobody has said otherwise. */
+	doubtful: boolean,
 };
 
 export type FaceTotals = {
@@ -1669,7 +1671,7 @@ export type FaceTotals = {
 	suggestions: number,
 	/**  Unreviewed faces nobody is suggested for and no group holds (the loose ones). */
 	unknown: number,
-	/**  Faces marked "not a face" (the Ignored section). */
+	/**  Faces marked "not a face" or set aside as doubtful (the Ignored section). */
 	ignored_faces: number,
 	/**  People who were removed and can be restored. */
 	ignored_people: number,

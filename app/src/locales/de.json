@@ -4209,6 +4209,8 @@
   "people.tile.photos_other": "{count} Fotos",
   "people.tile.toReview_one": "{count} zu prüfen",
   "people.tile.toReview_other": "{count} zu prüfen",
+  "people.tile.unlikely": "Unwahrscheinliches Gesicht",
+  "people.tile.unlikely.title": "Wahrscheinlich keine Person. Wiederherstellen, wenn doch.",
   "people.group.hint": "Scheint eine Person zu sein",
   "people.group.name": "Unbenannte Gruppe",
   "people.scope.folder": "Ordner: {name}",

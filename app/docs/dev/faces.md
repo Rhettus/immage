@@ -27,6 +27,11 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   the scan service open on first use (`people.rs`), when People asks through a `faces_*` command, and nothing is
   scanned or stored until the user turns People on and consents in the People view. `faces_eye_state` and
   `faces_eyes_for` (closed eyes in Find) are not registered yet.
+- `faces_doubt.rs`: unlikely faces (on animals, statues, wheels), judged only for grouping. A grouping sets a face
+  aside (`faces.doubt`) when the detector score is under 0.80, the photo's stored Smart search vector reads as
+  other than people, and no named person, joined pair or restore speaks for it. It is listed in Ignored and left out
+  of the counts; the open photo still shows it. A short SFace embedding (`faces.strength`) may join a group but not
+  start one.
 - `faces_feed.rs`: what the scan does next. A pass (`Service::scan`, every 4 s, or sooner when the list runs low) lists up
   to 1024 photos; each photo that finishes starts the next one, never more than two at a time. While the user opened,
   rendered or browsed photos in the last 2 s, only the regular pass starts photos. Its locks are leaves, and a slot is

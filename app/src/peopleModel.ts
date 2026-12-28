@@ -16,7 +16,7 @@ export type Tile =
   | { key: string; kind: "person"; id: number; name: string; faces: number; photos: number; cover: number | null; review: number; ignored: boolean }
   | { key: string; kind: "group"; id: number; size: number; rep: number; members: number[] }
   | { key: string; kind: "maybe"; person: number; name: string; size: number; rep: number | null }
-  | { key: string; kind: "face"; id: number; path: string; maybe: number | null; ignored?: boolean; person?: number | null };
+  | { key: string; kind: "face"; id: number; path: string; maybe: number | null; ignored?: boolean; doubtful?: boolean; person?: number | null };
 
 export type PeopleData = {
   people: PersonRow[];            // active and ignored
@@ -46,7 +46,7 @@ export function sectionTiles(section: Section, d: PeopleData): Tile[] {
       return d.people.filter((p) => p.state === "active").sort((a, b) => b.photos - a.photos || a.name.localeCompare(b.name)).map(personTile);
     case "ignored":
       return [...d.people.filter((p) => p.state !== "active").sort((a, b) => a.name.localeCompare(b.name)).map(personTile),
-              ...d.ignoredFaces.map((f): Tile => ({ key: faceKey(f.id), kind: "face", id: f.id, path: f.path, maybe: null, ignored: true }))];
+              ...d.ignoredFaces.map((f): Tile => ({ key: faceKey(f.id), kind: "face", id: f.id, path: f.path, maybe: null, ignored: true, doubtful: f.doubtful }))];
     case "review": {
       const maybes: Tile[] = d.people.filter((p) => p.state === "active" && p.suggestions > 0).sort((a, b) => b.suggestions - a.suggestions)
         .map((p) => ({ key: maybeKey(p.id), kind: "maybe" as const, person: p.id, name: p.name, size: p.suggestions, rep: p.cover_face_id }));
@@ -317,7 +317,8 @@ export type ViewKind = "consent" | "loading" | "error" | "scanning" | "none" | "
 export function viewKind(s: FacesStatus | null, failed: boolean, scan: ScanView, loaded: boolean): ViewKind {
   if (!s) return failed ? "error" : "loading";
   if (!s.enabled || !s.installed) return "consent";
-  if (s.totals.faces === 0) return scan.kind === "scanning" || scan.kind === "waiting" || scan.kind === "paused" ? "scanning" : loaded ? "none" : "loading";
+  // the faces in Ignored are not in `faces`, and they can be all there is
+  if (s.totals.faces === 0 && !s.totals.ignored_faces) return scan.kind === "scanning" || scan.kind === "waiting" || scan.kind === "paused" ? "scanning" : loaded ? "none" : "loading";
   return "ready";
 }
 

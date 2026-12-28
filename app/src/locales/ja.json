@@ -4369,6 +4369,8 @@
   "people.tile.photos_other": "{count}枚の写真",
   "people.tile.toReview_one": "要確認 {count}件",
   "people.tile.toReview_other": "要確認 {count}件",
+  "people.tile.unlikely": "顔の可能性が低い",
+  "people.tile.unlikely.title": "おそらく人物ではありません。人物であれば復元してください。",
   "people.group.hint": "同一人物のようです",
   "people.group.name": "名前のないグループ",
   "people.scope.folder": "フォルダー：{name}",

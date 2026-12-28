@@ -4211,6 +4211,8 @@
   "people.tile.photos_other": "{count} photos",
   "people.tile.toReview_one": "{count} to review",
   "people.tile.toReview_other": "{count} to review",
+  "people.tile.unlikely": "Unlikely face",
+  "people.tile.unlikely.title": "Probably not a person. Restore it if it is.",
   "people.group.hint": "Looks like one person",
   "people.group.name": "Unnamed group",
   "people.scope.folder": "Folder: {name}",

@@ -4209,6 +4209,8 @@
   "people.tile.photos_other": "{count} fotos",
   "people.tile.toReview_one": "{count} por revisar",
   "people.tile.toReview_other": "{count} por revisar",
+  "people.tile.unlikely": "Rostro poco probable",
+  "people.tile.unlikely.title": "Probablemente no sea una persona. Restaurar si lo es.",
   "people.group.hint": "Parece una sola persona",
   "people.group.name": "Grupo sin nombre",
   "people.scope.folder": "Carpeta: {name}",

@@ -49,7 +49,7 @@ if (q.get("break") === "1") {   // a deliberately bad style: the shift test must
 }
 
 // ---- the fake backend ----
-type F = { id: number; path: string; person: number | null; state: "unreviewed" | "confirmed" | "rejected"; cluster: number | null; maybe: number | null };
+type F = { id: number; path: string; person: number | null; state: "unreviewed" | "confirmed" | "rejected"; cluster: number | null; maybe: number | null; doubtful?: boolean };
 type P = { id: number; name: string; state: "active" | "ignored"; cover: number | null; manual: boolean };
 type Db = { faces: F[]; people: P[]; nextPerson: number };
 const NAMES = ["Dad", "Maya", "Sam", "Nana", "Alex", "Marcus", "Zoe", "Old statue"];
@@ -72,6 +72,7 @@ function seed(): Db {
     if (cluster % 3 === 0) { for (let k = 0; k < 2 && left > 0; k++) { add({}); left--; } }   // singles with no group
   }
   for (const f of faces) if (f.person === null && f.maybe === null && f.id % 53 === 0) f.state = "rejected";   // some "not a face"
+  for (const f of faces) if (f.state === "rejected" && f.id % 106 === 0) f.doubtful = true;   // one unlikely face, set aside by the backend
   if (q.get("view") === "overlay") {   // one photo with four faces, for the overlay and the card
     const g = "/synthetic/Oct 12 - Nani Portraits/_DSC1096.ARW";
     add({ path: g, person: 1, state: "confirmed" }); add({ path: g, person: 2, state: "confirmed" }); add({ path: g, maybe: 2 }); add({ path: g });
@@ -105,7 +106,7 @@ const rows = (): PersonRow[] => db.people.map((p) => {
   return { id: p.id, uid: `uid-${p.id}`, name: p.name, state: p.state, faces: mine.length, photos: mine.length, cover_face_id: p.cover, cover_manual: p.manual,
            suggestions: db.faces.filter((f) => f.maybe === p.id && f.person === null && f.state === "unreviewed").length };
 });
-const faceRow = (f: F): FaceRow => ({ id: f.id, path: f.path, x: 0.2, y: 0.2, w: 0.3, h: 0.3, score: 0.9, frontal: 0.8, person_id: f.person, state: f.state, suggested_person: f.maybe, suggested_sim: f.maybe ? 0.5 : null, cluster_id: f.cluster });
+const faceRow = (f: F): FaceRow => ({ id: f.id, path: f.path, x: 0.2, y: 0.2, w: 0.3, h: 0.3, score: 0.9, frontal: 0.8, person_id: f.person, state: f.state, suggested_person: f.maybe, suggested_sim: f.maybe ? 0.5 : null, cluster_id: f.cluster, doubtful: f.doubtful ?? false });
 const status = (): FacesStatus => {
   const unrev = db.faces.filter((f) => f.state === "unreviewed" && f.person === null);
   const groups = new Set(unrev.filter((f) => f.cluster !== null).map((f) => f.cluster)).size;

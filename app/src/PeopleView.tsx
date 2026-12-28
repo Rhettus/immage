@@ -346,7 +346,7 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
   const maybeOnly = nameable.length > 0 && nameable.every((x) => x.kind === "maybe");
   const faceTotal = selected.reduce((n, x) => n + (x.kind === "person" ? x.faces : x.kind === "face" ? 1 : x.kind === "group" || x.kind === "maybe" ? x.size : 0), 0);
   const title = one ? tileLabel(one, names).name : target.length > 1 ? t("people.selected", { n: target.length, count: formatNumber(target.length) }) : sectionLabel(section);
-  const facts = one ? tileLabel(one, names).sub : target.length > 1 ? t("people.tile.faces", { n: faceTotal, count: formatNumber(faceTotal) })
+  const facts = one ? (one.kind === "face" && one.doubtful ? t("people.tile.unlikely.title") : tileLabel(one, names).sub) : target.length > 1 ? t("people.tile.faces", { n: faceTotal, count: formatNumber(faceTotal) })
     : s.status ? t("people.facts.totals", { people: formatNumber(s.status.totals.people), faces: formatNumber(s.status.totals.faces) }) : "";
 
   const gridLabel = sheet ? sheet.title : sectionLabel(section);

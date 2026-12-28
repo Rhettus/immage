@@ -45,7 +45,12 @@ reads *Unnamed group* (hover for "Looks like one person"). On the left, four sec
 | **People** | the people you named, most photos first |
 | **To review** | groups of faces that look alike ("Looks like one person", shown as a 2 x 2 collage of up to four of its faces), and the faces suggested for a person you named ("Maybe Maya", with a dashed outline until you confirm) |
 | **Unassigned** | single faces with no group |
-| **Ignored** | people you ignored and faces you marked "not a face", dimmed; **Restore** brings them back |
+| **Ignored** | people you ignored, faces you marked "not a face", and unlikely faces, dimmed; **Restore** brings them back |
+
+Immage sets a face aside as an **Unlikely face** when it is not sure of the face and Smart search sees
+few signs of people in the photo, for example an animal, a statue or a wheel. Photos that Smart search
+has not analyzed are not affected. Select the face in **Ignored** and choose **Restore** to bring it
+back. Immage does not set that face aside again. A face that looks like someone you named is never set aside.
 
 At the top of To review, a **Suggestions** row offers the strongest pair the analysis thinks is one
 person (nothing is ever done for you): *These groups may be the same person* (**Merge** joins

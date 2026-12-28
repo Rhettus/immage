@@ -1018,6 +1018,28 @@ impl SearchCache {
         Ok(original.or(edited).and_then(|bytes| crate::local_search::decode(&bytes).ok()))
     }
 
+    /// The stored vector of the photo itself (not a virtual copy) for this file: of the original, else of its
+    /// edited picture. An edited vector is dropped when the edit changes, so no edit fingerprint is needed and
+    /// no file is touched.
+    pub fn photo_embedding(&self, path: &str, original: &str) -> Result<Option<Vec<f32>>, String> {
+        let conn = self.db.read().map_err(|e| e.to_string())?;
+        let Some(pid) = find_photo_id(&conn, path)? else {
+            return Ok(None);
+        };
+        let bytes: Option<Vec<u8>> = conn
+            .query_row(
+                "SELECT n.embedding FROM photos p JOIN analyses n ON n.photo_id=p.id AND n.analysis_version=?2 AND n.model_version=?3
+                 LEFT JOIN variants v ON v.id=n.variant_id
+                 WHERE p.id=?1 AND p.original_fingerprint=?4 AND (n.subject='original' OR v.copy_key='')
+                 ORDER BY n.subject='original' DESC LIMIT 1",
+                params![pid, crate::local_search::ANALYSIS_VERSION, crate::local_search::MODEL_VERSION, original],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        Ok(bytes.and_then(|b| crate::local_search::decode(&b).ok()))
+    }
+
     pub fn visible_embedding(
         &self,
         path: &str,
@@ -1065,14 +1087,22 @@ impl SearchCache {
         let metadata = metadata.to_string();
         let row = row.clone();
         self.db.exec_priority(move |conn| {
-            conn.execute(
-                "UPDATE variants SET edited_fingerprint=?1,metadata_json=?2,capture_time_ns=?3,capture_time_raw=?4,tz_offset=?5,metadata_refresh=0,updated_at=unixepoch()
-                 WHERE id=?6 AND photo_id=?7 AND edited_fingerprint=?8 AND (metadata_json IS NULL OR metadata_refresh)
-                 AND EXISTS(SELECT 1 FROM photos WHERE id=?7 AND original_fingerprint=?9)",
-                params![edited, metadata, ns, raw, offset, row.variant_id, row.asset_id, row.edited, row.original],
-            )
-            .map(|n| n == 1)
-            .map_err(|e| e.to_string())
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            let updated = tx
+                .execute(
+                    "UPDATE variants SET edited_fingerprint=?1,metadata_json=?2,capture_time_ns=?3,capture_time_raw=?4,tz_offset=?5,metadata_refresh=0,updated_at=unixepoch()
+                     WHERE id=?6 AND photo_id=?7 AND edited_fingerprint=?8 AND (metadata_json IS NULL OR metadata_refresh)
+                     AND EXISTS(SELECT 1 FROM photos WHERE id=?7 AND original_fingerprint=?9)",
+                    params![edited, metadata, ns, raw, offset, row.variant_id, row.asset_id, row.edited, row.original],
+                )
+                .map_err(|e| e.to_string())?
+                == 1;
+            // the vector of the edit before is not the vector of this one (`photo_embedding` relies on it)
+            if updated && edited != row.edited {
+                tx.execute("DELETE FROM analyses WHERE variant_id=?1 AND subject='edited'", [row.variant_id]).map_err(|e| e.to_string())?;
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+            Ok(updated)
         })
     }
 
@@ -2270,5 +2300,28 @@ mod tests {
         c.upsert_variant("/p/a.jpg", "", "orig-1", "edit-2", None, None, None).unwrap();
         assert!(!c.finish_analysis_metadata(&row, "edit-1", r#"{"camera":"STALE"}"#, (None, None, None)).unwrap());
         assert_eq!(c.metadata(v.id).unwrap(), None);
+    }
+
+    #[test]
+    fn the_photos_own_vector_needs_the_same_file_and_model_and_goes_with_its_edit() {
+        use crate::local_search::{ANALYSIS_VERSION as A, MODEL_VERSION as M};
+        let c = cache();
+        let mut raw = vec![0u8; 2048];
+        raw[..4].copy_from_slice(&1.0f32.to_le_bytes());
+        let v = c.upsert_variant("/p/a.jpg", "", "orig", "edit", None, None, None).unwrap();
+        let copy = c.upsert_variant("/p/a.jpg", "version:1", "orig", "edit-copy", None, None, None).unwrap();
+        c.put_analysis(copy.id, "edited", "edit-copy", A, M, &raw).unwrap();
+        assert!(c.photo_embedding("/p/a.jpg", "orig").unwrap().is_none(), "a virtual copy is not the photo");
+        c.put_analysis(v.id, "edited", "edit", A, "another-model", &raw).unwrap();
+        assert!(c.photo_embedding("/p/a.jpg", "orig").unwrap().is_none(), "another model");
+        c.put_analysis(v.id, "edited", "edit", A, M, &raw).unwrap();
+        assert_eq!(c.photo_embedding("/p/a.jpg", "orig").unwrap().unwrap()[0], 1.0);
+        assert!(c.photo_embedding("/p/a.jpg", "other").unwrap().is_none(), "another file");
+        // a metadata read that finds another edit drops the vector of the old one
+        let row = c.pending_analyses(0, 8).unwrap().into_iter().find(|r| r.variant_id == v.id).unwrap();
+        assert!(c.finish_analysis_metadata(&row, "edit-2", "{}", (None, None, None)).unwrap());
+        assert!(c.photo_embedding("/p/a.jpg", "orig").unwrap().is_none(), "the edit changed");
+        c.put_analysis(v.id, "original", "orig", A, M, &raw).unwrap();
+        assert!(c.photo_embedding("/p/a.jpg", "orig").unwrap().is_some());
     }
 }

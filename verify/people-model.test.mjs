@@ -9,7 +9,7 @@ import { NO_SEL, GAP, PAD, CAPTION, folderNeedsRescan, geometry, gridKey, keepSe
 const person = (id, name, o = {}) => ({ id, name, state: 'active', faces: 5, photos: 10, cover_face_id: null, cover_manual: false, suggestions: 0, ...o });
 const data = (o = {}) => ({ people: [], groups: [], unknown: [], unknownMore: false, ignoredFaces: [], ignoredMore: false, ...o });
 const face = (id, o = {}) => ({ id, path: `/p/${id}.jpg`, x: 0, y: 0, w: 1, h: 1, score: 1, frontal: 1, person_id: null, state: 'unreviewed',
-  suggested_person: null, suggested_sim: null, cluster_id: null, ...o });
+  suggested_person: null, suggested_sim: null, cluster_id: null, doubtful: false, ...o });
 const status = (o = {}) => ({ enabled: true, installed: true, eyes_available: false, scanned: 0, faces_found: 0, pending: null, folders_waiting: 0,
   infer_ms: null, health: 'ok', failure: null, undo: null, offline_folders: 0, totals: { photos: 0, faces: 0, people: 0, unreviewed: 0, groups: 0, suggestions: 0, unknown: 0, ignored_faces: 0, ignored_people: 0, failed_photos: 0 }, ...o });
 
@@ -25,6 +25,14 @@ test('sections: people by photos, ignored apart, review lists "maybe" tiles then
   assert.deepEqual(sectionCounts(d), { people: 2, review: 3, unassigned: 2, ignored: 2 });
   const totals = { photos: 9, faces: 9, people: 2, unreviewed: 5, groups: 2, suggestions: 4, unknown: 1820, ignored_faces: 40, ignored_people: 3, failed_photos: 0 };
   assert.deepEqual(sectionCounts(d, totals), { people: 2, review: 3, unassigned: 1820, ignored: 43 });
+});
+
+test('a doubtful ignored face is an ignored and doubtful face tile, in no other section', () => {
+  const d = data({ unknown: [face(1)], ignoredFaces: [face(9, { doubtful: true })] });
+  const tile = sectionTiles('ignored', d).find((t) => t.key === 'f:9');
+  assert.equal(tile.ignored, true);
+  assert.equal(tile.doubtful, true);
+  for (const s of ['people', 'review', 'unassigned']) assert.equal(sectionTiles(s, d).some((t) => t.key === 'f:9'), false);
 });
 
 test('stable order: kept tiles stay, gone ones drop, new ones append', () => {
@@ -148,6 +156,11 @@ test('scan view and the centre state', () => {
   assert.equal(viewKind(done, false, scanView(done, false), true), 'none');
   const faces = status({ totals: { photos: 1, faces: 4, people: 0, unreviewed: 4, groups: 1, suggestions: 0 } });
   assert.equal(viewKind(faces, false, scanView(faces, false), true), 'ready');
+  const aside = { totals: { photos: 1, faces: 0, people: 0, unreviewed: 0, groups: 0, suggestions: 0, ignored_faces: 2 } };
+  for (const o of [{ scanned: 50, pending: 0 }, { scanned: 3, pending: 40 }]) {
+    const s = status({ ...aside, ...o });
+    assert.equal(viewKind(s, false, scanView(s, false), true), 'ready');   // only unlikely faces: Ignored is not covered
+  }
   assert.equal(needsReview(faces), true);
   assert.equal(needsReview(status({ ...faces, enabled: false })), false);
   assert.equal(needsReview(null), false);

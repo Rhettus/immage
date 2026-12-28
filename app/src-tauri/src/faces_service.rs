@@ -19,9 +19,10 @@ use crate::{
     engine::Tagged,
     faces_cluster::{self, Params},
     faces_detect as det,
+    faces_doubt as doubt,
     faces_feed::{Enlisted, Feed, Item},
     faces_models::{self as fm, Model, Models},
-    faces_store::{FaceStore, NewFace, Unnamed},
+    faces_store::{Doubtable, FaceStore, NewFace, Unnamed},
     volumes::MountSnapshot,
     frame_output::FrameOutput,
     search_analysis::{library_selection, now_ms, selected, AnalysisProgress, SHARE_QUIET},
@@ -30,7 +31,7 @@ use crate::{
 };
 use serde_json::json;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering},
@@ -1054,8 +1055,12 @@ impl Service {
         let r = self.models.recognizer(&self.runtime);
         let model = fm::version_for(&self.runtime, r);
         let decisions = Decisions { joined: self.store.face_links()?, apart: self.store.groups_not_same()? };
-        let (suggestions, groups) = analysis(&self.store.exemplars(&model)?, &self.store.unnamed(&model)?, &fm::thresholds_for(r, fm::wanted_strictness(&self.runtime)), &Params::default(), &decisions);
-        self.store.set_analysis_at(epoch, &suggestions, &groups)
+        let weak = match &self.cache {
+            Some(cache) => doubtful_photos(cache, &self.store.doubtable(&model, doubt::SCORE_BELOW)?),
+            None => HashSet::new(),
+        };
+        let (suggestions, groups, aside) = analysis(&self.store.exemplars(&model)?, &self.store.unnamed(&model)?, &fm::thresholds_for(r, fm::wanted_strictness(&self.runtime)), &Params::default(), &decisions, &weak);
+        self.store.set_analysis_at(epoch, &suggestions, &groups, &aside)
     }
 }
 
@@ -1097,6 +1102,8 @@ pub fn detect_and_embed_with(engine: &Tagged, runtime: &Path, root: &Path, arcfa
         };
         total_ms += ms;
         let mut emb = outputs.first().map(|t| t.data.clone()).filter(|d| d.len() == dims).ok_or("The recognizer returned the wrong size of embedding")?;
+        // the length says how much of a face the recognizer saw; ArcFace's is on another scale
+        let strength = arcface.is_none().then(|| emb.iter().map(|x| x * x).sum::<f32>().sqrt());
         if !det::l2_normalise(&mut emb) {
             return Err("invalid face embedding".into());
         }
@@ -1116,6 +1123,7 @@ pub fn detect_and_embed_with(engine: &Tagged, runtime: &Path, root: &Path, arcfa
             roll: det::roll_degrees(&f, img.width(), img.height()),
             aligned,
             emb,
+            strength,
         });
     }
     Ok((out, total_ms))
@@ -1160,13 +1168,29 @@ pub fn migrate_photo(store: &FaceStore, path: &Path, crops: &Path, epoch: u64) -
     }
 }
 
-/// A face may start a group when it is big enough to be told apart, sharp enough for the detector to be sure
-/// and turned enough toward the camera. Others only join a group that exists (faces_cluster::group_faces).
+/// A face may start a group when it is big enough to be told apart, sharp enough for the detector to be sure,
+/// turned enough toward the camera and, where its strength is known, clearly a face to the recognizer. Others only join a group that exists (faces_cluster::group_faces).
 pub const SEED_MIN_PX: f32 = 48.0;
 pub const SEED_MIN_SCORE: f32 = 0.75;
 pub const SEED_MIN_FRONTAL: f32 = 0.35;
 pub fn is_seed(f: &Unnamed) -> bool {
-    f.px >= SEED_MIN_PX && f.score >= SEED_MIN_SCORE && f.frontal >= SEED_MIN_FRONTAL
+    f.px >= SEED_MIN_PX && f.score >= SEED_MIN_SCORE && f.frontal >= SEED_MIN_FRONTAL && f.strength.is_none_or(|s| s >= doubt::STRENGTH_MIN)
+}
+
+/// Which of the candidates sit in a photo that does not read as one of people. No stored vector: none does.
+/// Reads the search cache only, once per file; the face store is not held.
+fn doubtful_photos(cache: &SearchCache, candidates: &[Doubtable]) -> HashSet<i64> {
+    let mut shares: HashMap<&(String, String), Option<f32>> = HashMap::new();
+    let mut weak = HashSet::new();
+    for c in candidates {
+        let share = c.files.iter().find_map(|file| {
+            *shares.entry(file).or_insert_with(|| cache.photo_embedding(&file.0, &file.1).ok().flatten().map(|v| doubt::person_share(&v)))
+        });
+        if share.is_some_and(|s| s < doubt::SHARE_BELOW) {
+            weak.insert(c.id);
+        }
+    }
+    weak
 }
 
 /// How long a scan in progress leaves names and groups alone after the last grouping, which took `cost`.
@@ -1181,18 +1205,22 @@ pub struct Decisions {
     pub apart: Vec<(i64, i64)>,
 }
 
-/// Suggestions (face, person, cosine) and groups (cluster id, member face ids).
-pub type Analysis = (Vec<(i64, i64, f32)>, Vec<(i64, Vec<i64>)>);
+/// Suggestions (face, person, cosine), groups (cluster id, member face ids) and the faces set aside as doubtful.
+pub type Analysis = (Vec<(i64, i64, f32)>, Vec<(i64, Vec<i64>)>, Vec<i64>);
 
-/// The pure part of `reanalyze`: (suggestions, groups) for the unnamed faces given every confirmed face.
+/// The pure part of `reanalyze`: (suggestions, groups, set aside) for the unnamed faces given every confirmed face.
 /// A suggestion is never a decision: the page shows it for the user to confirm or reject.
-pub fn analysis(exemplars: &[(i64, i64, Vec<f32>)], unnamed: &[Unnamed], th: &fm::Thresholds, params: &Params, decisions: &Decisions) -> Analysis {
+/// `weak` are the faces the detector and the photo's CLIP vector both doubt: one that resembles nobody, that the
+/// user neither restored nor joined to another, is set aside and grouped with nothing.
+pub fn analysis(exemplars: &[(i64, i64, Vec<f32>)], unnamed: &[Unnamed], th: &fm::Thresholds, params: &Params, decisions: &Decisions, weak: &HashSet<i64>) -> Analysis {
     let ex: Vec<(i64, &[f32])> = exemplars.iter().map(|(p, _, e)| (*p, e.as_slice())).collect();
     let mut suggestions = Vec::new();
     let mut rest: Vec<usize> = Vec::new();
+    let mut aside = Vec::new();
     for (i, f) in unnamed.iter().enumerate() {
         match faces_cluster::suggest(&f.emb, &ex, th.suggest, &f.skip) {
             Some((person, sim)) => suggestions.push((f.id, person, sim)),
+            None if weak.contains(&f.id) && !f.vouched && !decisions.joined.iter().any(|&(a, b)| a == f.id || b == f.id) => aside.push(f.id),
             None => rest.push(i),
         }
     }
@@ -1250,7 +1278,7 @@ pub fn analysis(exemplars: &[(i64, i64, Vec<f32>)], unnamed: &[Unnamed], th: &fm
         let rep = rest[faces_cluster::medoid(&embs, &c)];
         groups.push((unnamed[rep].id, c.iter().map(|&k| unnamed[rest[k]].id).collect()));
     }
-    (suggestions, groups)
+    (suggestions, groups, aside)
 }
 
 #[cfg(test)]
@@ -1315,7 +1343,7 @@ mod tests {
     #[test]
     fn analysis_names_faces_like_a_person_and_groups_the_rest() {
         let exemplars = vec![(7, 100, at(0.0)), (8, 101, at(1.6))];
-        let u = |id: i64, emb: Vec<f32>, skip: Vec<i64>| Unnamed { id, emb, skip, px: 120.0, score: 0.9, frontal: 0.9 };
+        let u = |id: i64, emb: Vec<f32>, skip: Vec<i64>| Unnamed { id, emb, skip, px: 120.0, score: 0.9, frontal: 0.9, strength: None, vouched: false };
         let unnamed = vec![
             u(1, at(0.1), vec![]),   // like person 7
             u(2, at(1.5), vec![]),   // like person 8
@@ -1325,7 +1353,7 @@ mod tests {
             u(6, at(3.04), vec![]),
             u(9, at(4.5), vec![]), // alone
         ];
-        let (sug, groups) = analysis(&exemplars, &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default());
+        let (sug, groups, _) = analysis(&exemplars, &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default(), &HashSet::new());
         let by: std::collections::HashMap<i64, i64> = sug.iter().map(|s| (s.0, s.1)).collect();
         assert_eq!((by[&1], by[&2]), (7, 8));
         assert!(!by.contains_key(&3) || by[&3] != 7);
@@ -1334,6 +1362,53 @@ mod tests {
         members.sort();
         assert!(members.starts_with(&[4, 5, 6]) && !members.contains(&9));
         assert!(members.contains(&groups[0].0), "the representative is one of the members");
+    }
+
+    #[test]
+    fn a_doubted_face_is_set_aside_unless_something_speaks_for_it() {
+        let u = |id: i64, a: f32| Unnamed { id, emb: at(a), skip: vec![], px: 120.0, score: 0.6, frontal: 0.9, strength: None, vouched: false };
+        let th = fm::thresholds(fm::Recognizer::Sface);
+        let unnamed = [u(1, 0.0), u(2, 0.02), u(3, 1.5), u(4, 3.0)];
+        let weak: HashSet<i64> = [1, 2, 3, 4].into();
+        let run = |ex: &[(i64, i64, Vec<f32>)], un: &[Unnamed], d: &Decisions| analysis(ex, un, &th, &Params::default(), d, &weak);
+        let (_, groups, aside) = run(&[], &unnamed, &Decisions::default());
+        assert_eq!((groups.len(), aside), (0, vec![1, 2, 3, 4]));
+        // like a named person: suggested, not set aside
+        let (sug, _, aside) = run(&[(7, 100, at(3.0))], &unnamed, &Decisions::default());
+        assert_eq!((sug.len(), sug[0].0, aside), (1, 4, vec![1, 2, 3]));
+        let joined = Decisions { joined: vec![(1, 2)], apart: vec![] };
+        assert_eq!(run(&[], &unnamed, &joined).2, [3, 4]);
+        let mut restored = unnamed.clone();
+        restored[2].vouched = true;
+        assert_eq!(run(&[], &restored, &Decisions::default()).2, [1, 2, 4]);
+    }
+
+    #[test]
+    fn a_weak_embedding_joins_a_group_but_starts_none() {
+        let u = |id: i64, a: f32, strength: Option<f32>| Unnamed { id, emb: at(a), skip: vec![], px: 120.0, score: 0.9, frontal: 0.9, strength, vouched: false };
+        let th = fm::thresholds(fm::Recognizer::Sface);
+        let run = |un: &[Unnamed]| analysis(&[], un, &th, &Params::default(), &Decisions::default(), &HashSet::new()).1;
+        assert!(run(&[u(1, 0.0, Some(5.0)), u(2, 0.02, Some(5.0))]).is_empty());
+        assert_eq!(run(&[u(1, 0.0, None), u(2, 0.02, None)])[0].1.len(), 2, "unknown strength behaves as before");
+        let joined = run(&[u(1, 0.0, Some(6.0)), u(2, 0.02, Some(6.0)), u(3, 0.04, Some(5.0))]);
+        assert_eq!(joined[0].1.len(), 3);
+    }
+
+    #[test]
+    fn only_a_stored_vector_that_reads_as_no_people_casts_doubt() {
+        use crate::local_search::{ANALYSIS_VERSION as A, MODEL_VERSION as M};
+        let dir = tempfile::tempdir().unwrap();
+        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        // the food prompt's own vector, and the person one's
+        let prompts = include_bytes!("../data/face_prompts.f32");
+        for (path, row) in [("/p/food.jpg", 10), ("/p/person.jpg", 0)] {
+            let v = cache.upsert_variant(path, "", "fp", "edit", None, None, None).unwrap();
+            cache.put_analysis(v.id, "original", "fp", A, M, &prompts[row * 2048..(row + 1) * 2048]).unwrap();
+        }
+        let file = |p: &str| (p.to_string(), "fp".to_string());
+        let c = |id: i64, files: &[&str]| Doubtable { id, files: files.iter().map(|p| file(p)).collect() };
+        let weak = doubtful_photos(&cache, &[c(1, &["/p/food.jpg"]), c(2, &["/p/person.jpg"]), c(3, &["/p/none.jpg"]), c(4, &["/p/none.jpg", "/p/food.jpg"])]);
+        assert_eq!(weak, HashSet::from([1, 4]));
     }
 
     #[test]
@@ -1411,7 +1486,7 @@ mod tests {
 
     #[test]
     fn only_big_sharp_frontal_faces_seed_a_group() {
-        let f = |px: f32, score: f32, frontal: f32| Unnamed { id: 1, emb: vec![], skip: vec![], px, score, frontal };
+        let f = |px: f32, score: f32, frontal: f32| Unnamed { id: 1, emb: vec![], skip: vec![], px, score, frontal, strength: None, vouched: false };
         assert!(is_seed(&f(95.0, 0.93, 0.88)));
         assert!(!is_seed(&f(30.0, 0.93, 0.88)), "too small");
         assert!(!is_seed(&f(95.0, 0.6, 0.88)), "the detector is unsure");
@@ -1422,9 +1497,9 @@ mod tests {
     fn naming_a_face_names_the_alike_faces_and_leaves_poor_unknown_faces_loose() {
         // person 7 was just confirmed on one face: the faces that look like them are suggested at once
         let exemplars = vec![(7, 100, at(0.0))];
-        let u = |id: i64, a: f32, px: f32| Unnamed { id, emb: at(a), skip: vec![], px, score: 0.9, frontal: 0.9 };
+        let u = |id: i64, a: f32, px: f32| Unnamed { id, emb: at(a), skip: vec![], px, score: 0.9, frontal: 0.9, strength: None, vouched: false };
         let unnamed = vec![u(1, 0.2, 100.0), u(2, 0.25, 30.0), u(3, 2.0, 100.0), u(4, 2.05, 100.0), u(5, 2.1, 20.0), u(6, 4.0, 20.0)];
-        let (sug, groups) = analysis(&exemplars, &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default());
+        let (sug, groups, _) = analysis(&exemplars, &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default(), &HashSet::new());
         let named: Vec<i64> = sug.iter().map(|s| s.0).collect();
         assert_eq!(named, [1, 2], "alike faces are suggested whatever their size");
         assert_eq!(groups.len(), 1);
@@ -1435,18 +1510,18 @@ mod tests {
 
     #[test]
     fn joined_groups_stay_joined_and_apart_groups_stay_apart() {
-        let u = |id: i64, a: f32| Unnamed { id, emb: at(a), skip: vec![], px: 120.0, score: 0.9, frontal: 0.9 };
+        let u = |id: i64, a: f32| Unnamed { id, emb: at(a), skip: vec![], px: 120.0, score: 0.9, frontal: 0.9, strength: None, vouched: false };
         let th = fm::thresholds(fm::Recognizer::Sface);
         // two groups far apart (angle 0 and 1.5), and two alike groups (3.0 and 3.05)
         let unnamed = vec![u(1, 0.0), u(2, 0.01), u(3, 1.5), u(4, 1.51), u(5, 3.0), u(6, 3.01), u(7, 3.05), u(8, 3.06)];
-        let none = analysis(&[], &unnamed, &th, &Params::default(), &Decisions::default()).1;
+        let none = analysis(&[], &unnamed, &th, &Params::default(), &Decisions::default(), &HashSet::new()).1;
         let sizes = |g: &Vec<(i64, Vec<i64>)>| { let mut s: Vec<usize> = g.iter().map(|x| x.1.len()).collect(); s.sort(); s };
         assert_eq!(sizes(&none), [2, 2, 4], "alike faces group on their own");
         // the user joined the far-apart groups: they stay one group
-        let joined = analysis(&[], &unnamed, &th, &Params::default(), &Decisions { joined: vec![(1, 3)], apart: vec![] }).1;
+        let joined = analysis(&[], &unnamed, &th, &Params::default(), &Decisions { joined: vec![(1, 3)], apart: vec![] }, &HashSet::new()).1;
         assert_eq!(sizes(&joined), [4, 4]);
         // the user said the alike groups (5,6) and (7,8) are not the same person: not merged by the merge pass
-        let apart = analysis(&[], &unnamed, &th, &Params::default(), &Decisions { joined: vec![], apart: vec![(5, 7)] }).1;
+        let apart = analysis(&[], &unnamed, &th, &Params::default(), &Decisions { joined: vec![], apart: vec![(5, 7)] }, &HashSet::new()).1;
         assert!(apart.iter().all(|g| !(g.1.contains(&5) && g.1.contains(&7))), "{apart:?}");
         assert_eq!(sizes(&apart), [2, 2, 2, 2], "the four alike faces fall into the two pairs");
     }
@@ -1454,7 +1529,7 @@ mod tests {
     #[test]
     fn a_switch_puts_the_known_folders_back_and_counts_the_stale_photos() {
         let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
-        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.1, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4] };
+        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.1, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4], strength: None };
         let old = fm::version_for(Path::new("/nonexistent"), fm::Recognizer::Sface);
         for p in ["/pics/a/1.jpg", "/pics/a/2.jpg", "/pics/a/sub/3.jpg", "/pics/b/4.jpg", "/other/5.jpg"] {
             store.put_scan(p, "fp", &old, 100, 100, &[face(0.1)], None).unwrap();
@@ -1486,7 +1561,7 @@ mod tests {
     #[test]
     fn stale_stored_photos_are_queued_from_their_rows_whatever_the_folders() {
         let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
-        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.1, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4] };
+        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.1, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4], strength: None };
         let rt = Path::new("/nonexistent");
         let sface = fm::version_for(rt, fm::Recognizer::Sface);
         let arc = fm::model_version(fm::Recognizer::Arcface);
@@ -1521,7 +1596,7 @@ mod tests {
         let crops = dir.path().join("faces-crops");
         std::fs::create_dir_all(&crops).unwrap();
         let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
-        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.2, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4] };
+        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.2, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4], strength: None };
         let preview = {
             let img = image::RgbImage::from_pixel(1600, 1067, image::Rgb([9, 9, 9]));
             let mut out = Vec::new();
@@ -1631,7 +1706,7 @@ mod tests {
             store.put_scan(&format!("/synthetic/{i}.jpg"), "fp", fm::MODEL_VERSION, pic.rgb.width(), pic.rgb.height(), &faces, None).unwrap();
         }
         let recognizer = if arcface.is_some() { fm::Recognizer::Arcface } else { fm::Recognizer::Sface };
-        let (sug, groups) = analysis(&[], &store.unnamed(fm::MODEL_VERSION).unwrap(), &fm::thresholds(recognizer), &Params::default(), &Decisions::default());
+        let (sug, groups, _) = analysis(&[], &store.unnamed(fm::MODEL_VERSION).unwrap(), &fm::thresholds(recognizer), &Params::default(), &Decisions::default(), &HashSet::new());
         let sizes: Vec<usize> = { let mut s: Vec<usize> = groups.iter().map(|g| g.1.len()).collect(); s.sort_unstable_by(|a, b| b.cmp(a)); s };
         let grouped: usize = sizes.iter().sum();
         per_photo_wall.sort_by(|a, b| a.total_cmp(b));
@@ -1655,7 +1730,7 @@ mod tests {
             .unwrap();
         let rows: Vec<(Unnamed, bool)> = q
             .query_map([], |r| {
-                Ok((Unnamed { id: r.get(0)?, emb: crate::faces_store::emb_from(&r.get::<_, Vec<u8>>(1)?), skip: vec![], px: r.get::<_, f64>(2)? as f32, score: r.get::<_, f64>(3)? as f32, frontal: r.get::<_, f64>(4)? as f32 }, r.get::<_, Option<i64>>(5)?.is_some()))
+                Ok((Unnamed { id: r.get(0)?, emb: crate::faces_store::emb_from(&r.get::<_, Vec<u8>>(1)?), skip: vec![], px: r.get::<_, f64>(2)? as f32, score: r.get::<_, f64>(3)? as f32, frontal: r.get::<_, f64>(4)? as f32, strength: None, vouched: false }, r.get::<_, Option<i64>>(5)?.is_some()))
             })
             .unwrap()
             .map(Result::unwrap)
@@ -1663,7 +1738,7 @@ mod tests {
         let named: std::collections::HashSet<i64> = rows.iter().filter(|r| r.1).map(|r| r.0.id).collect();
         let unnamed: Vec<Unnamed> = rows.into_iter().map(|r| r.0).collect();
         let started = Instant::now();
-        let (_, groups) = analysis(&[], &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default());
+        let (_, groups, _) = analysis(&[], &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default(), &HashSet::new());
         let sizes: Vec<usize> = { let mut s: Vec<usize> = groups.iter().map(|g| g.1.len()).collect(); s.sort_unstable_by(|a, b| b.cmp(a)); s };
         let grouped: usize = sizes.iter().sum();
         println!("regroup: faces {}, groups {} {:?}, loose {}, took {} ms", unnamed.len(), groups.len(), sizes, unnamed.len() - grouped, started.elapsed().as_millis());
@@ -1774,14 +1849,14 @@ mod tests {
             sface.push(e);
             sizes.push((r.w * img.width() as f32).max(r.h * img.height() as f32));
             // a 112 px crop around the face for the picture
-            let fr = crate::faces_store::FaceRow { id: r.id, path: r.path.clone(), x: r.x, y: r.y, w: r.w, h: r.h, score: r.score, frontal: r.frontal, person_id: None, state: String::new(), suggested_person: None, suggested_sim: None, cluster_id: None };
+            let fr = crate::faces_store::FaceRow { id: r.id, path: r.path.clone(), x: r.x, y: r.y, w: r.w, h: r.h, score: r.score, frontal: r.frontal, person_id: None, state: String::new(), suggested_person: None, suggested_sim: None, cluster_id: None, doubtful: false };
             let (cx, cy, side) = crate::faces_cmds::crop_rect(&fr, img.width(), img.height(), 1.6);
             let crop = image::imageops::crop_imm(img, cx, cy, side, side).to_image();
             image::imageops::resize(&crop, 112, 112, image::imageops::FilterType::Lanczos3).save(out.join("crops").join(format!("{}.jpg", r.id))).unwrap();
         }
         let group = |embs: &[Vec<f32>], rec: fm::Recognizer| -> Vec<i64> {
-            let unnamed: Vec<Unnamed> = rows.iter().zip(embs).enumerate().map(|(i, (r, e))| Unnamed { id: r.id, emb: e.clone(), skip: vec![], px: sizes[i], score: r.score, frontal: r.frontal }).collect();
-            let (_, groups) = analysis(&[], &unnamed, &fm::thresholds(rec), &Params::default(), &Decisions::default());
+            let unnamed: Vec<Unnamed> = rows.iter().zip(embs).enumerate().map(|(i, (r, e))| Unnamed { id: r.id, emb: e.clone(), skip: vec![], px: sizes[i], score: r.score, frontal: r.frontal, strength: None, vouched: false }).collect();
+            let (_, groups, _) = analysis(&[], &unnamed, &fm::thresholds(rec), &Params::default(), &Decisions::default(), &HashSet::new());
             let mut label = vec![-1i64; rows.len()];
             for (g, (_, members)) in groups.iter().enumerate() {
                 for m in members {

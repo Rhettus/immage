@@ -4096,6 +4096,8 @@
   "people.tile.photos_other": "{count} foto",
   "people.tile.toReview_one": "{count} da rivedere",
   "people.tile.toReview_other": "{count} da rivedere",
+  "people.tile.unlikely": "Volto poco probabile",
+  "people.tile.unlikely.title": "Probabilmente non è una persona. Ripristinalo se lo è.",
   "people.group.hint": "Sembra una sola persona",
   "people.group.name": "Gruppo senza nome",
   "people.scope.folder": "Cartella: {name}",

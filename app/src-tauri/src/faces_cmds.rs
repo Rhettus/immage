@@ -933,7 +933,7 @@ mod tests {
     use super::*;
 
     fn row(x: f32, y: f32, w: f32, h: f32) -> FaceRow {
-        FaceRow { id: 1, path: "/a.jpg".into(), x, y, w, h, score: 0.9, frontal: 0.9, person_id: None, state: "unreviewed".into(), suggested_person: None, suggested_sim: None, cluster_id: None }
+        FaceRow { id: 1, path: "/a.jpg".into(), x, y, w, h, score: 0.9, frontal: 0.9, person_id: None, state: "unreviewed".into(), suggested_person: None, suggested_sim: None, cluster_id: None, doubtful: false }
     }
 
     const TABLE: &str = "/dev/sda2 / ext4 rw 0 0\n//nas/photos /mnt/synology cifs rw 0 0\n";

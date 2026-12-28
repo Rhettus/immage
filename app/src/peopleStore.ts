@@ -247,16 +247,17 @@ export async function refreshAll(force = false) {
     listSig = sigOf(s);
     // quiet: no pairs is a fine answer, and the lists never wait for it
     const pairs = await bounded(api.mergeSuggestions()).catch(() => state.suggestions);
-    const prev = state.data.unknown;
+    const prev = state.data.unknown, prevIgnored = state.data.ignoredFaces;
     // more than the first page was loaded before: keep that much, so the grid does not shrink under the user
     const keep = prev.length > unknown.length && unknown.length === UNKNOWN_PAGE ? await api.list({ kind: "unknown" }, 0, prev.length) : unknown;
+    const keepIgnored = prevIgnored.length > ignored.length && ignored.length === UNKNOWN_PAGE ? await api.list({ kind: "ignored" }, 0, prevIgnored.length) : ignored;
     applyStatus(s, paused);
     setPeople({ suggestions: pairs });
     // a pointer on the grid keeps the tiles still, but only when there are tiles to keep: the counts and the
     // strip always move, and a grid that is empty fills at once
     const held = holds > 0 && !force && (state.data.people.length + state.data.groups.length + state.data.unknown.length + state.data.ignoredFaces.length) > 0;
     if (held) { dirty = true; return; }
-    setPeople({ data: unsettled({ people, groups, unknown: keep, unknownMore: keep.length >= UNKNOWN_PAGE && keep.length % UNKNOWN_PAGE === 0, ignoredFaces: ignored, ignoredMore: ignored.length >= UNKNOWN_PAGE }), loaded: true });
+    setPeople({ data: unsettled({ people, groups, unknown: keep, unknownMore: keep.length >= UNKNOWN_PAGE && keep.length % UNKNOWN_PAGE === 0, ignoredFaces: keepIgnored, ignoredMore: keepIgnored.length >= UNKNOWN_PAGE && keepIgnored.length % UNKNOWN_PAGE === 0 }), loaded: true });
   } catch (e) {
     if (!state.status) setPeople({ failed: true }); else setPeople({ error: String(e) });
   } finally { reading = false; }
