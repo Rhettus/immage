@@ -9,19 +9,25 @@ const en = JSON.parse(readFileSync(new URL('../app/src/locales/en.json', import.
 const t = (key, vars) => (en[key] ?? key).replace(/\{(\w+)\}/g, (match, name) =>
   Object.hasOwn(vars ?? {}, name) ? String(vars[name]) : match);
 const source = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
-const start = source.indexOf('  const restoreLast = async');
-const end = source.indexOf('  // the grid or the editor', start);
-const { code } = transformSync('restore.ts', source.slice(start, end));
+// a function of App.tsx, up to its closing brace
+const cut = head => {
+  const start = source.indexOf(head), end = source.indexOf('\n  };\n', start);
+  assert.ok(start >= 0 && end > start, head);
+  return source.slice(start, end + 6);
+};
+const { code } = transformSync('restore.ts',
+  cut('  const setAutoGrid = (') + cut('  const restoreLast = async'));
 const create = new Function('env', `with (env) { ${code}; return restoreLast; }`);
 const photo = { path: '/photos/a.raw', imgid: 7, version: 0 };
 function fixture({ entries = [photo], fails = false, missingFolder = false, known = null, meanwhile = null } = {}) {
   const views = [], opened = [], folders = [], statuses = [], ids = [];
   let ready;
   const env = {
-    autoGrid: { current: false }, currentRef: { current: null }, shownGen: { current: 0 },
+    autoGrid: { current: false }, lastGrid: { current: false }, currentRef: { current: null }, shownGen: { current: 0 },
     onKnown: { current: null }, openingDrawn: { current: null }, signalReady() {},
     commands: { photoId: async () => photo.imgid },
-    setGrid: value => views.push(value), setStatus: value => statuses.push(value), t,
+    // the [grid] effect's part: lastGrid follows what is shown
+    setGrid: value => { views.push(value); env.lastGrid.current = value; }, setStatus: value => statuses.push(value), t,
     isOpen: (entry, current) => entry.imgid === current?.imgid,
     async showFolder(dir, _again, seen) {
       folders.push(dir);
@@ -104,8 +110,19 @@ test('a photo from the cached listing that fails to open goes back to the grid',
   const f = fixture({ known: [photo], fails: true });
   await f.run(f.lib);
   assert.deepEqual(f.opened, [photo.path]);
-  assert.deepEqual(f.views, [true, true]);
+  assert.deepEqual(f.views, [true], 'its picture never showed, so the grid was not left');
   assert.equal(f.env.openingDrawn.current, null);
+
+  const shown = fixture({ known: [photo], fails: true });
+  const open = shown.env.openFile;
+  shown.env.openFile = async (...args) => {
+    const opened = await open(...args);
+    shown.env.openingDrawn.current();
+    return opened;
+  };
+  await shown.run(shown.lib);
+  assert.deepEqual(shown.views, [true, false, true], 'its picture showed before the open failed');
+  assert.equal(shown.env.openingDrawn.current, null);
 });
 test('the cached listing opens nothing for a saved grid, a virtual copy or a missing photo', async () => {
   const other = { ...photo, path: '/photos/b.raw' };
