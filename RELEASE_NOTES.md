@@ -502,6 +502,8 @@ Bug fixes
 - **Library Index:** On macOS, external drives are recognized when plugged in
   again without confusing them with other drives, and local folders on the
   startup disk stay online after macOS updates.
+- **Library:** Returning to the grid after launching directly into an open photo
+  is now remembered on the next launch instead of reopening the editor.
 - **Virtual copies:** Removing the open copy when only the copy is listed, as in
   search results, closes it instead of leaving a photo that cannot be edited.
 - **Copy and paste:** Pasting HSL from a photo without custom colors removes the

@@ -6085,13 +6085,28 @@ export default function App() {
     // a hidden window (the main one is, until the handover) never runs
     setTimeout(() => { void emitTo("splash", "main-ready").catch(() => {}); }, 50);
   };
+  // the grid or the editor, for the next start; not the grid a photo that
+  // did not open there left, so the next start tries it again
+  const autoGrid = useRef(false);
+  const lastGrid = useRef(grid);
+  const setAutoGrid = (next: boolean) => {
+    if (lastGrid.current === next) return;
+    autoGrid.current = true;
+    setGrid(next);
+  };
+  useEffect(() => {
+    if (lastGrid.current === grid) return;
+    lastGrid.current = grid;
+    if (autoGrid.current) autoGrid.current = false;
+    else saveLibrary({ grid });
+  }, [grid]);
+
   // the startup restore's turn at the cached listing (restoreLast)
   const onKnown = useRef<((known: Known[]) => void) | null>(null);
   const restoreLast = async (lib: Library) => {
     // Browse immediately; only a rendered photo can replace this startup
     // grid. An open can fail after setting current, or before its first frame.
-    autoGrid.current = true;
-    setGrid(true);
+    setAutoGrid(true);
     const dirs = [...new Set([lib.current, ...(lib.recent ?? []), ...lib.folders])].filter((d): d is string => !!d);
     for (const dir of dirs) {
       const want = dir === lib.current && !lib.grid ? lib.image : null;
@@ -6102,10 +6117,11 @@ export default function App() {
       // cached listing, rather than after darktable's first frame: the
       // engine opens it by its file, and takes its id from there
       let early = false;
+      let left = false;
       const leaveGrid = () => {
-        if (shownGen.current !== gen || !currentRef.current || currentRef.current.path !== want) return;
-        autoGrid.current = true;
-        setGrid(false);
+        if (left || shownGen.current !== gen || !currentRef.current || currentRef.current.path !== want) return;
+        left = true;
+        setAutoGrid(false);
       };
       onKnown.current = (known) => {
         onKnown.current = null;
@@ -6125,8 +6141,7 @@ export default function App() {
         const last = want && !opened.p && !currentRef.current ? pick(list) : undefined;
         if (last) opened.p = openFile(last.path, last.imgid, false, () => {
           if (shownGen.current !== gen || !isOpen(last, currentRef.current)) return;
-          autoGrid.current = true;
-          setGrid(false);
+          setAutoGrid(false);
         });
       };
       // `gen` is read by the callbacks above only once this has set it
@@ -6142,21 +6157,11 @@ export default function App() {
       tryOpen(list);
       if (opened.p && await opened.p) return;
       // an early open that failed left the grid: back to it
-      if (early && shownGen.current === gen) { openingDrawn.current = null; autoGrid.current = true; setGrid(true); }
+      if (early && shownGen.current === gen) { openingDrawn.current = null; setAutoGrid(true); }
       if (lib.current && dir !== lib.current) setStatus(t("app.status.couldNotReadFolder", { old: lib.current, current: dir }));
       return;
     }
   };
-  // the grid or the editor, for the next start; not the grid a photo that
-  // did not open there left, so the next start tries it again
-  const autoGrid = useRef(false);
-  const lastGrid = useRef(grid);
-  useEffect(() => {
-    if (lastGrid.current === grid) return;
-    lastGrid.current = grid;
-    if (autoGrid.current) autoGrid.current = false;
-    else saveLibrary({ grid });
-  }, [grid]);
 
   // rating, labels, rejection and text fields: the engine writes the sidecar
   // a rating, reject or label for the photos selected in the filmstrip when
