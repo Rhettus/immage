@@ -119,6 +119,7 @@ fn score(photo: &[f32]) -> Vec<KeywordScore> {
 }
 
 /// Smart search's stored vector of this copy, when it still describes the file.
+#[cfg(test)]
 fn cached_vector(cache: &crate::search_cache::SearchCache, photo: &KeywordPhoto) -> Option<Vec<f32>> {
     let path = Path::new(&photo.path);
     let (original, edited) = crate::cache::listed_metadata_fingerprints(&Mutex::new(crate::cache::Listed::default()), path, photo.version)?;
@@ -135,6 +136,7 @@ fn cull_vector(store: &crate::cull_store::Store, photo: &KeywordPhoto) -> Option
 
 /// Smart search's vector, else Auto Cull's, else `remote`'s. The first two are
 /// local reads, so a photo the cull embedded costs the Accelerator no request.
+#[cfg(test)]
 fn stored_vector(
     cache: Option<&crate::search_cache::SearchCache>,
     cull: Option<&crate::cull_store::Store>,
@@ -151,17 +153,49 @@ fn lookup(app: &AppHandle, photos: &[KeywordPhoto]) -> Vec<KeywordScores> {
     let state = app.state::<crate::AppState>();
     let providers = state.clip_providers.resolve(app, &state.runtime);
     let morf = crate::morf_photo::load(&state.runtime);
-    let cull = crate::cull_store::Store::open(&state.runtime.join("cull")).ok();
+    // opened lazily only if a photo misses Smart search's cache
+    let cull = std::cell::OnceCell::new();
     // asked once, and only if a photo is the Accelerator's
     let metrics = std::cell::OnceCell::new();
+    let listed = Mutex::new(crate::cache::Listed::default());
+
+    let answering: Vec<bool> = photos.iter().map(|p| crate::volumes::answering(Path::new(&p.path))).collect();
+    let mut cached_vectors: Vec<Option<Vec<f32>>> = vec![None; photos.len()];
+    if let Some(cache) = state.search_cache.as_deref() {
+        let mut req_idx = Vec::new();
+        let mut req_owned: Vec<(String, String, String, String)> = Vec::new();
+        for (i, photo) in photos.iter().enumerate() {
+            if !answering[i] { continue; }
+            let path = Path::new(&photo.path);
+            if let Some((original, edited)) = crate::cache::listed_metadata_fingerprints(&listed, path, photo.version) {
+                let copy_key = if photo.version == 0 { String::new() } else { format!("version:{}", photo.version) };
+                req_idx.push(i);
+                req_owned.push((photo.path.clone(), copy_key, original, edited));
+            }
+        }
+        let req_refs: Vec<(&str, &str, &str, &str)> = req_owned
+            .iter()
+            .map(|(p, k, o, e)| (p.as_str(), k.as_str(), o.as_str(), e.as_str()))
+            .collect();
+        if let Ok(vecs) = cache.visible_embeddings_batch(&req_refs) {
+            for (i, v) in req_idx.into_iter().zip(vecs) {
+                cached_vectors[i] = v;
+            }
+        }
+    }
+
     photos
         .iter()
-        .map(|photo| {
-            let path = Path::new(&photo.path);
-            if !crate::volumes::answering(path) {
+        .enumerate()
+        .map(|(i, photo)| {
+            if !answering[i] {
                 return KeywordScores::default();
             }
-            let vector = stored_vector(state.search_cache.as_deref(), cull.as_ref(), photo, || {
+            let path = Path::new(&photo.path);
+            let vector = cached_vectors[i].take().or_else(|| {
+                let store = cull.get_or_init(|| crate::cull_store::Store::open(&state.runtime.join("cull")).ok()).as_ref();
+                store.and_then(|s| cull_vector(s, photo))
+            }).or_else(|| {
                 // Immich gives no vector
                 if providers.for_path(path) != ClipProvider::MorfPhoto || photos.len() > ACCELERATOR_MAX {
                     return None;

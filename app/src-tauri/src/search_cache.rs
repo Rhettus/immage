@@ -129,6 +129,7 @@ pub struct SearchCache {
 fn load_source_roots(conn: &Connection) -> Result<Vec<(i64, PathBuf, String)>, String> {
     let sources = crate::catalog_sources::list_all_sources(conn)?;
     let table = crate::catalog_sources::MountTable::current();
+    let uuid_of = crate::catalog_sources::cached_uuid_lookup(&table);
     let mut roots: Vec<(i64, PathBuf, String)> = sources
         .into_iter()
         .filter(|s| s.kind != ACCELERATOR)
@@ -136,7 +137,7 @@ fn load_source_roots(conn: &Connection) -> Result<Vec<(i64, PathBuf, String)>, S
             let root = if s.volume_key.starts_with("browsed:") {
                 s.mount_path.clone().unwrap_or_default()
             } else {
-                let avail = crate::catalog_sources::availability(&table, &s, &crate::catalog_sources::system_uuid_of);
+                let avail = crate::catalog_sources::availability(&table, &s, &uuid_of);
                 crate::catalog_stats::root_of(&s, &avail)
             };
             (!root.is_empty()).then(|| {
@@ -153,11 +154,13 @@ fn root_map(conn: &Connection) -> Result<HashMap<i64, String>, String> {
     Ok(load_source_roots(conn)?.into_iter().map(|(id, _, raw)| (id, raw)).collect())
 }
 
-/// Finds an existing `(source_id, rel_path)` for `path` without creating any rows.
-fn find_photo_id(conn: &Connection, path: &str) -> Result<Option<i64>, String> {
+fn find_photo_id_with_roots(
+    conn: &Connection,
+    path: &str,
+    roots: &[(i64, PathBuf, String)],
+) -> Result<Option<i64>, String> {
     let norm = normalize_path(Path::new(path));
-    let roots = load_source_roots(conn)?;
-    for (sid, root, _) in &roots {
+    for (sid, root, _) in roots {
         if path_within(&norm, root) {
             if let Ok(rel) = norm.strip_prefix(root) {
                 let rel_s = rel.to_string_lossy().replace('\\', "/");
@@ -179,6 +182,12 @@ fn find_photo_id(conn: &Connection, path: &str) -> Result<Option<i64>, String> {
         }
     }
     Ok(None)
+}
+
+/// Finds an existing `(source_id, rel_path)` for `path` without creating any rows.
+fn find_photo_id(conn: &Connection, path: &str) -> Result<Option<i64>, String> {
+    let roots = load_source_roots(conn)?;
+    find_photo_id_with_roots(conn, path, &roots)
 }
 
 pub(crate) fn ensure_dir_chain(conn: &Connection, source_id: i64, dir_rel: &str) -> Result<i64, String> {
@@ -232,7 +241,11 @@ fn ensure_browsed_source(conn: &Connection, parent: &str) -> Result<i64, String>
 
 /// Resolves `path` to `(source_id, rel_path, name, ext)`, creating a `browsed`
 /// source for its parent directory if no existing source covers it.
-fn resolve_or_create_source(conn: &Connection, path: &str) -> Result<(i64, String, String, String), String> {
+fn resolve_or_create_source_with_roots(
+    conn: &Connection,
+    path: &str,
+    roots: &mut Vec<(i64, PathBuf, String)>,
+) -> Result<(i64, String, String, String), String> {
     let norm = normalize_path(Path::new(path));
     let name = norm
         .file_name()
@@ -240,8 +253,7 @@ fn resolve_or_create_source(conn: &Connection, path: &str) -> Result<(i64, Strin
         .filter(|n| !n.is_empty())
         .ok_or_else(|| format!("invalid photo path: {path}"))?;
     let ext = name.rsplit_once('.').map_or(String::new(), |(_, x)| x.to_ascii_lowercase());
-    let roots = load_source_roots(conn)?;
-    for (sid, root, _) in &roots {
+    for (sid, root, _) in roots.iter() {
         if path_within(&norm, root) {
             if let Ok(rel) = norm.strip_prefix(root) {
                 let rel_s = rel.to_string_lossy().replace('\\', "/");
@@ -257,7 +269,17 @@ fn resolve_or_create_source(conn: &Connection, path: &str) -> Result<(i64, Strin
         .filter(|p| !p.is_empty())
         .unwrap_or_else(|| "/".to_string());
     let sid = ensure_browsed_source(conn, &parent)?;
+    let norm_parent = normalize_path(Path::new(&parent));
+    if !roots.iter().any(|(id, _, _)| *id == sid) {
+        roots.push((sid, norm_parent, parent));
+        roots.sort_by_key(|a| std::cmp::Reverse(a.1.as_os_str().len()));
+    }
     Ok((sid, name.clone(), name, ext))
+}
+
+fn resolve_or_create_source(conn: &Connection, path: &str) -> Result<(i64, String, String, String), String> {
+    let mut roots = load_source_roots(conn)?;
+    resolve_or_create_source_with_roots(conn, path, &mut roots)
 }
 
 fn photo_abs_path(roots: &HashMap<i64, String>, source_id: i64, rel_path: &str) -> String {
@@ -432,6 +454,7 @@ impl SearchCache {
             .collect();
         let write = move |conn: &mut Connection| {
             let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+            let mut roots = load_source_roots(&tx)?;
             let mut out = Vec::with_capacity(owned.len());
             for item in owned {
                 if item.blocked {
@@ -439,8 +462,9 @@ impl SearchCache {
                     continue;
                 }
                 tx.execute_batch("SAVEPOINT item").map_err(|e| e.to_string())?;
-                let done = Self::upsert_in(
+                let done = Self::upsert_in_with_roots(
                     &tx,
+                    &mut roots,
                     &item.path,
                     &item.copy_key,
                     &item.original,
@@ -499,7 +523,33 @@ impl SearchCache {
         capture_time_raw: Option<&str>,
         timezone_offset_seconds: Option<i32>,
     ) -> Result<Variant, String> {
-        let existing_photo = find_photo_id(tx, path)?;
+        let mut roots = load_source_roots(tx)?;
+        Self::upsert_in_with_roots(
+            tx,
+            &mut roots,
+            path,
+            copy_key,
+            original_fingerprint,
+            edited_fingerprint,
+            capture_time_ns,
+            capture_time_raw,
+            timezone_offset_seconds,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn upsert_in_with_roots(
+        tx: &Connection,
+        roots: &mut Vec<(i64, PathBuf, String)>,
+        path: &str,
+        copy_key: &str,
+        original_fingerprint: &str,
+        edited_fingerprint: &str,
+        capture_time_ns: Option<i64>,
+        capture_time_raw: Option<&str>,
+        timezone_offset_seconds: Option<i32>,
+    ) -> Result<Variant, String> {
+        let existing_photo = find_photo_id_with_roots(tx, path, roots)?;
         let old_original: Option<String> = match existing_photo {
             Some(pid) => tx
                 .query_row("SELECT original_fingerprint FROM photos WHERE id=?1", [pid], |r| r.get(0))
@@ -552,7 +602,7 @@ impl SearchCache {
                 pid
             }
             None => {
-                let (sid, rel_path, name, ext) = resolve_or_create_source(tx, path)?;
+                let (sid, rel_path, name, ext) = resolve_or_create_source_with_roots(tx, path, roots)?;
                 let dir_rel = rel_path.rsplit_once('/').map_or("", |(d, _)| d);
                 let dir_id = ensure_dir_chain(tx, sid, dir_rel)?;
                 let now = now_s();
@@ -823,22 +873,63 @@ impl SearchCache {
         })
     }
 
+    #[cfg(test)]
     pub fn path_metadata(&self, path: &str) -> Result<Vec<(String, String, String, String)>, String> {
-        let conn = self.db.read().map_err(|e| e.to_string())?;
-        let Some(pid) = find_photo_id(&conn, path)? else {
+        Ok(self.path_metadata_batch(&[path])?.into_iter().next().unwrap_or_default())
+    }
+
+    /// Reads cached variant metadata for many paths on a single read-only SQLite
+    /// connection and a single `load_source_roots` pass.
+    pub fn path_metadata_batch(&self, paths: &[&str]) -> Result<Vec<Vec<(String, String, String, String)>>, String> {
+        if paths.is_empty() {
             return Ok(Vec::new());
-        };
-        let mut query = conn
-            .prepare(
+        }
+        let conn = self.db.read().map_err(|e| e.to_string())?;
+        let roots = load_source_roots(&conn)?;
+        let mut find_stmt = conn
+            .prepare_cached("SELECT id FROM photos WHERE source_id=?1 AND rel_path=?2")
+            .map_err(|e| e.to_string())?;
+        let mut meta_stmt = conn
+            .prepare_cached(
                 "SELECT v.copy_key,COALESCE(p.original_fingerprint,''),v.edited_fingerprint,v.metadata_json
                  FROM variants v JOIN photos p ON p.id=v.photo_id
                  WHERE p.id=?1 AND v.metadata_json IS NOT NULL ORDER BY v.id",
             )
             .map_err(|e| e.to_string())?;
-        let rows = query
-            .query_map([pid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-            .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+        let mut out = Vec::with_capacity(paths.len());
+        for path in paths {
+            let norm = normalize_path(Path::new(path));
+            let mut pid = None;
+            for (sid, root, _) in &roots {
+                if path_within(&norm, root) {
+                    if let Ok(rel) = norm.strip_prefix(root) {
+                        let rel_s = rel.to_string_lossy().replace('\\', "/");
+                        if rel_s.is_empty() {
+                            continue;
+                        }
+                        if let Some(id) = find_stmt
+                            .query_row(params![sid, rel_s], |r| r.get::<_, i64>(0))
+                            .optional()
+                            .map_err(|e| e.to_string())?
+                        {
+                            pid = Some(id);
+                            break;
+                        }
+                    }
+                }
+            }
+            let Some(pid) = pid else {
+                out.push(Vec::new());
+                continue;
+            };
+            let rows = meta_stmt
+                .query_map([pid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            out.push(rows);
+        }
+        Ok(out)
     }
 
     pub fn revision(&self) -> Result<String, String> {
@@ -1040,6 +1131,7 @@ impl SearchCache {
         Ok(bytes.and_then(|b| crate::local_search::decode(&b).ok()))
     }
 
+    #[cfg(test)]
     pub fn visible_embedding(
         &self,
         path: &str,
@@ -1073,6 +1165,55 @@ impl SearchCache {
             Some(vector) => Ok(Some(vector)),
             None => self.reusable_embedding(path, copy_key, original_now, edited_now, false),
         }
+    }
+
+    /// Reads visible embeddings for many photos on a single read-only SQLite
+    /// connection and a single `load_source_roots` pass.
+    pub fn visible_embeddings_batch(
+        &self,
+        items: &[(&str, &str, &str, &str)],
+    ) -> Result<Vec<Option<Vec<f32>>>, String> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.db.read().map_err(|e| e.to_string())?;
+        let roots = load_source_roots(&conn)?;
+        let analysis = crate::local_search::ANALYSIS_VERSION;
+        let model = crate::local_search::MODEL_VERSION;
+        let mut edited_stmt = conn
+            .prepare_cached(
+                "SELECT n.embedding FROM photos p JOIN variants v ON v.photo_id=p.id AND v.copy_key=?5
+                 AND v.edited_fingerprint=?6 JOIN analyses n ON n.variant_id=v.id AND n.subject='edited'
+                 AND n.analysis_version=?2 AND n.model_version=?3 WHERE p.id=?1 AND p.original_fingerprint=?4",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut orig_stmt = conn
+            .prepare_cached(
+                "SELECT n.embedding FROM photos p JOIN analyses n ON n.photo_id=p.id AND n.subject='original'
+                 AND n.analysis_version=?2 AND n.model_version=?3 WHERE p.id=?1 AND p.original_fingerprint=?4",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::with_capacity(items.len());
+        for &(path, copy_key, original_now, edited_now) in items {
+            let Some(pid) = find_photo_id_with_roots(&conn, path, &roots)? else {
+                out.push(None);
+                continue;
+            };
+            let edited: Option<Vec<u8>> = edited_stmt
+                .query_row(params![pid, analysis, model, original_now, copy_key, edited_now], |r| r.get(0))
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some(vec) = edited.and_then(|b| crate::local_search::decode(&b).ok()) {
+                out.push(Some(vec));
+                continue;
+            }
+            let orig: Option<Vec<u8>> = orig_stmt
+                .query_row(params![pid, analysis, model, original_now], |r| r.get(0))
+                .optional()
+                .map_err(|e| e.to_string())?;
+            out.push(orig.and_then(|b| crate::local_search::decode(&b).ok()));
+        }
+        Ok(out)
     }
 
     pub fn finish_analysis_metadata(
@@ -1392,6 +1533,43 @@ impl SearchCache {
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
 
+    /// Applies a batch of `(path, copy_key, removed)` updates in one priority
+    /// transaction and one `load_source_roots` pass.
+    pub fn apply_updates(&self, updates: Vec<(String, String, bool)>) -> Result<(), String> {
+        if updates.is_empty() {
+            return Ok(());
+        }
+        self.db.exec_priority(move |conn| {
+            let roots = load_source_roots(conn)?;
+            let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+            for (path, copy_key, removed) in updates {
+                let Some(pid) = find_photo_id_with_roots(&tx, &path, &roots)? else {
+                    continue;
+                };
+                if removed {
+                    tx.execute("DELETE FROM variants WHERE photo_id=?1 AND copy_key=?2", params![pid, copy_key])
+                        .map_err(|e| e.to_string())?;
+                    tx.execute("DELETE FROM photos WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM variants WHERE photo_id=?1)", [pid])
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    tx.execute(
+                        "DELETE FROM analyses WHERE subject='edited' AND variant_id IN (SELECT id FROM variants WHERE photo_id=?1 AND copy_key=?2)",
+                        params![pid, copy_key],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    tx.execute(
+                        "UPDATE variants SET metadata_json=NULL,edited_fingerprint='invalid:' || lower(hex(randomblob(16))),updated_at=unixepoch()
+                         WHERE photo_id=?1 AND copy_key=?2",
+                        params![pid, copy_key],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+            tx.commit().map_err(|e| e.to_string())
+        })
+    }
+
+    #[cfg(test)]
     pub fn invalidate_edited(&self, path: &str, copy_key: &str) -> Result<(), String> {
         let path = path.to_string();
         let copy_key = copy_key.to_string();

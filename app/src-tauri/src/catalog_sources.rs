@@ -353,17 +353,15 @@ pub fn identity_of(e: &MountEntry, uuid_of: &dyn Fn(&str) -> Option<String>) -> 
     }
 }
 
-/// The UUID of the volume mounted from `device`. macOS numbers its device nodes anew when a drive
-/// is plugged in, so the node alone can be another drive's next time.
+/// The UUID of the volume mounted at `mount_point`.
 #[cfg(target_os = "macos")]
-pub fn system_uuid_of(device: &str) -> Option<String> {
+fn uuid_at_mount_point(mount_point: &str) -> Option<String> {
     #[repr(C, packed(4))]
     struct Reply {
         length: u32,
         uuid: [u8; 16],
     }
-    let (_, at, _, _) = crate::volumes::mounts().into_iter().find(|(source, _, _, local)| *local && source == device)?;
-    let at = std::ffi::CString::new(at).ok()?;
+    let at = std::ffi::CString::new(mount_point).ok()?;
     let mut ask: libc::attrlist = unsafe { std::mem::zeroed() };
     ask.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
     ask.volattr = libc::ATTR_VOL_INFO | libc::ATTR_VOL_UUID;
@@ -376,6 +374,39 @@ pub fn system_uuid_of(device: &str) -> Option<String> {
         return None;
     }
     Some(uuid::Uuid::from_bytes(uuid).to_string())
+}
+
+/// The UUID of the volume mounted from `device`. macOS numbers its device nodes anew when a drive
+/// is plugged in, so the node alone can be another drive's next time.
+#[cfg(target_os = "macos")]
+pub fn system_uuid_of(device: &str) -> Option<String> {
+    let (_, at, _, _) = crate::volumes::mounts().into_iter().find(|(source, _, _, local)| *local && source == device)?;
+    uuid_at_mount_point(&at)
+}
+
+/// Per-table cached volume UUID resolver. Avoids repeating `getfsstat` (macOS) or
+/// `/dev/disk/by-uuid` directory scans (Linux) for every `(source, mount)` pair.
+pub fn cached_uuid_lookup(table: &MountTable) -> impl Fn(&str) -> Option<String> + '_ {
+    let cache = std::cell::RefCell::new(HashMap::<String, Option<String>>::new());
+    #[cfg(target_os = "macos")]
+    let mounts: HashMap<&str, &str> = table
+        .real_mounts()
+        .into_iter()
+        .map(|e| (e.source.as_str(), e.mount_point.as_str()))
+        .collect();
+    #[cfg(not(target_os = "macos"))]
+    let _ = table;
+    move |device: &str| {
+        if let Some(hit) = cache.borrow().get(device) {
+            return hit.clone();
+        }
+        #[cfg(target_os = "macos")]
+        let uuid = mounts.get(device).and_then(|at| uuid_at_mount_point(at));
+        #[cfg(not(target_os = "macos"))]
+        let uuid = system_uuid_of(device);
+        cache.borrow_mut().insert(device.to_string(), uuid.clone());
+        uuid
+    }
 }
 
 /// The device's file system UUID from `/dev/disk/by-uuid`.

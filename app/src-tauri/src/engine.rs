@@ -244,12 +244,15 @@ impl Link {
     // the search cache's SQLite work for those photos, once the Engine mutex
     // is let go (AppState::request)
     pub(crate) fn update_search_cache(&self, affected: Vec<(crate::library_ids::Photo, bool)>) {
+        if affected.is_empty() { return; }
         let cache=self.search_cache.lock().unwrap().clone();
         if let Some(cache)=cache {
-            for (photo,removed) in affected {
-                let key=if photo.version==0 { String::new() } else { format!("version:{}",photo.version) };
-                let result=if removed { cache.remove_variant(&photo.path,&key) } else { cache.invalidate_edited(&photo.path,&key) };
-                if let Err(e)=result { eprintln!("search cache metadata update: {e}"); }
+            let updates: Vec<(String, String, bool)> = affected.into_iter().map(|(photo, removed)| {
+                let key = if photo.version == 0 { String::new() } else { format!("version:{}", photo.version) };
+                (photo.path, key, removed)
+            }).collect();
+            if let Err(e) = cache.apply_updates(updates) {
+                eprintln!("search cache metadata update: {e}");
             }
         }
     }

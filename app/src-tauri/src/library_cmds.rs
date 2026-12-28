@@ -360,11 +360,12 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             let mut cached = Vec::new(); let mut missing = Vec::new();
             let mut cached_mode = None;
             let mut count = 0;
-            for path in candidates {
+            let prefetched = cached_folder_metadata_batch(cached_index.as_deref(), &cached_listing, &candidates);
+            for (path, prefetched_meta) in candidates.into_iter().zip(prefetched) {
                 let found = if video_candidate(&path) {
                     Some(video_row(&runtime, &path).into_iter().collect())
                 } else {
-                    cached_folder_metadata(cached_index.as_deref(), &cached_listing, &path)
+                    prefetched_meta
                 };
                 let hit = found.is_some();
                 if cached_mode.is_some_and(|mode| mode != hit) { break; }
@@ -653,15 +654,10 @@ pub(crate) fn supplement_morf_metadata(image: &mut LibraryImage, cached: &Librar
     (target.sensor_width, target.sensor_height) = (source.sensor_width, source.sensor_height);
 }
 
-// A complete, validated group only: one unknown/new/deleted sidecar forces
-// ordinary engine import, including all current virtual copies. No engine IDs
-// or negative (unsupported-file) results are persisted here.
-fn cached_folder_metadata(
-    index: Option<&crate::search_cache::SearchCache>, listed: &Mutex<cache::Listed>, path: &Path,
+fn validate_cached_folder_metadata(
+    listed: &Mutex<cache::Listed>, path: &Path, rows: &[(String, String, String, String)],
 ) -> Option<Vec<Value>> {
-    let index = index?;
     let versions = listed.lock().ok()?.versions(path)?;
-    let rows = index.path_metadata(path.to_str()?).ok()?;
     if rows.len() != versions.len() { return None; }
     let mut result = Vec::new();
     for version in versions {
@@ -683,6 +679,42 @@ fn cached_folder_metadata(
         result.push(image);
     }
     Some(result)
+}
+
+fn cached_folder_metadata_batch(
+    index: Option<&crate::search_cache::SearchCache>, listed: &Mutex<cache::Listed>, paths: &[PathBuf],
+) -> Vec<Option<Vec<Value>>> {
+    let Some(index) = index else { return vec![None; paths.len()]; };
+    let mut lookup_indices = Vec::new();
+    let mut lookup_strs = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        if !video_candidate(path) {
+            if let Some(s) = path.to_str() {
+                lookup_indices.push(i);
+                lookup_strs.push(s);
+            }
+        }
+    }
+    let Ok(rows_batch) = index.path_metadata_batch(&lookup_strs) else {
+        return vec![None; paths.len()];
+    };
+    let mut out = vec![None; paths.len()];
+    for (idx, rows) in lookup_indices.into_iter().zip(rows_batch) {
+        out[idx] = validate_cached_folder_metadata(listed, &paths[idx], &rows);
+    }
+    out
+}
+
+// A complete, validated group only: one unknown/new/deleted sidecar forces
+// ordinary engine import, including all current virtual copies. No engine IDs
+// or negative (unsupported-file) results are persisted here.
+#[cfg(test)]
+fn cached_folder_metadata(
+    index: Option<&crate::search_cache::SearchCache>, listed: &Mutex<cache::Listed>, path: &Path,
+) -> Option<Vec<Value>> {
+    let index = index?;
+    let rows = index.path_metadata(path.to_str()?).ok()?;
+    validate_cached_folder_metadata(listed, path, &rows)
 }
 
 // Keep the already-extracted EXIF/library metadata in the disposable local
@@ -2327,13 +2359,15 @@ mod tests {
             let mut image=fixture[2]["reply"]["images"][0].clone();image["path"]=json!(path);image["filename"]=json!(path.file_name().unwrap().to_str().unwrap());image["version"]=json!(0);image["copy"]=json!(false);metadata.push(image); }
         let listing=|| {let mut listed=cache::Listed::default();let mut paths=Vec::new();folder_files(&photos,false,&HashSet::new(),&mut paths,&mut listed);(paths,Mutex::new(listed))};
         let (paths,listed)=listing();let start=Instant::now();
-        assert!(paths.iter().all(|p|cached_folder_metadata(Some(&index),&listed,p).is_none()));
+        assert!(cached_folder_metadata_batch(Some(&index),&listed,&paths).iter().all(Option::is_none));
         let misses=start.elapsed().as_secs_f64()*1000.0;
+        let idx_start=Instant::now();
         index_imported_metadata(Some(&index),&listed,&metadata);
+        let idx_ms=idx_start.elapsed().as_secs_f64()*1000.0;
         let mut times=Vec::new();
-        for _ in 0..6 {let start=Instant::now();let (paths,listed)=listing();assert!(paths.iter().all(|p|cached_folder_metadata(Some(&index),&listed,p).is_some()));times.push(start.elapsed().as_secs_f64()*1000.0);}
+        for _ in 0..6 {let start=Instant::now();let (paths,listed)=listing();assert!(cached_folder_metadata_batch(Some(&index),&listed,&paths).iter().all(Option::is_some));times.push(start.elapsed().as_secs_f64()*1000.0);}
         let first=times.remove(0);times.sort_by(f64::total_cmp);
-        eprintln!("FOLDER_CACHE_BENCH rows=1000 missing_lookup_ms={misses:.3} first_warm_ms={first:.3} warm_median_ms={:.3} warm_samples_ms={times:?} debug={}",times[2],cfg!(debug_assertions));
+        eprintln!("FOLDER_CACHE_BENCH rows=1000 missing_lookup_ms={misses:.3} index_ms={idx_ms:.3} first_warm_ms={first:.3} warm_median_ms={:.3} warm_samples_ms={times:?} debug={}",times[2],cfg!(debug_assertions));
     }
 
     #[test]
