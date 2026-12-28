@@ -7,7 +7,7 @@
 //! unnamed faces (faces_cluster.rs). It runs only while the pack is installed AND the Faces switch
 //! is on (Preferences > AI models; off by default, since embeddings are biometric), on the shared
 //! analysis queue so the one Pause and the user's own work take precedence, never more than two
-//! photos ahead of the worker. A folder can also be scanned once on request (`scan_folder`).
+//! photos ahead of the worker (faces_feed.rs: each photo that finishes starts the next). A folder can also be scanned once on request (`scan_folder`).
 //!
 //! Resumable by construction: a photo's `photos` row is its scan state (current file and model
 //! means done), so a restart picks up where it stopped. A photo that cannot be read is retried a few
@@ -19,6 +19,7 @@ use crate::{
     engine::Tagged,
     faces_cluster::{self, Params},
     faces_detect as det,
+    faces_feed::{Enlisted, Feed, Item},
     faces_models::{self as fm, Model, Models},
     faces_store::{FaceStore, NewFace, Unnamed},
     volumes::MountSnapshot,
@@ -29,7 +30,7 @@ use crate::{
 };
 use serde_json::json;
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::VecDeque,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering},
@@ -43,7 +44,11 @@ const COUNT_EVERY: Duration = Duration::from_secs(5);
 const WANTED_FOR_MS: u64 = 10_000;
 const ACTIVE_FOR_MS: u64 = 15_000;
 const PAGE: u32 = 256;
-const AHEAD: usize = 2;
+/// While the user opened, rendered or browsed photos this recently, photos start only on the regular pass (`SCAN_EVERY`).
+const BUSY_FOR: Duration = Duration::from_secs(2);
+/// How often a scan in progress renews names and groups, at the most; and never sooner than this many times what it took.
+const REGROUP_EVERY: Duration = Duration::from_secs(60);
+const REGROUP_SHARE: u32 = 10;
 const UNLOAD_AFTER: Duration = Duration::from_secs(20);
 const FOLDER_LIMIT: usize = 100_000;
 
@@ -128,6 +133,7 @@ pub struct Control {
     folders: Arc<Mutex<VecDeque<Requested>>>,
     store: Arc<FaceStore>,
     wake: Arc<AtomicBool>,
+    feed: Arc<Feed>,
 }
 /// Whether People may scan: the pack is installed, People is on and not stopped, and this computer's settings record
 /// the consent.
@@ -316,11 +322,13 @@ impl Control {
     pub fn wake(&self) {
         requeue_known(&self.store, &mut self.folders.lock().unwrap());
         self.wake.store(true, Ordering::Release);
+        self.feed.ring();
     }
     /// The names and groups are out of date (a review decision, a merge): recompute them soon.
     pub fn request_analysis(&self) {
         self.urgent.store(true, Ordering::Release);
         self.dirty.store(true, Ordering::Release);
+        self.feed.ring();
     }
     /// No folder is waiting to be scanned any more, here or after a restart: People was turned off or its data
     /// deleted. A scan in progress stops at its next photo (`may_scan`).
@@ -331,6 +339,8 @@ impl Control {
         q.clear();
         // the folders asked for before are not asked for again either (`wake` puts the known ones back)
         forget_saved_folders(&self.store);
+        drop(q);
+        self.feed.clear();
     }
     /// Scans one folder once (with its subfolders when asked), in addition to the library, or instead of
     /// it when `faces.scope` is "folder". The request survives a restart.
@@ -347,6 +357,10 @@ impl Control {
         }
         remember_folder(&self.store, &(folder, subfolders, allow_network), epoch);
         persist_folders(&self.store, &q, epoch);
+        drop(q);
+        // the folder comes before the library photos listed so far, which a later pass finds again
+        self.feed.clear();
+        self.feed.ring();
         true
     }
 }
@@ -383,7 +397,9 @@ struct Service {
     rot_cursor: Mutex<String>,
     rot_turned: (AtomicU64, AtomicU64),
     folders: Arc<Mutex<VecDeque<Requested>>>,
-    inflight: Mutex<HashSet<String>>,
+    feed: Arc<Feed>,
+    /// How long the last grouping took (ms).
+    regroup_ms: AtomicU64,
     idle_since: Mutex<Option<Instant>>,
     loaded: AtomicBool,
     emit: Emit,
@@ -410,6 +426,7 @@ pub fn start(
     let stale_pass = Arc::new(AtomicBool::new(true));
     let defer_to_cli = Arc::new(AtomicBool::new(true));
     let folders = Arc::new(Mutex::new(load_folders(&store)));
+    let feed = Arc::new(Feed::default());
     let service = Arc::new(Service {
         cache,
         models,
@@ -433,13 +450,14 @@ pub fn start(
         rot_cursor: Mutex::new(String::new()),
         rot_turned: (AtomicU64::new(0), AtomicU64::new(0)),
         folders: folders.clone(),
-        inflight: Mutex::default(),
+        feed: feed.clone(),
+        regroup_ms: AtomicU64::new(0),
         idle_since: Mutex::new(None),
         loaded: AtomicBool::new(false),
         emit,
     });
     std::thread::spawn(move || service.run());
-    Control { stop, progress, health, ledger, dirty, urgent, folders, store, wake }
+    Control { stop, progress, health, ledger, dirty, urgent, folders, store, wake, feed }
 }
 
 /// Maps the face worker's own words to what the worker does about them.
@@ -534,8 +552,11 @@ impl Service {
 
     fn run(self: Arc<Self>) {
         let mut last_scan: Option<Instant> = None;
+        // apart from `last_scan`, which a ring clears: the busy user's pace does not speed up with the passes
+        let mut last_paced: Option<Instant> = None;
         let mut last_count: Option<Instant> = None;
         let mut last_emit = Instant::now();
+        let mut last_group: Option<Instant> = None;
         while !self.stop.load(Ordering::Acquire) {
             let p = &self.progress;
             let installed = self.models.installed();
@@ -543,6 +564,7 @@ impl Service {
             let allowed = may_scan(&self.models, &self.runtime);
             let woken = self.wake.swap(false, Ordering::AcqRel);
             if woken {
+                self.feed.clear();
                 self.cursor.store(0, Ordering::Release);
                 self.stale_cursor.lock().unwrap().clear();
                 last_scan = None;
@@ -550,17 +572,34 @@ impl Service {
             }
             p.installed.store(installed, Ordering::Release);
             p.enabled.store(enabled, Ordering::Release);
+            if allowed && self.feed.waiting() && self.defer_to_cli.load(Ordering::Acquire) && cli_scanning(&self.runtime) {
+                self.feed.clear();
+            }
             if allowed {
+                // at the least this many photos every few seconds, also while the user is busy
+                let paced = last_paced.is_none_or(|t| t.elapsed() >= SCAN_EVERY);
+                if paced {
+                    last_paced = Some(Instant::now());
+                }
+                self.feed_queue(paced);
                 if matches!(self.health.gate(now_ms()), Gate::Go) && last_scan.is_none_or(|t| t.elapsed() >= SCAN_EVERY) {
                     last_scan = Some(Instant::now());
                     let next = self.clone();
-                    self.queue.submit("faces:scan".into(), move |job| {
+                    let taken = self.queue.submit("faces:scan".into(), move |job| {
                         if !job.cancelled() && !next.stop.load(Ordering::Acquire) {
                             if let Err(e) = next.scan(&job) {
                                 eprintln!("faces: {e}");
                             }
+                            // the photos may have been scanned faster than they were found
+                            if next.feed.wants_pass() {
+                                next.feed.ring();
+                            }
                         }
                     });
+                    if !taken {
+                        // the last pass is still ending: try again at the next turn
+                        last_scan = None;
+                    }
                 }
                 if (woken || p.count_requested()) && last_count.is_none_or(|t| t.elapsed() >= COUNT_EVERY) {
                     last_count = Some(Instant::now());
@@ -570,24 +609,33 @@ impl Service {
                 }
             } else {
                 p.pending.store(-1, Ordering::Release);
+                self.feed.clear();
                 last_scan = None;
                 last_count = None;
             }
-            // names and groups follow the faces once nothing is being scanned, and after a review decision
-            let idle = self.inflight.lock().unwrap().is_empty() && p.running.load(Ordering::Acquire) == 0;
-            if self.dirty.load(Ordering::Acquire) && (idle || self.urgent.load(Ordering::Acquire)) {
+            // names and groups follow the faces once nothing is being scanned, after a review decision, and now and then
+            // during a long scan
+            let idle = self.feed.idle() && p.running.load(Ordering::Acquire) == 0;
+            let due = last_group.is_none_or(|t| t.elapsed() >= regroup_gap(Duration::from_millis(self.regroup_ms.load(Ordering::Acquire))));
+            if self.dirty.load(Ordering::Acquire) && (idle || due || self.urgent.load(Ordering::Acquire)) {
                 self.dirty.store(false, Ordering::Release);
-                self.urgent.store(false, Ordering::Release);
+                let urgent = self.urgent.swap(false, Ordering::AcqRel);
                 let next = self.clone();
                 if !self.queue.submit("faces:analyze".into(), move |job| {
                     if !job.cancelled() {
+                        let t0 = Instant::now();
                         match next.reanalyze() {
                             Ok(()) => (next.emit)(FacesEvent::Changed),
                             Err(e) => eprintln!("faces: {e}"),
                         }
+                        next.regroup_ms.store(t0.elapsed().as_millis() as u64, Ordering::Release);
                     }
                 }) {
+                    // a grouping still runs, and may have read the answers before this one: again when it ends
                     self.dirty.store(true, Ordering::Release);
+                    self.urgent.fetch_or(urgent, Ordering::AcqRel);
+                } else {
+                    last_group = Some(Instant::now());
                 }
             }
             if self.rot_turned.0.load(Ordering::Acquire) > 0 && idle && self.store.stale_total(&self.model_version()).unwrap_or(1) == 0 {
@@ -606,7 +654,9 @@ impl Service {
                     folder_pending: self.folders.lock().unwrap().len() as u32,
                 }));
             }
-            std::thread::sleep(Duration::from_secs(1));
+            if self.feed.wait(Duration::from_secs(1)) {
+                last_scan = None;
+            }
         }
     }
 
@@ -615,7 +665,7 @@ impl Service {
         if !self.loaded.load(Ordering::Acquire) {
             return;
         }
-        let busy = !self.inflight.lock().unwrap().is_empty();
+        let busy = self.feed.in_flight() > 0;
         let mut idle = self.idle_since.lock().unwrap();
         if busy {
             *idle = None;
@@ -671,31 +721,53 @@ impl Service {
         Some(total)
     }
 
-    fn offer(self: &Arc<Self>, path: String, fingerprint: String) -> bool {
+    /// Puts a photo a pass found in the list and starts it when there is room. False ends the pass: the list is full or
+    /// was emptied. `pass` is the list's generation and the face data's epoch when the pass began.
+    fn offer(self: &Arc<Self>, pass: (u64, u64), path: String, fingerprint: String) -> bool {
         if self.ledger.skipped(&path, &fingerprint, now_ms()) || !matches!(self.health.gate(now_ms()), Gate::Go) {
             return true;
         }
+        if self.feed.enlist(pass.0, Item { path, fingerprint, epoch: pass.1 }) == Enlisted::Stop {
+            return false;
+        }
+        self.feed_queue(false);
+        true
+    }
+
+    /// Hands listed photos to the analysis queue, at most `faces_feed::AHEAD` at a time. While the user works on photos
+    /// only `paced` calls do (the regular pass), so the scan slows down and does not stop.
+    fn feed_queue(self: &Arc<Self>, paced: bool) {
+        while !self.stop.load(Ordering::Acquire)
+            && self.models.scanning()
+            && matches!(self.health.gate(now_ms()), Gate::Go)
+            && (paced || self.engine.quiet_for() >= BUSY_FOR)
         {
-            let mut inflight = self.inflight.lock().unwrap();
-            if inflight.len() >= AHEAD || !inflight.insert(path.clone()) {
-                return false;
+            let generation = self.feed.generation();
+            let Some((item, slot)) = self.feed.next() else { return };
+            let next = self.clone();
+            let photo = item.clone();
+            let queued = self.queue.submit(format!("faces:photo:{}", item.path), move |job| {
+                let health = next.health.generation();
+                // the face data was deleted or replaced since the photo was listed: nothing of it is written
+                if next.store.epoch() == photo.epoch {
+                    if let Err(f) = next.analyze(&photo.path, &photo.fingerprint, &job, photo.epoch) {
+                        next.failed(&photo.path, &photo.fingerprint, health, photo.epoch, f);
+                    }
+                }
+                drop(slot);
+                if !job.cancelled() {
+                    next.feed_queue(false);
+                }
+                if next.feed.wants_pass() {
+                    next.feed.ring();
+                }
+            });
+            if !queued {
+                // the queue is full: the loop tries again within a second
+                self.feed.put_back(generation, item);
+                return;
             }
         }
-        let next = self.clone();
-        let copy = path.clone();
-        let queued = self.queue.submit(format!("faces:photo:{path}"), move |job| {
-            let generation = next.health.generation();
-            // the face data as it was when this photo started: deleted meanwhile, nothing of the photo is written
-            let epoch = next.store.epoch();
-            if let Err(f) = next.analyze(&path, &fingerprint, &job, epoch) {
-                next.failed(&path, &fingerprint, generation, epoch, f);
-            }
-            next.inflight.lock().unwrap().remove(&path);
-        });
-        if !queued {
-            self.inflight.lock().unwrap().remove(&copy);
-        }
-        queued
     }
 
     fn scan(self: &Arc<Self>, job: &Job) -> Result<(), String> {
@@ -707,6 +779,7 @@ impl Service {
         if self.defer_to_cli.load(Ordering::Acquire) && cli_scanning(&self.runtime) {
             return Ok(());
         }
+        let pass = (self.feed.begin_pass(), epoch);
         let selection = library_selection(&self.runtime);
         let quiet = self.engine.quiet_for();
         {
@@ -728,15 +801,15 @@ impl Service {
                 if job.cancelled() || self.stop.load(Ordering::Acquire) || !self.models.scanning() {
                     return Ok(());
                 }
-                after = path.clone();
+                let before = std::mem::replace(&mut after, path.clone());
                 if policy.blocked(Path::new(path)) {
                     continue;
                 }
                 // a file that is gone is skipped (and stays stale), the rest is offered
                 let Some(fp) = self.fingerprint_now(path) else { continue };
-                if !self.offer(path.clone(), fp) {
-                    // the worker is full: come back to this one
-                    *self.stale_cursor.lock().unwrap() = after.clone();
+                if !self.offer(pass, path.clone(), fp) {
+                    // the list is full: come back to this one
+                    *self.stale_cursor.lock().unwrap() = before;
                     return Ok(());
                 }
             }
@@ -767,16 +840,19 @@ impl Service {
                     continue;
                 }
                 offered = true;
-                if !self.offer(path, fp) {
+                if !self.offer(pass, path, fp) {
                     return Ok(());
                 }
             }
             // done once nothing is left to offer and the photos handed to the worker are stored
-            if !offered && self.inflight.lock().unwrap().is_empty() && self.models.scanning() {
+            if !offered && self.feed.idle() && self.models.scanning() {
                 let mut q = self.folders.lock().unwrap();
                 q.retain(|f| *f != (folder.clone(), recursive, network));
                 remember_folder(&self.store, &(folder.clone(), recursive, network), epoch);
                 persist_folders(&self.store, &q, epoch);
+                drop(q);
+                // on to the next folder, or the library
+                self.feed.ring();
             }
             return Ok(());
         }
@@ -808,7 +884,7 @@ impl Service {
                     continue;
                 }
                 leading = false;
-                if job.cancelled() || !self.offer(a.path, a.original_fingerprint) {
+                if job.cancelled() || !self.offer(pass, a.path, a.original_fingerprint) {
                     self.cursor.store(lead, Ordering::Release);
                     return Ok(());
                 }
@@ -930,6 +1006,10 @@ impl Service {
         if self.fingerprint_now(path).as_deref() != Some(fingerprint) || !matches!(self.health.gate(now_ms()), Gate::Go) {
             return Ok(());
         }
+        // stored since the pass that found it looked
+        if self.store.is_current(path, fingerprint, &self.model_version())? {
+            return Ok(());
+        }
         let root = self.models.package().map_err(|e| Failure::from(format!("not installed: {e}")))?;
         let running = RunGuard::new(&self.progress);
         let rgb = self.picture(path, fingerprint).map_err(|e| Failure { kind: classify(&e), msg: e })?;
@@ -959,6 +1039,7 @@ impl Service {
         running.stored();
         self.ledger.clear(path);
         self.progress.scanned.fetch_add(1, Ordering::AcqRel);
+        self.feed.stored();
         self.progress.faces_found.fetch_add(n, Ordering::AcqRel);
         self.dirty.store(true, Ordering::Release);
         if n > 0 {
@@ -1088,6 +1169,11 @@ pub fn is_seed(f: &Unnamed) -> bool {
     f.px >= SEED_MIN_PX && f.score >= SEED_MIN_SCORE && f.frontal >= SEED_MIN_FRONTAL
 }
 
+/// How long a scan in progress leaves names and groups alone after the last grouping, which took `cost`.
+fn regroup_gap(cost: Duration) -> Duration {
+    REGROUP_EVERY.max(cost * REGROUP_SHARE)
+}
+
 /// What the user decided about pairs of faces: `joined` pairs end up in one group, `apart` pairs never do.
 #[derive(Default, Clone, Debug)]
 pub struct Decisions {
@@ -1169,6 +1255,12 @@ pub fn analysis(exemplars: &[(i64, i64, Vec<f32>)], unnamed: &[Unnamed], th: &fm
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_long_grouping_is_repeated_less_often() {
+        assert_eq!(regroup_gap(Duration::ZERO), REGROUP_EVERY);
+        assert_eq!(regroup_gap(Duration::from_secs(30)), Duration::from_secs(300));
+    }
+
     #[test]
     fn a_stopped_scan_still_takes_folders_and_one_turned_off_does_not() {
         let dir = tempfile::tempdir().unwrap();
@@ -1706,5 +1798,55 @@ mod tests {
         std::fs::write(out.join("arc.bin"), bin(&arc)).unwrap();
         std::fs::write(out.join("sface.bin"), bin(&sface)).unwrap();
         println!("model compare: faces {}, arcface groups {}, sface groups {}", rows.len(), g_arc.iter().max().map_or(0, |m| m + 1), g_sf.iter().max().map_or(0, |m| m + 1));
+    }
+
+    /// How many photos a minute the whole service scans in a folder asked for, with the real engine and models:
+    /// IMMAGE_FACES_ROOT (a folder holding the pack's `models`), IMMAGE_TEST_ENGINE, IMMAGE_TEST_ORT, IMMAGE_TEST_PHOTOS, [IMMAGE_FACES_LIMIT, default 40]
+    ///   cargo test opt_in_scan_pace -- --ignored --nocapture
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs the Faces models, the built engine, ONNX Runtime and photos"]
+    fn opt_in_scan_pace() {
+        let var = |k: &str| PathBuf::from(std::env::var_os(k).unwrap_or_else(|| panic!("set {k}")));
+        let (root, engine_path, ort, photos) = (var("IMMAGE_FACES_ROOT"), var("IMMAGE_TEST_ENGINE"), var("IMMAGE_TEST_ORT"), var("IMMAGE_TEST_PHOTOS"));
+        let limit: usize = std::env::var("IMMAGE_FACES_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
+        let temp = tempfile::tempdir().unwrap();
+        let runtime = temp.path().join("runtime");
+        let folder = temp.path().join("photos");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        for (i, p) in photos_under(&photos, limit, true, &|_| false).iter().enumerate() {
+            std::fs::copy(p, folder.join(format!("{i:05}.{}", p.extension().unwrap().to_str().unwrap()))).unwrap();
+        }
+        let models = Models::new(temp.path().join("faces"), temp.path().join("eyes"));
+        let pack = models.store().final_dir();
+        for f in [fm::DETECTOR_FILE, fm::RECOGNIZER_FILE] {
+            let to = pack.join("models").join(f);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::copy(root.join("models").join(f), to).unwrap();
+        }
+        models.enabled_flag().store(true, Ordering::Release);
+        let settings = crate::settings::Settings::load(&runtime);
+        settings.set("ai.faces.analysis_consent", "1700000000").unwrap();
+        settings.set("faces.scope", "folder").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let wrapper = runtime.join("engine-with-test-ort");
+        std::fs::write(&wrapper, format!("#!/bin/sh\nexec '{}' \"$@\" --conf 'plugins/ai/ort_library_path={}'\n", engine_path.display(), ort.display())).unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = crate::engine::Engine::spawn(&wrapper, &runtime, &runtime).expect("start the isolated engine");
+        let store = Arc::new(FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap());
+        let changes = Arc::new(AtomicUsize::new(0));
+        let seen = changes.clone();
+        let emit: Emit = Arc::new(move |e| { if matches!(e, FacesEvent::Changed) { seen.fetch_add(1, Ordering::AcqRel); } });
+        let control = start(None, Arc::new(models), store.clone(), Arc::new(AnalysisQueue::new(4, 256)), engine.tagged(), Arc::new(FrameOutput::new(&runtime)), runtime.clone(), emit);
+        assert!(control.scan_folder(folder, true, false, || true));
+        let t0 = Instant::now();
+        while (control.progress().scanned as usize) < limit && t0.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (n, took) = (control.progress().scanned, t0.elapsed().as_secs_f64());
+        println!("scan pace: {n} of {limit} photos in {took:.1} s, {:.0} a minute; faces {}, last inference {:?} ms, change events {}, health {:?}",
+            n as f64 / took * 60.0, control.progress().faces_found, control.speed().0, changes.load(Ordering::Acquire), control.health().state);
+        assert!(n > 0, "nothing was scanned");
     }
 }

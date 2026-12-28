@@ -27,6 +27,12 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   the scan service open on first use (`people.rs`), when People asks through a `faces_*` command, and nothing is
   scanned or stored until the user turns People on and consents in the People view. `faces_eye_state` and
   `faces_eyes_for` (closed eyes in Find) are not registered yet.
+- `faces_feed.rs`: what the scan does next. A pass (`Service::scan`, every 4 s, or sooner when the list runs low) lists up
+  to 1024 photos; each photo that finishes starts the next one, never more than two at a time. While the user opened,
+  rendered or browsed photos in the last 2 s, only the regular pass starts photos. Its locks are leaves, and a slot is
+  freed when its job ends in any way, also when `AnalysisQueue::cancel` drops it. The list is emptied when People is
+  stopped or turned off, on `wake`, when a folder is asked for (it goes first) and while the command line scans.
+  Grouping runs when the scan is idle, after a review decision, and during a scan at most every 60 s.
 - Who may scan: `faces_service::may_scan` (pack, switch, this computer's consent, not stopped) allows a pass;
   `Models::scanning` is the same from memory, asked before each file. `may_ask` leaves the stop out: a folder asked
   for while People is stopped is queued and waits for Resume. `analysis_set` ends a stop when it turns People on.

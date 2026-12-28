@@ -28,7 +28,8 @@ Until it is on, the People view is one card with three steps.
 
 A strip at the top shows the scan: *Finding faces: 1,204 of 48,210 photos - about 2 h left* (the time appears once photos have been timed; for a folder scan the total is the folder's photo count),
 with **Pause** (and **Resume**). The same line is in the activity area under the photo, where
-**Stop** pauses it. Only People pauses: Smart search and other background work carry on. What has been found is kept. A folder you ask for while the scan is paused waits for **Resume**.
+**Stop** pauses it. The scan slows down while you open or edit photos, and speeds up again when you stop.
+Names and groups are renewed from time to time during a long scan. Only People pauses: Smart search and other background work carry on. What has been found is kept. A folder you ask for while the scan is paused waits for **Resume**.
 Turning People off and on again also ends the pause. A problem shows in the strip with **Try again**. Quiet notes sit beside it: *N photos could
 not be read - Show* (a list of the photos, with **Try again**), *N folders offline* (their
 faces are kept and scanning resumes when the drive is back) and *N network folders not

@@ -24,6 +24,7 @@ mod faces_culling;
 mod faces_detect;
 #[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
 mod faces_eyes;
+mod faces_feed;
 mod faces_models;
 mod faces_service;
 mod people;
