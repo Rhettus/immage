@@ -509,7 +509,7 @@ fn clean_name(name: &str) -> Result<String, String> {
     Ok(n)
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
@@ -1203,6 +1203,11 @@ impl FaceStore {
             )
             .map_err(|e| e.to_string())
     }
+    /// Makes every record this many seconds older.
+    #[cfg(test)]
+    pub fn age_scans(&self, seconds: i64) {
+        self.db().unwrap().execute("UPDATE photos SET scanned_at=scanned_at-?1", [seconds]).unwrap();
+    }
     /// Whether the photo has a row (it was scanned, or given up on).
     pub fn knows(&self, path: &str) -> Result<bool, String> {
         self.db()?.query_row("SELECT 1 FROM photos WHERE path=?1", [path], |_| Ok(())).optional().map(|r| r.is_some()).map_err(|e| e.to_string())
@@ -1312,6 +1317,14 @@ impl FaceStore {
         let db = self.db()?;
         self.same_epoch(epoch)?;
         db.execute("UPDATE meta SET value=?3 WHERE key=?1 AND value=?2", params![ACCEL_SEQ, from.to_string(), to.to_string()]).map(|n| n > 0).map_err(|e| e.to_string())
+    }
+
+    /// When the photo's record was written, if it came from the Accelerator (its fingerprint is "accel:...").
+    pub fn accel_written_at(&self, path: &str) -> Result<Option<i64>, String> {
+        self.db()?
+            .query_row("SELECT scanned_at FROM photos WHERE path=?1 AND fingerprint LIKE 'accel:%'", [path], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())
     }
 
     /// A photo the scan could not process: remembered so it is not retried at every pass.

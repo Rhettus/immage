@@ -15,7 +15,7 @@
 
 use crate::faces_detect as det;
 use crate::faces_models as fm;
-use crate::faces_store::{FaceStore, NewFace, ACCEL_SEQ as META_SEQ};
+use crate::faces_store::{self, FaceStore, NewFace, PhotoMove, ACCEL_SEQ as META_SEQ};
 use crate::morf_photo::{self, AccelFaceItem, Api, Config, FacesCapability};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -33,6 +33,13 @@ const META_CATALOG: &str = "accel_faces_catalog_id";
 const META_RECOGNIZER: &str = "accel_faces_recognizer";
 /// The local model version the synced rows were written as: a change makes them all stale.
 const META_MODEL: &str = "accel_faces_model";
+/// The folder mapping the changes were read with, as JSON `[server, local]`.
+const META_MAPPING: &str = "accel_faces_mapping";
+/// Mappings used before, newest first, whose photos may still be stored at their old paths; cleared when a sync with the
+/// new mapping has read every change.
+const META_MOVED_FROM: &str = "accel_faces_moved_from";
+/// When the changes were last begun from 0 (as `photos.scanned_at`).
+const META_STARTED: &str = "accel_faces_started";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -234,22 +241,39 @@ pub(crate) fn sync_with_api(
     let stored_catalog = store.meta_get(META_CATALOG).ok().flatten().unwrap_or_default();
     let stored_rec = store.meta_get(META_RECOGNIZER).ok().flatten().unwrap_or_default();
     let stored_model = store.meta_get(META_MODEL).ok().flatten().unwrap_or_default();
+    let stored_mapping = store.meta_get(META_MAPPING).ok().flatten().unwrap_or_default();
     // missing when a reprocess asked for every photo again
     let stored_seq = store.meta_get(META_SEQ).ok().flatten().and_then(|s| s.parse::<i64>().ok());
 
+    let mapping = Mapping::of(cfg);
+    let mapping_json = serde_json::to_string(&mapping).unwrap_or_default();
+    let mut moved_from: Vec<Mapping> =
+        store.meta_get(META_MOVED_FROM).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    if stored_mapping != mapping_json && stored_origin == origin {
+        if let Ok(old) = serde_json::from_str::<Mapping>(&stored_mapping) {
+            moved_from.retain(|m| *m != old);
+            moved_from.insert(0, old);
+        }
+    }
+    moved_from.retain(|m| *m != mapping);
+
     let mut active_catalog = cap.catalog_id.clone();
     let cursor = |catalog: &str| -> Result<(), String> {
-        // the place first and the model last: a write cut short is seen as a change again
+        // the place first and the mapping last: a write cut short is seen as a change again
         store.meta_set_at(epoch, META_SEQ, "0")?;
+        store.meta_set_at(epoch, META_MOVED_FROM, &serde_json::to_string(&moved_from).map_err(|e| e.to_string())?)?;
+        store.meta_set_at(epoch, META_STARTED, &faces_store::now().to_string())?;
         store.meta_set_at(epoch, META_ORIGIN, &origin)?;
         store.meta_set_at(epoch, META_CATALOG, catalog)?;
         store.meta_set_at(epoch, META_RECOGNIZER, &accel_rec)?;
-        store.meta_set_at(epoch, META_MODEL, local_model)
+        store.meta_set_at(epoch, META_MODEL, local_model)?;
+        store.meta_set_at(epoch, META_MAPPING, &mapping_json)
     };
     let same = stored_origin == origin
         && stored_catalog == active_catalog
         && stored_rec == accel_rec
-        && stored_model == local_model;
+        && stored_model == local_model
+        && stored_mapping == mapping_json;
     let mut since = stored_seq.filter(|_| same).unwrap_or(0);
     if !same || stored_seq.is_none() {
         if let Err(e) = cursor(&active_catalog) {
@@ -257,8 +281,20 @@ pub(crate) fn sync_with_api(
             return SyncOutcome::Error(e);
         }
     }
+    // the same photos where the mappings before this one put them
+    let earlier: Vec<Config> = moved_from
+        .iter()
+        .map(|m| Config { server_path: m.0.clone(), local_path: m.1.clone(), ..cfg.clone() })
+        .collect();
+    let started = store.meta_get(META_STARTED).ok().flatten().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+    let settle = || {
+        if !earlier.is_empty() {
+            let _ = store.meta_set_at(epoch, META_MOVED_FROM, "[]");
+        }
+    };
 
     if cap.high_water > 0 && since >= cap.high_water {
+        settle();
         state.set_active(cfg.configured_root(), &cap, accel_rec, 0, false);
         return SyncOutcome::UpToDate;
     }
@@ -303,6 +339,21 @@ pub(crate) fn sync_with_api(
             let Some(local_str) = local_path.to_str() else {
                 continue;
             };
+            for old in &earlier {
+                let from = match old_place(store, old, &item.path, local_str, &mapping, started) {
+                    Ok(Some(from)) => from,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        state.set_error();
+                        return SyncOutcome::Error(e);
+                    }
+                };
+                // names and answers go along to where the photo is now
+                if let Err(e) = store.move_photos(&[PhotoMove { from, to: local_str.to_string(), stamp: None }]) {
+                    state.set_error();
+                    return SyncOutcome::Error(e);
+                }
+            }
             if item.deleted {
                 match store.delete_photo_at(epoch, local_str) {
                     Ok(true) => applied += 1,
@@ -374,6 +425,9 @@ pub(crate) fn sync_with_api(
         }
     }
 
+    if !has_more {
+        settle();
+    }
     state.set_active(cfg.configured_root(), &cap, accel_rec, applied, has_more);
     if applied == 0 && !has_more {
         SyncOutcome::UpToDate
@@ -384,6 +438,29 @@ pub(crate) fn sync_with_api(
             has_more,
         }
     }
+}
+
+/// A server folder and the local folder it is mapped to, as the sync keeps them.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Mapping(String, String);
+
+impl Mapping {
+    fn of(cfg: &Config) -> Mapping {
+        // without a trailing slash or a doubled one
+        let local: PathBuf = Path::new(cfg.local_path.trim()).components().collect();
+        Mapping(cfg.server_root(), local.to_string_lossy().into_owned())
+    }
+}
+
+/// Where an earlier mapping put this photo, when the Accelerator's record is still there. An old place inside the folder
+/// mapped now may hold another photo's new record, so there it must be from before `started`, when this sync began.
+fn old_place(store: &FaceStore, old: &Config, server_path: &str, now_at: &str, mapping: &Mapping, started: i64) -> Result<Option<String>, String> {
+    let Some(from) = old.mapped_file(server_path).ok().flatten().and_then(|p| p.to_str().map(str::to_owned)) else { return Ok(None) };
+    if from == now_at {
+        return Ok(None);
+    }
+    let Some(written) = store.accel_written_at(&from)? else { return Ok(None) };
+    Ok((!Path::new(&from).starts_with(&mapping.1) || written < started).then_some(from))
 }
 
 fn decode_face(f: &AccelFaceItem, expected_dims: usize) -> Option<NewFace> {
@@ -618,13 +695,17 @@ mod tests {
     }
     /// One page of changes from `since`: (server path, seq, deleted), each photo with one face.
     fn changes(since: i64, items: &[(&str, i64, bool)]) -> (String, String) {
+        changes_of(since, items, false)
+    }
+    /// `changes`, with `copies` saying that every photo is the same file.
+    fn changes_of(since: i64, items: &[(&str, i64, bool)], copies: bool) -> (String, String) {
         let high = items.iter().map(|i| i.1).max().unwrap_or(since);
         let items: Vec<_> = items
             .iter()
             .map(|(path, seq, deleted)| {
                 let face = serde_json::json!({ "x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3, "score": 0.9, "lm": [0.3, 0.3, 0.4, 0.3, 0.35, 0.38, 0.31, 0.44, 0.39, 0.44],
                     "frontal": 0.9, "roll": 2.0, "aligned": true, "strength": 6.2, "emb_b64": emb_b64(128, 0.25) });
-                serde_json::json!({ "path": path, "mtime": 1700000000, "size": path.len(), "width": 1600, "height": 1200, "model": MODEL, "companion_of": null,
+                serde_json::json!({ "path": path, "mtime": 1700000000, "size": if copies { 9 } else { path.len() }, "width": 1600, "height": 1200, "model": MODEL, "companion_of": null,
                     "seq": seq, "deleted": deleted, "faces": if *deleted { vec![] } else { vec![face] } })
             })
             .collect();
@@ -691,6 +772,43 @@ mod tests {
         pass(&store, &state, "/photos", "/mnt/nas", MODEL, vec![status(1), changes(0, &all)]);
         pass(&store, &state, "/photos", "/mnt/nas", "other", vec![status(1), changes(0, &all)]);
         assert_eq!(store.stale_total("other").unwrap(), 0);
+    }
+
+    #[test]
+    fn a_changed_mapping_is_synced_again_and_takes_the_names_along() {
+        let (store, state) = (new_store(), State::default());
+        let all = [("/photos/2024/a.jpg", 1, false), ("/photos/2024/b.jpg", 2, false)];
+        pass(&store, &state, "/photos", "/mnt/old", MODEL, vec![status(2), changes(0, &all)]);
+        let ann = store.create_person("Ann", &[store.photo_faces("/mnt/old/2024/a.jpg").unwrap()[0].face]).unwrap();
+        // the share is mounted elsewhere now; b was deleted on the server meanwhile
+        let now = [("/photos/2024/a.jpg", 1, false), ("/photos/2024/b.jpg", 3, true)];
+        pass(&store, &state, "/photos", "/mnt/new/", MODEL, vec![status(3), changes(0, &now)]);
+        assert_eq!(name_of(&store, "/mnt/new/2024/a.jpg"), Some(ann));
+        for gone in ["/mnt/old/2024/a.jpg", "/mnt/old/2024/b.jpg", "/mnt/new/2024/b.jpg"] {
+            assert!(!store.knows(gone).unwrap(), "{gone}");
+        }
+        assert_eq!(state.active_root(), Some(PathBuf::from("/mnt/new/")));
+        // read once: the next pass has nothing to do, and a slash at the end is no change
+        assert_eq!(pass(&store, &state, "/photos", "/mnt/new", MODEL, vec![status(3)]), SyncOutcome::UpToDate);
+    }
+
+    #[test]
+    fn a_mapping_to_a_folder_deeper_on_the_server_does_not_mix_photos_up() {
+        // with /photos/a mapped instead of /photos, /m/a/x.jpg is where another photo was; also when both are the same file
+        let all = [("/photos/a/a/x.jpg", 1, false), ("/photos/a/x.jpg", 2, false), ("/photos/other.jpg", 3, false)];
+        for copies in [false, true] {
+            let (store, state) = (new_store(), State::default());
+            pass(&store, &state, "/photos", "/m", MODEL, vec![status(3), changes_of(0, &all, copies)]);
+            let ann = store.create_person("Ann", &[store.photo_faces("/m/a/x.jpg").unwrap()[0].face]).unwrap();
+            store.age_scans(10);
+            pass(&store, &state, "/photos/a", "/m", MODEL, vec![status(3), changes_of(0, &all, copies)]);
+            assert!(store.knows("/m/x.jpg").unwrap() && store.knows("/m/other.jpg").unwrap());
+            assert!(store.knows("/m/a/x.jpg").unwrap(), "the first photo's record stays at its new place");
+            assert!(!store.knows("/m/a/a/x.jpg").unwrap());
+            if !copies {
+                assert_eq!((name_of(&store, "/m/x.jpg"), name_of(&store, "/m/a/x.jpg")), (Some(ann), None), "the name went with its photo");
+            }
+        }
     }
 
     #[test]

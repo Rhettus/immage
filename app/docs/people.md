@@ -195,6 +195,9 @@ Move and rename your photos in Immage, not in another program. Immage does not f
 moves, so its faces are found again without names. A photo in an Immage Accelerator folder keeps its names if its file
 name stays the same.
 
+If you change the Immage Accelerator folders in Preferences, for example because the share has a new place on this
+computer, your names move with the photos. Immage reads the faces from the server again.
+
 ## Turning off and deleting
 
 *Turn off People...* stops scanning and keeps your data; no folder stays waiting to be scanned. *Delete all face
