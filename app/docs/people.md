@@ -10,7 +10,7 @@ still change. A **Preview** tag beside it in the People view and in
 **Preferences › Faces** says so.
 
 Open it with the **People** button on the rail at the right, **View > People (Preview)**, or **Shift+P**. It takes the
-grid's place; press Shift+P again, Esc or G to go back to the grid.
+grid's place; press Shift+P again, G, or Esc from the main page to go back to the grid.
 
 ## Turning it on
 
@@ -115,7 +115,7 @@ choose **Unhide**. For something that is not a face, such as a pattern, select t
 
 Click a face to select it and double-click to open it. The round check in a tile's corner adds the tile to the selection.
 **Cmd/Ctrl-click** adds or removes, **Shift-click** selects a run, and a drag on empty space draws a rectangle.
-**Cmd/Ctrl+A** selects all, and **Esc** clears. The arrow keys, Home, End, Page Up and Page Down move; hold
+**Cmd/Ctrl+A** selects all. **Esc** clears the selection, then goes back one step. The arrow keys, Home, End, Page Up and Page Down move; hold
 **Shift** to extend. A bar at the bottom shows how many are selected and what you can do with them.
 
 Right-click a tile, or click its **...** button, for its actions. With several selected, the menu acts on all of them.

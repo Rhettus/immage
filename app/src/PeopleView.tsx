@@ -404,6 +404,29 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   useEffect(() => () => timer.current?.cancel(), []);
+  // Escape goes back one step wherever the keyboard is (a page just opened, a tab, a button): the selection, then the
+  // page or the group, and only then is it the app's, which closes People. Fields, menus, dialogs and the grid itself
+  // answer it first and stop it here
+  const back = useRef<() => boolean>(() => false);
+  back.current = () => {
+    if (sel.keys.size) setSel(NO_SEL);
+    else if (page || sheet) { setPage(null); setSheet(null); }
+    else return false;
+    return true;
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.key !== "Escape" || e.defaultPrevented || el?.isContentEditable || (el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) && (el as HTMLInputElement).type !== "range")) return;
+      if (document.querySelector(".modal-backdrop")) return;
+      if (back.current()) e.preventDefault();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  // what was double-clicked or pressed is gone with the old page: the keyboard goes to the new one's grid
+  const place = `${sheet?.key ?? ""}|${page?.id ?? ""}|${page?.tab ?? ""}`, placeWas = useRef(place);
+  useEffect(() => { if (placeWas.current !== place) { placeWas.current = place; refocus(); } }, [place]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- rows ----
   const scan = s.scan;
