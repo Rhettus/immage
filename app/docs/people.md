@@ -111,6 +111,9 @@ once: the largest takes the others in.
 Right-click a person or group you do not want to see and choose **Hide**. To bring one back, open **Hidden**, right-click it and
 choose **Unhide**. For something that is not a face, such as a pattern, select the face and choose **Not a face**.
 
+To look at a group before you hide it, double-click the group. Its faces open. Click **Hide** at the top to hide all of
+them and go back to People. On the page of a person you named, **Hide** is in the **...** menu.
+
 ## Selecting, menus and Undo
 
 Click a face to select it and double-click to open it. The round check in a tile's corner adds the tile to the selection.

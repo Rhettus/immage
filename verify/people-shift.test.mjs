@@ -174,6 +174,16 @@ test('a named group leaves the grid at once and for good, the box says what is n
   assert.equal(r.ctrlZ.after, r.ctrlZ.before + 1);
 });
 
+test('Hide over an open group hides all of its faces, goes back to People, and Undo brings the group back', { skip }, () => {
+  const r = report(dump('shift=1&theme=dark'));
+  assert.equal(r.error, undefined, r.error);
+  assert.deepEqual(r.failures, []);
+  assert.ok(r.hideGroup.shown > 1);
+  assert.equal(r.hideGroup.call, `notFace:${r.hideGroup.shown}`);
+  assert.ok(r.hideGroup.back && r.hideGroup.gone && r.hideGroup.returned, JSON.stringify(r.hideGroup));
+  assert.match(r.hideGroup.undo, /^Hid \d+ faces\./);
+});
+
 test('the face overlay follows the zoom, names on hover and focus, names and rejects faces; the card lists them and selects', { skip }, () => {
   const r = report(dump('shift=1&view=overlay&theme=dark'));
   assert.equal(r.error, undefined, r.error);

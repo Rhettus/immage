@@ -365,6 +365,12 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
     const gone = new Set(list), rest = sheet.faces.filter((f) => !gone.has(`f:${f.id}`));
     setSheet(rest.length ? { ...sheet, faces: rest } : null);
   };
+  // the open group, hidden whole without going back: the faces that are shown, whatever a regroup has made of it since
+  const hideGroup = () => {
+    if (!sheet?.key.startsWith("g:")) return;
+    void ignoreTiles([sheet.key], Promise.resolve(sheet.faces.map((f) => f.id)));
+    setNaming(null); setSheet(null); setSel(NO_SEL);
+  };
   const act = (i: Intent, tile?: Tile) => {
     const on = tile ?? tiles[sel.active];
     switch (i.kind) {
@@ -558,6 +564,8 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
                 <button type="button" className="people-btn" onClick={() => setSheet(null)}>{t("people.back")}</button>
                 <span>{sheet.title}</span>
                 <span>{t("people.tile.faces", { n: sheet.faces.length, count: formatNumber(sheet.faces.length) })}</span>
+                {sheet.key.startsWith("g:") && <button type="button" className="people-btn" onMouseDown={(e) => e.preventDefault()   /* a name being typed is not saved by pressing Hide */}
+                                                       onClick={hideGroup}>{t("people.act.ignore")}</button>}
               </>}
             </div>
             {page?.tab === "photos" && <PersonPhotos person={page.id} onOpen={(pth) => onOpenPhoto?.(pth)} size={size + 60} />}

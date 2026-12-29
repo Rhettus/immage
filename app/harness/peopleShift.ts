@@ -629,6 +629,33 @@ export async function runPeopleShift() {
   }
   drain(false);
 
+  // a group's own faces: Hide at the top hides all of them, goes back to People and can be undone
+  phase("hidegroup");
+  await refreshAll(true); await frames(4);
+  {
+    const g = $(".ptile[data-kind=group]");
+    const crumb = () => $(".people-crumb")!;
+    if (!g) fail("hide group: no group on screen");
+    else {
+      const id = g.id;
+      g.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      await frames(8);
+      const shown = tiles().length, from = h().calls.length;
+      const hide = Array.from(crumb().querySelectorAll("button")).find((b) => b.textContent === "Hide");
+      if (crumb().hidden || !hide) fail("hide group: no Hide over the group's faces");
+      else {
+        click(hide);
+        await frames(10);
+        const call = h().calls.slice(from).find((c) => c.startsWith("notFace:")) ?? "";
+        out.hideGroup = { shown, call, back: crumb().hidden, gone: !document.getElementById(id), undo: $(".people-undo")?.textContent ?? "" };
+        click($(".people-undo .people-btn")!);
+        await frames(10);
+        (out.hideGroup as Record<string, unknown>).returned = !!document.getElementById(id);
+      }
+    }
+  }
+  drain(false);
+
   // 7. scale: scroll every section end to end; what is mounted stays bounded
   const section = async (name: string) => {
     phase(`scale-${name}`);

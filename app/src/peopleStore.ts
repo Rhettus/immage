@@ -530,14 +530,15 @@ export function notPerson(keys: readonly string[], faceMaybe: ReadonlyMap<string
   });
 }
 
-// ignore faces ("not a face") or, in People, ignore people; restore in Ignored
-export function ignoreTiles(keys: readonly string[]): Promise<void> {
+// ignore faces ("not a face") or, in People, ignore people; restore in Ignored. `known`: the faces the tiles stood for
+// when they were shown, as for nameTiles
+export function ignoreTiles(keys: readonly string[], known?: Promise<number[]>): Promise<void> {
   const people = keys.filter((k) => k.startsWith("p:")).map(keyId);
   const tiles = keys.filter((k) => !k.startsWith("p:") && !k.startsWith("s:"));
   if (!people.length && !tiles.length) return Promise.resolve();
   return inTurn(async () => {
     if (tiles.length) {
-      const faces = await facesFor(tiles);
+      const faces = await facesFor(tiles, known);
       settle(faces);
       if (!(await change((d) => d, () => api.notFace(faces), entry("ignored", faces.length)))) return false;
     }
@@ -613,7 +614,7 @@ export function setCover(id: number, face: number): Promise<void> {
 
 export const failedPhotos = (limit = 200) => api.failedPhotos(limit);
 export const personFaces = (id: number, limit = 24) => api.list({ kind: "person", id }, 0, limit);
-export const groupFaces = (id: number, limit = 200) => api.list({ kind: "cluster", id }, 0, limit);
+export const groupFaces = (id: number, limit = LIST_PAGE) => api.list({ kind: "cluster", id }, 0, limit);
 export const maybeFaces = (id: number, limit = 200) => api.list({ kind: "suggested", id }, 0, limit);
 
 // ---- turning it on and off ----
