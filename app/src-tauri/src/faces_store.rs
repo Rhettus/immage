@@ -1619,9 +1619,19 @@ impl FaceStore {
         .optional()
         .map_err(|e| e.to_string())
     }
+    /// Refuses ids that are all gone (their photo was scanned again): a change to no face is not a change.
+    fn some_exist(db: &Connection, ids: &[i64]) -> Result<(), String> {
+        for id in ids {
+            if db.query_row("SELECT 1 FROM faces WHERE id=?1", [id], |_| Ok(())).optional().map_err(|e| e.to_string())?.is_some() {
+                return Ok(());
+            }
+        }
+        if ids.is_empty() { Ok(()) } else { Err("No such faces".into()) }
+    }
     /// The faces themselves and their twins in a RAW+JPG companion.
     fn with_twins(db: &Connection, ids: &[i64]) -> Result<Vec<i64>, String> {
         let mut all: Vec<i64> = ids.to_vec();
+        Self::some_exist(db, ids)?;
         for id in ids {
             let Some((path, x, y, w, h)) = db
                 .query_row("SELECT path,x,y,w,h FROM faces WHERE id=?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, f64>(2)?, r.get::<_, f64>(3)?, r.get::<_, f64>(4)?)))
@@ -1691,6 +1701,8 @@ impl FaceStore {
             if Self::name_taken(&db, &name, None)? {
                 return Err(format!("There is already a person called {name}"));
             }
+            // faces that are gone (their photo was scanned again) make no person
+            Self::some_exist(&db, faces)?;
             db.execute("INSERT INTO people(name,created_at,uid) VALUES(?1,?2,lower(hex(randomblob(16))))", params![name, now()]).map_err(|e| e.to_string())?;
             db.last_insert_rowid()
         };
@@ -2342,6 +2354,21 @@ mod tests {
         assert_eq!(s.face(again[0]).unwrap().unwrap().state, "confirmed");
         assert_eq!(s.face(again[2]).unwrap().unwrap().state, "unreviewed");
         assert_eq!(s.list_people(false).unwrap()[0].faces, 1);
+    }
+
+    #[test]
+    fn faces_that_are_gone_are_refused_and_make_no_person() {
+        let s = store();
+        let old = scan(&s, "/a.jpg", &[nf(0.1, 1.0)]);
+        let ann = s.create_person("Ann", &old).unwrap();
+        s.unassign(&old).unwrap();
+        s.put_scan("/a.jpg", "fp2", "m2", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        assert!(s.face(old[0]).unwrap().is_none());
+        for r in [s.create_person("Ben", &old).map(|_| ()), s.assign(ann, &old), s.reject_faces(&old)] {
+            assert_eq!(r, Err("No such faces".to_string()));
+        }
+        assert_eq!(s.list_people(true).unwrap().len(), 1);
+        assert!(s.create_person("Empty", &[]).is_ok());
     }
 
     #[test]
