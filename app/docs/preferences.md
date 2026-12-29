@@ -172,7 +172,7 @@ In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
 
 ### Cache
 
-The **Cache** bar shows disk use (default limit 11.5 GB). **Clear** removes cached thumbnails and previews, and Immich downloads you have not edited. A download stays if it has an edit, or if a result is saved beside it: an HDR or panorama merge, an export to the same folder or a subfolder, or an **Edit In** file. Immage stops caching when free disk space drops below 5 GB.
+The **Cache** bar shows disk use (default limit 11.5 GB). The limit covers your thumbnails, edited previews, Immich files, and the Immage Accelerator thumbnails that download while you browse. When the cache is full, Immage removes what you have not used for the longest time. Thumbnails from **Sync thumbnails for offline browsing** do not count toward the limit. Immage shows their size below the cache use, not in the bar. **Clear** removes cached thumbnails and previews, and Immich downloads you have not edited. A download stays if it has an edit, or if a result is saved beside it: an HDR or panorama merge, an export to the same folder or a subfolder, or an **Edit In** file. Immage stops caching when free disk space drops below 5 GB.
 
 **AI Denoise** shows the space taken by photos prepared for [AI Denoise in place](adjustments.md#denoise-in-place) (default limit 20 GB; the least recently used go first). **Clear** removes them; each is prepared again the next time it is opened with AI Denoise on.
 

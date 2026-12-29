@@ -392,6 +392,7 @@
   "cache.standard": "標準ライブラリのサムネイル: {size}",
   "cache.edited": "編集済み写真のプレビュー: {size}",
   "cache.morfphoto": "Immage Accelerator サムネイル: {size}",
+  "cache.synced": "ほかに Immage Accelerator から同期した {size}(制限の対象外)",
   "cache.title": "キャッシュ",
   "cache.aidenoise": "AI ノイズ除去",
   "cache.aidenoiseHint": "AI ノイズ除去をオンにした各写真の準備済みデータです。消去した写真は開いたときに再び準備されます。",

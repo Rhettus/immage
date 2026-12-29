@@ -392,6 +392,7 @@
   "cache.standard": "Miniaturas estándar de la biblioteca: {size}",
   "cache.edited": "Vistas previas de fotos editadas: {size}",
   "cache.morfphoto": "Miniaturas de Immage Accelerator: {size}",
+  "cache.synced": "Más {size} sincronizados de Immage Accelerator, fuera del límite",
   "cache.title": "Caché",
   "cache.aidenoise": "Reducción de ruido IA",
   "cache.aidenoiseHint": "La reducción de ruido preparada de cada foto con la reducción de ruido IA activada. Las fotos borradas se preparan de nuevo al abrirlas.",

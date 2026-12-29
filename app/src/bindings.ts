@@ -4064,6 +4064,7 @@ export type Usage = {
 	thumbs: number,
 	thumbsEdited: number,
 	morfphotoThumbs: number,
+	morfphotoBrowsed: number,
 	immichThumbs: number,
 	immichOriginals: number,
 };

@@ -34,6 +34,7 @@ const mockCommands = {
     thumbs: 0,
     thumbsEdited: 0,
     morfphotoThumbs: 0,
+    morfphotoBrowsed: 0,
     immichThumbs: 0,
     immichOriginals: 0,
   }),
@@ -248,9 +249,11 @@ test('CachePrefs: loadLimits migration, formatCacheSize, full bar, limit change,
   const limitCalls = [];
   const clearCalls = [];
   let currentUsage = {
-    thumbs: 2 * GB + 900 * MB, // includes 200MB edited + 100MB morfphoto -> used = 2.8 GB >= 0.9 * 3 GB
+    // includes 200MB edited + 100MB synced; with 300MB browsed, used = 2.8 GB >= 0.9 * 3 GB
+    thumbs: 2 * GB + 600 * MB,
     thumbsEdited: 200 * MB,
     morfphotoThumbs: 100 * MB,
+    morfphotoBrowsed: 300 * MB,
     immichThumbs: 0,
     immichOriginals: 0,
   };
@@ -259,7 +262,7 @@ test('CachePrefs: loadLimits migration, formatCacheSize, full bar, limit change,
   mockCommands.aidenoiseCache = async () => ({ bytes: 0, count: 0 });
   mockCommands.cacheClear = async (kind) => {
     clearCalls.push(kind);
-    currentUsage = { thumbs: 0, thumbsEdited: 0, morfphotoThumbs: 0, immichThumbs: 0, immichOriginals: 0 };
+    currentUsage = { thumbs: 0, thumbsEdited: 0, morfphotoThumbs: 0, morfphotoBrowsed: 0, immichThumbs: 0, immichOriginals: 0 };
   };
 
   // Initial render before usage arrives: measuring summary, clear disabled
@@ -270,6 +273,13 @@ test('CachePrefs: loadLimits migration, formatCacheSize, full bar, limit change,
   await flush();
   tree = renderComp(CachePrefs);
   assert.equal(usageCalls, 1);
+  // synced thumbnails are named beside the use of the limit, and are not in the bar or its breakdown
+  const summary = find(tree, (n) => n.type === 'PrefRow').props.summary.props.children;
+  assert.equal(summary.at(-1), t('cache.synced', { size: formatCacheSize(100 * MB) }));
+  const bar = find(tree, (n) => n.type === 'span' && n.props?.className?.startsWith('cache-bar'));
+  assert.equal(bar.props.children.props.style.width, `${(2 * GB + 800 * MB) / (3 * GB) * 100}%`);
+  assert.equal(summary[0], t('cache.usage', { used: formatCacheSize(2 * GB + 800 * MB), limit: formatCacheSize(3 * GB) }));
+  assert.ok(find(tree, (n) => n.type === 'span' && n.props?.className?.startsWith('cache-bar')).props.title.includes(t('cache.morfphoto', { size: formatCacheSize(300 * MB) })));
   // 2.8 GB >= 0.9 * 3 GB -> cache-bar has "full" class
   assert.equal(find(tree, (n) => n.type === 'span' && typeof n.props?.className === 'string' && n.props.className.startsWith('cache-bar')).props.className, 'cache-bar full');
   assert.equal(find(tree, (n) => n.type === 'button').props.disabled, false);

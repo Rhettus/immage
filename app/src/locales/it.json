@@ -392,6 +392,7 @@
   "cache.standard": "Miniature della libreria standard: {size}",
   "cache.edited": "Anteprime delle foto modificate: {size}",
   "cache.morfphoto": "Miniature di Immage Accelerator: {size}",
+  "cache.synced": "Più {size} sincronizzati da Immage Accelerator, fuori dal limite",
   "cache.title": "Cache",
   "cache.aidenoise": "Riduzione rumore IA",
   "cache.aidenoiseHint": "La riduzione rumore preparata di ogni foto con la riduzione rumore IA attiva. Le foto cancellate vengono preparate di nuovo all’apertura.",

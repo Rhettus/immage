@@ -392,6 +392,7 @@
   "cache.standard": "Standard library thumbnails: {size}",
   "cache.edited": "Edited photo previews: {size}",
   "cache.morfphoto": "Immage Accelerator thumbnails: {size}",
+  "cache.synced": "Plus {size} synced from Immage Accelerator, outside the limit",
   "cache.title": "Cache",
   "cache.aidenoise": "AI Denoise",
   "cache.aidenoiseHint": "The prepared denoising of each photo with AI Denoise on. Cleared photos are prepared again when opened.",

@@ -67,6 +67,7 @@ In **Preferences → Immage Accelerator**, turn on **Sync thumbnails for offline
 
 - Thumbnails download and refresh in the background.
 - Folders and searches show the synced thumbnail of an unedited photo, also when Immich answers a Smart search. Immage renders edited photos itself.
+- In large tiles, Immage downloads a sharper thumbnail as you browse. It stays on your computer within the limit in **Preferences → Cache**.
 - Downloads pause when free disk space runs low.
 - Use **Clear** in Cache preferences or **Forget** in Accelerator preferences to remove offline copies.
 - Disconnected shares show cached thumbnails and catalog data; opening originals requires reconnection.

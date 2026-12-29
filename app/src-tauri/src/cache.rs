@@ -2,9 +2,10 @@
 // Copyright (C) 2026 the Immage authors
 
 // What Immage keeps on disk to show again quickly: library thumbnails,
-// Immich's thumbnails and the Immich originals opened here. These three
-// directories share one size limit; over it, the entries read least recently
-// go across all three. Reading an entry
+// Immich's thumbnails, the Immich originals opened here and the Accelerator's
+// thumbnails fetched while browsing. These four directories share one size
+// limit; over it, the entries read least recently go across all four. (the
+// Accelerator's synced thumbnails have no limit.) Reading an entry
 // refreshes its time at most once a minute, so a folder opened every day
 // stays however long ago it was first cached. Eviction recency has minute precision
 
@@ -48,7 +49,7 @@ impl Drop for AtomicFlagGuard<'_> {
 }
 
 struct SharedQuota {
-    dirs: [PathBuf; 3],
+    dirs: Vec<PathBuf>,
     limit: AtomicU64,
     // Initialize the unknown total lazily on a disk worker (u64::MAX = uninitialized).
     used: AtomicU64,
@@ -58,9 +59,9 @@ struct SharedQuota {
 }
 
 impl SharedQuota {
-    fn new(dirs: [PathBuf; 3], limit: u64) -> Self {
+    fn new(dirs: impl Into<Vec<PathBuf>>, limit: u64) -> Self {
         Self {
-            dirs,
+            dirs: dirs.into(),
             limit: AtomicU64::new(limit),
             used: AtomicU64::new(u64::MAX),
             initializing: AtomicBool::new(false),
@@ -858,13 +859,16 @@ pub struct Limits {
     pub total: u64,
 }
 
-// how much the caches hold, in bytes; the edited share is part of thumbs
+// how much the caches hold, in bytes; the edited share and the Accelerator's
+// synced thumbnails (morfphoto_thumbs, outside the limit) are part of thumbs.
+// morfphoto_browsed are its thumbnails fetched while browsing, inside the limit
 #[derive(Clone, Copy, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Usage {
     pub thumbs: u64,
     pub thumbs_edited: u64,
     pub morfphoto_thumbs: u64,
+    pub morfphoto_browsed: u64,
     pub immich_thumbs: u64,
     pub immich_originals: u64,
 }
@@ -872,14 +876,14 @@ pub struct Usage {
 impl Caches {
     pub fn new(root: &Path) -> Self {
         let l = DEFAULT_LIMITS;
-        let dirs = ["thumbs", "immich-thumbs", "immich-originals"].map(|name| root.join(name));
+        let dirs = ["thumbs", "immich-thumbs", "immich-originals", "morfphoto-thumbs"].map(|name| root.join(name));
         let shared_quota = Arc::new(SharedQuota::new(dirs.clone(), l.total));
         Self {
             thumbs: DiskCache::new_shared(dirs[0].clone(), l.total, true, shared_quota.clone()),
             listed: Arc::default(),
             immich_thumbs: DiskCache::new_shared(dirs[1].clone(), l.total, true, shared_quota.clone()),
             immich_originals: DiskCache::new_shared(dirs[2].clone(), l.total, false, shared_quota.clone()),
-            morfphoto_thumbs: DiskCache::new(root.join("morfphoto-thumbs"), 256 * MB, true),
+            morfphoto_thumbs: DiskCache::new_shared(dirs[3].clone(), l.total, true, shared_quota.clone()),
             // A complete offline collection must survive LRU eviction.
             morfphoto_offline: DiskCache::new(root.join("morfphoto-offline"), u64::MAX, true),
         }
@@ -1362,6 +1366,27 @@ mod tests {
         assert_eq!(caches.morfphoto_thumbs.dir(), dir.join("morfphoto-thumbs"));
         caches.morfphoto_thumbs.write("sample.jpg", b"\xff\xd8").unwrap();
         assert_eq!(caches.morfphoto_thumbs.read("sample.jpg").as_deref(), Some(&b"\xff\xd8"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn browsed_accelerator_thumbnails_share_the_limit_and_synced_ones_do_not() {
+        let dir = test_dir("cache-morfphoto-shared");
+        let caches = Caches::new(&dir);
+        caches.thumbs.set_limit(1000);
+        caches.morfphoto_offline.write("synced", &[0; 5000]).unwrap();
+        caches.morfphoto_thumbs.write("browsed", &[0; 600]).unwrap();
+        age(&dir.join("morfphoto-thumbs/browsed"), 300);
+        // read least recently, it makes room for a thumbnail made here
+        caches.thumbs.write("made", &[0; 600]).unwrap();
+        assert!(caches.morfphoto_thumbs.read("browsed").is_none());
+        assert!(caches.thumbs.read("made").is_some());
+        assert!(caches.morfphoto_offline.read("synced").is_some());
+        // and the other way round
+        age(&dir.join("thumbs/made"), 300);
+        caches.morfphoto_thumbs.write("browsed", &[0; 600]).unwrap();
+        assert!(caches.thumbs.read("made").is_none());
+        assert!(caches.morfphoto_thumbs.read("browsed").is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

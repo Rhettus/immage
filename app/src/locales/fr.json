@@ -392,6 +392,7 @@
   "cache.standard": "Miniatures standard de la photothèque : {size}",
   "cache.edited": "Aperçus des photos retouchées : {size}",
   "cache.morfphoto": "Miniatures Immage Accelerator : {size}",
+  "cache.synced": "Plus {size} synchronisés depuis Immage Accelerator, hors limite",
   "cache.title": "Cache",
   "cache.aidenoise": "Réduction du bruit IA",
   "cache.aidenoiseHint": "Le débruitage préparé de chaque photo avec la réduction du bruit IA activée. Les photos effacées sont préparées à nouveau à l’ouverture.",

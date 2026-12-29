@@ -392,6 +392,7 @@
   "cache.standard": "Standard-Vorschaubilder der Bibliothek: {size}",
   "cache.edited": "Vorschauen bearbeiteter Fotos: {size}",
   "cache.morfphoto": "Vorschaubilder von Immage Accelerator: {size}",
+  "cache.synced": "Dazu {size} von Immage Accelerator synchronisiert, außerhalb des Limits",
   "cache.title": "Cache",
   "cache.aidenoise": "KI-Rauschreduzierung",
   "cache.aidenoiseHint": "Die vorbereitete Rauschreduzierung jedes Fotos mit aktiver KI-Rauschreduzierung. Gelöschte Fotos werden beim Öffnen erneut vorbereitet.",

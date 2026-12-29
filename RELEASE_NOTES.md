@@ -212,6 +212,10 @@ Improvements
 
 Performance
 
+- **Immage Accelerator thumbnails:** Thumbnails that download while you browse
+  now use your **Shared cache limit** in **Preferences**. Before, they had
+  only 256 MB, so in a large library Immage downloaded the same thumbnails
+  again and again.
 - **Slower computers:** Immage no longer prepares a full-size copy of a photo in
   the background when that would take too long. Before, on a computer without a
   usable graphics card, a 42 MP photo kept Immage busy for more than a minute

@@ -2022,7 +2022,7 @@ pub(crate) async fn cache_limits(caches: State<'_, Caches>, limits: cache::Limit
 #[specta::specta]
 pub(crate) async fn cache_usage(caches: State<'_, Caches>) -> Result<cache::Usage, String> {
     let (a, b, c) = (caches.thumbs.clone(), caches.immich_thumbs.clone(), caches.immich_originals.clone());
-    let offline = caches.morfphoto_offline.clone();
+    let (offline, browsed) = (caches.morfphoto_offline.clone(), caches.morfphoto_thumbs.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let (thumbs, thumbs_edited) = a.usage_split();
         let morfphoto_thumbs = offline.usage();
@@ -2030,6 +2030,7 @@ pub(crate) async fn cache_usage(caches: State<'_, Caches>) -> Result<cache::Usag
             thumbs: thumbs + morfphoto_thumbs,
             thumbs_edited,
             morfphoto_thumbs,
+            morfphoto_browsed: browsed.usage(),
             immich_thumbs: b.usage(),
             immich_originals: c.usage(),
         }
