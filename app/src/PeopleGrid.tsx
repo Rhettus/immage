@@ -16,16 +16,35 @@ import {
 import { cropSizeFor, placeholderStyle, wantCrop } from "./peopleCrops";
 import { holdRefresh } from "./peopleStore";
 
+// A face, drawn on a canvas: WebKitGTK loads an <img> here and then often leaves it blank until something else repaints
+// its tile. The picture is drawn at its own size and the canvas is fitted by CSS.
 export function Crop({ face, tile, className = "pcrop", style }: { face: number | null; tile: number; className?: string; style?: React.CSSProperties }) {
   const [url, setUrl] = useState<string | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     setUrl(null);
     if (face === null) return;
     return wantCrop(face, cropSizeFor(tile), setUrl);
   }, [face, tile]);
+  useEffect(() => {
+    if (!url) return;
+    let stale = false;
+    const img = new Image();
+    img.onload = () => {
+      const c = canvas.current;
+      if (stale || !c) return;
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      c.getContext("2d")?.drawImage(img, 0, 0);
+      c.dataset.drawn = "";
+    };
+    // the picture was dropped from the cache before it was read, or is no picture
+    img.onerror = () => { if (!stale) setUrl(null); };
+    img.src = url;
+    return () => { stale = true; };
+  }, [url]);
   return (
     <div className={className} style={style} aria-hidden="true">
-      {url ? <img src={url} alt="" draggable={false} /> : <div className="pph" style={placeholderStyle(face ?? 0)} />}
+      {url ? <canvas key={url} ref={canvas} /> : <div className="pph" style={placeholderStyle(face ?? 0)} />}
     </div>
   );
 }

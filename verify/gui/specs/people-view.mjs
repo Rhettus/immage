@@ -147,7 +147,7 @@ export async function peopleView(t) {
   const count = g.length;
   await menu(t, css(g[0].id), en['people.act.mergeWith']);
   await until(() => has(t, '.people-pick'), 'the picker');
-  await until(() => t.driver.observe(() => [...document.querySelectorAll('.people-pick img')].filter(i => i.naturalWidth).length >= 2), 'the picker\'s faces');
+  await until(() => t.driver.observe(() => [...document.querySelectorAll('.people-pick canvas[data-drawn]')].length >= 2), 'the picker\'s faces');
   await t.evidence('picker');
   await type(t, 'Anna');
   await until(() => t.driver.observe(() => document.querySelectorAll('.people-pick button').length === 1), 'Anna alone in the picker');
