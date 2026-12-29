@@ -4239,6 +4239,7 @@
   "people.pick.merge": "Merge {name} with...",
   "people.pick.mergeGroup": "Merge this person with...",
   "people.pick.move": "Who is this?",
+  "people.pick.more": "{count} more. Type a name to find someone else.",
   "people.page.back": "Back to People",
   "people.scope.folder": "Folder: {name}",
   "people.suggest.maybe": "Maybe {name}",

@@ -4124,6 +4124,7 @@
   "people.pick.merge": "Mesclar {name} com...",
   "people.pick.mergeGroup": "Mesclar esta pessoa com...",
   "people.pick.move": "Quem é?",
+  "people.pick.more": "Mais {count}. Digite um nome para encontrar outra pessoa.",
   "people.page.back": "Voltar para Pessoas",
   "people.scope.folder": "Pasta: {name}",
   "people.suggest.maybe": "Talvez {name}",

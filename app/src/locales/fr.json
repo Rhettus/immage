@@ -4239,6 +4239,7 @@
   "people.pick.merge": "Fusionner {name} avec...",
   "people.pick.mergeGroup": "Fusionner cette personne avec...",
   "people.pick.move": "Qui est-ce ?",
+  "people.pick.more": "{count} de plus. Saisissez un nom pour trouver quelqu’un d’autre.",
   "people.page.back": "Retour à Personnes",
   "people.scope.folder": "Dossier : {name}",
   "people.suggest.maybe": "Peut-être {name}",

@@ -100,7 +100,7 @@ At the top of People, cards ask about faces that look alike. Nothing is done unt
 ## Merge people
 
 1. Right-click a person and choose **Merge with...**.
-2. Choose the other person. You can search by name.
+2. Choose the other person. The list shows up to 60 people. Type a name to find anyone else.
 3. Check who keeps the name, then confirm. The person with more photos is offered first.
 
 To merge several at once, select them and choose **Merge...** in the bar at the bottom. Groups with no name merge at

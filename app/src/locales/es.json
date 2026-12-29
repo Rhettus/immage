@@ -4237,6 +4237,7 @@
   "people.pick.merge": "Fusionar {name} con...",
   "people.pick.mergeGroup": "Fusionar esta persona con...",
   "people.pick.move": "¿Quién es?",
+  "people.pick.more": "{count} más. Escribe un nombre para encontrar a otra persona.",
   "people.page.back": "Volver a Personas",
   "people.scope.folder": "Carpeta: {name}",
   "people.suggest.maybe": "¿Quizá {name}?",
