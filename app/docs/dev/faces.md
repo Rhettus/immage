@@ -62,6 +62,9 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   online backup (`faces_store::snapshot_to`) and restores into it (`check_backup`, `restore_into`).
 - The page: `peopleStore.ts` is the one door to the `faces_*` commands (`PeopleApi`, so the harness
   `app/harness/people.html` runs on fixtures); see People in [code-map.md](code-map.md).
+- Group ids: `set_analysis_at` keeps a group's id only when it has exactly the faces it had, and gives any other a
+  number never used before (`cluster_next` in `meta`). So an id the page still shows finds those faces or none,
+  never those of another group.
 - `analysis_image.rs`: a small decoded picture of a photo without the pixel pipeline (the JPEG, or a RAW's
   embedded preview turned to the displayed orientation). It reads RAW headers with `catalog_meta*.rs`, the
   bounded, read-only EXIF/TIFF/ISO-BMFF extractor, which has no other user here.

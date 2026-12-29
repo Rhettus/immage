@@ -1542,12 +1542,32 @@ impl FaceStore {
     pub fn set_analysis(&self, suggestions: &[(i64, i64, f32)], groups: &[(i64, Vec<i64>)]) -> Result<(), String> {
         self.set_analysis_at(self.epoch(), suggestions, groups, &[])
     }
+    /// The id a new group may take, above every id given before in this store (the page names a group by its id).
+    fn next_cluster(db: &Connection) -> Result<i64, String> {
+        let floor: i64 = db.query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key='cluster_next'", [], |r| r.get(0)).optional().map_err(|e| e.to_string())?.unwrap_or(1);
+        let top: i64 = db.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM clusters", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        Ok(floor.max(top))
+    }
     /// `set_analysis` for an analysis that read the faces at `epoch`: one read before Delete all or a restore names faces
-    /// and people that are not there any more, so it writes nothing.
+    /// and people that are not there any more, so it writes nothing. A group with exactly the faces it had keeps its id;
+    /// any other gets one never used before. An id the page still holds so finds the faces it showed, or none.
     pub fn set_analysis_at(&self, epoch: u64, suggestions: &[(i64, i64, f32)], groups: &[(i64, Vec<i64>)], doubtful: &[i64]) -> Result<(), String> {
         let mut db = self.db()?;
         self.same_epoch(epoch)?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
+        let mut had: HashMap<Vec<i64>, i64> = HashMap::new();
+        {
+            let mut old: HashMap<i64, Vec<i64>> = HashMap::new();
+            let mut q = tx
+                .prepare("SELECT cluster_id,id FROM faces WHERE cluster_id IN (SELECT id FROM clusters) AND state='unreviewed' AND person_id IS NULL ORDER BY id")
+                .map_err(|e| e.to_string())?;
+            for row in q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).map_err(|e| e.to_string())? {
+                let (c, f) = row.map_err(|e| e.to_string())?;
+                old.entry(c).or_default().push(f);
+            }
+            had.extend(old.into_iter().map(|(c, faces)| (faces, c)));
+        }
+        let mut next = Self::next_cluster(&tx)?;
         tx.execute("UPDATE faces SET suggested_person=NULL,suggested_sim=NULL,cluster_id=NULL,doubt=0 WHERE state='unreviewed' AND person_id IS NULL", []).map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM clusters", []).map_err(|e| e.to_string())?;
         for (face, person, sim) in suggestions {
@@ -1555,12 +1575,18 @@ impl FaceStore {
                 .map_err(|e| e.to_string())?;
         }
         for (rep, members) in groups {
-            tx.execute("INSERT INTO clusters(rep_face_id,size) VALUES(?1,?2)", params![rep, members.len() as i64]).map_err(|e| e.to_string())?;
-            let id = tx.last_insert_rowid();
+            let mut key = members.clone();
+            key.sort_unstable();
+            let id = had.remove(&key).unwrap_or_else(|| {
+                next += 1;
+                next - 1
+            });
+            tx.execute("INSERT INTO clusters(id,rep_face_id,size) VALUES(?1,?2,?3)", params![id, rep, members.len() as i64]).map_err(|e| e.to_string())?;
             for m in members {
                 tx.execute("UPDATE faces SET cluster_id=?2 WHERE id=?1", params![m, id]).map_err(|e| e.to_string())?;
             }
         }
+        tx.execute("INSERT INTO meta(key,value) VALUES('cluster_next',?1) ON CONFLICT(key) DO UPDATE SET value=?1", [next.to_string()]).map_err(|e| e.to_string())?;
         for face in doubtful {
             // restored or named since the analysis read it: the user's answer stands
             tx.execute("UPDATE faces SET doubt=1 WHERE id=?1 AND vouched=0 AND state='unreviewed' AND person_id IS NULL", [face])
@@ -1891,6 +1917,10 @@ impl FaceStore {
         }
         for (id, rep, size) in &u.clusters {
             tx.execute("INSERT OR REPLACE INTO clusters(id,rep_face_id,size) VALUES(?1,?2,?3)", params![id, rep, size]).map_err(|e| e.to_string())?;
+        }
+        // regrouped since: the group these faces were in is gone, so they wait for the next grouping on their own
+        for f in &u.faces {
+            tx.execute("UPDATE faces SET cluster_id=NULL WHERE id=?1 AND cluster_id NOT IN (SELECT id FROM clusters)", [f.id]).map_err(|e| e.to_string())?;
         }
         for (a, b) in &u.links_added {
             tx.execute("DELETE FROM face_links WHERE face_a=?1 AND face_b=?2", params![a, b]).map_err(|e| e.to_string())?;
@@ -2312,6 +2342,31 @@ mod tests {
         assert_eq!(s.face(again[0]).unwrap().unwrap().state, "confirmed");
         assert_eq!(s.face(again[2]).unwrap().unwrap().state, "unreviewed");
         assert_eq!(s.list_people(false).unwrap()[0].faces, 1);
+    }
+
+    #[test]
+    fn a_group_id_means_the_same_faces_for_good() {
+        let s = store();
+        let f = scan(&s, "/a.jpg", &[nf(0.1, 1.0), nf(0.2, 0.9), nf(0.3, 0.8), nf(0.4, 0.7), nf(0.5, 0.6)]);
+        s.set_analysis(&[], &[(f[0], vec![f[0], f[1]]), (f[2], vec![f[2], f[3]])]).unwrap();
+        let id_of = |face: i64| s.face(face).unwrap().unwrap().cluster_id;
+        let (one, two) = (id_of(f[0]).unwrap(), id_of(f[2]).unwrap());
+        // the second group grew, the first is as it was, in another order
+        s.set_analysis(&[], &[(f[2], vec![f[2], f[3], f[4]]), (f[1], vec![f[1], f[0]])]).unwrap();
+        assert_eq!(id_of(f[0]), Some(one));
+        let grown = id_of(f[2]).unwrap();
+        assert!(grown > two);
+        assert!(s.list_faces(&FaceFilter::Cluster { id: two }, 0, 10).unwrap().is_empty());
+        // named, then regrouped with no groups at all: neither id comes back
+        let ann = s.create_person("Ann", &[f[0], f[1]]).unwrap();
+        s.set_analysis(&[], &[]).unwrap();
+        s.set_analysis(&[], &[(f[2], vec![f[2], f[4]])]).unwrap();
+        assert!(id_of(f[2]).unwrap() > grown);
+        // Undo after a regroup: the faces are unnamed and on their own, not in whatever took the place of their group
+        s.undo_last().unwrap();
+        assert_eq!((id_of(f[0]), id_of(f[1])), (None, None));
+        assert!(s.list_faces(&FaceFilter::Person { id: ann }, 0, 10).unwrap().is_empty());
+        assert!(s.list_faces(&FaceFilter::Unknown, 0, 10).unwrap().iter().any(|x| x.id == f[0]));
     }
 
     #[test]
