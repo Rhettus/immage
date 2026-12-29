@@ -15,7 +15,7 @@ import { usePacks } from "./aiPacks";
 import { formatNumber, t } from "./i18n";
 import { PackCard } from "./PackCard";
 import { PackConsentDialog } from "./PackDialogs";
-import { Modal } from "./PeopleView";
+import { Modal } from "./PeopleModal";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
 import { settings } from "./settings";
 import { scanNotes } from "./peopleModel";

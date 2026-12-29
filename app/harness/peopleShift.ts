@@ -85,6 +85,18 @@ function typeInto(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 const tiles = () => $$(".ptile");
+const tabs = () => $$(".people-tabs [role=tab]");
+// the options menu's words; opened, read and closed
+async function options(): Promise<string> {
+  click($(".people-options")!);
+  await frames(2);
+  const text = $(".people-menu")?.textContent ?? "";
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await frames(2);
+  return text;
+}
+const menuItem = (name: string) => $$<HTMLButtonElement>(".people-menu button").find((b) => (b.querySelector(".name")?.textContent ?? "") === name);
+const rightClick = (el: Element) => { const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: r.left + 30, clientY: r.top + 30 })); };
 const grid = () => $<HTMLElement>(".people-scroll")!;
 
 // the folder scan: the backend counts folders, so the strip says "N of M photos" from the open folder's own count,
@@ -95,9 +107,9 @@ async function folderRun(out: Record<string, unknown>, fail: (m: string) => void
   await frames(6);
   const first = text();
   out.strip = [first];
-  const chip = $(".people-scope")?.textContent ?? "";
-  out.chip = chip;
-  if (chip !== "Folder: Shoot") fail(`scope chip says "${chip}"`);
+  const scope = /^Folder: Shoot/.exec(await options())?.[0] ?? "";
+  out.chip = scope;
+  if (scope !== "Folder: Shoot") fail("the options menu does not name the folder that is scanned");
   if (!/^Finding faces: 36 of 333 photos$/.test(first)) fail(`folder scope: the strip says "${first}"`);
   if (first.includes("?") || first.includes("...")) fail(`folder scope: the strip shows a placeholder: "${first}"`);
   const job = scanJob(peopleState().scan);
@@ -126,22 +138,22 @@ async function folderRun(out: Record<string, unknown>, fail: (m: string) => void
 // groups follow within the poll's 2 s, the activity line leaves when the scan ends
 async function growRun(out: Record<string, unknown>, fail: (m: string) => void) {
   const text = () => $(".people-strip-text")?.textContent ?? "";
-  const rail = (i: number) => $$(".people-rail-item")[i]?.querySelector(".people-rail-count")?.textContent ?? "";
+  const rail = (i: number) => tabs()[i]?.querySelector(".people-tab-count")?.textContent ?? "";
   const job = () => activeJobs().some((j) => /Finding faces/.test(j.what));
   await frames(10);
-  const t0 = { strip: text(), review: rail(1), tiles: $$(".ptile").length, job: job() };
+  const t0 = { strip: text(), review: rail(0), tiles: $$(".ptile").length, job: job() };
   await frames(130);   // 3 s
-  const t1 = { strip: text(), review: rail(1), tiles: $$(".ptile").length, job: job() };
+  const t1 = { strip: text(), review: rail(0), tiles: $$(".ptile").length, job: job() };
   await frames(200);   // the scan ends after 6 s of growth
-  const t2 = { strip: text(), review: rail(1), tiles: $$(".ptile").length, job: job() };
+  const t2 = { strip: text(), review: rail(0), tiles: $$(".ptile").length, job: job() };
   out.grow = [t0, t1, t2];
   if (t1.strip === t0.strip) fail(`grow: the strip did not change in 3 s ("${t0.strip}")`);
-  if (t1.review === t0.review) fail(`grow: To review did not change in 3 s (${t0.review})`);
+  if (t1.review === t0.review) fail(`grow: the People count did not change in 3 s (${t0.review})`);
   if (t1.tiles <= t0.tiles) fail(`grow: no group arrived in 3 s (${t0.tiles} > ${t1.tiles})`);
   if (!t0.job || !t1.job) fail("grow: no activity line while the scan runs");
   if (t2.strip !== "") fail(`grow: the strip says "${t2.strip}" after the scan ended`);
   if (t2.job) fail("grow: the activity line stays after the scan ended");
-  if (Number(t2.review) <= Number(t1.review)) fail(`grow: To review stopped at ${t1.review} (${t2.review})`);
+  if (Number(t2.review) <= Number(t1.review)) fail(`grow: the People count stopped at ${t1.review} (${t2.review})`);
 }
 
 async function consentRun(out: Record<string, unknown>, fail: (m: string) => void) {
@@ -175,10 +187,10 @@ async function consentRun(out: Record<string, unknown>, fail: (m: string) => voi
   (out.consent as { max: number }).max = Math.max((out.consent as { max: number }).max, d4.max);
   click(button());
   await frames(8);
-  out.turnedOn = { calls: h().calls.filter((c) => c.startsWith("enabled") || c.startsWith("scanFolder")), rail: !!$(".people-rail") };
+  out.turnedOn = { calls: h().calls.filter((c) => c.startsWith("enabled") || c.startsWith("scanFolder")), rail: !!$(".people-tabs") };
   if (!h().calls.includes("enabled:true")) fail("consent: Turn on did not turn People on");
   if (!h().calls.some((c) => c.startsWith("scanFolder:"))) fail("consent: the folder scope did not scan the folder");
-  if (!$(".people-rail")) fail("consent: the workspace did not replace the card");
+  if (!$(".people-tabs")) fail("consent: the workspace did not replace the card");
 }
 
 export async function runPeopleShift() {
@@ -225,7 +237,7 @@ export async function runPeopleShift() {
   }
 
   const view = $(".people-view")!;
-  const FIXED = [".people-strip", ".people-bar", ".people-selbar", ".people-body", ".people-rail", ".people-main", ".people-scroll", ".people-inspector", ".people-undo"];
+  const FIXED = [".people-strip", ".people-bar", ".people-tabs", ".people-main", ".people-scroll", ".people-float"];
   const fixed = () => Object.fromEntries(FIXED.map((s) => [s, $(s) ? rect($(s)!.getBoundingClientRect()) : null]));
   const rows0 = fixed();
   out.fixed = rows0;
@@ -243,9 +255,10 @@ export async function runPeopleShift() {
   const phase = (n: string) => { document.body.dataset.phase = n; };
   phase("selection");
   // 1. selection: click, ctrl-click, shift-click, select all, clear, a marquee, hover
+  const FLOAT = ".people-float *";   // what comes and goes in it stands on the box's foot
   let base = snapshot(view);
   const t = tiles();
-  const step = async (name: string, act: () => void, ignore = "") => { act(); await frames(3); note(name, diff(base, snapshot(view), ignore)); checkFixed(name); };
+  const step = async (name: string, act: () => void, ignore = "") => { act(); await frames(3); note(name, diff(base, snapshot(view), ignore || FLOAT)); checkFixed(name); };
   await step("click", () => click(t[0]));
   await step("ctrl-click", () => click(t[2], { ctrlKey: true }));
   await step("shift-click", () => click(t[4], { shiftKey: true }));
@@ -256,11 +269,11 @@ export async function runPeopleShift() {
   if (all < 10) fail(`selection: select all selected ${all} mounted tiles`);
   await step("clear", () => press(grid(), "Escape"));
   const r = grid().getBoundingClientRect();
-  grid().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4, pointerId: 7 }));
-  grid().dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: r.left + 480, clientY: r.top + Math.min(300, r.height - 60), pointerId: 7 }));
+  $(".people-canvas")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 170, pointerId: 7 }));
+  grid().dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: r.left + 480, clientY: r.top + Math.min(420, r.height - 40), pointerId: 7 }));
   await frames(3);
   const marquee = !!$(".pmarquee");
-  note("marquee", diff(base, snapshot(view), ".pmarquee"));
+  note("marquee", diff(base, snapshot(view), ".pmarquee, " + FLOAT));
   grid().dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 7 }));
   await frames(2);
   const swept = tiles().filter((x) => x.getAttribute("aria-selected") === "true").length;
@@ -269,7 +282,7 @@ export async function runPeopleShift() {
   press(grid(), "Escape");
   await frames(2);
   base = snapshot(view);
-  for (const target of [tiles()[1], $(".people-rail-item")!, $(".people-inspector .people-btn")!]) {
+  for (const target of [tiles()[1], tabs()[1], $(".people-options")!]) {
     target.classList.add("__hover");
     await frames(2);
     note("hover", diff(base, snapshot(view)));
@@ -282,17 +295,24 @@ export async function runPeopleShift() {
   click(tiles().find((x) => x.dataset.kind === "group") ?? tiles()[0]);
   await frames(2);
   base = snapshot(view);
-  press(grid(), "n");
+  const toName = tiles().find((x) => x.dataset.kind === "group") ?? tiles()[0];
+  toName.scrollIntoView({ block: "nearest" });   // a tile under the fold is scrolled to when it is named: not a shift
+  await frames(4);
+  base = snapshot(view);
+  click(toName.querySelector("[data-edit]")!);   // a click on Add a name
   await frames(3);
-  const box = $(".people-name");
-  if (!box) fail("naming: N did not open the name box");
-  note("name box opens", diff(base, snapshot(view), ".people-name"));
-  const input = $<HTMLInputElement>(".people-name input");
-  if (input) { typeInto(input, "ma"); await frames(2); note("name box filters", diff(base, snapshot(view), ".people-name")); press(input, "ArrowDown"); await frames(2); }
-  out.options = $$(".people-name li").map((x) => x.textContent);
+  const box = $(".people-inline");
+  if (!box) fail("naming: a click on Add a name did not open the field");
+  note("name box opens", diff(base, snapshot(view), ".people-inline, " + FLOAT));
+  const input = $<HTMLInputElement>(".people-inline input");
+  if (input) { typeInto(input, "ma"); await frames(2); note("name box filters", diff(base, snapshot(view), ".people-inline, " + FLOAT)); press(input, "ArrowDown"); await frames(2); }
+  out.options = $$(".people-inline li").map((x) => x.textContent);
   if (input) { press(input, "Escape"); await frames(2); }
-  if ($(".people-name")) fail("naming: Escape left the name box open");
-  note("name box closes", diff(base, snapshot(view)));
+  if ($(".people-inline")) fail("naming: Escape left the name box open");
+  note("name box closes", diff(base, snapshot(view), FLOAT));
+  grid().scrollTop = 0;
+  await frames(4);
+  base = snapshot(view);
   const calls0 = h().calls.length;
   if (h().calls.length !== calls0 || h().calls.some((c) => c.startsWith("assign") || c.startsWith("create"))) fail("naming: Escape changed something");
 
@@ -312,17 +332,17 @@ export async function runPeopleShift() {
   await frames(2);
   const target = document.getElementById(grid().getAttribute("aria-activedescendant") ?? "");
   const startIndex = Number(target?.dataset.tile ?? -1);
-  if (target?.dataset.kind !== "group") fail(`keyboard: arrows did not reach a group (${walk.join(" ")}; section ${$(".people-rail-item[aria-selected=true]")?.textContent})`);
+  if (target?.dataset.kind !== "group") fail(`keyboard: arrows did not reach a group (${walk.join(" ")}; section ${$(".people-tabs [aria-selected=true]")?.textContent})`);
   const countBefore = $$(".ptile[data-kind=group]").length;
-  const railNow = (i: number) => Number(($$(".people-rail-item")[i].querySelector(".people-rail-count")?.textContent ?? "").split(",").join(""));
-  const reviewBefore = railNow(1), namedId = target?.id ?? "";
+  const railNow = (i: number) => Number((tabs()[i].querySelector(".people-tab-count")?.textContent ?? "").split(",").join(""));
+  const reviewBefore = railNow(0), namedId = target?.id ?? "";
   base = snapshot(view);
   press(grid(), "d");
   await frames(3);
-  const nameTitle = $(".people-name-title")?.textContent ?? "";
+  const nameTitle = $(".people-inline input")?.getAttribute("aria-label") ?? "";
   out.nameTitle = nameTitle;
   if (!/^Name this group \(\d+ faces?\)$/.test(nameTitle)) fail(`naming: the box says "${nameTitle}" for a selected group`);
-  let kbd = $<HTMLInputElement>(".people-name input");
+  let kbd = $<HTMLInputElement>(".people-inline input");
   if (!kbd) fail("keyboard: a letter did not open the name box");
   if (kbd && kbd.value !== "d") fail(`keyboard: the box opened with "${kbd.value}", not the letter`);
   if (kbd) { typeInto(kbd, "Dad"); await frames(2); press(kbd, "Enter"); }
@@ -330,11 +350,11 @@ export async function runPeopleShift() {
   // the named group goes from the grid and the count at once, and stays gone when the backend (which still lists it
   // until it regroups) is read again
   const gone = () => !document.getElementById(namedId);
-  const goneNow = gone(), countNow = railNow(1);
+  const goneNow = gone(), countNow = railNow(0);
   await frames(120);
-  out.named = { goneNow, goneLater: gone(), reviewBefore, reviewNow: countNow, reviewLater: railNow(1) };
-  if (!goneNow || !gone()) fail("named group: its tile is still in To review");
-  if (countNow !== reviewBefore - 1 || railNow(1) !== reviewBefore - 1) fail(`named group: To review went ${reviewBefore} > ${countNow} > ${railNow(1)}`);
+  out.named = { goneNow, goneLater: gone(), reviewBefore, reviewNow: countNow, reviewLater: railNow(0) };
+  if (!goneNow || !gone()) fail("named group: its tile is still in the grid");
+  if (countNow !== reviewBefore - 1 || railNow(0) !== reviewBefore - 1) fail(`named group: People went ${reviewBefore} > ${countNow} > ${railNow(0)}`);
   const assigned = h().calls.find((c) => c.startsWith("assign:1:"));
   if (!assigned) fail(`keyboard: Enter did not name the group Dad (${h().calls.join(",")})`);
   const undoText = $(".people-undo-text")?.textContent ?? "";
@@ -342,16 +362,16 @@ export async function runPeopleShift() {
   const next = document.getElementById(grid().getAttribute("aria-activedescendant") ?? "");
   out.keyboard = { startIndex, nextIndex: Number(next?.dataset.tile ?? -1), undo: undoText, assigned, groupsBefore: countBefore, groupsAfter: $$(".ptile[data-kind=group]").length };
   if (Number(next?.dataset.tile ?? -1) !== startIndex) fail("keyboard: the focus did not move on to the next group");
-  note("naming and the Undo line appear", diff(base, snapshot(view), ".people-canvas, .people-canvas *, .people-selbar > *"));
+  note("naming and the Undo line appear", diff(base, snapshot(view), ".people-canvas, .people-canvas *, " + FLOAT));
   checkFixed("naming");
   press(grid(), "n");
   await frames(3);
-  kbd = $<HTMLInputElement>(".people-name input");
+  kbd = $<HTMLInputElement>(".people-inline input");
   if (kbd) { typeInto(kbd, "Zed Test"); await frames(2); press(kbd, "Tab"); }
   await frames(6);
   if (!h().calls.some((c) => c.startsWith("create:Zed Test"))) fail("keyboard: Tab did not create Zed Test");
-  if (!$(".people-name")) fail("keyboard: Tab did not open the name box for the next group");
-  press($<HTMLInputElement>(".people-name input") ?? grid(), "Escape");
+  if (!$(".people-inline")) fail("keyboard: Tab did not open the name box for the next group");
+  press($<HTMLInputElement>(".people-inline input") ?? grid(), "Escape");
   await frames(2);
   out.undoAfterTab = $(".people-undo-text")?.textContent ?? "";
 
@@ -362,7 +382,7 @@ export async function runPeopleShift() {
   click($(".people-undo .people-btn")!);
   await frames(8);
   if (!h().calls.slice(created).includes("undo")) fail("undo: the button did not call undo");
-  note("undo", diff(base, snapshot(view), ".people-canvas, .people-canvas *, .people-selbar > *"));
+  note("undo", diff(base, snapshot(view), ".people-canvas, .people-canvas *, " + FLOAT));
   clearUndo();
   await frames(3);
   checkFixed("undo line gone");
@@ -381,7 +401,7 @@ export async function runPeopleShift() {
   phase("scan");
   // 5. the scan: progress ticks, pause, a failure, idle: only the strip's own text may change
   base = snapshot(view);
-  const strip = ".people-strip > *";
+  const strip = ".people-strip > *, " + FLOAT;
   h().scan.pending = 4000; h().scan.scanned = 100;
   await refreshAll(true); await frames(3);
   note("scan starts", diff(base, snapshot(view), strip));
@@ -397,10 +417,12 @@ export async function runPeopleShift() {
   // the quiet lines: photos not read, folders offline, network sources left out
   h().scan.failed = 5; h().scan.offline = 2; h().scan.net = 3; await refreshAll(true); await frames(3);
   note("strip notes", diff(base, snapshot(view), strip));
-  const notesText = $(".people-strip")?.textContent ?? "";
+  const notesText = await options();
   out.notes = notesText;
   if (!/5 photos could not be read/.test(notesText) || !/2 folders offline/.test(notesText) || !/3 network folders not scanned/.test(notesText)) fail(`strip notes: "${notesText}"`);
-  click($(".people-strip .people-link")!);
+  click($(".people-options")!);
+  await frames(2);
+  click(menuItem("5 photos could not be read - Show")!);
   await frames(6);
   const listed = $$(".people-failed li").length;
   if (listed !== 5) fail(`failed photos: the list shows ${listed}`);
@@ -419,7 +441,7 @@ export async function runPeopleShift() {
   base = snapshot(view);
   const keysBefore = tiles().map((x) => x.id);
   await refreshAll(true); await frames(4);
-  note("new groups arrive", diff(base, snapshot(view), "", ".people-canvas"));
+  note("new groups arrive", diff(base, snapshot(view), FLOAT, ".people-canvas"));
   const keysAfter = tiles().map((x) => x.id);
   if (!keysBefore.every((k) => keysAfter.includes(k))) fail("new groups: a tile on screen went away");
   checkFixed("new groups");
@@ -427,108 +449,120 @@ export async function runPeopleShift() {
   out.layoutShift = { supported, value: Math.round(shifts * 10000) / 10000, detail };
 
   phase("counts");
-  // 6a. suggestions: one fixed row at the top of To review, strongest first; the rest in a list that floats; nothing moves
-  phase("suggest");
-  click($$(".people-rail-item")[1]);
+  // 6a. the "Same person?" cards: a fixed row, strongest first; Yes, No and the X answer; nothing else moves
+  phase("asks");
+  click(tabs()[0]);
   await frames(6);
   const onScreen = $(".ptile[data-kind=group]")?.id.replace("ptile-g:", "");
   if (onScreen) h().suggestFor(Number(onScreen));
   await refreshAll(true);
   await frames(6);
-  const sugg = () => $(".people-suggest")!;
-  const sText = () => sugg().querySelector(".people-suggest-text")?.textContent ?? "";
-  const sBase = snapshot(view);
-  const sRect = JSON.stringify(rect(sugg().getBoundingClientRect()));
-  const SUG = ".people-suggest *, .people-suggest-list, .people-suggest-list *, .people-name, .people-name *, .modal-backdrop, .modal-backdrop *";
-  const first = sText();
-  out.suggest = { first, chips: $$(".ptile-look").length };
-  if (!/looks like/.test(first)) fail(`suggestions: the strongest row says "${first}"`);
-  if (!$$(".ptile-look").length) fail("suggestions: the group that looks like someone has no chip");
-  const moreBtn = sugg().querySelector<HTMLButtonElement>(".people-link");
-  if (!moreBtn || !/Show 2 more/.test(moreBtn.textContent ?? "")) fail(`suggestions: "Show N more" says "${moreBtn?.textContent}"`);
-  if (moreBtn) { click(moreBtn); await frames(3); }
-  const listedRows = $$(".people-suggest-list li").length;
-  if (listedRows !== 2) fail(`suggestions: the list shows ${listedRows} rows, not the 2 others (a low one stays out)`);
-  note("suggestions list opens", diff(sBase, snapshot(view), SUG));
-  if (moreBtn) { click(moreBtn); await frames(2); }
-  // "Not them" stays gone (faces_not_person), the next one comes up
-  const notCalls = h().calls.length;
-  click(Array.from(sugg().querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Not them")!);
-  await frames(10);
-  if (!h().calls.slice(notCalls).some((c) => c.startsWith("notPerson:"))) fail("suggestions: Not them did not call not_person");
-  const second = sText();
-  if (!/may be the same person/.test(second) || /looks like/.test(second)) fail(`suggestions: after Not them the row says "${second}"`);
+  const card = (kind: string) => $(`.people-ask[data-ask=${kind}]`);
+  const text = (kind: string) => card(kind)?.querySelector("p")?.textContent ?? "";
+  const answer = (kind: string, a: string) => click(Array.from(card(kind)!.querySelectorAll("button")).find((b) => b.textContent === a)!);
+  const since = (n: number, what: string) => h().calls.slice(n).find((c) => c.startsWith(what));
+  const askRect = JSON.stringify(rect($(".people-asks")!.getBoundingClientRect()));
+  out.asks = { maybe: text("maybe"), person: text("group_person"), groups: text("groups"), people: text("people"), looks: $$(".psub").filter((x) => /^Looks like /.test(x.textContent ?? "")).length };
+  if (!/^Are these \d+ faces Maya\?$/.test(text("maybe"))) fail(`asks: suggested faces ask "${text("maybe")}"`);
+  if (!/^Is this .+\?$/.test(text("group_person"))) fail(`asks: a look-alike group asks "${text("group_person")}"`);
+  if (!$$(".psub").some((x) => /^Looks like /.test(x.textContent ?? ""))) fail("asks: the group that looks like someone does not say so");
+  // No is remembered (faces_not_person) and the card goes for good
+  let n = h().calls.length;
+  answer("group_person", "No");
+  await frames(12);
+  if (!since(n, "notPerson:")) fail("asks: No did not call not_person");
   await frames(60);
-  if (/looks like/.test(sText())) fail("suggestions: the pair came back after a refresh");
-  // the keyboard: focus the row, Enter joins the two groups at once (faces_merge_groups, no name), and the line says so
-  const joinCalls = h().calls.length;
-  sugg().focus();
-  press(sugg(), "Enter");
+  if (card("group_person")) fail("asks: the pair came back after a refresh");
+  // Yes joins two groups at once, with no name
+  n = h().calls.length;
+  answer("groups", "Yes");
   await frames(10);
-  const joined = h().calls.slice(joinCalls).find((c) => c.startsWith("mergeGroups:"));
-  out.suggest = { ...(out.suggest as object), second, joined, undo: $(".people-undo-text")?.textContent };
-  if (!joined) fail(`suggestions: Enter on two groups did not join them (${h().calls.slice(joinCalls).join(",")})`);
-  if (!/Joined a group/.test($(".people-undo-text")?.textContent ?? "")) fail(`suggestions: the Undo line says "${$(".people-undo-text")?.textContent}"`);
+  const joined = since(n, "mergeGroups:");
+  if (!joined) fail(`asks: Yes on two groups did not join them (${h().calls.slice(n).join(",")})`);
+  if (!/Joined a group/.test($(".people-undo-text")?.textContent ?? "")) fail(`asks: the Undo line says "${$(".people-undo-text")?.textContent}"`);
   await frames(30);
-  const fromId = joined?.split(":")[1];
-  if (fromId && document.getElementById(`ptile-g:${fromId}`)) fail("suggestions: the joined group is still in the grid");
-  // "Not the same" for groups is remembered
-  if (/These groups/.test(sText())) {
-    const ns = h().calls.length;
-    click(Array.from(sugg().querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Not the same")!);
+  if (joined && document.getElementById(`ptile-g:${joined.split(":")[1]}`)) fail("asks: the joined group is still in the grid");
+  if (card("groups")) {
+    n = h().calls.length;
+    answer("groups", "No");
     await frames(8);
-    if (!h().calls.slice(ns).some((c) => c.startsWith("notSame:group:"))) fail("suggestions: Not the same did not call not_same for groups");
+    if (!since(n, "notSame:group:")) fail("asks: No did not call not_same for groups");
   }
-  // Escape on the row dismisses what it shows, until the people pair comes up
-  for (let k = 0; k < 8 && (!/ and .* may be the same person/.test(sText()) || /These groups|looks like/.test(sText())); k++) {
-    sugg().focus();
-    press(sugg(), "Escape");
-    await frames(4);
-  }
-  const third = sText();
-  out.suggest = { ...(out.suggest as object), third };
-  if (!/ and .* may be the same person/.test(third) || /groups/.test(third)) fail(`suggestions: the people pair never came up ("${third}")`);
-  sugg().focus();
-  press(sugg(), "Enter");
+  // two people ask first, in the merge dialog
+  answer("people", "Yes");
   await frames(6);
-  if (!$(".modal-backdrop")) fail("suggestions: Enter on two people did not open the merge dialog");
+  if (!$(".modal-backdrop")) fail("asks: Yes on two people did not open the merge dialog");
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await frames(4);
-  const nsp = h().calls.length;
-  click(Array.from(sugg().querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Not the same")!);
+  n = h().calls.length;
+  answer("people", "No");
   await frames(8);
-  if (!h().calls.slice(nsp).some((c) => c.startsWith("notSame:person:"))) fail("suggestions: Not the same did not call not_same for people");
-  // two selected groups: Merge groups in the selection bar
-  const gt = $$(".ptile[data-kind=group]");
-  if (gt.length >= 2) {
-    click(gt[0]); click(gt[1], { ctrlKey: true });
-    await frames(3);
-    const mg = Array.from($$<HTMLButtonElement>(".people-selbar button")).find((b) => b.textContent === "Merge groups");
-    if (!mg) fail("selection: two selected groups offer no Merge groups");
-    else {
-      const mc = h().calls.length;
-      click(mg);
-      await frames(10);
-      if (!h().calls.slice(mc).some((c) => c.startsWith("mergeGroups:"))) fail("selection: Merge groups did not join the groups");
-    }
-  }
-  note("suggestions act", diff(sBase, snapshot(view), SUG + ", .ptile, .ptile *, .people-canvas, .people-rail-count, .people-selbar > *, .people-inspector *"));
-  if (JSON.stringify(rect(sugg().getBoundingClientRect())) !== sRect) fail("suggestions: the row changed its size");
-  checkFixed("suggestions");
-  drain(false);
+  if (!since(n, "notSame:person:")) fail("asks: No did not call not_same for people");
+  // the X puts the last card away; the row keeps its place
+  while ($(".people-ask-x")) { click($(".people-ask-x")!); await frames(3); }
+  if (!$(".people-asks-none")) fail("asks: the row went away with its last card");
+  if (JSON.stringify(rect($(".people-asks")!.getBoundingClientRect())) !== askRect) fail("asks: the row changed its size");
+  checkFixed("asks");
 
-  // 6b. real counts, the collage and the Ignored section
-  const railCount = (i: number) => $$(".people-rail-item")[i].querySelector(".people-rail-count")?.textContent?.split(",").join("") ?? "";
+  // 6a2. the menus: a person's and a group's actions; Merge with... on a group names it; two groups merge from the bar
+  phase("menu");
+  const who = $$(".ptile[data-kind=person]")[0];
+  base = snapshot(view);
+  rightClick(who);
+  await frames(3);
+  note("a menu opens", diff(base, snapshot(view), FLOAT));
+  out.menu = $$(".people-menu .name").map((x) => x.textContent);
+  if ((out.menu as string[]).join() !== "Open,Open in Grid,Rename,Change cover...,Merge with...,Hide") fail(`menu: a person offers ${(out.menu as string[]).join()}`);
+  click(menuItem("Rename")!);
+  await frames(3);
+  const field = who.querySelector<HTMLInputElement>(".pname-input");
+  if (!field) fail("menu: Rename did not open the name in its tile");
+  else {
+    // a name that exists offers the merge
+    const other = $$(".ptile[data-kind=person] .pname")[0]?.textContent === field.value ? $$(".ptile[data-kind=person]")[1] : $$(".ptile[data-kind=person]")[1];
+    typeInto(field, (other.querySelector(".pname")?.textContent ?? "").toLowerCase());
+    press(field, "Enter");
+    await frames(6);
+    if (!$(".people-merge")) fail("rename: a name that exists did not offer the merge");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await frames(4);
+  }
+  click($$(".ptile[data-kind=group]")[0].querySelector("[data-more]")!);
+  await frames(3);
+  n = h().calls.length;
+  click(menuItem("Merge with...")!);
+  await frames(5);
+  const pick = $$<HTMLButtonElement>(".people-pick button").find((b) => b.textContent === "Dad");
+  if (!pick) fail("menu: Merge with... does not offer Dad");
+  else { click(pick); await frames(10); if (!since(n, "assign:1:")) fail("menu: the group did not go to Dad"); }
+  const gt = $$(".ptile[data-kind=group]");
+  click(gt[0]); click(gt[1].querySelector("[data-check]")!);
+  await frames(3);
+  const mg = Array.from($$<HTMLButtonElement>(".people-selbar button")).find((b) => b.textContent === "Merge...");
+  if (!mg) fail("selection: two selected groups offer no Merge");
+  else {
+    n = h().calls.length;
+    click(mg);
+    await frames(10);
+    if (!since(n, "mergeGroups:")) fail("selection: Merge did not join the groups");
+  }
+  // what is typed is the name: Enter on "da" makes a new person, never Dad
+  const g2 = $$(".ptile[data-kind=group]")[0];
+  click(g2.querySelector("[data-edit]")!);
+  await frames(3);
+  n = h().calls.length;
+  const f2 = $<HTMLInputElement>(".people-inline input");
+  if (f2) { typeInto(f2, "da"); await frames(2); press(f2, "Enter"); await frames(8); }
+  if (!since(n, "create:da")) fail(`naming: Enter on "da" did ${h().calls.slice(n).join(",")}`);
+  checkFixed("menu");
+  drain(false);
+  // 6b. real counts and the Hidden section
+  const railCount = (i: number) => tabs()[i].querySelector(".people-tab-count")?.textContent?.split(",").join("") ?? "";
   const totals = peopleState().status!.totals;
-  out.counts = { unassigned: railCount(2), unknown: totals.unknown, ignored: railCount(3), ignoredTotal: totals.ignored_faces + totals.ignored_people };
-  if (railCount(2) !== String(totals.unknown) || railCount(2).includes("+")) fail(`counts: Unassigned shows ${railCount(2)}, the total is ${totals.unknown}`);
-  if (railCount(3) !== String(totals.ignored_faces + totals.ignored_people)) fail(`counts: Ignored shows ${railCount(3)}`);
-  click($$(".people-rail-item")[1]);
-  await frames(4);
-  const collage = $$(".pcollage");
-  out.collage = { groups: collage.length, cells: collage[0]?.children.length ?? 0 };
-  if (!collage.length || collage[0].children.length < 2) fail("collage: a group tile has no 2 x 2 collage");
-  click($$(".people-rail-item")[3]);
+  out.counts = { unassigned: railCount(1), unknown: totals.unknown, ignored: railCount(2), ignoredTotal: totals.ignored_faces + totals.ignored_people };
+  if (railCount(1) !== String(totals.unknown) || railCount(1).includes("+")) fail(`counts: Single faces shows ${railCount(1)}, the total is ${totals.unknown}`);
+  if (railCount(2) !== String(totals.ignored_faces + totals.ignored_people)) fail(`counts: Hidden shows ${railCount(2)}`);
+  click(tabs()[2]);
   await frames(4);
   const ignoredFaces = tiles().filter((x) => x.dataset.kind === "face");
   if (!ignoredFaces.length) fail("ignored: no ignored faces are listed");
@@ -536,21 +570,21 @@ export async function runPeopleShift() {
   await frames(2);
   base = snapshot(view);
   const was = ignoredFaces.length;
-  press(grid(), "r");
+  press(grid(), "h");
   await frames(6);
-  if (!h().calls.some((c) => c.startsWith("unignore:1"))) fail(`ignored: Restore did not call unignore (${h().calls.slice(-3).join(",")})`);
+  if (!h().calls.some((c) => c.startsWith("unignore:1"))) fail(`ignored: Unhide did not call unignore (${h().calls.slice(-3).join(",")})`);
   out.ignored = { before: was, after: tiles().filter((x) => x.dataset.kind === "face").length, undo: $(".people-undo-text")?.textContent };
-  note("restore an ignored face", diff(base, snapshot(view), ".people-canvas, .people-canvas *, .people-selbar > *"));
+  note("restore an ignored face", diff(base, snapshot(view), ".people-canvas, .people-canvas *, " + FLOAT));
   checkFixed("ignored");
   drain(false);
 
   phase("scale");
   // 6c. a person's page: the head is one fixed block, Photos is the app's grid, Faces has the review actions, Esc goes back
   phase("page");
-  click($$(".people-rail-item")[0]);
+  click(tabs()[0]);
   await frames(5);
   const pt = $$(".ptile[data-kind=person]")[0];
-  const pname = pt?.querySelector("b")?.textContent ?? "";
+  const pname = pt?.querySelector(".pname")?.textContent ?? "";
   click(pt);
   pt.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   await frames(10);
@@ -580,7 +614,7 @@ export async function runPeopleShift() {
     click(ft[0]); click(ft[1], { ctrlKey: true });
     await frames(3);
     const btn = (label: string) => Array.from($$<HTMLButtonElement>(".people-selbar button")).find((b) => (b.textContent ?? "").startsWith(label));
-    if (!btn("Not ") || !btn("Not a face") || !btn("Use as cover")) fail("page: the faces' actions are not all there");
+    if (!btn("Not ") || !btn("Not a face") || !btn("Move to another person...")) fail("page: the faces' actions are not all there");
     const nc = h().calls.length;
     click(Array.from($$<HTMLButtonElement>(".people-selbar button")).find((b) => b.textContent === `Not ${pname}`)!);
     await frames(10);
@@ -598,25 +632,30 @@ export async function runPeopleShift() {
   // 7. scale: scroll every section end to end; what is mounted stays bounded
   const section = async (name: string) => {
     phase(`scale-${name}`);
-    click($$(".people-rail-item")[["people", "review", "unassigned", "ignored"].indexOf(name)]);
+    click(tabs()[["people", "unassigned", "ignored"].indexOf(name)]);
     await frames(4);
     const el = grid();
+    el.scrollTop = el.scrollHeight;   // the small groups wait behind a button at the end
+    await frames(3);
+    const more = $<HTMLButtonElement>(".people-foot button");
+    if (more) { click(more); await frames(4); }
     let maxTiles = 0, maxNodes = 0;
     for (let pass = 0; pass < 2; pass++) {
       const totalH = el.scrollHeight;
-      for (let y = 0; y <= totalH; y += Math.max(400, Math.floor(totalH / 40))) {
+      for (let y = 0; y <= totalH; y += Math.max(400, Math.floor(totalH / 8))) {
         el.scrollTop = y;
+        el.dispatchEvent(new Event("scroll"));   // a headless page that draws no frames sends none
         await frames(1);
         maxTiles = Math.max(maxTiles, tiles().length);
         maxNodes = Math.max(maxNodes, view.querySelectorAll("*").length);
       }
       await frames(3);
     }
-    const count = $$(".people-rail-item")[["people", "review", "unassigned", "ignored"].indexOf(name)].querySelector(".people-rail-count")?.textContent ?? "";
+    const count = tabs()[["people", "unassigned", "ignored"].indexOf(name)].querySelector(".people-tab-count")?.textContent ?? "";
     return { maxTiles, maxNodes, height: el.scrollHeight, count };
   };
-  out.virt = { people: await section("people"), review: await section("review"), unassigned: await section("unassigned") };
-  await section("review");
+  out.virt = { people: await section("people"), unassigned: await section("unassigned") };
+  await section("people");
 
   const w = Math.max(...Object.values(worst), 0);
   out.maxDelta = w;

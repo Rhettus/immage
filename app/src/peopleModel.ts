@@ -7,15 +7,15 @@
 // state of the scan. No React and no commands: a Node test and the harness check all of it.
 import type { ClusterRow, FaceRow, FaceTotals, FacesStatus, MergeSuggestion, PersonRow } from "./bindings";
 
-export type Section = "people" | "review" | "unassigned" | "ignored";
-export const SECTIONS: Section[] = ["people", "review", "unassigned", "ignored"];
+// "people" holds the named people and, under them, the groups with no name yet
+export type Section = "people" | "unassigned" | "ignored";
+export const SECTIONS: Section[] = ["people", "unassigned", "ignored"];
 
 // ---- tiles ----
 
 export type Tile =
   | { key: string; kind: "person"; id: number; name: string; faces: number; photos: number; cover: number | null; review: number; ignored: boolean }
-  | { key: string; kind: "group"; id: number; size: number; rep: number; members: number[] }
-  | { key: string; kind: "maybe"; person: number; name: string; size: number; rep: number | null }
+  | { key: string; kind: "group"; id: number; size: number; rep: number }
   | { key: string; kind: "face"; id: number; path: string; maybe: number | null; ignored?: boolean; doubtful?: boolean; person?: number | null };
 
 export type PeopleData = {
@@ -39,31 +39,39 @@ export function personTile(p: PersonRow): Tile {
            review: p.suggestions, ignored: p.state !== "active" };
 }
 
-// the tiles of a section in their natural order (most photos first, biggest groups first)
+// the tiles of a section in their natural order: the named people (most photos first), then the unnamed groups
+// (biggest first)
 export function sectionTiles(section: Section, d: PeopleData): Tile[] {
   switch (section) {
     case "people":
-      return d.people.filter((p) => p.state === "active").sort((a, b) => b.photos - a.photos || a.name.localeCompare(b.name)).map(personTile);
+      return [
+        ...d.people.filter((p) => p.state === "active").sort((a, b) => b.photos - a.photos || a.name.localeCompare(b.name)).map(personTile),
+        ...[...d.groups].sort((a, b) => b.size - a.size || a.id - b.id)
+          .map((g): Tile => ({ key: groupKey(g.id), kind: "group", id: g.id, size: g.size, rep: g.rep_face_id }))];
     case "ignored":
       return [...d.people.filter((p) => p.state !== "active").sort((a, b) => a.name.localeCompare(b.name)).map(personTile),
               ...d.ignoredFaces.map((f): Tile => ({ key: faceKey(f.id), kind: "face", id: f.id, path: f.path, maybe: null, ignored: true, doubtful: f.doubtful }))];
-    case "review": {
-      const maybes: Tile[] = d.people.filter((p) => p.state === "active" && p.suggestions > 0).sort((a, b) => b.suggestions - a.suggestions)
-        .map((p) => ({ key: maybeKey(p.id), kind: "maybe" as const, person: p.id, name: p.name, size: p.suggestions, rep: p.cover_face_id }));
-      const groups: Tile[] = [...d.groups].sort((a, b) => b.size - a.size || a.id - b.id)
-        .map((g) => ({ key: groupKey(g.id), kind: "group" as const, id: g.id, size: g.size, rep: g.rep_face_id, members: g.members?.length ? g.members : [g.rep_face_id] }));
-      return [...maybes, ...groups];
-    }
     case "unassigned":
       return d.unknown.map((f) => ({ key: faceKey(f.id), kind: "face" as const, id: f.id, path: f.path, maybe: f.suggested_person }));
   }
 }
 
-// What the rail counts: the backend's totals when it has them (the grid may hold only the pages loaded so far)
+// People's two blocks. A new person appends to the named ones though the stable order puts new tiles last, and groups
+// of two faces wait behind "Show more" while there are bigger ones to name first
+export const SMALL_GROUP = 2, SMALL_KEEP = 12;
+export function peopleBlocks(tiles: readonly Tile[], showSmall: boolean): { tiles: Tile[]; named: number; unnamed: number; hidden: number } {
+  const named = tiles.filter((x) => x.kind === "person");
+  const groups = tiles.filter((x) => x.kind === "group");
+  const small = groups.filter((x) => x.size <= SMALL_GROUP);
+  const fold = !showSmall && small.length > SMALL_KEEP && small.length < groups.length;
+  const shown = fold ? groups.filter((x) => x.size > SMALL_GROUP) : groups;
+  return { tiles: [...named, ...shown], named: named.length, unnamed: shown.length, hidden: groups.length - shown.length };
+}
+
+// What the section tabs count: the backend's totals when it has them (the grid may hold only the pages loaded so far)
 export function sectionCounts(d: PeopleData, totals: FaceTotals | null = null): Record<Section, number> {
   return {
-    people: d.people.filter((p) => p.state === "active").length,
-    review: sectionTiles("review", d).length,
+    people: d.people.filter((p) => p.state === "active").length + d.groups.length,
     unassigned: totals ? totals.unknown : d.unknown.length,
     ignored: totals ? totals.ignored_people + totals.ignored_faces : d.people.filter((p) => p.state !== "active").length + d.ignoredFaces.length,
   };
@@ -131,18 +139,23 @@ export function select(s: Sel, a: SelAction, order: readonly string[]): Sel {
   }
 }
 
-// selection survives a data change by key; keys that are gone fall out
-export function keepSelected(s: Sel, order: readonly string[]): Sel {
+// selection survives a data change by key; keys that are gone fall out. `was` is the order before: the active tile and
+// the anchor follow their tile when others are added or removed ahead of them
+export function keepSelected(s: Sel, order: readonly string[], was: readonly string[] = order): Sel {
   const have = new Set(order);
   const keys = new Set([...s.keys].filter((k) => have.has(k)));
-  if (keys.size === s.keys.size) return { ...s, active: Math.min(s.active, Math.max(0, order.length - 1)) };
-  return { keys, anchor: null, active: Math.min(s.active, Math.max(0, order.length - 1)) };
+  const at = (i: number) => { const n = was[i] === undefined ? -1 : order.indexOf(was[i]); return n >= 0 ? n : Math.min(i, Math.max(0, order.length - 1)); };
+  return { keys, anchor: keys.size === s.keys.size && s.anchor !== null ? at(s.anchor) : null, active: at(s.active) };
 }
 
 // ---- grid geometry ----
 
-export const TILE_MIN = 72, TILE_MAX = 160, TILE_DEFAULT = 112;
-export const GAP = 12, PAD = 16, CAPTION = 36;   // two caption lines, fixed
+export const TILE_MIN = 72, TILE_MAX = 180, TILE_DEFAULT = 124;
+// the caption is the name field over one line, fixed; the gap leaves room for a selected tile's ground (people.css)
+export const GAP = 22, PAD = 22, CAPTION = 56;
+export const HEAD = 36;    // a block's heading
+export const ASKS = 132;   // the "Same person?" row with its heading
+export const FOOT = 96;    // room under the last row for what floats over the grid's foot
 
 export type Geometry = { cols: number; tile: number; rowH: number; pad: number; gap: number };
 export function geometry(width: number, tile: number): Geometry {
@@ -150,37 +163,71 @@ export function geometry(width: number, tile: number): Geometry {
   const cols = Math.max(1, Math.floor((width - 2 * PAD + GAP) / (t + GAP)));
   return { cols, tile: t, rowH: t + CAPTION + GAP, pad: PAD, gap: GAP };
 }
-export const rowsOf = (count: number, g: Geometry) => Math.ceil(count / g.cols);
-export const totalHeight = (count: number, g: Geometry) => rowsOf(count, g) * g.rowH + 2 * g.pad;
-export const tilePos = (index: number, g: Geometry) => ({
-  x: g.pad + (index % g.cols) * (g.tile + g.gap), y: g.pad + Math.floor(index / g.cols) * g.rowH,
-});
+
+// The grid is one or more blocks, one under another, each with a heading or none: a tile's place follows from its
+// index and the counts alone, so nothing is measured
+export type Block = { from: number; count: number; head: number; top: number };
+export type Layout = { g: Geometry; count: number; blocks: Block[]; height: number };
+export function layoutOf(g: Geometry, counts: readonly number[], o: { lead?: number; head?: number } = {}): Layout {
+  let y = g.pad + (o.lead ?? 0), from = 0;
+  const blocks: Block[] = [];
+  for (const count of counts) {
+    if (!count) continue;
+    const top = y + (o.head ?? 0);
+    blocks.push({ from, count, head: y, top });
+    y = top + Math.ceil(count / g.cols) * g.rowH;
+    from += count;
+  }
+  return { g, count: from, blocks, height: y + FOOT };
+}
+const blockAt = (i: number, l: Layout) => l.blocks.find((b) => i < b.from + b.count) ?? l.blocks[l.blocks.length - 1];
+export const tilePos = (index: number, l: Layout) => {
+  const b = blockAt(index, l), i = index - (b?.from ?? 0);
+  return { x: l.g.pad + (i % l.g.cols) * (l.g.tile + l.g.gap), y: (b?.top ?? l.g.pad) + Math.floor(i / l.g.cols) * l.g.rowH };
+};
 
 // the tiles to mount: the rows in view and two each side
-export function visibleRange(scrollTop: number, viewH: number, count: number, g: Geometry, over = 2): { from: number; to: number } {
-  const rows = rowsOf(count, g);
-  const first = Math.max(0, Math.floor((scrollTop - g.pad) / g.rowH) - over);
-  const last = Math.min(rows - 1, Math.floor((scrollTop + viewH - g.pad) / g.rowH) + over);
-  if (last < first) return { from: 0, to: 0 };
-  return { from: first * g.cols, to: Math.min(count, (last + 1) * g.cols) };
+export function visibleRange(scrollTop: number, viewH: number, l: Layout, over = 2): { from: number; to: number } {
+  let from = -1, to = 0;
+  for (const b of l.blocks) {
+    const rows = Math.ceil(b.count / l.g.cols);
+    const first = Math.max(0, Math.floor((scrollTop - b.top) / l.g.rowH) - over);
+    const last = Math.min(rows - 1, Math.floor((scrollTop + viewH - b.top) / l.g.rowH) + over);
+    if (last < first) continue;
+    if (from < 0) from = b.from + first * l.g.cols;
+    to = b.from + Math.min(b.count, (last + 1) * l.g.cols);
+  }
+  return from < 0 ? { from: 0, to: 0 } : { from, to };
 }
 
 // the tiles a rectangle (in the scroll content's coordinates) touches; computed, not hit-tested, so
 // tiles that are not mounted count
-export function tilesInRect(r: { x: number; y: number; w: number; h: number }, count: number, g: Geometry): number[] {
-  const x0 = r.x, x1 = r.x + r.w, y0 = r.y, y1 = r.y + r.h;
-  const colA = Math.max(0, Math.floor((x0 - g.pad) / (g.tile + g.gap))), colB = Math.min(g.cols - 1, Math.floor((x1 - g.pad) / (g.tile + g.gap)));
-  const rowA = Math.max(0, Math.floor((y0 - g.pad) / g.rowH)), rowB = Math.floor((y1 - g.pad) / g.rowH);
+export function tilesInRect(r: { x: number; y: number; w: number; h: number }, l: Layout): number[] {
+  const { g } = l, x1 = r.x + r.w, y1 = r.y + r.h;
+  const colA = Math.max(0, Math.floor((r.x - g.pad) / (g.tile + g.gap))), colB = Math.min(g.cols - 1, Math.floor((x1 - g.pad) / (g.tile + g.gap)));
   const out: number[] = [];
-  for (let row = rowA; row <= rowB; row++) {
-    for (let col = colA; col <= colB; col++) {
-      const i = row * g.cols + col;
-      if (i >= count) break;
-      const p = tilePos(i, g);
-      if (p.x < x1 && p.x + g.tile > x0 && p.y < y1 && p.y + g.tile + CAPTION > y0) out.push(i);
+  for (const b of l.blocks) {
+    const rowA = Math.max(0, Math.floor((r.y - b.top) / g.rowH)), rowB = Math.min(Math.ceil(b.count / g.cols) - 1, Math.floor((y1 - b.top) / g.rowH));
+    for (let row = rowA; row <= rowB; row++) {
+      for (let col = colA; col <= colB; col++) {
+        const i = row * g.cols + col;
+        if (i >= b.count) break;
+        const p = tilePos(b.from + i, l);
+        if (p.x < x1 && p.x + g.tile > r.x && p.y < y1 && p.y + g.tile + CAPTION > r.y) out.push(b.from + i);
+      }
     }
   }
   return out;
+}
+
+// the tile `rows` rows down (or up): the same column, across the blocks, or the row's last tile
+export function rowStep(index: number, rows: number, l: Layout): number {
+  if (!l.count) return 0;
+  const lines = l.blocks.flatMap((b) => Array.from({ length: Math.ceil(b.count / l.g.cols) }, (_, k) => ({ from: b.from + k * l.g.cols, n: Math.min(l.g.cols, b.count - k * l.g.cols) })));
+  const at = lines.findIndex((x) => index < x.from + x.n), to = at + rows;
+  if (at < 0 || to < 0) return 0;
+  if (to >= lines.length) return l.count - 1;
+  return lines[to].from + Math.min(index - lines[at].from, lines[to].n - 1);
 }
 
 // ---- keyboard ----
@@ -191,11 +238,12 @@ export type Intent =
   | { kind: "name"; seed: string }
   | { kind: "open" } | { kind: "all" } | { kind: "clear" } | { kind: "rename" }
   | { kind: "merge" } | { kind: "ignore" } | { kind: "reject" } | { kind: "confirm" } | { kind: "cover" } | { kind: "undo" };
-export type KeyCtx = { section: Section; open: boolean; count: number; cols: number; active: number; dir: "ltr" | "rtl" };
+// `person`: the active tile is a named person; `row` is rowStep on the grid shown
+export type KeyCtx = { section: Section; person: boolean; count: number; active: number; dir: "ltr" | "rtl"; row: (rows: number) => number };
 
-// What a key does in the grid. In the sections that hold unnamed faces any letter opens the name box
-// with that letter in it (the quickest path: arrows, type "Dad", Enter); in People the letters are the
-// shortcuts M (merge), I (ignore) and C (cover), as the spec lists them.
+// What a key does in the grid. On an unnamed group or face any letter opens the name field with that letter in it
+// (the quickest path: arrows, type "Dad", Enter); on a person the letters are the shortcuts M (merge), H (hide) and
+// C (cover).
 export function gridKey(e: KeyIn, c: KeyCtx): Intent | null {
   if (c.count === 0 && e.key !== "Escape") return null;
   const step = (d: number) => ({ kind: "move" as const, index: Math.min(Math.max(0, c.active + d), c.count - 1), extend: e.shift });
@@ -210,28 +258,27 @@ export function gridKey(e: KeyIn, c: KeyCtx): Intent | null {
   switch (e.key) {
     case "ArrowRight": return step(fwd);
     case "ArrowLeft": return step(-fwd);
-    case "ArrowDown": return step(c.cols);
-    case "ArrowUp": return step(-c.cols);
+    case "ArrowDown": return { kind: "move", index: c.row(1), extend: e.shift };
+    case "ArrowUp": return { kind: "move", index: c.row(-1), extend: e.shift };
     case "Home": return { kind: "move", index: 0, extend: e.shift };
     case "End": return { kind: "move", index: c.count - 1, extend: e.shift };
-    case "PageDown": return step(c.cols * 4);
-    case "PageUp": return step(-c.cols * 4);
+    case "PageDown": return { kind: "move", index: c.row(4), extend: e.shift };
+    case "PageUp": return { kind: "move", index: c.row(-4), extend: e.shift };
     case "Escape": return { kind: "clear" };
     case "Enter": return { kind: "open" };
-    case "F2": return c.section === "people" ? { kind: "rename" } : null;
-    case "Backspace": case "Delete": return c.section === "people" ? null : { kind: "reject" };
+    case "F2": return c.section === "ignored" ? null : c.person ? { kind: "rename" } : { kind: "name", seed: "" };
+    case "Backspace": case "Delete": return c.person || c.section === "ignored" ? null : { kind: "reject" };
     case " ": return null;
   }
-  const naming = c.section === "review" || c.section === "unassigned" || c.open;
-  if (naming && (e.key === "n" || e.key === "N")) return { kind: "name", seed: "" };
-  if (naming && e.key.length === 1 && /\p{L}/u.test(e.key)) return { kind: "name", seed: e.key };
-  if (c.section === "people") {
+  if (c.section === "ignored") return e.key === "h" || e.key === "H" ? { kind: "ignore" } : null;
+  if (c.person) {
     if (e.key === "m" || e.key === "M") return { kind: "merge" };
-    if (e.key === "i" || e.key === "I") return { kind: "ignore" };
+    if (e.key === "h" || e.key === "H") return { kind: "ignore" };
     if (e.key === "c" || e.key === "C") return { kind: "cover" };
+    return null;
   }
-  if (c.section === "ignored" && (e.key === "r" || e.key === "R")) return { kind: "ignore" };
-  return null;
+  if (e.key === "n" || e.key === "N") return { kind: "name", seed: "" };
+  return e.key.length === 1 && /\p{L}/u.test(e.key) ? { kind: "name", seed: e.key } : null;
 }
 
 // ---- the name combobox ----
@@ -254,6 +301,14 @@ export function nameOptions(query: string, people: readonly PersonRow[], limit =
   const trimmed = query.trim();
   if (trimmed && !active.some((p) => norm(p.name) === q)) out.push({ kind: "create", name: trimmed });
   return out;
+}
+
+// what a typed name means when none of the list is chosen: the person who has exactly that name, or a new one
+export function typedOption(query: string, people: readonly PersonRow[]): NameOption | null {
+  const name = query.trim(), q = norm(query);
+  if (!name) return null;
+  const p = people.find((x) => x.state === "active" && norm(x.name) === q);
+  return p ? { kind: "person", id: p.id, name: p.name, photos: p.photos } : { kind: "create", name };
 }
 
 // ---- the Undo line ----
@@ -367,7 +422,7 @@ export function capRows<T>(rows: readonly T[], n = 3): { shown: T[]; more: numbe
   return { shown: rows.slice(0, n), more: Math.max(0, rows.length - n) };
 }
 
-// the person each group looks like (its best "group_person" pair), for the chip on the group's tile
+// the person each group looks like (its best "group_person" pair), for the line under the group's tile
 export function lookAlikes(rows: readonly SuggestRow[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const r of rows) if (r.kind === "group_person" && !out.has(groupKey(r.a))) out.set(groupKey(r.a), r.b);

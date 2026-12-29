@@ -1206,6 +1206,12 @@ with sqlite3.connect(sys.argv[1]) as db:
     report.filmPack = 'copied from the installed data folder';
     if (selectedCases.includes('film-packs')) await (await import('./specs/film-packs.mjs')).addPack(join(profile, 'data', 'darktable', 'spektrafilm', 'packs'));
   }
+  if (selectedCases.includes('people-view')) {
+    if (selectedCases.some(n => !['startup', 'people-view'].includes(n)))
+      throw Error('people-view scans its fixture folder and right-clicks: it must run alone (after startup)');
+    const { peopleFixtures } = await import('./specs/people-view.mjs');
+    report.peopleFixtures = await peopleFixtures(root, fixtures, join(profile, 'data', 'app.immage', 'models'));
+  }
   // the print case proofs against a made-up printer profile, put among the
   // engine's own (engine/print.c reads config/color/out in its runtime folder)
   if (selectedCases.includes('print')) {

@@ -43,7 +43,7 @@ A focused menu keeps its arrow keys, Space and Enter for choosing.
 | L | Next canvas: dark, neutral gray, white |
 | Tab | Hide or show the side panels |
 | ⇧Tab | Hide or show the side panels and filmstrip |
-| ⇧P | [People](people.md): the faces in your photos; press again to return. In it, N names the selected groups, the arrows move, ⌘A selects all, M merges, I ignores |
+| ⇧P | [People](people.md): the faces in your photos; press again to return. In it, N names the selected groups, the arrows move, ⌘A selects all, M merges, H hides |
 | ⇧F | Show or hide the face boxes on the open photo, while People is on |
 | Z | Fit or the navigator's zoom (100% until another is picked) |
 | ⌘= ⌘- | Zoom in or out, in order of size: half of fit, 1:2 (50%), fit, fill, 1:1, 2:1, 3:1, 4:1 |

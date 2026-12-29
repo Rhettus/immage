@@ -161,6 +161,7 @@ import { quitSaves } from './specs/quit-saves.mjs';
 import { photoSwitch, gridHiddenPhoto } from './specs/photo-switch.mjs';
 import { resetPhotoSidecar } from './specs/reset-photo-sidecar.mjs';
 import { filmPacks } from './specs/film-packs.mjs';
+import { peopleView } from './specs/people-view.mjs';
 import { snapshots } from './specs/snapshots.mjs';
 import { autoCullResume } from './specs/auto-cull-resume.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
@@ -255,6 +256,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'grid-hidden-photo': gridHiddenPhoto,
   'reset-photo-sidecar': resetPhotoSidecar,
   'film-packs': filmPacks,
+  'people-view': peopleView,
   snapshots,
   'auto-cull-sets': autoCullSets,
   'auto-cull-sections': autoCullSections,

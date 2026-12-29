@@ -1085,8 +1085,8 @@ export default function App() {
   const findLocked = grid && rightMode !== "print" && !tetherPanel;
   const rightPanel = findLocked ? "find" : "right";
   const rightWidth = layout.rightWidth;
-  // Statistics has its own filters, and its charts use the panel's width
-  const rightPanelOpen = layout[rightPanel] && !statsOpen;
+  // Statistics and People have their own filters and use the panel's width: Find would filter the grid they cover
+  const rightPanelOpen = layout[rightPanel] && !statsOpen && !peopleOn;
   const rightPanelRef = useRef<"find" | "right">(rightPanel);
   rightPanelRef.current = rightPanel;
   const [zonesAdvanced, toggleZonesAdvanced] = useAdvanced("zones");
