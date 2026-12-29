@@ -69,7 +69,7 @@ If you delete the preset that new raw photos use, new raw photos go back to **Ag
 
 Set the photo's overall look by moving one dot, instead of several sliders.
 
-1. Open **Adjustments**, expand **Basic**, and select the **Look** tab at the top of it. The **Look** pad is under **Treatment**.
+1. Open **Adjustments**, expand **Basic**, and select the **Look** tab under **Treatment**. The **Look** pad opens below the tab.
 2. Look at the pad. It shows your photo divided into nine parts, and each part has the look that part of the pad gives. The top left part is the brightest and softest, and the bottom right part is the darkest and sharpest. The pad fills in soon after you open a photo, starting with the parts around the dot. While it fills in, **Preparing live preview** at the bottom of the pad counts the nine looks. Moving a slider does not fill the pad in again, so the pad's pictures can differ a little from the photo after you change other sliders. A new crop, rotation, **Treatment** or **Strength** fills it in again.
 3. Drag the dot toward the look you want. Up is **Bright**, down is **Dark**, right is **Sharp** and left is **Soft**. For a bright, clear landscape, drag up and to the right. A few seconds after the pad has filled in, the photo follows the dot smoothly while you drag. Before that, and after you move another slider, the photo updates at each move of the dot, which can be slower on a computer without a GPU. When you release the dot, Immage renders the photo with the exact look.
 4. Check the photo. A line from the center of the pad to the dot shows how far you pulled, and the dashed lines mark the center. The labels around the pad show the amount, for example **Bright 62** and **Sharp 30**.
@@ -77,7 +77,7 @@ Set the photo's overall look by moving one dot, instead of several sliders.
 
 Moves near the center are subtle, and the corners are strong. Hold **⌥** (Option) while you drag to move the dot a fifth as far. With the pad selected, the arrow keys move the dot by 1, and **Shift**+arrow keys by 10. Double-click the pad, or press **Delete**, to go back to the center. To undo the whole look, click **Reset** under the pad. **Reset** moves the dot back to the center, sets **Strength** back to 100%, and sets the **Main colors** squares back to where they were before you changed them. A color slider you changed yourself afterwards, in **HSL / Color** or by resetting the photo, stays as it is.
 
-The **Sliders** tab shows Basic without the pad and **Main colors**. The pad's edit still applies there: a note at the top names it, and **Show** opens the **Look** tab. Immage remembers the tab you last used.
+The **Sliders** tab shows Basic without the pad and **Main colors**. The pad's edit still applies there: a note under the tabs names it, and **Show** opens the **Look** tab. Immage remembers the tab you last used.
 
 The pad works on top of your sliders. It keeps your own values. **Auto** sets the sliders for the photo without the pad, and the pad's look stays on top of the result. A slider that the pad changes has an orange knob at the value the photo gets, with an orange bar from 0 to the knob. The number beside the slider shows that value in orange. Point at the slider's track or number to see your own value and the pad's part. The pad affects **Exposure**, **Contrast**, **Highlights**, **Shadows**, **Whites**, **Blacks**, the **Clarity** and **Texture** details, **Dehaze**, **Vibrance**, **Saturation**, and, toward **Dark**, a vignette.
 

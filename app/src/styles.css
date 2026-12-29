@@ -1262,7 +1262,8 @@ html.windows .tool, html.windows .tool * { cursor: default; }
    side names around it, the active ones lit with their amount */
 .look-value { margin-inline-start: auto; color: var(--text-3); font-weight: 500; font-size: var(--fs-small);
   font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.basic-view { margin: 0 0 10px; }
+/* between two sections, so in line with their rows */
+.basic-view { margin: 6px 14px 6px; }
 .look-status {
   position: absolute; inset-block-end: 6px; inset-inline-start: 50%; transform: translateX(-50%);
   padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / 0.55); color: #fff;
@@ -1271,7 +1272,7 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 [dir="rtl"] .look-status { transform: translateX(50%); }
 .look-actions { display: flex; justify-content: flex-end; margin: 4px 0 2px; }
 .look-actions .btn { display: inline-flex; align-items: center; gap: 5px; }
-.look-elsewhere { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+.look-elsewhere.note-plain { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 14px 6px; }
 .look-pad-box {
   display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px; align-items: center; gap: 3px;
   margin: 0 0 8px;

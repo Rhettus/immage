@@ -1918,8 +1918,8 @@ offered, at 2.9 words a photo.
 
 ## Look pad and Colors
 
-Basic has two views, chosen by tabs at its top (`BasicView` in PanelView.tsx,
-`immage.basic.view`, default `sliders`): **Sliders** leaves the Look section
+Basic has two views, chosen by tabs under Treatment, right above the Look
+section (`viewSwitch`, `BasicView` in PanelView.tsx, `immage.basic.view`, default `sliders`): **Sliders** leaves the Look section
 out, **Look** shows it, with Colors under the pad. The view is only what is
 shown: the pad's instances render in both, and **Sliders** names a pad that
 adds something (`look-elsewhere`).

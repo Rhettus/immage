@@ -307,6 +307,29 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
   const sections = p.tabs ? (customTab ? [] : [p.sections[tab]])
     : isBasic && basicView === "sliders" ? p.sections.filter((s) => !lookSection(s)) : p.sections;
   const lookOn = isBasic && ((values.look_x ?? 0) !== 0 || (values.look_y ?? 0) !== 0);
+  // Basic's view switch, under Treatment: right above what it shows or hides
+  const viewSwitch = isBasic && (
+    <>
+      <SegmentedControl
+        role="tablist"
+        className="tabs basic-view"
+        label={t("fields.basicView.label")}
+        value={basicView}
+        onChange={(v) => onBasicView?.(v)}
+        options={[
+          { value: "sliders", label: t("fields.basicView.sliders") },
+          { value: "look", label: t("fields.basicView.look") },
+        ]}
+      />
+      {basicView === "sliders" && lookOn && (
+        <div className="look-elsewhere note-plain">
+          <span>{t("fields.basicView.lookActive", { look: lookText(values.look_x ?? 0, values.look_y ?? 0) })}</span>
+          <button type="button" className="btn small" onClick={() => onBasicView?.("look")}>
+            {t("fields.basicView.showLook")}</button>
+        </div>
+      )}
+    </>
+  );
   const showWheels = p.graph === "colorwheels" && wheels !== "sliders";
   // a converted negative has these modules off (NEG_OFF), a film
   // simulation its tone mappers (SF_OFF)
@@ -416,26 +439,6 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
       <Collapse open={open}>
         <div className="panel-body">
           {detailLoupe}
-          {isBasic && (
-            <SegmentedControl
-              role="tablist"
-              className="tabs basic-view"
-              label={t("fields.basicView.label")}
-              value={basicView}
-              onChange={(v) => onBasicView?.(v)}
-              options={[
-                { value: "sliders", label: t("fields.basicView.sliders") },
-                { value: "look", label: t("fields.basicView.look") },
-              ]}
-            />
-          )}
-          {isBasic && basicView === "sliders" && lookOn && (
-            <div className="look-elsewhere note-plain">
-              <span>{t("fields.basicView.lookActive", { look: lookText(values.look_x ?? 0, values.look_y ?? 0) })}</span>
-              <button type="button" className="btn small" onClick={() => onBasicView?.("look")}>
-                {t("fields.basicView.showLook")}</button>
-            </div>
-          )}
           {p.graph === "tonecurve" && (
             <SegmentedControl
               role="tablist"
@@ -575,7 +578,14 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
             const s = run[0];
             // a tab is its own heading, and a control beside its label
             // (Treatment) needs none
-            if (p.tabs || (s.controls.length && s.controls.every((c) => c.inline))) return <section key={s.title}>{content(s)}</section>;
+            if (p.tabs || (s.controls.length && s.controls.every((c) => c.inline))) {
+              return (
+                <Fragment key={s.title}>
+                  <section>{content(s)}</section>
+                  {s.controls.some((c) => c.id === "bw_mode") && viewSwitch}
+                </Fragment>
+              );
+            }
             // sections sharing a group: one heading, a box for each
             const title = s.group ?? s.title;
             const body = s.group
