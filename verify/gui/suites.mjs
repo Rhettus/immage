@@ -181,6 +181,7 @@ export const cases = {
   'library-video': { scope: 'grid hover starts muted video and releases playback on exit, click selects, double-click opens muted playback with controls, the latest rating persists to a sidecar, and the lightbox navigates to a photo', fixture: 'any photo and a generated H.264 MP4 (requires ffmpeg)', liveValidated: true,
     verification: 'Linux ARM64 WebKitGTK, maximized 1706x911 on empty workspace 8. Run 2026-11-29T01-25-46.889Z_67af85c_62d3e1bc passed on the rebuild with ordered metadata saves, using isolated GStreamer playback plugins. Original workspace restored.',
     limitation: 'Exercises a local fixture with the installed decoder. Remote providers and native player control interactions require separate verification.' },
+  'grid-timeline': { scope: 'The timeline at the Library grid\'s edge: header button, the date under the pointer, a click to a place, Home and End, newest photo first and back, Grid and Justified, and the choice after an isolated app restart', fixture: 'any photo (60 hard links made to the run\'s copy)', liveValidated: true },
   'justified-layout': { scope: 'Library panel layout toggle, selection retention, completed-row alignment, Home and adjacent-row navigation, and persistence after an isolated app restart', fixture: 'any photo (12 copies made)', liveValidated: true,
     verification: 'Linux ARM64 WebKitGTK, maximized on empty workspace 9. Run 2026-11-29T06-46-21.401Z_4b46b70_45788866 passed with the prior toolbar control. The panel toggle awaits a live run.',
     limitation: 'The copied photos share an aspect ratio. Mixed dimensions and extreme shapes are covered by geometry tests. Throughput on live libraries is outside this case.' },
@@ -933,7 +934,7 @@ export const cases = {
   ...generated,
 };
 export const suites = {
-  library: ['startup', 'justified-layout', 'grid-transform', 'batch-metadata', 'collections-menu', 'crop-rating-keys'],
+  library: ['startup', 'justified-layout', 'grid-timeline', 'grid-transform', 'batch-metadata', 'collections-menu', 'crop-rating-keys'],
   smoke: ['startup', 'exposure'],
   search: ['startup', 'local-search', 'find-folder-return'],
   find: ['startup', 'find-live', 'find-sizes', 'find-ranges', 'find-saved', 'find-panel-memory', 'find-no-clip', 'find-missing'],

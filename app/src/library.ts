@@ -126,6 +126,8 @@ export async function openFolder(path: string, recursive = false, skip: string[]
 // its file's time (takenAt), photos with neither go last, and ties keep the
 // name order the folder was read in
 const editSource = (path: string) => path.replace(/-Edit(?=\.tiff?$)/i, "");
+// a file byCaptureTime may set beside its source rather than at its own time
+export const isDerived = (i: Known) => !!i.derived_from || editSource(i.path) !== i.path;
 
 export function byCaptureTime<T extends Known>(images: T[]): T[] {
   const sorted = [...images].sort((a, b) => {
@@ -183,6 +185,24 @@ export function byCaptureTime<T extends Known>(images: T[]): T[] {
     if (derived.has(image.path) && photos.has(image.path)) result.push(image);
   }
   return result;
+}
+
+// byCaptureTime's list turned newest first. What sits together stays together, in
+// its order: a file's versions and pair, the files made from it, and an open
+// stack's (`stackOf`). Photos without a time still go last
+export function newestFirst<T extends Known>(images: readonly T[], stackOf: (image: T) => string | undefined = () => undefined): T[] {
+  const blocks: T[][] = [], undated: T[] = [];
+  let pairs = new Set<string>(), paths = new Set<string>(), stack: string | undefined;
+  for (const image of images) {
+    if (!takenAt(image)) { undated.push(image); continue; }
+    const pair = pairKey(image.path), key = stackOf(image);
+    const joins = blocks.length > 0 && (pairs.has(pair) || (key !== undefined && key === stack)
+      || paths.has(image.derived_from ?? editSource(image.path)));
+    if (joins) blocks[blocks.length - 1].push(image);
+    else { blocks.push([image]); pairs = new Set(); paths = new Set(); }
+    pairs.add(pair); paths.add(image.path); stack = key;
+  }
+  return [...blocks.reverse().flat(), ...undated];
 }
 
 // the photos read so far and the known ones not yet read, in the order the

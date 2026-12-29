@@ -11,6 +11,8 @@ export const CullingIcon = () => icon(<><rect x="3" y="5" width="18" height="14"
 // two offset cards indicate the RAW and its companion file
 export const StackPairsIcon = () => icon(<><rect x="5" y="4" width="12" height="15" rx="1.5" /><path d="M8 2.5h9a2 2 0 0 1 2 2v12" /><path d="M8 8h6M8 11h6M8 14h4" /></>);
 export const StatsIcon = () => icon(<><path d="M4 20h16" /><rect x="5.5" y="11" width="3.5" height="9" rx="1" /><rect x="10.5" y="5" width="3.5" height="15" rx="1" /><rect x="15.5" y="9" width="3.5" height="11" rx="1" /></>);
+// the grid's timeline: dates beside a line, and where you are on it
+export const TimelineIcon = () => icon(<><path d="M17 3.5v17" /><circle cx="17" cy="12" r="2.4" fill="currentColor" /><path d="M4 5h8M7 12h5M4 19h8" /></>);
 // the library: a row of photos stood on their edges, the last one leaning
 export const LibraryIcon = () => icon(<><rect x="3.5" y="5" width="4" height="15" rx="1" /><rect x="9.5" y="5" width="4" height="15" rx="1" />
   <path d="m16.4 7.2 3.6-1 2.6 12.6-3.6 1z" /></>);

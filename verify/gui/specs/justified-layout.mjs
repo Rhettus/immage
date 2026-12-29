@@ -48,16 +48,17 @@ export async function justifiedLayout(t) {
   assert.equal(await mode(t), 'grid');
   const placement = await t.driver.observe(s => {
     const button = document.querySelector(s);
-    const stats = button?.nextElementSibling;
+    const timeline = button?.nextElementSibling;
+    const stats = timeline?.nextElementSibling;
     const pin = button?.parentElement?.querySelector('.pin');
     return {
-      statsBetweenLayoutAndPin: stats?.matches('button.library-stats') && (!pin || stats.nextElementSibling === pin),
+      statsBetweenLayoutAndPin: timeline?.matches('button.library-timeline') && stats?.matches('button.library-stats') && (!pin || stats.nextElementSibling === pin),
       statsButtons: document.querySelectorAll('.library-stats').length,
       statsOnRail: !!document.querySelector('.rail .stats-toggle'),
       tooltip: button?.title,
     };
   }, layoutButton);
-  assert(placement.statsBetweenLayoutAndPin, 'Statistics follows the layout toggle and precedes the pin');
+  assert(placement.statsBetweenLayoutAndPin, 'the timeline and Statistics follow the layout toggle and precede the pin');
   assert.equal(placement.statsButtons, 1, 'the Library header owns the Statistics button');
   assert(!placement.statsOnRail, 'Statistics has no rail button');
   assert(placement.tooltip, 'layout toggle has a tooltip');

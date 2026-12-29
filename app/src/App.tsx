@@ -1,6 +1,6 @@
 
 import { AgxPresetLoader } from "./AgxPresetDialog";
-import { getLibraryLayout, setLibraryLayout, settings } from "./settings";
+import { getGridTimeline, getLibraryLayout, setGridTimeline, setLibraryLayout, settings } from "./settings";
 import { LibraryLayoutToggle } from "./LibraryLayoutToggle";
 import { type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { FOLDER_PATTERN, folderPath } from "./exportTokens";
@@ -85,7 +85,7 @@ import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, newestFirst, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -223,7 +223,7 @@ import { RenameDialog } from "./RenameDialog";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
 import { photoCraftChoiceKind, photoCraftModes, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
-import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, PipetteIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, StatsIcon, ZonesIcon } from "./icons";
+import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, PipetteIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, StatsIcon, TimelineIcon, ZonesIcon } from "./icons";
 // Statistics and its styles load with the view, not with the shell
 const Statistics = lazy(() => import("./Statistics"));
 import { PeoplePane } from "./PeoplePane";
@@ -806,6 +806,7 @@ export default function App() {
   const [gridStackOverride, setGridStackOverride] = useState<boolean | null>(null);
   const [gridExpandedStacks, setGridExpandedStacks] = useState<Set<string>>(() => new Set());
   const [libraryLayout, changeLibraryLayout] = useState(getLibraryLayout);
+  const [timeline, changeTimeline] = useState(getGridTimeline);
   const libraryNavigation = useRef<LibraryNavigation | null>(null);
   const keyboardFocus = useRef<number | null>(null);
   const gridRef = useRef(false);
@@ -6589,7 +6590,7 @@ export default function App() {
       const group = [original, ...[cover, ...companions].filter((i) => i !== original && !isRemote(i))];
       for (const photo of group) stacks.set(photo.path, group);
     }
-    const order = new Map(shownRef.current.map((photo, n) => [photo.imgid, n]));
+    const order = new Map(oldestFirstRef.current.map((photo, n) => [photo.imgid, n]));
     const sorted = [...targets].sort((a, b) => (order.get(a.imgid) ?? Infinity) - (order.get(b.imgid) ?? Infinity));
     const seen = new Set<string>();
     const groups: ImageEntry[][] = [];
@@ -11702,6 +11703,7 @@ export default function App() {
             const visible = new Set(cells.flatMap((i) => "imgid" in i ? [i.imgid] : []));
             ordered = withKnown(imagesRef.current.filter((i) => visible.has(i.imgid) || i.imgid === current.imgid),
               cells.filter((i): i is Known => !("imgid" in i)));
+            if (newestRef.current) ordered = newestFirst(ordered);
             index = ordered.findIndex((i) => "imgid" in i && isOpen(i));
           }
           if (index < 0) return;
@@ -11773,6 +11775,13 @@ export default function App() {
   // a run measuring: its photos by capture time at once, as provisional scenes, until the plan arrives
   const fillHere = useMemo(() => runCovers(cull.fill?.ids, images), [cull.fill?.ids, images]);
   const filling = grid && cull.plan === null && cull.fill !== null && cull.fill.shown && fillHere;
+  // a folder, filtered or not, is in date order (byCaptureTime); a search is in best-match
+  // order, and an Auto Cull and Statistics' photos have orders of their own
+  const inDateOrder = !immich && cull.plan === null && !filling && !statsResult;
+  // with the timeline on, the grid, the filmstrip and the arrow keys go from the newest photo to the oldest
+  const newest = timeline && inDateOrder;
+  const newestRef = useRef(newest);
+  newestRef.current = newest;
   // the cover is the finished DNG, but a cull works on the original: its review
   // drops a set's other files, which would take a whole stack under a DNG
   const originalHeaded = reviewing || filling;
@@ -11810,7 +11819,7 @@ export default function App() {
   // By set: compact set previews and an inline drawer, whatever the Library layout is
   const bySet = reviewing && viewFor(cull.view, cull.plan) === "set";
   const [cullSort, setCullSort] = useState<"quality" | "time">("quality");
-  const { shown, collapsedPartners: partners, badges: stackBadges, allCells, blocks, reviewList } = useMemo(() => {
+  const { shown, oldestFirst, collapsedPartners: partners, badges: stackBadges, allCells, blocks, reviewList } = useMemo(() => {
     const readPaths = knownPaths && new Set(images.map((i) => i.path));
     const unread = !readPaths ? []
       : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
@@ -11829,7 +11838,7 @@ export default function App() {
       const blocks = arrangeProvisional(base, (i) => exifSeconds(i.exif?.datetime));
       const byId = new Map(base.map((i) => [i.imgid, i]));
       const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
-      return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: null as ImageEntry[] | null };
+      return { ...view, shown: ordered, oldestFirst: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: null as ImageEntry[] | null };
     }
     if (reviewing) {
       // A saved run's companions share its decision and occupy one review tile.
@@ -11842,15 +11851,21 @@ export default function App() {
             sections: cull.plan!.session.state === "applied" ? undefined : { blurChecked: cull.blurChecked, eyesChecked: cull.eyesChecked } }, cullSort);
         const byId = new Map(base.map((i) => [i.imgid, i]));
         const ordered = displayedIds(blocks).map((id) => byId.get(id)!);
-        return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: base };
+        return { ...view, shown: ordered, oldestFirst: ordered, allCells: ordered as (ImageEntry | Known)[], blocks, reviewList: base };
       }
       // Folder order keeps the grid as it was; a chip filters it and a set's best frame leads only then
       const ordered = cull.chip === "all" ? base : reviewOrder(base, cull.decisions, cull.chip);
-      return { ...view, shown: ordered, allCells: ordered as (ImageEntry | Known)[], blocks: null as Row[] | null, reviewList: base };
+      return { ...view, shown: ordered, oldestFirst: ordered, allCells: ordered as (ImageEntry | Known)[], blocks: null as Row[] | null, reviewList: base };
     }
     const allCells: (ImageEntry | Known)[] = provisional.length ? withKnown(view.shown, provisional) : view.shown;
-    return { ...view, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
-  }, [knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.sets, cull.numbers, cull.plan?.session.state, cull.blurChecked, cull.eyesChecked, cullSort]);
+    if (newest) {
+      const stackOf = (i: ImageEntry | Known) => "imgid" in i ? view.badges.get(i.imgid)?.key : undefined;
+      const turned = newestFirst(view.shown, stackOf);
+      return { ...view, shown: turned, oldestFirst: view.shown, allCells: allCells === view.shown ? turned : newestFirst(allCells, stackOf),
+        blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
+    }
+    return { ...view, oldestFirst: view.shown, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
+  }, [newest, knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.sets, cull.numbers, cull.plan?.session.state, cull.blurChecked, cull.eyesChecked, cullSort]);
   partnersRef.current = partners;
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
@@ -11896,6 +11911,8 @@ export default function App() {
   // Auto Cull's review by set reaches the grid through one door (useCullReview.ts, cullEdits.ts): the selection and
   // the cursor, the photos of the arrangement, and the library entries an edit on an applied cull rewrote
   const shownRef = useRef<ImageEntry[]>([]);
+  // the same photos for what numbers files (Rename, Export): the timeline must not turn their numbers round
+  const oldestFirstRef = useRef<ImageEntry[]>([]);
   const editorCellsRef = useRef<(ImageEntry | Known)[]>([]);
   const cullChangesRef = useRef<(c: CullChange[]) => void>(() => {});
   useCullReview({
@@ -12252,6 +12269,7 @@ export default function App() {
         // stacked behind another file
         .filter((p) => !behindNames?.has(p)), [reading, filter, grid, knownPaths, behindNames]);
   shownRef.current = shown;
+  oldestFirstRef.current = oldestFirst;
   editorCellsRef.current = cells;
   // the open photo's cell in the filmstrip, if the filmstrip shows it, and
   // its entry whichever folder is shown
@@ -12571,6 +12589,10 @@ export default function App() {
           changeLibraryLayout(mode);
           setLibraryLayout(mode);
         }} />
+        <button type="button" className={`tool library-timeline${newest ? " on" : ""}`} disabled={!inDateOrder}
+                aria-label={t("library.timeline.name")} aria-pressed={newest}
+                title={t(!inDateOrder ? "library.timeline.unavailable" : timeline ? "library.timeline.hide" : "library.timeline.show")}
+                onClick={() => { changeTimeline(!timeline); setGridTimeline(!timeline); }}><TimelineIcon /></button>
         <button type="button" className="tool library-stats"
                 aria-label={t("stats.open.library")} title={t("stats.open.library")}
                 onClick={() => openStats(null)}><StatsIcon /></button>
@@ -13625,7 +13647,7 @@ export default function App() {
                        gridFolderKey={folder && saveFolderPosition && !immich && !reviewing && !filling
                          ? JSON.stringify([folder, includeSub]) : null}
                        restoreSavedGrid={restoreSavedGrid} readingGrid={!!reading || restoringLibrary}
-                       libraryLayout={libraryLayout} navigation={libraryNavigation} arranged={arranged}
+                       libraryLayout={libraryLayout} navigation={libraryNavigation} arranged={arranged} timeline={newest}
                        reviewFiltered={reviewing && cull.chip !== "all"}
                        revealThumb={thumbRevealKey} source={folderSource}
                        onPress={(i, e) => pressPhoto(e, {
@@ -14690,8 +14712,8 @@ export default function App() {
         </div>
       </div>
     )}
-    {exporting && <ExportDialog current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : currentEntry} shown={shown.filter(localPhoto)} canUpscale={!!accel?.length}
-                                selected={shown.filter((i) => selection.has(i.imgid) && localPhoto(i))}
+    {exporting && <ExportDialog current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : currentEntry} shown={oldestFirst.filter(localPhoto)} canUpscale={!!accel?.length}
+                                selected={oldestFirst.filter((i) => selection.has(i.imgid) && localPhoto(i))}
                                 unsavedRemoval={generativePreview && current && generativePreview.imgid === current.imgid ? {
                                   imgid: current.imgid, name: baseName(current.path), update: !!removalCopy?.update,
                                   onSave: generativeApply && !generativeBusy && !aiBusy ? () => void runGenerativeApply() : null,

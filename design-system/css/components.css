@@ -1311,3 +1311,26 @@ label.om-exposure-row { cursor: pointer; }
 .ff-n { color: var(--text-3); font-size: var(--fs-small); }
 .plugin-pill { padding: 0 8px; border-radius: 999px; background: var(--inset); color: var(--text-2); }
 .plugin-pill.preset { color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+/* the grid's timeline (S) */
+.grid-timeline {
+  position: absolute; inset-block: 8px; inset-inline-end: 4px; width: 68px;
+  background: var(--ui-window-161616, #161616);
+  border-start-end-radius: var(--radius-card); border-end-end-radius: var(--radius-card);
+  cursor: row-resize; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.grid-timeline:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.grid-timeline > span { position: absolute; pointer-events: none; white-space: nowrap; }
+.grid-timeline-label { inset-inline-end: 21px; transform: translateY(-50%); font-size: var(--fs-small); line-height: 14px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.grid-timeline-label.lit { color: var(--text); font-weight: 700; }
+.grid-timeline-dot { inset-inline-end: 10px; width: 4px; height: 4px; margin-block-start: -2px; border-radius: 50%; background: var(--text-3); transition: transform 0.12s; }
+.grid-timeline-dot.lit { transform: scale(1.9); background: var(--accent); }
+.grid-timeline-now { inset-inline-end: 0; width: 18px; height: 2px; margin-block-start: -1px; border-radius: 2px; background: var(--accent); }
+/* wider than the strip: it lies over the photos */
+.grid-timeline-tag {
+  inset-inline-end: 0; z-index: 2; transform: translateY(-100%); padding: 5px 12px 4px 14px; text-align: end;
+  background: var(--panel); border-block-end: 2px solid var(--accent); box-shadow: 0 4px 16px #0006;
+  border-start-start-radius: var(--radius-ctl); border-end-start-radius: var(--radius-ctl);
+  font-size: var(--fs-card); font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums;
+}
+.grid-timeline-tag.below { transform: none; }
+.grid-timeline-tag small { display: block; font-size: var(--fs-caption); font-weight: 500; color: var(--text-2); }

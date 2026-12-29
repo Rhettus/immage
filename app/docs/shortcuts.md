@@ -107,6 +107,7 @@ In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the ac
 | G | Grid view of the folder, as the rail's **Library view** button (G or Esc goes back) |
 | ⌘= ⌘- | In grid view: larger or smaller thumbnails |
 | Pinch, ⌘-scroll | In grid view: resize the thumbnails smoothly |
+| ↑ ↓, Home, End | On the grid's timeline, after a click on it: newer or older date, newest or oldest photo |
 
 ## Adjustments
 

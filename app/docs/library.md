@@ -80,11 +80,32 @@ Drag folders in **Folders** (hold Alt to copy). Merges matching folder names; ch
 
 - **Layouts:** Switch between **Grid** (fixed size) and **Justified** (adaptive rows preserving proportions) using the right-hand Library panel header. Remembers choice across restarts (Grid default).
 - **Navigation:** Returns to exact scroll position or open photo on relaunch. Thumbnail-size slider (or trackpad pinch / ⌘-scroll / ⌘=/⌘-) adjusts preview size.
+- **Timeline:** Jump to any date in a folder. See [Jump to a date in the grid](#timeline).
 - **Thumbnails & Caches:** Justified loads sharper thumbnails on scroll (panoramas, high-DPI). View cache breakdown in **Preferences → Performance → Cache**.
-- **Filmstrip:** Orders photos by capture time (or file modification time if dateless). Shows file name, type, edit badge, rating, labels, and reject button.
+- **Filmstrip:** Orders photos by capture time, oldest first, or newest first with the [timeline](#timeline) on (or file modification time if dateless). Shows file name, type, edit badge, rating, labels, and reject button.
 
 ![Grid view with ratings and labels showing](images/library-grid.png)
 <!-- screenshot: Grid view of a folder, some photos rated, one rejected, one with a label -->
+
+<a id="timeline"></a>
+## Jump to a date in the grid
+
+Use the timeline to go straight to the photos of a year, a month or a day.
+
+1. Open a folder in the grid. To see fewer photos, set filters in **Find**.
+2. Select the **Timeline** button at the top of the **Library** panel, beside **Statistics**. The dates of your photos appear at the right edge of the grid, and the newest photos move to the top.
+3. Point at the timeline. The date and its number of photos appear in bold.
+4. Click to go to that date, or drag to move through the photos.
+
+The timeline takes the place of the grid's scrollbar. A short line marks where you are, and the date also appears while you scroll. A date with many photos takes more space than a date with few photos.
+
+- **Order:** With the timeline on, the grid, the filmstrip and the ← → keys go from the newest photo to the oldest. With the timeline off, they go from the oldest to the newest. **Rename** and **Export** always number photos from the oldest.
+- **Years, months or days:** The labels follow your photos. A folder with many years shows years. A folder with a few days shows days. The bold date names the day when there is enough room, and the month when there is not.
+- **Keyboard:** Click the timeline, then press **↓** for an older date or **↑** for a newer one. Press **Home** for the newest photo or **End** for the oldest.
+- **Photos without a date:** Immage uses the date of the file.
+- **Where it is not available:** The timeline needs photos in date order. It is hidden while you type a search in **Find** or search outside the open folder, during an Auto Cull, and for photos you open from **Statistics**. It comes back when you return to the folder.
+
+Select the button again to hide the timeline. Immage remembers your choice.
 
 <a id="selecting-photos"></a>
 ## Select photos

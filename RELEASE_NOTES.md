@@ -88,6 +88,15 @@ Improvements
   Presets** to pin it to a **Favorites** section at the top of the list, and
   drag preset rows (or press **Alt+Up** / **Alt+Down**) to reorder them within
   their group. Favorites and custom order are included in Backup and Restore.
+- **Timeline in the grid:** Jump to any date in a folder. Select the new
+  **Timeline** button beside **Statistics** at the top of the **Library**
+  panel, and the dates of your photos appear at the right edge of the grid,
+  newest at the top. The grid and the filmstrip then show your newest photos
+  first, and go back to oldest first when you turn the timeline off.
+  Point at a date to see it and its number of photos, click to go there, or
+  drag to move through the years. It follows your filters, and names the day
+  when there is room. It is off by default, and not available for searches,
+  whose results are in best-match order.
 - **Filled sliders:** Turn on **Filled sliders** under **Theme** in
   **Preferences › General** to fill the slider knobs and mark 0 on the track.
   The setting is off by default. Thanks to Satyajit Sarangi.

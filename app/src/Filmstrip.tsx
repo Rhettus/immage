@@ -26,13 +26,15 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "rea
 import { t } from "./i18n";
 import { isOffline, type FolderSource } from "./folderSource";
 import { VideoBadge, VideoThumb } from "./VideoMedia";
+import { fixedPlace, justifiedPlace, type GridPlace } from "./timeline";
+import { GridTimeline } from "./GridTimeline";
 import { type FilmWindow, cellStart, filmGeometry, filmWindow, revealAt } from "./filmWindow";
 
 // the folder's images along the bottom, as Lightroom's filmstrip: a cell
 // each with the file's name and type above its thumbnail, and its reject
 // flag and stars below, shown on hover or once it has a rating
 export function Filmstrip({ images, stackBadges, pending, empty, current, loader, height, grid, gridViewKey, gridFolderKey, restoreSavedGrid, readingGrid, gridSize = 200, onGridZoom, selection, candidate, onPick, onDouble,
-                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation, currentKey = null, arranged = null, reviewFiltered = false }: {
+                     onOpenKnown, onMenu, onMeta, markPartners, onMark, onPress, more, onBackMenu, onToggleStack, revealThumb = 0, source = null, libraryLayout = "grid", navigation, currentKey = null, arranged = null, reviewFiltered = false, timeline = false }: {
   // photos, and those known from the folder's last read (library.ts)
   images: (ImageEntry | Known)[]; current: number | null; loader: ThumbLoader; height: number;
   // the open photo's knownKey(), for its cell while that is still a known
@@ -69,6 +71,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   arranged?: Arranged | null;
   // Auto Cull review in Folder order with a Show chip filtering the grid: keep flatView so returning restores scroll
   reviewFiltered?: boolean;
+  timeline?: boolean;                     // the dates at the grid's edge (GridTimeline.tsx); its photos are in date order
   source?: FolderSource | null;           // the morfPhoto folder's drive: photos on it offline get a red dot
 }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -394,6 +397,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (to !== null) scrollTo(root, to + padding(root));
   }, [group.geo]);
   const previousLayout = useRef(justified);
+  const timelineWas = useRef(timeline);
   // however the deps come to change, this effect measures at most a few times a frame: a loop here would end the page
   const layoutGuard = useRef<ReturnType<typeof frameGuard> | null>(null);
   layoutGuard.current ??= frameGuard(8, () => measure.current());
@@ -402,7 +406,22 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     const old = previousLayout.current;
     previousLayout.current = justified;
     const root = strip.current;
-    if (grid && root && restoreGrid.current === null && !restoredGrid.current && old !== justified) {
+    // the timeline turns the photos round: the photo chosen or first in view keeps its place, but a grid at its top stays there
+    const turned = timelineWas.current !== timeline;
+    timelineWas.current = timeline;
+    if (turned && grid && root && !arranged && restoreGrid.current === null && !restoredGrid.current) {
+      const a = reflowAnchor.current;
+      const find = (key: number | string | undefined) => key === undefined ? -1
+        : images.findIndex((image) => typeof key === "number" ? "imgid" in image && image.imgid === key : knownKey(image) === key);
+      const chosen = find(a?.selected), index = chosen >= 0 ? chosen : find(a?.first);
+      if (root.scrollTop <= 1) anchor.current = { index: 0, offset: justified ? 0 : cellStart(geometry(root), 0), set: root.scrollTop };
+      else if (index >= 0) anchor.current = { index, offset: chosen >= 0 ? a!.selectedOffset : a!.firstOffset, set: root.scrollTop };
+      else anchor.current = null;   // other photos came with it (a search): the grid stays where it is
+      if (justified && index >= 0 && root.scrollTop > 1) scrollTo(root, anchoredTop(root, index, anchor.current!.offset));
+    } else if (turned && !grid && root) {
+      const index = activeIndex();
+      if (index >= 0) reveal(root, index, false);
+    } else if (grid && root && restoreGrid.current === null && !restoredGrid.current && old !== justified) {
       const a = reflowAnchor.current;
       if (a) {
         const locate = (key: number | string | undefined) => {
@@ -419,7 +438,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       }
     }
     measure.current();
-  }, [count, images, grid, gridSize, height, justified]);
+  }, [count, images, grid, gridSize, height, justified, timeline]);
 
   // By set: a new row layout (a saved plan arriving over photos already on screen, a fold, a merge) changes which rows are
   // in view without a scroll, a resize or a new photo list, so nothing else measures it: the band window stayed on the old rows
@@ -755,10 +774,23 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (!anchor.current) takeAnchor();
     const a = anchor.current;
     if (!a) return;
-    root.scrollTop = cellStart(geometry(root), a.index) - a.offset;
+    const fixed = geometry(root), top = cellStart(fixed, a.index) - a.offset;
+    const next = filmWindow(fixed, count, top, root.clientHeight, 3);
+    // the new rows can need more height than the old spacers give: lay them out before the scroll, which would stop short
+    if (!sameWindow(winRef.current, next)) { settle.current = top; setWin(next); return; }
+    root.scrollTop = top;
     a.set = root.scrollTop;
     measure.current();
-  }, [gridSize, grid, fixedGrid]);
+  }, [gridSize, grid, fixedGrid, timeline]);
+  const settle = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const root = strip.current, top = settle.current;
+    settle.current = null;
+    if (!root || top === null) return;
+    root.scrollTop = top;
+    if (anchor.current) anchor.current.set = root.scrollTop;
+    measure.current();
+  }, [win]);
   // persistent IntersectionObserver across scroll windows: only newly mounted
   // cells are observed and removed cells unobserved, avoiding churn that
   // previously hid and re-requested every visible thumbnail on each scroll step
@@ -850,6 +882,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   on.current = { onPick, onDouble, onMenu, onMeta, onMark, onPress, onToggleStack, hoverVideo };
   const openKnown = useRef(onOpenKnown);
   openKnown.current = onOpenKnown;
+  const place = useRef<(root: HTMLElement) => GridPlace>(null!);
   const tileStyles = useMemo(() => new Map<number, React.CSSProperties>(), [justified]);
   // an empty grid still covers the photo, and says why it is empty
   if (nothing) {
@@ -877,6 +910,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     }
     return cached;
   };
+  const timed = timeline && grid && !arranged;
+  place.current = (root) => justified ? justifiedPlace(justified, padding(root)) : fixedPlace(geometry(root), count);
   const cellCount = arranged ? (justified?.ids.length ?? 0) : count;
   const first = Math.min(win.first, cellCount);
   const last = Math.min(win.last, cellCount);
@@ -884,8 +919,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   const drawn = arranged && justified && arrangedEntries
     ? justified.ids.slice(first, last).map((id) => arrangedEntries.get(Number(id))!)
     : arranged ? [] : images.slice(first, last);
-  return (
-    <div className={`filmstrip${grid ? " grid" : ""}${justified && !arranged ? " justified" : ""}${arranged ? " arranged" : ""}`} ref={strip}
+  return (<>
+    <div className={`filmstrip${grid ? " grid" : ""}${justified && !arranged ? " justified" : ""}${arranged ? " arranged" : ""}${timed ? " timed" : ""}`} ref={strip}
          {...(arranged ? { role: "region", "aria-label": t("cull.group.region") } : {})}
          style={grid ? { "--grid-column": `${gridColumn}px` } as React.CSSProperties : { height }}
          onContextMenu={onBackMenu}
@@ -922,7 +957,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       {!arranged && more && last === count && <div ref={end} className="thumb ghost more" style={tile(count - 1)} />}
       {!justified && win.after > 0 && <div className="film-spacer" style={grid ? { height: win.after } : { width: win.after }} />}
     </div>
-  );
+    {timed && <GridTimeline images={images} scroller={strip} place={place} layout={justified ?? `${cellSize}|${count}`} />}
+  </>);
 }
 
 // a photo whose drive is offline: listed from the local copy of the catalog,

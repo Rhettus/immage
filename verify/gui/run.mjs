@@ -692,6 +692,10 @@ try {
     for (const name of justifiedFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.justifiedFixtures = justifiedFixtures.length;
   }
+  if (selectedCases.includes('grid-timeline')) {
+    const { timelineFixtures } = await import('./specs/grid-timeline.mjs');
+    for (const name of timelineFixtures) await link(copiedFixture, join(fixtures, name + extname(copiedFixture)));
+  }
   if (selectedCases.includes('fit-preview')) {
     const { fitPreviewFixtures } = await import('./specs/fit-preview.mjs');
     for (const name of fitPreviewFixtures) await copyFile(copiedFixture, join(fixtures, name + extname(copiedFixture)));
