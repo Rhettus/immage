@@ -1797,7 +1797,7 @@ def export_dialog():
 
 def copy_settings():
     labels = ('Profile','Treatment','White Balance','Tone','Presence','Tone Curve','HSL / Color','B&W Mix','Color Grading',
-              'Capture Sharpening','Sharpening','Profiled Denoise','Lens Corrections','Transform','Post-Crop Vignetting',
+              'Profiled Denoise','Capture Sharpening','Sharpening','Lens Corrections','Transform','Post-Crop Vignetting',
               'Grain','Crop','Negative','Film Simulation','Look','Advanced modules','Masks')
     return dialog('audit-copy','Copy Settings','Copy',
         '<div class="dialog-checks">'+''.join('<div>'+check(label,i<16 or label=='Advanced modules')

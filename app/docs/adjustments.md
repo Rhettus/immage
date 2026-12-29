@@ -134,9 +134,9 @@ Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Sh
 ## Detail
 
 Enable **Detail loupe** in **Preferences › General › Workspace** for 100% preview during adjustments.
-- **Sharpening**: **Amount**, **Radius**, **Threshold** (or **Amount**, **Radius**, **Sensitivity** for diffuse or sharpen). **Masking** isolates edges (`⌥-drag` to preview).
 - **AI Denoise**: removes noise with an AI model. See [AI Denoise](#ai-denoise).
 - **Profiled Denoise**: **Luminance**, **Color**, **Detail** controls (Detail on raws only), using darktable's noise profile for the camera.
+- **Sharpening**: **Amount**, **Radius**, **Threshold** (or **Amount**, **Radius**, **Sensitivity** for diffuse or sharpen). **Masking** isolates edges (`⌥-drag` to preview).
 
 ### AI Denoise
 
@@ -153,6 +153,23 @@ For Bayer and Fujifilm X-Trans RAWs, AI Denoise and
 `<name>-enhanced.dng`. The first enhancement copies the RAW’s
 edits to the DNG. Later enhancements keep the DNG’s own edits, masks and
 rating. Other supported RAWs keep their separate denoised DNGs.
+
+### When to denoise
+
+For a noisy photo, such as one shot at high ISO, use AI Denoise before your
+other edits. Sharpening, texture and brighter shadows are easier to judge when
+the noise is gone.
+
+- **DNG file** (the default): denoise first, then edit the DNG. The first
+  enhancement copies the edits you already made on the RAW. After that, the RAW
+  and the DNG have separate edits.
+- **In place**: turn it on early and keep editing while Immage prepares the
+  photo. The result is the same if you turn it on later.
+- **Photo with removals in place**: use [Denoise in place](#denoise-in-place). A
+  denoised DNG keeps the original grain in the filled areas.
+
+Use **Profiled Denoise** at any time. Zoom to 100% to judge it together with
+**Sharpening**.
 
 ### Change or undo AI Denoise
 

@@ -184,6 +184,9 @@ Improvements
 - **Preferences › New Photos:** The **Exposure compensation** setting is now
   called **Starting exposure**. It adds the same amount to every new RAW photo.
   Your amount does not change.
+- **Denoise before sharpening:** In **Detail**, **AI Denoise** and **Profiled
+  Denoise** now come before **Capture Sharpening** and **Sharpening**, so you
+  can work from top to bottom. **Copy Settings** lists them in the same order.
 - **Auto Cull sections:** **To review**, **Reviewed** and **No look-alikes** now
   open and fold one by one, also in **Focus mode**. Keep two open to compare a
   photo with the sets, or fold the ones you do not need. Hold Alt (⌥ on a Mac)
