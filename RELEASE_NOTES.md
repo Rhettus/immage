@@ -6,620 +6,148 @@ what Immage's update banner shows under Release Notes.
 ## 0.54.0
 
 **Some RAW photos will open darker or brighter than before.** Immage now keeps
-the exposure compensation you set on the camera.
+the exposure compensation you set on the camera, instead of reversing it. A
+photo shot at -1 EV opens darker than before, and one shot at +1 EV opens
+brighter, usually closer to the camera's own JPEG. Photos you have already
+edited, and photos shot at 0 EV, do not change. To go back to the old behavior,
+select **Undo for new photos** in the message on the first affected photo, or
+turn on **Undo camera exposure bias** in **Preferences › New Photos**.
 
-Before, Immage reversed that setting. If you shot at -1 EV to keep a dark scene
-dark, Immage made the photo 1 EV brighter when it opened. Now the photo opens
-as you exposed it: a photo shot at -1 EV opens darker than before, and a photo
-shot at +1 EV opens brighter. The result is usually closer to the camera's own
-JPEG.
-
-What changes, and what does not:
-
-- RAW photos without an edit change the next time you open them, if you used
-  exposure compensation on the camera.
-- Photos you have already edited do not change.
-- Photos shot at 0 EV do not change.
-
-You can choose. If you used Immage before, a message appears on the first photo
-this affects. Select **Keep** for the new behavior, or **Undo for new photos**
-for the old one. You can change this later with **Undo camera exposure bias** in
-**Preferences › New Photos**. The old behavior can suit you if you overexpose on
-purpose to record more shadow detail, or underexpose only to protect highlights.
-
-**Back up before you update if you may go back to 0.53.0.** The first time
-0.54.0 starts, it updates your **Library Index**. Version 0.53.0 cannot open the
-updated index, so the index and its statistics do not work there, and Smart
-search has to analyze your photos again. Your photos and their edits are not
-affected. To save your settings and presets first, open **Preferences › General ›
-Backup** and select **Back Up…**. The backup does not include the Library Index.
+**Back up before you update if you may go back to 0.53.0.** This version updates
+your **Library Index**, and 0.53.0 cannot open the updated index. There, the
+index and its statistics do not work, and Smart search has to analyze your
+photos again. Your photos and edits are not affected. To save your settings and
+presets, use **Preferences › General › Backup**. The backup does not include
+the Library Index.
 
 Improvements
 
-- **People (Preview):** Find the faces in your photos, see them grouped by
-  who they look like, and name them. Open it from the People button on the
-  right-hand rail, **View > People** or ⇧P. It is off until you turn it on and
-  choose to scan the open folder or your whole library, and the face data
-  stays on your computer. Click under a face to name it, right-click for more
-  such as merge, hide and change cover, answer "Same person?" cards about
-  faces that look alike, and undo any change. With Smart search on,
-  faces that are probably not people, such as animals and statues, can move to
-  **Hidden**, where **Unhide** brings them back. Each person has a page with
-  their photos. Find gains a **People** row to keep or leave out photos of
-  chosen people, the **People** card in the left column lists the open photo's
-  faces, ⇧F draws named boxes over them that follow the crop and rotation,
-  **Preferences › Faces** sets how faces are grouped and scanned, and Backup can
-  include **People & face data**, which is never ticked for you. Find's People
-  row also lists Immich's people when Immich is searched, and a saved filter
-  keeps meaning the same person. Turning People off or deleting its data stops
-  any scan, and a restore never turns it on. With **Immage Accelerator**
-  running face detection on a NAS, Immage syncs NAS faces and face pictures
-  from the server into your local People library without reading NAS originals,
-  and **NAS activity** shows separate **Face detection** counts. As a Preview,
-  its grouping and screens may still change.
-- **AI Denoise and Generative remove in place (optional):** Both can now work
-  as edits on the photo, without a new file. A DNG beside the RAW stays the
-  default. To use the new way, select **In place** for **AI Denoise and
-  Generative remove** in **Preferences › General**. **darktable and other apps
-  cannot show these edits**, and darktable drops them when it saves the photo,
-  so Immage explains this and asks before the setting is turned on. Each photo
-  is denoised once, in the background, with the part in view first. Then
-  **Amount** and **Detail** change it at once. The denoise is saved, copied,
-  pasted and undone like any other edit, also works on JPEGs, and is always
-  included when you export or print. On a Bayer or X-Trans RAW, **Remove** now
-  changes the photo at once, and you can undo it, also after reopening the
-  photo. The removed areas are kept in a `.dtdata` file beside the photo, and
+- **People (Preview):** Find the faces in your photos, group them by who they
+  look like, and name them. Open it with the People button, **View > People** or
+  ⇧P. Filter by person in **Find**, and press ⇧F to show named boxes on a photo.
+  It is off until you turn it on, and face data stays on your computer. It can
+  also use faces found by **Immage Accelerator** on a NAS.
+- **AI Denoise and Generative remove in place (optional):** Both can now be edits
+  on the photo, without a new DNG. Turn it on in **Preferences › General**.
+  **darktable and other apps cannot show these edits**, and darktable drops them
+  when it saves the photo. Removals in place need a Bayer or X-Trans RAW, and
   are not copied to other photos. AI Denoise in place by @ssarangi.
-- **Look pad:** Set a photo's overall look with one dot in **Basic**'s new
-  **Look** tab. Drag up for **Bright**, down for **Dark**, right for **Sharp**
-  and left for **Soft**. The pad shows your photo in nine parts, each with the
-  look of that part of the pad, and the photo follows the dot as you drag.
-  **Strength** under the pad makes the whole look gentler or bolder, from
-  50% to 200%. The pad's change is added to your own slider values: a
-  slider that the pad changes has an orange knob at the value the photo gets,
-  and you drag it like any slider. Point at the slider to see your own value
-  and the pad's part. Each color theme shows that orange in a shade it can read.
-  **Reset** under the pad undoes the look. The **Sliders** tab keeps Basic as
-  it was. Thanks to Satyajit Sarangi.
-- **Main colors:** Under the Look pad, the photo's main colors appear as small
-  squares. Drag up in a square to make that color lighter, or right to make it
-  richer. Click **+** and then the photo to add a color. The squares set the
-  **HSL / Color** sliders, so you can refine the result there.
-- **Editing Preset favorites and reordering:** Star any preset in **Editing
-  Presets** to pin it to a **Favorites** section at the top of the list, and
-  drag preset rows (or press **Alt+Up** / **Alt+Down**) to reorder them within
-  their group. Favorites and custom order are included in Backup and Restore.
-- **Timeline in the grid:** Jump to any date in a folder. Select the new
-  **Timeline** button beside **Statistics** at the top of the **Library**
-  panel, and the dates of your photos appear at the right edge of the grid,
-  newest at the top. The grid and the filmstrip then show your newest photos
-  first, and go back to oldest first when you turn the timeline off.
-  Point at a date to see it and its number of photos, click to go there, or
-  drag to move through the years. It follows your filters, and names the day
-  when there is room. It is off by default, and not available for searches,
-  whose results are in best-match order.
-- **Filled sliders:** Turn on **Filled sliders** under **Theme** in
-  **Preferences › General** to fill the slider knobs and mark 0 on the track.
-  The setting is off by default. Thanks to Satyajit Sarangi.
-- **Larger Preferences window:** Preferences is wider and taller, so more
-  settings fit without scrolling.
-- **Adjustments in the Grid menu:** Right-click a photo in Grid view and open
-  **Adjustments** to copy its adjustments, paste them on the photos you
-  right-clicked or selected, or reset them. **Reset Photo** is now
-  **Adjustments › Reset Adjustments**. Thanks to Satyajit Sarangi.
-- **Copy Settings and Advanced mode:** Each group in **Copy Settings** now also
-  copies what you changed on its modules in Advanced mode. **Profiled Denoise**
-  copies the whole module, for example, without **Advanced modules** checked.
-  **Advanced modules** now lists the photo's other changed modules, so you can
+- **Look pad and main colors:** Set a photo's overall look with one dot in
+  **Basic**'s new **Look** tab, under **Treatment**: up for **Bright**, down for
+  **Dark**, right for **Sharp**, left for **Soft**. Below it, drag in a square to
+  make one of the photo's main colors lighter or richer. Your own slider values
+  are kept. Look pad thanks to Satyajit Sarangi.
+- **Better generative removal:** Filled areas now match the detail, grain,
+  brightness and color of the photo around them. Generative removal also works
+  on Fujifilm X-Trans RAWs, and shares one enhanced DNG with AI Denoise.
+- **Import:** A redesigned screen, in your language. Double-click a photo to view
+  it at full size before you copy it, then pick, reject or rate it, and import
+  only the keepers.
+- **Automatic Library Index:** Local folders in the **Folders** list are now
+  indexed automatically, and Smart search analyzes them in the background.
+  Network drives stay manual. Right-click a folder to exclude it, or change this
+  in **Preferences › General › Library Index**.
+- **Keyword suggestions:** The **Keywording** card suggests keywords from the
+  picture and from photos taken nearby. After an Auto Cull, **Keyword keepers**
+  lets you add keywords set by set.
+- **Editing Presets:** Click a preset to apply it at once. Star your favorites to
+  keep them at the top, and drag presets to reorder them.
+- **Timeline in the grid:** Select **Timeline** in the **Library** panel to jump
+  to any date in a folder. Photos then show newest first.
+- **Copy Settings:** Each group now also copies what you changed on its modules in
+  Advanced mode. **Advanced modules** lists the other changed modules, so you can
   leave one out. Suggested by @fourdogslong (#176).
-- **Preferences search:** Type in the search box at the top of **Preferences**
-  (or press Cmd+F / Ctrl+F) to find settings across all tabs. Select a result
-  to jump straight to its tab and highlight the setting.
-- **Import pre-cull lightbox:** Double-click any photo in **Import** (or
-  press Enter / E) to preview its full-resolution embedded JPEG before copying
-  from your card. Pick (**P**), reject (**X**), or rate (**1**–**5** stars)
-  in the lightbox or on highlighted grid tiles, zoom to 100% with **Z** or a
-  click, and enable **Only import picked or rated** under **Pre-cull** to copy
-  only the keepers. Your card stays read-only, and picks and star ratings are
-  saved to each imported photo's XMP sidecar. The zoom and position stay the
-  same from one photo to the next, so you can compare sharpness.
-- **Import screen redesign:** **Import** now looks like the rest of Immage and
-  follows your theme. Explanations moved behind a **?** next to each option.
-- **Import screen in your language:** All of **Import**, including its error
-  messages, dates and sizes, now appears in German, Spanish, French, Italian,
-  Japanese or Portuguese when you use Immage in that language.
-- **Keyword suggestions:** The **Keywording** card now suggests keywords under
-  **Suggested**, from the picture itself and from photos taken nearby. Click
-  one to add it, or dismiss it with **×**. Nothing is added by itself. Words
-  from the picture need Smart search, or an Auto Cull with **Very accurate**
-  grouping. They can be wrong. Choose their language in **Preferences › New
-  Photos**.
-- **Keyword keepers:** After an Auto Cull, give the photos you keep their
-  keywords set by set. Tick the suggested words, type your own, and select
-  **Apply**. **Undo** takes back what was added, and stays in **More** until
-  you close the review.
-- **Cleaner generative removal:** Large objects leave less trace. The filled
-  area now has the fine detail and grain of the photo around it, so grass,
-  stone and ground no longer turn soft at 100% zoom. Its brightness and color
-  match at the edges, skies and walls stay smooth, and it has fewer stray
-  color spots. If you change the denoise amount of an enhanced DNG you already
-  have, its removals are filled again in the new way.
-- **Fujifilm X-Trans RAWs:** Generative removal now works on them. AI Denoise
-  and generative removal save to one enhanced DNG, as they do for Bayer RAWs.
-  Open the DNG to change the denoise amount or undo a removal.
+- **Crop & Geometry:** Drag outside the frame to rotate the photo. New guides:
+  **Golden ratio**, **Golden spiral**, **Diagonals** and **Triangles**. Press O to
+  step through them.
 - **Curved gradients:** Bend a **Linear Gradient** mask to follow a hill or a
-  curved horizon. Drag the new handle on its middle line, or use the
-  **Curvature** slider in the mask's settings.
-- **Rotate by dragging:** In **Crop & Geometry**, drag outside the frame to
-  turn the photo. The angle shows as you drag. Hold ⇧ during the drag for fine
-  steps, or press Esc to put the angle back.
-- **More films for Film Simulation:** Add films such as CineStill 800T, Ilford
-  HP5 and Fujifilm Velvia 50. Select **Get More Films…** in the Film Simulation
-  panel, choose your films on the site, then open the file you downloaded with
-  **Install Film Pack…**. Photos you already edited do not change.
-- **Crop guides:** The crop frame can now show **Golden ratio**, **Golden
-  spiral**, **Diagonals** or **Triangles**, as well as **Thirds** and **Fine**.
-  Choose one under **Grid**, or press O to step through them. Press ⇧O to turn
-  the golden spiral or the triangles.
-- **Editing Presets:** Click a preset in Edit to apply it to the open photo.
-  There is no longer a second step to confirm it. In the Library grid, one
-  button applies it to the photos you selected. Immage still asks first when a
-  preset has metadata or a lens name.
-- **Film Simulation mist filter:** The lens **Diffusion Filter** is now in the
-  **Grain & Glow** step, which was **Grain & Halation**. Turn it on there, then
-  choose its type and strength. Its **Diffusion Size** and **Halo Warmth**
-  stay in **Darkroom › Lens Diffusion**.
-- **Unified Library Index:** The separate local photo cache is now merged into
-  the **Library Index**. Local folders in the **Folders** list are indexed
-  automatically by default, while network drives stay manual until you add
-  them. Right-click any folder or subfolder to choose **Exclude from Library
-  Index** or **Include in Library Index**, and manage automatic indexing,
-  excluded folders, background Smart search analysis, and **Clear embeddings**
-  together under **Preferences › General › Library Index**. Smart search
-  analyzes indexed folders in the background, even if you never opened them.
-  Existing Smart search embeddings migrate automatically on startup.
-- **Immage Accelerator:** Folders browsed through Immage Accelerator now show
-  exposure program and metering mode in the Metadata panel, matching local
-  folders (requires Immage Accelerator 0.19.0 or later).
-- **Preferences › New Photos:** The **Exposure compensation** setting is now
-  called **Starting exposure**. It adds the same amount to every new RAW photo.
-  Your amount does not change.
-- **Denoise before sharpening:** In **Detail**, **AI Denoise** and **Profiled
-  Denoise** now come before **Capture Sharpening** and **Sharpening**, so you
-  can work from top to bottom. **Copy Settings** lists them in the same order.
-- **Auto Cull sections:** **To review**, **Reviewed** and **No look-alikes** now
-  open and fold one by one, also in **Focus mode**. Keep two open to compare a
-  photo with the sets, or fold the ones you do not need. Hold Alt (⌥ on a Mac)
-  and click a heading to open that section alone. Suggested by @cjoliprsf (#168).
-- **Auto Cull:** Drag a photo from one section into a set in another. Hold the
-  photo over a folded section, such as **To review**, and the section opens.
-  After you drop the photo, the grid goes back to where you were. Reported by
-  @cjoliprsf (#168).
-- **Heal panel:** **Heal** now has two sections, **Spots** and **Generative
-  remove**, so the AI tools no longer sit between the **Fill** settings. Click a
-  heading to fold a section. Suggested by @cjoliprsf (#180).
-- **Fill's eyedropper:** The pointer is now an eyedropper while you pick a color
-  from the photo, as with **White Balance**. Right-click the photo, or click
-  outside it, to stop without a pick. Suggested by @cjoliprsf (#180).
-- **Export and Generative remove:** **Export** now tells you when a removal is
-  only a preview, because the exported file does not include it. Save the
-  enhanced copy from the same dialog, then export that copy. Suggested by
-  @cjoliprsf (#180).
-- **Minimum Chroma:** The slider now moves in much finer steps at low values,
-  where most colors are. This applies to **Color Range** masks, **Custom HSL**
-  and **Limit to color** in **Heal**. Reported by @fourdogslong (#182).
-- **Export:** The message after an export now has a button that shows the files
-  in Finder, Explorer or your file manager. When **Export** is not available
-  yet, a note beside it says what is missing, such as a folder. **Chosen
-  folder** is now called **Another folder**.
+  curved horizon.
+- **Film Simulation:** Add films such as CineStill 800T, Ilford HP5 and Fujifilm
+  Velvia 50 with **Get More Films…**. The lens **Diffusion Filter** is now in the
+  **Grain & Glow** step.
+- **Auto Cull:** Open and fold each review section by itself, and drag photos from
+  one section into a set in another. Suggested by @cjoliprsf (#168).
+- **Heal:** **Spots** and **Generative remove** are now separate sections, and
+  picking a **Fill** color shows an eyedropper. **Export** tells you when a
+  removal is only a preview. Suggested by @cjoliprsf (#180).
+- **Preferences:** Search all settings with Cmd+F / Ctrl+F, in a larger window.
+  **Exposure compensation** under **New Photos** is now **Starting exposure**.
+- **Adjustments in the Grid menu:** Right-click photos to copy, paste or reset
+  their adjustments. **Reset Photo** is now **Adjustments › Reset Adjustments**.
+  Thanks to Satyajit Sarangi.
+- **Export:** A button now shows the exported files in your file manager, and a
+  note says what is missing when you cannot export yet.
+- **Detail:** **AI Denoise** and **Profiled Denoise** now come before sharpening,
+  so you can work from top to bottom.
+- **Minimum Chroma:** The slider moves in finer steps at low values. Reported by
+  @fourdogslong (#182).
+- **Filled sliders:** Fill the slider knobs and mark 0 on the track, under
+  **Theme** in **Preferences › General**. Thanks to Satyajit Sarangi.
+- **Immage Accelerator:** The Metadata panel shows exposure program and metering
+  mode (requires Immage Accelerator 0.19.0 or later).
 
 Performance
 
-- **Immage Accelerator thumbnails:** Thumbnails that download while you browse
-  now use your **Shared cache limit** in **Preferences**. Before, they had
-  only 256 MB, so in a large library Immage downloaded the same thumbnails
-  again and again. A saved thumbnail now shows without waiting for the server,
-  and Immage checks for a newer one afterwards.
-- **Slower computers:** Immage no longer prepares a full-size copy of a photo in
-  the background when that would take too long. Before, on a computer without a
-  usable graphics card, a 42 MP photo kept Immage busy for more than a minute
-  after it opened, and edits waited. Zooming in now
-  renders the part you look at.
-- **Editing in a large folder:** While you edit a photo, Immage loads only the
-  thumbnails you can see in the filmstrip. The rest of the folder loads after
-  you pause for a few seconds, or when you open the grid. Before, the whole
-  folder loaded at once and slowed editing.
-- **High-resolution RAW photos:** Immage uses much less memory while you pause
-  on a large photo. Before, a 50 MP photo could use more than 7 GB, which could
-  fill the memory of a computer with 16 GB or less.
-- **Sharp photo sooner without a GPU:** When Immage edits on the CPU, the photo
-  shows the result of a change at the window's size first, and then at full
-  detail a moment later. This helps most on a Retina screen. Opening a photo
-  is quicker in the same way.
-- **First slider move after previews:** Moving a slider after the preset
-  previews (or other previews) were drawn no longer makes Immage start the
-  photo again from the raw file.
-- **Sliders without a GPU:** When Immage edits on the CPU, the **Balanced**
-  preview profile now starts each drag with a smaller preview and keeps the
-  same size for the whole drag, so the photo keeps up with the slider. The
-  full-detail photo comes back when you release. **Smaller drafts for slow
-  sliders** in **Preferences** still sets this yourself.
-- **Starting Immage:** The photo you had open appears as soon as the window
-  does, from a preview Immage keeps, or from the camera's own preview inside
-  the RAW file. The editable photo replaces it when it is ready.
-- **Thumbnails:** When a folder opens, thumbnails already on screen are no
-  longer read from the disk a second time.
-- **Look pad:** The pad's pictures no longer render again each time you move a
-  slider, unless they are still being made. The pad fills in with small
-  pictures first. The larger ones that let the photo follow the dot come
-  after them, and on a computer without a GPU they wait until you pause.
-- **Texture, Clarity, Dehaze, Noise Reduction and Grain without a GPU:** These
-  sliders now show the photo while you drag and settle soon after you release.
-  Before, each move could take several seconds, and the photo did not change
-  until then.
-- **Library Index and browsing:** Opening folders is faster, background
-  indexing and Smart search discovery wait until you pause instead of competing
-  with browsing or editing, and rating, flagging or editing photos in large
-  folders keeps the interface and keyword suggestions responsive.
-- **Switching photos and editing:** Moving between photos starts the new photo
-  sooner, saves its opening preview faster, and loads only the open **Advanced**
-  groups. Moving sliders, previewing **Looks** or presets, and toggling mask
-  overlays stay smoother without restarting earlier work.
-- **Large libraries and filtering:** Scrolling the filmstrip and grid, stepping
-  through photos with the arrow keys, and opening filter categories in **Find**
-  are much faster in large folders.
-- **People, thumbnails and Smart search:** Opening the **People** view, loading
-  cached JPEG thumbnails, and searching with **Smart search** are significantly
-  faster in large libraries.
+- **Editing without a GPU:** The photo keeps up better with the sliders,
+  including **Texture**, **Clarity**, **Dehaze**, **Noise Reduction** and
+  **Grain**. Large photos no longer keep Immage busy long after they open.
+- **Large libraries:** Opening folders, scrolling, stepping through photos,
+  filtering, Smart search and **People** are faster. Background work waits while
+  you browse or edit.
+- **Opening and switching photos:** The last open photo appears as soon as Immage
+  starts, and moving between photos is quicker.
+- **Memory:** High-resolution RAW photos use much less memory. Before, a 50 MP
+  photo could use more than 7 GB.
+- **Immage Accelerator thumbnails:** Saved thumbnails show without waiting for
+  the server, and use your **Shared cache limit** instead of a fixed 256 MB.
 
 Bug fixes
 
-- **Windows:** Nikon High Efficiency RAW photos (HE and HE★) from the Z6 III, Z8,
-  Z9 and Z f now open for editing, as on Linux and macOS. So do Sony ARW 6
-  compressed photos, and RAW photos from the Canon EOS C50, EOS R50 V,
-  EOS R6 Mark III and PowerShot V1. Reported by @SubhamoyS.
-- **Tethering:** A photo you take with the shutter button on an OM System camera
-  during live view is now saved to your destination folder. Before, Immage never
-  fetched the photo, and the camera could stop responding.
-- **AI masks:** The `.dtdata` file beside a photo no longer keeps growing. When
-  you change or delete an AI mask, Immage now removes the old mask's data after
-  you go to another photo. Files that already grew are cleaned up the next time
-  you edit the photo.
-- **Delete Rejected Photo** no longer deletes a virtual copy you have not
-  rejected. Before, rejecting an original deleted the file and every virtual
-  copy of it. Now Immage keeps the file while one of its virtual copies is not
-  rejected, and tells you which. The same applies when you undo the last
-  enhancement of a photo.
-- **Auto:** Going to another photo while **Auto** in **Basic** is still working
-  no longer leaves the first photo with its tone sliders at 0. The photo keeps
-  the settings it had before.
-- **History:** The entries in the **History** card no longer pile up on one line
-  after you open **Import**. Thanks to @fourdogslong and @J-GMann for the
-  reports.
-- **Stacks in Find results:** The stack button in the bottom toolbar now shows
-  every file of a RAW, JPEG and DNG stack when it unstacks a filtered grid.
-  Before, a file could disappear when only the other file matched, for example
-  in a search for a person.
-- **Similar file names:** A photo such as **IMG_01.jpg** no longer gives its
-  edit to **IMG.jpg** in the same folder. **IMG.jpg** could open with the other
-  photo's edit, rating and keywords, or show a virtual copy you did not make.
-- **Command line:** `immage process --xmp FILE` with `--save-edits` now uses the
-  edit in the file for photos that already have an edit. Before, it kept the
-  photo's own edit without a message. Each photo now also keeps its own rating,
-  title and keywords, and a file without an edit is reported.
-- **Export:** A photo enlarged with **AI 2x** or **AI 4x** now exports correctly
-  as a 16-bit TIFF or PNG. The file showed only noise before. If you have such
-  exports, make them again.
-- **Export:** Turning off an option under **Metadata** now also leaves out what
-  other programs saved in the photo: IPTC captions and keywords, place names,
-  the names of tagged people, and lens profile names. Before, these stayed in
-  the exported file.
-- In Library Grid view, Rotate Left and Rotate Right turn the photos you
-  selected. Before, they turned the photo you had open last, which the grid
-  hides. **Discard History**, **Reset all**, the histogram and the Heal keys
-  no longer change that hidden photo from the grid. To start selected photos
-  over, right-click them and choose **Reset Photo**.
-- **Tethering:** If you quit Immage while a photo is still coming from the
-  camera, Immage saves the photo first and then closes. Before, a slow transfer,
-  such as a High Res Shot over Wi-Fi, or a shot without live view could be lost.
-- **Tethering, other USB cameras:** With the camera set to RAW+JPEG, Immage now
-  saves both files. Before, it saved only one of them. Photos in formats such as
-  Hasselblad 3FR, Phase One IIQ, Sigma X3F and Leica RWL are now saved under
-  their intended name.
-- **Tethering:** A photo that reaches the computer but cannot be saved under its
-  intended name is no longer deleted. It stays in the destination folder in a
-  file whose name starts with **Recovered-**. Photos can also be saved to drives,
-  such as some exFAT drives on macOS, where saving could fail every time.
-- **Immich downloads:** HDR and panorama merges, exports to the same folder or a
-  subfolder, and **Edit In** files made from a downloaded photo you had not
-  edited are no longer deleted when you clear the cache or when it fills up.
-- **Engine restarts:** On macOS and Linux, when the graphics driver stops
-  Immage's engine, as some AMD graphics cards in Intel Macs do on large photos,
-  Immage now uses the CPU until you quit and reopen it, and says so. Before,
-  the engine restarted into the same failure again and again. Command-line
-  exports also continue on the CPU. Reported by @ssarangi.
-- **Presets:** **Clarity** and **Texture** in a preset now change the photo. The
-  built-in **Vivid**, **Moody**, **Soft** and **B&W Contrast** presets, and your
-  own presets saved with a different Clarity or Texture module, left them
-  unchanged on most photos.
-- **Masks:** A **Linear Gradient** you bent or softened in darktable keeps its
-  shape when you edit the mask in Immage. It became straight before.
-- **Masks, Heal and Liquify:** On a photo you rotated or flipped, shapes and
-  spots now stay exactly where you put them. They could move slightly after a
-  change.
-- **Auto Cull:** The **To review**, **Reviewed** and **No look-alikes**
-  headings now all stay in view when you scroll down **By set**. An open
-  section no longer covers the headings above it.
-- **Auto Cull:** After you choose a filter such as **Reject**, Ctrl+A (⌘A on a
-  Mac) selects the photos of the set you have open. It could open another set
-  and select a photo there.
-- **AI Denoise and Panorama Merge:** The new DNG is no longer darker than its
-  RAW photo when the camera protected the highlights. This affected Fujifilm
-  photos taken with DR200 or DR400, and could affect other cameras with a
-  similar setting, such as Nikon Active D-Lighting. DNGs you already made do not
-  change.
-- **3D LUT folder:** A new folder in **Preferences › Modules** works at once,
-  and an open photo that uses a LUT updates. Before, Immage could keep the old
-  folder until you restarted it.
-- **Export Positive:** A film negative exported to the library as a TIFF opens
-  as you converted it. Your **New Photos** settings, such as a preset, could be
-  applied on top of the conversion.
-- **Export:** The message after an export names the folder the files are in. It
-  could say "the original folders" when they were in a subfolder. Export
-  messages now also follow your language, and long choices such as **Immich
-  album** no longer spill out of their selector.
-- **Quitting:** Immage saves your last edit before it closes. On Linux, an edit
-  made just before you closed Immage could be lost, and also when Immage stopped
-  unexpectedly or you logged out. If the edit cannot be saved, Immage asks
-  whether to quit anyway or stay open.
-- **Windows and Linux:** **File › Quit** and **Ctrl+Q** close Immage again.
-- **B&W Mix:** **Auto** no longer changes the wrong photo. If you selected it
-  and moved to the next photo at once, the next photo could lose its own mix.
-- **Copy, paste and batch changes:** Immage now waits for a photo that is still
-  opening. If you copied settings in the grid and opened another photo at once,
-  the copy could hold the other photo's settings. A paste, rotation or reset
-  started while a photo was opening could also mix the two photos.
-- **Custom HSL colors:** A pasted custom color with **Uniformity** now changes
-  only its own color range. Before, it changed the whole photo until you hid the
-  color and showed it again. To correct photos you already pasted onto, hide the
-  color and show it again. Reported by @fourdogslong (#177).
-- **Export:** **Replace it** no longer replaces the photo you are exporting when
-  you choose its own folder. The export gets a number instead.
-- **Export:** When you answer **Replace it** for all files, a RAW and a JPEG with
-  the same name are now both exported. Before, the second replaced the first.
-- **Print:** A **Save PDF…** that you stop, or that fails, no longer damages the
-  PDF you were replacing. A full disk is now reported instead of leaving an
-  incomplete PDF.
-- **HDR Merge:** A photo that cannot be read now stops the merge, and the message
-  names it. Before, Immage merged the others without telling you.
-- **Immich:** An API key you typed for one server is no longer sent to another
-  when you change the **Server URL**. Enter the key of the new server instead.
-- **Auto Cull:** A review change made just before you open another cull no longer
-  goes to a photo in that other cull.
-- **Auto Cull:** Changes you make to the review just before or during a new run of
-  the same folder are now always carried over. Before, they could be lost.
-- **Auto Cull:** If a new run cannot read any photo, for example because the drive
-  was disconnected, your earlier cull and its review are kept.
-- **Move and Copy:** A photo no longer picks up the edit of another photo that an
-  earlier move or deletion left in the destination folder. Immage reports it as a
-  conflict, and **Keep both** gives the photo a number.
-- **Support bundle:** Folder names below your home folder and on other Windows
-  drives are now replaced, also when Immage is not showing those folders. Your
-  creator and copyright texts, keywords, saved filters, shooting sessions and
-  preset names are left out.
-- **AI assistant:** After a photo failed to open, opening it again no longer
-  brings back an edit you have reset since.
-- **Library Index:** A photo or sidecar with damaged metadata no longer stops the
-  index from reading the photos after it.
-- **Windows:** Dragging a photo from a network drive out of Immage no longer
-  closes Immage, and a drive that does not answer no longer freezes the window.
-- **Export:** A **Custom name** with a slash, such as **Smith/Jones**, now exports
-  into the folder you chose, as **Smith_Jones-001**.
-- **Export:** A shared preset with damaged settings no longer keeps the **Export**
-  dialog from opening. The settings Immage cannot use are left out.
-- **Command line:** `immage process` now reports a photo whose name is not UTF-8
-  as failed and goes on with the others. Before, it stopped there.
-- **Auto Cull:** If **Undo** cannot reach some photos, for example because the
-  drive is disconnected, you can now run it again when the drive is back. Before,
-  those photos kept their reject flags for good.
-- **Updates and Relaunch:** Immage now asks before it restarts while an export, a
-  merge, AI Denoise or an Auto Cull is still running. Before, the restart stopped
-  that work without telling you.
-- **Masks:** Dragging a point of a mask's **Saturation curve**, or **Reset** on its
-  **Contrast equalizer**, is now one step in the undo history. Before, a short
-  drag pushed out all your earlier steps.
-- **Basic sliders:** Moving a slider no longer changes the module's other settings
-  when they lie past Basic's range, for example a sharpen radius of 8 set in
-  darktable or in Advanced. The slider now shows the real value.
-- **Masks:** A mask without adjustments that you delete, rename or reshape stays
-  that way when you open the photo again. Before, it could come back as it was.
-- **Starting Immage twice:** When Immage is already open, starting it again now
-  says so. Before, the second Immage closed or reported that its engine keeps
-  stopping.
-- **Captions:** **Exposure compensation** in an export caption no longer prints
-  a huge number for a photo that does not record it.
-- **File name patterns:** **Rename**, export names and subfolders keep an
-  underscore at the start of a name, such as **_DSC1234**, and separators as
-  you type them, such as **" - "**.
-- **Olympus and OM System folders:** Opening another folder while one on a slow
-  drive still loads no longer leaves ORF photos out of the grid.
-- **Lens corrections:** A photo whose edit names a lens Immage does not know can
-  have its other lens settings changed in **Basic**.
-- **Generative removal:** A removal stops with an error when part of the photo
-  cannot be rendered, instead of filling from the wrong part of it.
-- **Auto Cull:** Clearing Smart search's data while Auto Cull waits for a paused
-  analysis no longer leaves the cull waiting forever. It ends with a message.
-- **Library Index:** After a disk was full once, scans and metadata reading work
-  again as soon as there is room, without a restart.
-- **Move and Copy:** A transfer cut short by a crash or a lost network drive no
-  longer makes each later move or copy of that photo fail.
-- **Include Subfolders:** A folder that holds a link to itself or to a folder
-  above it opens as usual, and each photo is listed once.
-- **Immage Accelerator:** One photo or folder with a name your computer cannot
-  use, such as one with a colon on Windows, no longer hides the whole folder.
-- **Smart search:** **Load more** in a search of all folders reaches the rest of
-  the results after one source has run out.
-- **Auto Cull:** A cull that finishes after you opened another folder no longer
-  shows its review over that folder. Find it in the Auto Cull card.
-- **Auto Cull:** When you leave a review while **Apply** or **Undo** still runs,
-  it stays closed. Photos that could not be changed are named in the status line.
-- **Auto Cull:** **Undo** waits for a large change to an applied cull to finish,
-  so no photo stays rejected after it.
-- **Auto Cull:** Photos are grouped by the time you set with **Adjust Capture
-  Time**, not by the time the camera first wrote.
-- **Command line and assistant:** Choosing the subject, sky or an object with AI
-  no longer crashes on a slow or busy computer. The crash lost the unsaved
-  edits.
-- **Auto Cull:** If a photo's capture time could not be read once, for example
-  on a slow drive, the next cull reads it again. Before, that photo was grouped
-  as if it had no time.
-- **Auto Cull:** The **Closed eyes** check no longer judges a smaller face in the
-  background instead of the portrait.
-- **Statistics:** Dates or a folder without photos now say that no photo
-  matches. Before, the page said that your folders were still being read, and
-  hid the filters.
-- **Culling lightbox:** A rating, color label, reject or Pick on a collapsed
-  stack now changes every file in the stack, as in the grid.
-- **Move and Copy:** Pressing Enter on **Cancel**, or on a choice such as
-  **Skip all**, no longer starts the move.
-- **AI Denoise:** Pressing Enter on **Cancel** or **Undo denoise** no longer
-  starts the denoise. Nor does Enter when the denoise cannot run.
-- **Statistics:** **Grid** on a camera maker and **Open in grid** under Lenses
-  keep your other filters, so the grid shows the photos that the row counted.
-- **Command line on Linux:** The AppImage finds photos and folders named
-  relative to your current folder with `process`, `presets` and `mcp`, and when
-  you open a photo by its name.
-- **Masks:** A mask named like "Sky #2" no longer loses its adjustment when you
-  reshape a mask named "Sky".
-- **Masks:** Very long mask names no longer break a mask. A name is cut to 90
-  characters, or to about 30 in Japanese or Chinese.
-- **AgX presets:** Loading a darktable style (`.dtstyle`) into the **Profile**
-  menu again after you exported it with new settings now loads the new settings.
-- **Move and Copy:** A long video no longer fails with "stopped answering" on a
-  slow USB drive or memory card that is still writing it.
-- **Map search:** Opening its settings no longer freezes the window while the
-  system asks for your keyring password.
-- **Import:** A lens name with a slash, such as "EF24-105mm f/4L", no longer
-  makes two folders when you sort photos into folders by lens.
-- **Drag and drop:** On Linux, a photo dragged to another program arrives when
-  its name or folder has a "#", a "%" or an accented letter.
-- **Find:** Smart search over all folders no longer shows photos of a hidden
-  folder that Immage Accelerator serves.
-- **Find:** **Unedited only** works in Smart search on folders that Immage
-  Accelerator serves.
-- **Find:** Photos of a drive that is mounted at another place are found again
-  without opening their folder first.
-- **Find:** Searches keep working while background analysis is paused, however
-  many photos are waiting for it.
-- **Library Index:** A color label or keyword taken off a photo, or a deleted
-  sidecar, no longer stays in searches and statistics.
-- **Library Index:** A short read error on a network drive no longer marks
-  photos as missing.
-- **Smart search:** A model download cut short by quitting Immage no longer
-  leaves up to 608 MB on the disk.
-- **Library Index:** On macOS, external drives are recognized when plugged in
-  again without confusing them with other drives, and local folders on the
-  startup disk stay online after macOS updates.
-- **Library:** Returning to the grid after launching directly into an open photo
-  is now remembered on the next launch instead of reopening the editor.
-- **Virtual copies:** Removing the open copy when only the copy is listed, as in
-  search results, closes it instead of leaving a photo that cannot be edited.
-- **Copy and paste:** Pasting HSL from a photo without custom colors removes the
-  custom colors of the photos you paste onto.
-- **Crop:** A new RAW photo first edited by pasting settings or by rotating it in
-  the grid gets the crop of its camera JPEG too.
-- **Graduated density:** Undo takes back a drag of the line on the photo in one
-  step.
-- **Auto Cull:** Other folders show their photos while a folder is being
-  measured.
-- **Film Simulation:** A preset with a film simulation applied to several photos
-  or from the command line turns off a negative's conversion instead of adding to
-  it. The AI assistant asks for the conversion to be turned off first.
-- **AI assistant:** Choosing an AgX profile switches the photo to AgX, and one of
-  your own profiles sets its black and white, as in the **Profile** menu.
-- **Sliders:** Opening a slider's value and leaving it as it is no longer rounds
-  the value or adds an undo step.
-- **Export:** Two exports running at the same time no longer replace each
-  other's files. When both have a photo with the same name, the second file gets
-  a number.
-- **Immich:** Two exports to Immich at the same time no longer disturb each
-  other. Before, photos of the second export could fail when the first one
-  finished.
-- **Smart search:** With **Sync thumbnails for offline browsing** on, unedited
-  photos on your NAS now show their synced thumbnail in every search of all
-  folders. When Immich answered for the Immage Accelerator, some thumbnails
-  were made again as you scrolled.
-- **Quick start guide:** The notes in the **Edit** step no longer cover each
-  other.
-- Giving a photo a one-star rating it already has, or rejecting a photo that is
-  already rejected, no longer clears the star or the reject flag. This affects
-  selections of several photos, and applying or undoing an Auto Cull.
-- **Sliders:** A value typed with a decimal comma, such as **0,5**, now sets 0.5.
-  Immage dropped the comma and set 5.
-- Moving or deleting a photo no longer takes along the edit of another photo
-  whose name ends in a number, such as `IMG_01.JPG` beside `IMG.JPG`.
-- **AI assistant:** When the assistant reads or changes a module, its open card
-  keeps its curve. Before, the card showed a straight curve, and your next drag
-  replaced the curve you had set.
-- **Presets:** When Immage cannot read your editing or export presets, for
-  example after you go back to an older version, it now says so and keeps the
-  file as it is. Before, saving, importing or renaming a preset replaced all
-  your presets with that one.
-- **AI masks:** A mask you add after you flip the photo, turn it upside down or
-  move the crop now lands on the right place. Before, it could be placed as if
-  the photo still had its old framing.
-- **Masks:** Undo now brings back a "(darktable)" AI object or raster mask that
-  you deleted, or that part of a mask. Before, it was lost, and the shapes after
-  it could go with it.
-- A mask's custom HSL colors now follow the mask when you change **Invert**,
-  **Opacity** or **Refine** after adding the color.
-- Restoring a backup now refuses a file whose name holds a colon or a drive
-  letter.
-- **Library Index:** On Windows, folders on a local drive can be added to the
-  index. Before, Immage could refuse them.
-- **Library Index:** A file name with non-English characters no longer keeps
-  the photos in its folder from being indexed.
-- **Library Index:** A folder now shows as paused when you stop indexing before
-  Immage has found all its photos. Click the folder's icon and select **Resume**
-  to index the rest. Before, the folder looked fully indexed.
-- **Switching photos:** A slider moved, a preset applied or an undo made while the
-  next photo is still opening no longer changes that next photo. The same is true
-  for an automatic adjustment, color pick or AI mask that finishes after you
-  switch.
-- **Saving edits:** When Immage cannot save an edit, for example because a network
-  drive dropped out, it tries again at your next edit and when you open another
-  photo. If the save still fails, Immage asks before it leaves the photo. Before,
-  the edit was lost without a question.
-- On macOS and Windows, a module you switch on or off, reset, or give a preset
-  just before you quit now keeps that change.
-- **Moving photos:** Moving a photo into a folder that holds a link to it, such
-  as a folder of picks made of links, no longer deletes the photo. Before, when
-  one of the photo's edit files was not in that folder yet, the move could remove
-  the only real copy of the photo or of its edit. The photo now stays where it
-  is.
-- **Merging folders:** **Skip** now leaves the whole photo out. Before, when you
-  skipped a photo, its edit files could still be copied beside the other photo
-  of the same name, which then showed your photo's edits and rating. Skipping
-  one of a photo's files now keeps the photo and all of them where they are.
-  When you overwrite a photo, the list also shows the edit files that only the
-  destination has, so that the new photo does not take over the old one's
-  edits.
-- After an import with a backup folder, the summary says how many files were
-  copied to it. Before, it showed an internal text name instead.
-- **Preferences:** Selectors such as **Window renderer** and **Lens correction
-  method** now show their labels in full. Before, some labels were cut off.
-- **Preferences:** The Discord button under **About** now opens the current
-  invite to the Immage server.
-- **Advanced:** The histogram in **Tone equalizer**, the computed exposure in
-  **Exposure**, the curve in **Filmic RGB** and the handles of **Graduated
-  density** no longer stay empty when you open the module while the photo is
-  still updating.
-- **Generative remove:** The save button is now dimmed for a moment when the
-  preview appears. Before, it looked ready but ignored a click made at once.
-- **Presets:** The menu of a preset near the bottom of the window now opens
-  upward, so you can reach all of it.
-- **Preferences:** The Discord button under **About** now opens the current
-  invite to the Immage server.
+- **Saving, moving and deleting photos:** Immage saves your last edit before it
+  quits, and asks before it leaves a photo whose edit cannot be saved. Moving a
+  photo into a folder that holds a link to it no longer risks deleting the only
+  copy. **Delete Rejected Photo** keeps virtual copies you have not rejected.
+- **RAW photos and DNGs:** On Windows, Nikon High Efficiency photos (Z6 III, Z8,
+  Z9, Z f), Sony ARW 6 compressed photos, and RAW photos from the Canon EOS C50,
+  EOS R50 V, EOS R6 Mark III and PowerShot V1 now open. New DNGs from **AI
+  Denoise** and **Panorama Merge** are no longer darker than the RAW photo, for
+  example with Fujifilm DR200 and DR400. Windows RAW problem reported by
+  @SubhamoyS.
+- **Export and print:** 16-bit TIFF and PNG files enlarged with **AI 2x** or
+  **AI 4x** no longer show only noise. If you have such exports, make them again.
+  Turning off an option under **Metadata** also leaves out captions, keywords,
+  place names and tagged people saved by other programs. Exports no longer
+  replace the wrong file, and a failed PDF leaves the old one intact.
+- **Presets, copy and paste:** **Clarity** and **Texture** in a preset now change
+  the photo, including in the built-in **Vivid**, **Moody**, **Soft** and **B&W
+  Contrast**. A pasted **Custom HSL** color with **Uniformity** changes only its
+  own color range. To correct photos you already pasted onto, hide the color and
+  show it again. Custom HSL problem reported by @fourdogslong (#177).
+- **Masks, Heal and Liquify:** Shapes, spots and points stay in place on rotated
+  and flipped photos, and AI masks land correctly after you flip or crop. Undo
+  brings back deleted darktable masks. Mask data files no longer keep growing.
+- **Tethering:** Photos taken with the shutter button on an OM System camera during
+  live view are now saved. Other USB cameras save both files of a RAW+JPEG pair.
+  Quitting waits for a photo that is still coming from the camera.
+- **Auto Cull:** Review changes, **Apply** and **Undo** hold up when you switch
+  culls, run one again or lose a drive. Grouping by time and the **Closed eyes**
+  check are more accurate.
+- **Stability:** When the graphics driver fails on macOS or Linux, Immage continues
+  on the CPU instead of failing again and again. Selecting with AI from the command
+  line or an assistant no longer crashes on a slow computer. On Windows, a drive
+  that does not answer no longer freezes the window when you drag photos out.
+  Graphics driver problem reported by @ssarangi.
+- **Library, Find and Statistics:** Indexing continues past damaged files, full
+  disks and network errors. Searches, stacks and photo counts are more accurate.
+- **Immich and privacy:** An API key is never sent to a different server. Files
+  made from downloaded photos are kept when the cache is cleared. Support bundles
+  leave out more personal details.
+- **History:** Entries no longer pile up on one line after you open **Import**.
+  Thanks to @fourdogslong and @J-GMann for the reports.
+- **Reliability audit:** A broad review of Immage also fixed many smaller problems.
+  For example, edits no longer reach the wrong photo when you switch quickly or
+  file names are similar, sliders accept a decimal comma, and **Ctrl+Q** closes
+  Immage again on Windows and Linux.
 
 ## 0.53.0
 
