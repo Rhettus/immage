@@ -146,6 +146,8 @@ Bug fixes
   editing or browsing photos. Thanks to Satyajit Sarangi.
 - **Library, Find and Statistics:** Indexing continues past damaged files, full
   disks and network errors. Searches, stacks and photo counts are more accurate.
+  Files that Immage cannot open, such as GIFs on a Mac, are no longer read again
+  and again in the background.
 - **Immich and privacy:** An API key is never sent to a different server. Files
   made from downloaded photos are kept when the cache is cleared. Support bundles
   leave out more personal details.

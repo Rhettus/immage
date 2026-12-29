@@ -173,6 +173,9 @@ pub fn busy(mount: &str) -> String {
 // how long a drive the engine reported held is taken as still held
 const HOLD_HINT: Duration = Duration::from_secs(10);
 
+// begins the error for a file whose import answered with no photo at all: a
+// format this build cannot open (a GIF on some systems), not a missing version
+pub(crate) const UNOPENABLE: &str = "the engine cannot open ";
 // Engine::request's error for a cached photo not imported yet: the caller
 // imports it with the engine lock let go (Tagged::resolve) and asks again
 pub const NEEDS_IMPORT: &str = "cached photo not imported yet";
@@ -592,7 +595,11 @@ impl Tagged {
             }
             if conn.epoch != self.link.current().epoch { return Err("engine restarted".into()); }
             self.link.library_ids.lock().unwrap().resolved(&photo)
-                .ok_or_else(|| format!("photo version {} is no longer available: {}", photo.version, photo.path))
+                .ok_or_else(|| if reply["images"].as_array().is_some_and(Vec::is_empty) {
+                    format!("{UNOPENABLE}{}", photo.path)
+                } else {
+                    format!("photo version {} is no longer available: {}", photo.version, photo.path)
+                })
         })
     }
 

@@ -37,13 +37,17 @@ pub struct Asset {
 
 /// The FROM and WHERE of a pending analysis, shared by `pending_analyses` and
 /// `pending_analysis_paths` so the count and the work never disagree.
+// a failure of the 'edited' subject stops only that version's analysis; one of
+// the 'original' is a file the engine cannot open, and stops all work on it
 macro_rules! pending_analysis_from {
     () => {
         "FROM variants v JOIN photos p ON p.id=v.photo_id
           LEFT JOIN analyses e ON e.variant_id=v.id AND e.subject='edited' AND e.analysis_version=?3 AND e.model_version=?4
           LEFT JOIN render_failures fe ON fe.subject='edited' AND fe.owner_id=v.id AND fe.fingerprint=v.edited_fingerprint AND fe.analysis_version=?3 AND fe.model_version=?4 AND fe.app_version=?5 AND fe.failed_at>unixepoch()-?6
+          LEFT JOIN render_failures fo ON fo.subject='original' AND fo.owner_id=p.id AND fo.fingerprint=p.original_fingerprint AND fo.analysis_version=?3 AND fo.model_version=?4 AND fo.app_version=?5 AND fo.failed_at>unixepoch()-?6
           WHERE v.id>?1 AND p.status='present' AND p.media_kind != 'video'
             AND (CASE WHEN json_valid(v.metadata_json) THEN json_extract(v.metadata_json, '$.media_kind') END) IS NOT 'video'
+            AND fo.owner_id IS NULL
             AND (v.metadata_json IS NULL OR v.metadata_refresh OR (e.embedding IS NULL AND fe.owner_id IS NULL))"
     };
 }

@@ -429,7 +429,8 @@ impl Service {
         }
         let reply = self
             .engine
-            .request(self.engine.tag(), json!({"cmd":"meta","imgid":imgid,"background":true}))?;
+            .request(self.engine.tag(), json!({"cmd":"meta","imgid":imgid,"background":true}))
+            .inspect_err(|e| self.remember_unopenable(row, version, e, job))?;
         if job.cancelled() || before != photo_fingerprints(row, version) {
             return Ok(());
         }
@@ -454,6 +455,27 @@ impl Service {
             }
         }
         Ok(())
+    }
+
+    // The engine has no photo for a file it can read (a GIF where this build has
+    // no reader for one): remembered like a failed decode, or every scan would
+    // import the file again. A file that cannot be read now is retried.
+    fn remember_unopenable(&self, row: &PendingAnalysis, version: i64, e: &str, job: &Job) {
+        if !e.starts_with(crate::engine::UNOPENABLE)
+            || job.cancelled()
+            || self.stop.load(Ordering::Acquire)
+            || !current(row, "original", version)
+            || !std::fs::File::open(&row.path)
+                .is_ok_and(|mut f| std::io::Read::read(&mut f, &mut [0]).is_ok())
+        {
+            return;
+        }
+        let _ = self.cache.put_analysis_failure(
+            row,
+            "original",
+            crate::local_search::ANALYSIS_VERSION,
+            crate::local_search::MODEL_VERSION,
+        );
     }
 
     fn analyze(&self, row: &PendingAnalysis, subject: &str, job: &Job) -> Result<(), String> {
@@ -503,6 +525,7 @@ impl Service {
             // write, engine exit or restart, timeout, a share that did not
             // answer, a cancelled job) is retried later.
             Err(e) => {
+                self.remember_unopenable(row, version, &e, job);
                 if e.starts_with("cannot decode image ")
                     && !job.cancelled()
                     && !self.stop.load(Ordering::Acquire)
@@ -1121,6 +1144,24 @@ mod tests {
     }
 
     #[test]
+    fn a_file_the_engine_cannot_open_is_not_pending_for_metadata_either() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
+        cache.upsert_variant("/photos/a.gif", "", "source", "edit", None, None, None).unwrap();
+        let (av, mv) = (crate::local_search::ANALYSIS_VERSION, crate::local_search::MODEL_VERSION);
+        let row = cache.pending_analyses(0, 32).unwrap().remove(0);
+        // a failed render of the edit leaves the metadata to do
+        assert!(cache.put_analysis_failure(&row, "edited", av, mv).unwrap());
+        assert!(cache.pending_analyses(0, 32).unwrap()[0].needs_metadata);
+        assert!(cache.put_analysis_failure(&row, "original", av, mv).unwrap());
+        assert!(cache.pending_analyses(0, 32).unwrap().is_empty());
+        assert!(cache.pending_analysis_paths(0, 32).unwrap().is_empty());
+        // a new version of Immage may open it
+        cache.set_render_failures(0, "0.0.1");
+        assert_eq!(cache.pending_analyses(0, 32).unwrap().len(), 1);
+    }
+
+    #[test]
     fn failed_render_is_retried_by_another_app_version_or_after_a_while() {
         let dir = tempfile::tempdir().unwrap();
         let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
@@ -1315,7 +1356,7 @@ for line in sys.stdin:
         out["images"] = [
             {"imgid": 7, "path": path, "version": 0},
             {"imgid": 8, "path": path, "version": 2},
-        ]
+        ] if not path.endswith(".gif") else []
     elif cmd == "meta":
         out["image"] = {
             "imgid": req["imgid"], "path": paths[req["imgid"]], "version": 2,
@@ -1387,6 +1428,30 @@ for line in sys.stdin:
                     .unwrap();
             }));
         rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+        // a file the engine opens no photo from is imported once, not at every scan
+        let gif = dir.path().join("a.gif");
+        std::fs::write(&gif, b"GIF89a").unwrap();
+        let (original_g, edited_g) = crate::cache::listed_metadata_fingerprints(
+            &Mutex::new(crate::cache::Listed::default()),
+            &gif,
+            0,
+        )
+        .unwrap();
+        let unopened = cache
+            .upsert_variant(gif.to_str().unwrap(), "", &original_g, &edited_g, None, None, None)
+            .unwrap();
+        let pending = |cache: &CatalogIndex| {
+            cache.pending_analyses(0, 32).unwrap().into_iter().find(|r| r.variant_id == unopened.id)
+        };
+        let gif_row = pending(&cache).unwrap();
+        let (gtx, grx) = mpsc::channel();
+        let gif_service = service.clone();
+        assert!(service.queue.submit_foreground("unopenable-test".into(), move |job| {
+            gtx.send(gif_service.refresh_metadata(&gif_row, &job)).unwrap();
+        }));
+        let refused = grx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap_err();
+        assert!(refused.starts_with(crate::engine::UNOPENABLE), "{refused}");
+        assert!(pending(&cache).is_none());
         engine.quit();
 
         let commands: Vec<String> = std::fs::read_to_string(dir.path().join("engine-requests"))
@@ -1399,7 +1464,7 @@ for line in sys.stdin:
                     .to_owned()
             })
             .collect();
-        assert_eq!(commands.iter().filter(|cmd| *cmd == "import").count(), 1);
+        assert_eq!(commands.iter().filter(|cmd| *cmd == "import").count(), 2);
         assert_eq!(commands.iter().filter(|cmd| *cmd == "meta").count(), 1);
         let meta_position = commands.iter().position(|cmd| cmd == "meta").unwrap();
         assert!(commands.iter().position(|cmd| cmd == "import").unwrap() < meta_position);
