@@ -20,8 +20,10 @@ const owner=(id,scope='global')=>{
 // (hiddenPanelCoverage)
 // the saturation curve's points are drawn on its graph, not as sliders:
 // the saturation-curve case and the module-*-saturation-2 variants drive them
-export const graphCoverage={'sc_*, sb_*':'saturation-curve','ce_*':'per-channel graph range cases'};
-const onGraph=id=>/^s[cb]_/.test(id);
+export const graphCoverage={'sc_*, sb_*':'saturation-curve','ce_*':'per-channel graph range cases',
+ // the Look pad is dragged, not a slider. AI Denoise's edit shows only once In place is accepted
+ 'look_*':'look-pad','aidn_*':'aidenoise-mode'};
+const onGraph=id=>/^(s[cb]|look|aidn)_/.test(id);
 for(const p of inventory.panels)if(!p.hidden)for(const s of p.sections)for(const control of s.controls){
  if(onGraph(control.id))continue;
  const name=`control-${p.id}-${control.id}`;
@@ -32,6 +34,7 @@ for(const p of inventory.panels)if(!p.hidden)for(const s of p.sections)for(const
 export const hiddenPanelCoverage={
  'tonecurve-points':'curves',crop:'crop-options',orientation:'crop-options',zones:'zones',negative:'negative',film:'film',
  modules:'module-options',upright:null,'vignette-center':null,'exposure-compensation':null,tonemapper:null,
+ 'camera-exposure-bias':'camera-bias',
 };
 // The mask contrast pivot is stored in the manifest but has no independent widget.
 for(const control of inventory.localControls)if(!onGraph(control.id)&&control.id!=='l_fulcrum')generated[`local-${control.id}`]={kind:control.kind==='slider'?'range':'choice',scope:'local',panel:'masks',control,module:owner(control.id,'masks'),liveValidated:false,fixture:'configured'};

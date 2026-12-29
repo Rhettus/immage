@@ -48,7 +48,7 @@ export type RollOptions = {
   // the conversion exactly as the Negative panel does it for one photo
   convert: (s: Session) => Promise<void>;
   // a new photo's defaults, as runPaste's `prepare`
-  prepare?: (s: Session) => Promise<void>;
+  prepare?: (s: Session, path: string) => Promise<void>;
   progress: (phase: RollPhase, done: number, total: number) => void;
   saved: (update: PasteUpdate) => void;
   canceled: () => boolean;
@@ -69,7 +69,7 @@ export async function runRollCalibration(targets: PasteTarget[], opts: RollOptio
     let out: T;
     try {
       if (prepare && !s.wasEdited && opts.prepare) {
-        await opts.prepare(s);
+        await opts.prepare(s, target.path);
         if (failure) throw Error(failure);
         await commands.pasteBatch("rebase", token, [s.imgid]);
       }

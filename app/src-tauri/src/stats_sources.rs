@@ -21,7 +21,7 @@ use crate::{
     mirror_overrides::Overrides,
     mirror_query,
     morf_photo::Config,
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     search_filters::GridFilter,
     stats::{self, Parsed},
     typed_library::LibraryImage,
@@ -33,7 +33,7 @@ const PAGE: u32 = 2048;
 /// What a load reads from.
 pub struct Inputs<'a> {
     pub runtime: &'a Path,
-    pub cache: Option<&'a SearchCache>,
+    pub cache: Option<&'a CatalogIndex>,
     /// A copy of the mirror's overrides, taken before the load.
     pub overrides: Overrides,
 }
@@ -444,7 +444,7 @@ mod tests {
         assert!(asked.borrow().is_empty(), "no cache: nothing is asked");
         assert_eq!(loaded.roots, vec!["/pics".to_string()]);
         assert_eq!(loaded.parsed.len(), 3);
-        let cache = SearchCache::open(&dir.path().join("c.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("c.sqlite")).unwrap();
         let inputs = Inputs { cache: Some(&cache), ..inputs };
         load(&inputs, &|taken| {
             for p in ["/pics/a.jpg", "/pics/sub/x.jpg", "/elsewhere/y.jpg", "/pics2/z.jpg"] {

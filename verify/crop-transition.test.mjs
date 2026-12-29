@@ -15,9 +15,9 @@ const ref=current=>({current});
 test('crop transition removes previous pixels and stops zoom before the replacement arrives',()=>{
   const cleared=[], canceled=[];
   const env={
-    resetCanvases(){env.canvasesReset=true;},resetHistogram(){env.histogramReset=true;},
+    resetCanvases(){env.canvasesReset=true;},cancelHistogram(){env.histogramCanceled=true;},
     loupeDisplays:ref(new Map()),
-    pixelWorker:ref({dispose(){env.workerDisposed=true;}}),
+    pixelWorker:ref({cancelAll(){env.workerCanceled=true;}}),
     sharpMeta:ref({}),baseMeta:ref({}),loupeMeta:ref({}),overviewHash:ref('old'),
     setCropReady(ready){env.cropReady=ready;},
     placementRef:ref({fullWidth:800,fullHeight:600}),
@@ -31,9 +31,8 @@ test('crop transition removes previous pixels and stops zoom before the replacem
     };}});
   }
   create(env)();
-  assert.equal(env.canvasesReset,true);assert.equal(env.histogramReset,true);
-  assert.equal(env.workerDisposed,true);
-  assert.equal(env.pixelWorker.current,null);
+  assert.equal(env.canvasesReset,true);assert.equal(env.histogramCanceled,true);
+  assert.equal(env.workerCanceled,true);
   assert.equal(cleared.length,5);
   for(const [, ...rect] of cleared) assert.deepEqual(rect,[0,0,800,600]);
   for(const name of ['sharpMeta','baseMeta','overviewHash']) assert.equal(env[name].current,null);
@@ -55,7 +54,7 @@ test('entering crop republishes unchanged placement when the replacement frame a
   const placement={fullWidth:800,fullHeight:600,scale:1,x:0,y:0,width:800,height:600};
   let updates=0;
   const env={
-    resetCanvases(){},resetHistogram(){},pixelWorker:ref(null),loupeDisplays:ref(new Map()),
+    resetCanvases(){},cancelHistogram(){},pixelWorker:ref(null),loupeDisplays:ref(new Map()),
     sharpMeta:ref({}),baseMeta:ref(null),loupeMeta:ref(null),overviewHash:ref(null),
     setCropReady(){},anim:ref({raf:null,end:null,asked:null}),
     zoomRef:ref('fit'),setZoomState(){},center:ref({x:0.5,y:0.5}),

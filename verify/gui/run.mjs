@@ -4,8 +4,8 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
-import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link, symlink, truncate } from 'node:fs/promises';
-import { constants, rmSync, readFileSync } from 'node:fs';
+import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link, symlink, truncate, utimes } from 'node:fs/promises';
+import { constants, rmSync, readFileSync, existsSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, resolve, join, basename, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,7 +53,8 @@ const generativeRemove = selectedCases.includes('generative-remove');
 const generativeRaw = selectedCases.includes('generative-remove-raw');
 const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
 const sharedEnhanceRawCase = selectedCases.includes('shared-enhance-raw');
-const generativeOrt = generativeCase || sharedEnhanceRawCase
+const removalInPlaceCase = selectedCases.includes('removal-inplace');
+const generativeOrt = generativeCase || sharedEnhanceRawCase || removalInPlaceCase
   ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
   : null;
 if (exportFallback && !selectedCases.includes('export-dng'))
@@ -263,7 +264,7 @@ try {
   // Program and Plugins Preferences cases a disposable home; XDG
   // data/config/cache/state stay isolated for every case, and the real home
   // is never written or scanned by these cases.
-  const isolatedHome = selectedCases.some(name => ['edit-in-plugin-add', 'edit-in-plugin-prefs'].includes(name)) ? join(out, 'home') : null;
+  const isolatedHome = selectedCases.some(name => ['edit-in-plugin-add', 'edit-in-plugin-prefs', 'first-export-walkthrough'].includes(name)) ? join(out, 'home') : null;
   if (isolatedHome) await mkdir(isolatedHome, { recursive: true });
   await mkdir(fixtures);
   for (const part of ['data', 'config', 'cache', 'state']) await mkdir(join(profile, part), { recursive: true });
@@ -549,10 +550,44 @@ try {
     await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), copiedFixture);
     report.batchDenoiseFixture = { extension: ext, model };
   }
-  if (selectedCases.includes('shared-enhance-raw')) {
+  if (selectedCases.includes('aidenoise-mode')) {
+    if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(extname(copiedFixture)))
+      throw new Blocked('aidenoise-mode needs a configured Bayer RAW fixture');
+    const { cp } = await import('node:fs/promises');
+    const model = 'rawdenoise-nind';
+    try {
+      await cp(join(root, 'build/ai-models', model), join(profile, 'data', 'app.immage', 'models', 'darktable', model),
+        { recursive: true, dereference: true });
+    } catch (error) {
+      throw new Blocked(`aidenoise-mode needs the pinned rawdenoise-nind model in build/ai-models/: ${error.message}`);
+    }
+  }
+  if (removalInPlaceCase) {
     const ext = extname(copiedFixture);
     if (!/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(ext))
-      throw new Blocked('shared-enhance-raw needs a configured Bayer RAW fixture');
+      throw new Blocked('removal-inplace needs a configured Bayer RAW fixture');
+    const { cp } = await import('node:fs/promises');
+    const models = { 'rawdenoise-nind': ['config.json', 'model_bayer.onnx'], lama: ['config.json', 'model.onnx'] };
+    for (const [model, files] of Object.entries(models)) {
+      const source = join(root, 'build/ai-models', model);
+      try {
+        for (const file of files) await access(join(source, file), constants.R_OK);
+        await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model),
+          { recursive: true, dereference: true });
+      } catch (error) {
+        throw new Blocked(`removal-inplace needs ${model} in build/ai-models (${files.join(', ')}): ${error.message}`);
+      }
+    }
+    try { await access(generativeOrt, constants.R_OK); }
+    catch (error) { throw new Blocked(`removal-inplace needs ONNX Runtime at ${generativeOrt}: ${error.message}`); }
+    // the case switches to this copy and back, and previews on it in DNG mode
+    await copyFile(copiedFixture, join(fixtures, `removal-second${ext}`));
+    report.removalInPlaceFixture = { extension: ext, second: `removal-second${ext}`, models: Object.keys(models), onnxRuntime: generativeOrt };
+  }
+  if (selectedCases.includes('shared-enhance-raw')) {
+    const ext = extname(copiedFixture);
+    if (!/\.(orf|arw|cr2|nef|rw2|raf|dng)$/i.test(ext))
+      throw new Blocked('shared-enhance-raw needs a configured Bayer or X-Trans RAW fixture');
     const { cp } = await import('node:fs/promises');
     const models = { 'rawdenoise-nind': ['config.json', 'model_bayer.onnx'], lama: ['config.json', 'model.onnx'] };
     for (const [model, files] of Object.entries(models)) {
@@ -601,6 +636,15 @@ try {
     const { prepareLutFixture } = await import('./support/lut-fixture.mjs');
     report.lutFixture = await prepareLutFixture({ engine, work: join(out, 'lut-prep'), folder: join(fixtures, 'luts'), photo: copiedFixture });
   }
+  // a second photo to switch to, or to turn beside the open one
+  if (selectedCases.includes('photo-switch') || selectedCases.includes('grid-hidden-photo')) {
+    const { secondPhoto } = await import('./specs/photo-switch.mjs');
+    await copyFile(copiedFixture, join(fixtures, secondPhoto(basename(copiedFixture))));
+  }
+  if (selectedCases.includes('quit-saves')) {
+    const { quitSecond } = await import('./specs/quit-saves.mjs');
+    await copyFile(copiedFixture, join(fixtures, quitSecond(basename(copiedFixture))));
+  }
   // a second photo, whose History card has no snapshots of the first's
   if (selectedCases.includes('snapshots'))
     await copyFile(copiedFixture, join(fixtures, `snapshots-second${extname(copiedFixture)}`));
@@ -647,6 +691,16 @@ try {
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of justifiedFixtures) await copyFile(copiedFixture, join(fixtures, name + ext));
     report.justifiedFixtures = justifiedFixtures.length;
+  }
+  if (selectedCases.includes('grid-timeline')) {
+    const { timelineFixtures, timelineDate } = await import('./specs/grid-timeline.mjs');
+    // the photo the app opens is the oldest, so the dated ones keep their order
+    await utimes(copiedFixture, timelineDate(0), new Date(2022, 5, 1));
+    for (const [i, name] of timelineFixtures.entries()) {
+      const file = join(fixtures, name + extname(copiedFixture));
+      await copyFile(copiedFixture, file);
+      await utimes(file, timelineDate(i), timelineDate(i));
+    }
   }
   if (selectedCases.includes('fit-preview')) {
     const { fitPreviewFixtures } = await import('./specs/fit-preview.mjs');
@@ -738,7 +792,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // auto-cull-sets: three sets of look-alikes (copies of the fixture, of one generated pattern and of another) and one
   // photo like none of them (the fixture flipped and inverted)
-  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-resume')) {
+  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-section-drag') || selectedCases.includes('auto-cull-resume') || selectedCases.includes('auto-cull-keywords')) {
     const { SET_PHOTOS, SET_PATTERNS, SET_SINGLE } = await import('./specs/auto-cull-sets.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SET_PHOTOS) await copyFile(copiedFixture, join(fixtures, name + ext));
@@ -750,10 +804,26 @@ with sqlite3.connect(sys.argv[1]) as db:
         for (const name of names.slice(1)) await copyFile(first, join(fixtures, name + '.jpg'));
       }
       ffmpeg(['-i', copiedFixture, '-vf', 'vflip,negate', '-frames:v', '1', '-q:v', '3', join(fixtures, SET_SINGLE + '.jpg')]);
+      // auto-cull-section-drag: more photos like none of the others, so No look-alikes scrolls
+      if (selectedCases.includes('auto-cull-section-drag')) {
+        const { DRAG_SINGLES } = await import('./specs/auto-cull-section-drag.mjs');
+        for (const { name, source, filter } of DRAG_SINGLES)
+          ffmpeg(['-f', 'lavfi', '-i', source, '-vf', [filter, 'scale=1600:1000:flags=neighbor'].filter(Boolean).join(','), '-frames:v', '1', '-q:v', '3', join(fixtures, name + '.jpg')]);
+      }
     } catch (e) {
       throw new Blocked(`auto-cull-sets needs ffmpeg to make its photos (${e.message.split('\n')[0]}); use a JPEG/PNG/TIFF fixture if ffmpeg cannot read this format`);
     }
     report.autoCullSetsFixtures = { photos: SET_PHOTOS.length, patterns: SET_PATTERNS.map(p => p.names.length), single: SET_SINGLE };
+    // auto-cull-keywords: each photo's stored CLIP vector is one of the shipped words', so words are offered without a model
+    if (selectedCases.includes('auto-cull-keywords')) {
+      const { KEYWORD_SEEDS, seedKeywordEmbeddings } = await import('./specs/auto-cull-keywords.mjs');
+      const files = await readdir(fixtures);
+      const photos = KEYWORD_SEEDS.flatMap(({ word, names }) => files
+        .filter(f => names.includes(basename(f, extname(f))) || names === SET_PHOTOS && f === basename(copiedFixture))
+        .map(f => ({ path: join(fixtures, f), word })));
+      await seedKeywordEmbeddings({ root, cullDir: join(profile, 'data', 'app.immage', 'cull'), photos });
+      report.keywordEmbeddings = photos.length;
+    }
   }
   // auto-cull-resume: those sets are folder A; folder B, a subfolder, has three copies of the photo
   if (selectedCases.includes('auto-cull-resume')) {
@@ -853,6 +923,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     const runtime = join(profile, 'data', 'app.immage');
     await mkdir(runtime, { recursive: true });
     await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1',
+      'immage.catalog': JSON.stringify({ autoIndex: false }),
       'immage.library': JSON.stringify({ folders: [fixtures, paths.second, paths.gamma], expanded: [] }) }, null, 2));
     report.libraryIndexFixtures = { root: paths.root, second: paths.second, gamma: paths.gamma,
       first: paths.first, small: paths.small, bulk: paths.bulk, bulkCount: paths.bulkCount };
@@ -886,6 +957,14 @@ with sqlite3.connect(sys.argv[1]) as db:
   if (selectedCases.includes('local-search-index') || selectedCases.includes('find-missing')) {
     const { libraryIndexSearchFixtures } = await import('./specs/local-search.mjs');
     report.libraryIndexSearchFixtures = await libraryIndexSearchFixtures(fixtures, copiedFixture);
+    if (selectedCases.includes('local-search-index')) {
+      const runtime = join(profile, 'data', 'app.immage');
+      await mkdir(runtime, { recursive: true });
+      await writeFile(join(runtime, 'settings.json'), JSON.stringify({
+        'immage.tour.done': '1',
+        'immage.catalog': JSON.stringify({ autoIndex: false }),
+      }, null, 2));
+    }
   }
   // find-ranges: three copies of a sample that differ in exposure settings and focal length
   if (selectedCases.includes('find-ranges')) {
@@ -1127,14 +1206,21 @@ with sqlite3.connect(sys.argv[1]) as db:
       await copyFile(resolve(root, path), join(fixtures, basename(path))); report.demoPhotos.push(basename(path));
     }
   }
-  // the film case needs the spektrafilm data pack, and the isolated profile
+  // the film cases need the spektrafilm data pack, and the isolated profile
   // has none: copy the installed one in, never the user's folder itself
-  if (selectedCases.includes('film')) {
+  if (selectedCases.includes('film') || selectedCases.includes('film-packs')) {
     const { cp } = await import('node:fs/promises');
     const src = join(process.env.XDG_DATA_HOME || join(process.env.HOME, '.local/share'), 'darktable', 'spektrafilm');
     try { await access(join(src, 'packs')); } catch { throw new Blocked('film needs the spektrafilm data pack installed (Film Simulation, Download Film Data)'); }
     await cp(src, join(profile, 'data', 'darktable', 'spektrafilm'), { recursive: true });
     report.filmPack = 'copied from the installed data folder';
+    if (selectedCases.includes('film-packs')) await (await import('./specs/film-packs.mjs')).addPack(join(profile, 'data', 'darktable', 'spektrafilm', 'packs'));
+  }
+  if (selectedCases.includes('people-view')) {
+    if (selectedCases.some(n => !['startup', 'people-view'].includes(n)))
+      throw Error('people-view scans its fixture folder and right-clicks: it must run alone (after startup)');
+    const { peopleFixtures } = await import('./specs/people-view.mjs');
+    report.peopleFixtures = await peopleFixtures(root, fixtures, join(profile, 'data', 'app.immage', 'models'));
   }
   // the print case proofs against a made-up printer profile, put among the
   // engine's own (engine/print.c reads config/color/out in its runtime folder)
@@ -1295,12 +1381,38 @@ with sqlite3.connect(sys.argv[1]) as db:
       report.exportFallbackSeed = seed;
     } else report.exportFallbackSeed = { blocked: 'the engine offers every probed format and depth' };
   }
+  let importFixture = null;
+  if (selectedCases.includes('import-precull')) {
+    const sourceDir = join(fixtures, 'import-card');
+    const destDir = join(fixtures, 'import-dest');
+    await mkdir(sourceDir, { recursive: true });
+    await mkdir(destDir, { recursive: true });
+    const corpusDir = join(root, 'benchmarking/corpus');
+    const rawNames = ['IMG_2586.CR2', 'IMG_2587.CR2', 'IMG_2588.CR2', 'IMG_2589.CR2'];
+    const copied = [];
+    for (const raw of rawNames) {
+      const srcPath = join(corpusDir, raw);
+      if (existsSync(srcPath)) {
+        await copyFile(srcPath, join(sourceDir, raw));
+        copied.push(raw);
+      }
+    }
+    if (copied.length < 4) {
+      for (let i = copied.length; i < 4; i++) {
+        const name = `SAMPLE_${i + 1}.JPG`;
+        await copyFile(join(root, 'app/sample/stairs-to-mountain.jpg'), join(sourceDir, name));
+        copied.push(name);
+      }
+    }
+    importFixture = { source: sourceDir, dest: destDir, files: copied };
+  }
   const port = await freePort(); let nativePort = await freePort(); while (nativePort === port) nativePort = await freePort();
   const env = { ...process.env,
     XDG_DATA_HOME: join(profile, 'data'), XDG_CONFIG_HOME: join(profile, 'config'),
     XDG_CACHE_HOME: join(profile, 'cache'), XDG_STATE_HOME: join(profile, 'state'),
     ...(isolatedHome ? { HOME: isolatedHome } : {}),
     DT_ENGINE_BIN: engine, TAURI_WEBVIEW_AUTOMATION: 'true',
+    ...(importFixture ? { SDI_AUTOLOAD_SOURCE: importFixture.source, SDI_AUTOLOAD_DEST: importFixture.dest } : {}),
     ...(generativeOrt ? { DT_ORT_LIBRARY: generativeOrt } : {}),
     ...(mirrorRun.address ? { DBUS_SESSION_BUS_ADDRESS: mirrorRun.address } : {}) };
   report.profile = { path: profile, variables: Object.fromEntries(Object.entries(env).filter(([k]) =>
@@ -1341,7 +1453,19 @@ with sqlite3.connect(sys.argv[1]) as db:
   monitor = setInterval(sample, 2000);
   driver = new AppDriver(`http://127.0.0.1:${port}`, log);
   await until(async () => { if (launchError) throw launchError; return driver.request('GET', '/status'); }, 'Tauri driver', 15000);
-  await driver.open(binary, selectedCases.includes('startup-restore') ? undefined : copiedFixture);
+  // the notice about the camera's exposure compensation is answered already, or
+  // it would lie over the photo of any case with such a RAW
+  if (selectedCases.includes('camera-bias')) {
+    // a profile that finished the quick start guide in an earlier version
+    const runtime = join(profile, 'data', 'app.immage');
+    await mkdir(runtime, { recursive: true });
+    await writeFile(join(runtime, 'settings.json'), JSON.stringify({ 'immage.tour.done': '1' }, null, 2));
+  } else {
+    const file = join(profile, 'data', 'app.immage', 'settings.json');
+    const seeded = await readFile(file, 'utf8').then(JSON.parse, e => { if (e.code === 'ENOENT') return null; throw e; });
+    if (seeded) await writeFile(file, JSON.stringify({ 'immage.cameraBiasNotice': 'done', ...seeded }, null, 2));
+  }
+  await driver.open(binary, selectedCases.some(n => ['startup-restore', 'first-export-walkthrough'].includes(n)) ? undefined : copiedFixture);
   report.capabilities = driver.capabilities;
   await driver.command('POST', '/timeouts', { script: 10000, pageLoad: 15000, implicit: 0 });
   console.log(`Visible app launched; evidence: ${out}`);
@@ -1399,13 +1523,23 @@ with sqlite3.connect(sys.argv[1]) as db:
     const c = { name, definition: cases[name], status: 'running', measurements: [], subchecks: [], started: new Date().toISOString() };
     report.cases.push(c); journal.event('case-start', { name }); journal.checkpoint(report);
     const caseDir = join(out, name); await mkdir(caseDir);
-    const t = { driver,
-      restart: async (between, { restoreLibrary = false } = {}) => {
+    const t = { driver, caseDir,
+      // `quit`: ends the app itself, given a way to kill this run's own one
+      restart: async (between, { restoreLibrary = false, quit } = {}) => {
         // Only this runner's app/session, preserving its isolated profile.
         const viewport = await driver.observe(() => ({ width: innerWidth, height: innerHeight }));
         const closing = (await sampleProcesses(processDriver.pid, '/proc', driverStart)).processes
           .filter(p => !['tauri-driver', 'WebKitWebDriver'].includes(p.name));
-        await driver.close();
+        if (quit) await quit({ kill: async () => {
+          const wanted = await realpath(binary), mine = [];
+          for (const p of closing) try { if (await realpath(`/proc/${p.pid}/exe`) === wanted) mine.push(p); } catch {}
+          if (mine.length !== 1) throw Error(`Expected exactly one test app process, found ${mine.length}`);
+          const now = parseProcessStat(await readFile(`/proc/${mine[0].pid}/stat`, 'utf8'));
+          if (now.started !== mine[0].started) throw Error('Test app process changed before it was stopped');
+          process.kill(mine[0].pid, 'SIGKILL');
+          journal.event('app-killed', { case: name, pid: mine[0].pid });
+        } });
+        else await driver.close();
         // DELETE session returns before all of its old engine/webview children
         // have exited. Do not admit another app while those still own RAM.
         await until(async () => (await Promise.all(closing.map(async p => {
@@ -1417,7 +1551,11 @@ with sqlite3.connect(sys.argv[1]) as db:
             if (error.code === 'ENOENT' || error.code === 'ESRCH') return true;
             throw error;
           }
-        }))).every(Boolean), 'previous test app processes to exit', 15000);
+        }))).every(Boolean), 'previous test app processes to exit',
+          // quitting may take 15 s for a photo that is opening and as long for the save (quit.rs)
+          quit ? 45000 : 15000);
+        // the session of an app that ended by itself
+        if (quit) await driver.close().catch(() => {});
         driver.mainHandle = null; driver.mainUrl = null;
         if (between) await between();
         await memoryPreflight('before-restart-launch');
@@ -1487,7 +1625,7 @@ with sqlite3.connect(sys.argv[1]) as db:
       },
       mcpEnvironment: () => Object.fromEntries(Object.entries(env).filter(([k]) => /^XDG_(DATA|CONFIG|CACHE|STATE)_HOME$/.test(k))),
       // this run's own copied fixture folder and darktable config folder, for cases that add files to them
-      fixtureDir: fixtures, crossFolderTarget, morfphotoMirror: mirrorFixtures, configDir: join(profile, 'data', 'app.immage', 'config'),
+      fixtureDir: fixtures, importFixture, crossFolderTarget, morfphotoMirror: mirrorFixtures, configDir: join(profile, 'data', 'app.immage', 'config'),
       isolatedHome,
       fixtureFiles:()=>readdir(fixtures), engineLog:()=>readFile(join(profile,'data','app.immage','engine.log'),'utf8'),
       // names in this run's own thumbnail cache folder (cache.rs, XDG_CACHE_HOME/app.immage/thumbs); empty before it exists

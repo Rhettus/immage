@@ -338,6 +338,9 @@ export async function generativeRemoveRaw(t) {
         `RAW derivative bird ${index + 1} matches its surrounding water in RGB channel ${c}: ${JSON.stringify({ inside: pixels.insideMean, surround: pixels.surroundMean })}`);
   }
   await t.evidence('raw-multi-object-derivative');
+  // a newly opened photo starts on Adjustments; the list is in Heal, maybe below the fold
+  await openTool(t, 'heal');
+  await reveal(t, `${SECTION} .heal-layers .heal-layer-kind`);
   const applied = await t.driver.observe(() => {
     const heading = [...document.querySelectorAll('.heal-sub')]
       .find(node => node.textContent.trim() === 'Applied removals');

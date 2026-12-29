@@ -24,6 +24,8 @@ and a preview of the first photo on the right. Each section folds to a summary.
   - Double-click to rename; click an icon to switch.
   - Drag up or down or press **Alt+Up** / **Alt+Down** to reorder. **Esc** cancels a drag.
   - **Share** saves a preset to a file; **Import** reads one.
+  - If Immage cannot read your presets, the dialog says so and saves no preset
+    changes, so the presets already in the file stay as they are.
 
 ## Destination
 
@@ -33,8 +35,8 @@ For a folder, choose from **Folder**:
 
 - **Same folder as original** saves each export beside its source.
 - **Subfolder beside original** creates a subfolder beside each source.
-- **Chosen folder** saves all exports to the path selected.
-- **Subfolder in a chosen folder** creates subfolders under the selected path.
+- **Another folder** saves all exports to the folder you choose under **Path**.
+- **Subfolder in another folder** creates subfolders under that folder.
 
 For subfolders, the default name is **Export**. Use file tokens (see
 [File Name](#file-name)) and `/` for nested folders (`{year}/{month}/{day}`).
@@ -42,9 +44,25 @@ Empty tokens are omitted.
 
 - **If a file exists**: **Ask me**, **Add a number**, **Replace it**, or **Skip it**.
   An existing file is replaced only once complete; locked or unresponsive shares
-  stop exports beforehand. Conflicts within a batch get a number.
-- **Show in Finder when done**: opens the export location (says **Explorer** on
-  Windows, **File Manager** on Linux).
+  stop exports beforehand.
+- **When Immage adds a number**: with **Add a number**, when the file exists.
+  With every choice, a photo also gets a number when another photo in the same
+  export, or in an export that is still running, has the same name in the same
+  folder. A **Replace it** or **Skip it** you choose when Immage asks about a
+  photo applies to that photo. When you apply it to all the rest, a second photo
+  with the same name still gets a number.
+- **Your original is never replaced**: if you export into the photo's own
+  folder with the same name and file type, the export gets a number, also with
+  **Replace it**.
+- **Show in Finder when done**: opens the export location each time (says
+  **Explorer** on Windows, **File Manager** on Linux).
+
+**Export** is available once the destination is set. Until then, a note beside
+the button says what is missing, such as a folder.
+
+When the export is done, a message under the photo names the folder. Select
+**Show in Finder** in the message to see the files. The button is left out when
+**Show in Finder when done** is on, because the folder opens by itself.
 
 For Immich, choose an album or **New album…**. Existing photos join without duplicates.
 See [Immich](immich.md).
@@ -52,7 +70,8 @@ See [Immich](immich.md).
 ## File Name
 
 - **Same as original**
-- **Custom name + number**: e.g., `Paris-001`
+- **Custom name + number**: e.g., `Paris-001`. A character that a file name cannot
+  hold, such as `/`, becomes `_`.
 - **Built from photo info**: a pattern such as `{caption}-{datecaptured}`. Type
   `{` for tokens, use arrows and Enter/Tab to insert.
 
@@ -133,14 +152,17 @@ Keywords added here merge with photo keywords for export.
 
 Choose what data to include:
 
-- **Camera and lens**: make, model, lens name, and exposure.
+- **Camera and lens**: make, model, lens name, lens profile, and exposure.
 - **Serial numbers and owner name**: gear identifiers (off by default).
-- **Location (GPS)**
-- **Title, caption, creator, copyright**
-- **Keywords**
+- **Location (GPS)**: coordinates, and place names such as city and country.
+- **Title, caption, creator, copyright**: also the creator's contact details.
+- **Keywords**: also the names of people tagged in the photo.
 - **darktable edit history**: stored edit data (off by default).
 
 Capture date is always included.
+
+An option that is off also leaves out what other programs saved in the photo,
+such as IPTC fields.
 
 **OpenEXR** files do not include any of this data, whichever options are on.
 
@@ -151,3 +173,13 @@ Choose **Current image**, **Selected (N)**, or **All shown (N)**.
 1. Set destination and options.
 2. Select photos and click **Export**.
 3. Check the progress message or click **Stop** to cancel. Edits are locked at export start.
+
+A photo with [AI Denoise in place](adjustments.md#denoise-in-place) on that has not been prepared
+yet is prepared before it exports, so it never exports without the denoise. The
+progress message shows **preparing AI Denoise** and its percentage meanwhile. This
+can take several minutes. The preview starts preparing its photo when the dialog opens, and shows the denoise
+once it is ready.
+
+A generative removal that you have not saved is not in the export. The dialog
+shows a note when this applies to a photo you export. See
+[Export a photo with a removal](heal.md#export-a-photo-with-a-removal).

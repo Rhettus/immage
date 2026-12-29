@@ -19,8 +19,8 @@ interface Props {
   density: number;
   hardness: number;
   points: GraduatedNdPoints | null;
-  onDragPoints: (pts: GraduatedNdPoints, preserveRotation?: boolean) => void;
-  onCommit: () => void;
+  // `gesture` numbers the drag, so its changes are one undo step
+  onDragPoints: (pts: GraduatedNdPoints, preserveRotation: boolean, gesture: number) => void;
   onWheelAdjust?: (field: "density" | "hardness", value: number) => void;
 }
 
@@ -28,11 +28,14 @@ type DragKind = "a" | "b" | "line" | "new";
 
 interface DragState {
   kind: DragKind;
+  gesture: number;
   pointerId: number;
   startX: number;
   startY: number;
   startPts: GraduatedNdPoints;
 }
+
+let nextGesture = 0;
 
 export function GraduatedNdOverlay({
   width,
@@ -41,7 +44,6 @@ export function GraduatedNdOverlay({
   hardness,
   points,
   onDragPoints,
-  onCommit,
   onWheelAdjust,
 }: Props) {
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -96,7 +98,7 @@ export function GraduatedNdOverlay({
     e.stopPropagation();
     const [nx0, ny0] = toNorm(e);
     const startPts = kind === "new" ? { xa: nx0, ya: ny0, xb: nx0, yb: ny0 } : { ...pts };
-    dragRef.current = { kind, pointerId: e.pointerId, startX: nx0, startY: ny0, startPts };
+    dragRef.current = { kind, gesture: ++nextGesture, pointerId: e.pointerId, startX: nx0, startY: ny0, startPts };
     svgRef.current?.setPointerCapture(e.pointerId);
     setLocalPts(startPts);
   };
@@ -122,7 +124,7 @@ export function GraduatedNdOverlay({
       };
     }
     setLocalPts(next);
-    onDragPoints(next, d.kind === "line");
+    onDragPoints(next, d.kind === "line", d.gesture);
   };
 
   const endDrag = (e: React.PointerEvent) => {
@@ -133,7 +135,6 @@ export function GraduatedNdOverlay({
       svgRef.current.releasePointerCapture(e.pointerId);
     }
     setLocalPts(null);
-    onCommit();
   };
 
   const onWheel = (e: React.WheelEvent) => {

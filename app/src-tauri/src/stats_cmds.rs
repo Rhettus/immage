@@ -8,7 +8,7 @@
 //! held for one page of rows at a time, so the indexer is not starved; parsing
 //! and aggregation run outside it, off the UI thread.
 use crate::{
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     stats_sources::{self, Inputs},
     stats::{self, Index, Library, Parsed, Photos, Query, RawRow},
     typed_library::LibraryImage,
@@ -64,7 +64,7 @@ fn mark_stats_active() {
 
 /// Every original photo of the cache that `taken` leaves (the Catalog gave the
 /// rest): pages under a short lock each, parsed by a few worker threads, in id order.
-fn cache_rows(cache: &SearchCache, taken: &(dyn Fn(&str) -> bool + Sync)) -> Result<(Vec<Parsed>, Vec<String>), String> {
+fn cache_rows(cache: &CatalogIndex, taken: &(dyn Fn(&str) -> bool + Sync)) -> Result<(Vec<Parsed>, Vec<String>), String> {
     let workers = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8);
     let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<RawRow>>(workers * 2);
     let rx = Mutex::new(rx);
@@ -177,7 +177,7 @@ fn library(runtime: &Path, built: Option<&Built>) -> Library {
 /// The revision of every place now (stats_sources::revision).
 fn revision_now(app: &AppHandle) -> Result<String, String> {
     let state = app.state::<AppState>();
-    let cache = state.search_cache.clone();
+    let cache = state.catalog_index.clone();
     let inputs = Inputs { runtime: &state.runtime, cache: cache.as_deref(), overrides: state.mirror.snapshot() };
     stats_sources::revision(&inputs)
 }
@@ -210,6 +210,21 @@ fn watch(app: &AppHandle) {
     });
 }
 
+/// `library`: the photos known in the whole library; `indexed` and `unindexed`: those of the chosen folder and dates.
+fn coverage_state(no_roots: bool, library: u32, indexed: u32, unindexed: u32, pending: u32, paused: bool) -> CoverageState {
+    if no_roots {
+        CoverageState::NoRoots
+    } else if library == 0 && indexed == 0 && unindexed == 0 {
+        CoverageState::Empty
+    } else if paused && (pending > 0 || unindexed > 0) {
+        CoverageState::Paused
+    } else if pending > 0 || unindexed > 0 {
+        CoverageState::Indexing
+    } else {
+        CoverageState::Ready
+    }
+}
+
 fn coverage(app: &AppHandle, built: Option<&Built>, scoped: Option<&stats::Scoped>, lib: &Library) -> Coverage {
     let state = app.state::<AppState>();
     let paused = state.analysis_queue.status().paused;
@@ -217,7 +232,7 @@ fn coverage(app: &AppHandle, built: Option<&Built>, scoped: Option<&stats::Scope
     let (indexed, total, per_folder) = match (built, scoped) {
         (Some(b), Some(s)) => stats::scope_counts(&b.index, s),
         _ => state
-            .search_cache
+            .catalog_index
             .as_ref()
             .and_then(|c| c.counts().ok())
             .map_or((0, 0, vec![]), |c| (c.metadata as u32, c.variants as u32, vec![])),
@@ -241,17 +256,8 @@ fn coverage(app: &AppHandle, built: Option<&Built>, scoped: Option<&stats::Scope
     pending_roots.sort_by(|a, b| b.pending.cmp(&a.pending).then(a.folder.cmp(&b.folder)));
     pending_roots.truncate(5);
     let unindexed = total.saturating_sub(indexed);
-    let state = if lib.roots.is_empty() {
-        CoverageState::NoRoots
-    } else if indexed == 0 && unindexed == 0 {
-        CoverageState::Empty
-    } else if paused && (pending > 0 || unindexed > 0) {
-        CoverageState::Paused
-    } else if pending > 0 || unindexed > 0 {
-        CoverageState::Indexing
-    } else {
-        CoverageState::Ready
-    };
+    let library = built.map_or(total, |b| (b.index.rows.len() as u32) + b.index.unindexed.iter().map(|(_, n)| n).sum::<u32>());
+    let state = coverage_state(lib.roots.is_empty(), library, indexed, unindexed, pending, paused);
     Coverage {
         indexed,
         total: (!lib.roots.is_empty()).then_some(total),
@@ -271,7 +277,7 @@ struct Ctx {
 }
 fn context(app: &AppHandle) -> Result<Ctx, String> {
     let state = app.state::<AppState>();
-    let cache = state.search_cache.clone();
+    let cache = state.catalog_index.clone();
     let inputs = Inputs { runtime: &state.runtime, cache: cache.as_deref(), overrides: state.mirror.snapshot() };
     watch(app);
     let built = current(&inputs)?;
@@ -409,7 +415,7 @@ pub async fn stats_open_in_grid(app: AppHandle, scope: StatsScope, filter: Stats
 /// alike (the handle stays the row's `imgid`; opening it imports the photo and reads its sidecar).
 /// Handles the session does not know, and photos the cache has no metadata for, are left out.
 pub fn grid_entries(
-    cache: Option<&SearchCache>,
+    cache: Option<&CatalogIndex>,
     ids: &[String],
     resolve: &dyn Fn(i64) -> Option<crate::library_ids::Photo>,
     index: Option<&Index>,
@@ -518,7 +524,7 @@ fn index_image(index: &Index, row: &stats::Row) -> Option<LibraryImage> {
 pub async fn stats_grid_entries(app: AppHandle, ids: Vec<String>) -> Result<Vec<LibraryImage>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let cache = state.search_cache.clone();
+        let cache = state.catalog_index.clone();
         let tagged = state.tagged.clone();
         let accel_root = crate::morf_photo::load(&state.runtime).local_copy_root();
         let built = SLOT.lock().map_err(|_| "Statistics lock poisoned")?.clone();
@@ -548,4 +554,20 @@ pub async fn stats_coverage(app: AppHandle) -> Result<Coverage, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_choice_with_no_photos_is_not_a_library_that_was_never_read() {
+        assert!(matches!(coverage_state(true, 0, 0, 0, 0, false), CoverageState::NoRoots));
+        assert!(matches!(coverage_state(false, 0, 0, 0, 3, false), CoverageState::Empty));
+        // dates or a folder without photos, in a library that has some
+        assert!(matches!(coverage_state(false, 40, 0, 0, 0, false), CoverageState::Ready));
+        assert!(matches!(coverage_state(false, 40, 0, 0, 3, false), CoverageState::Indexing));
+        assert!(matches!(coverage_state(false, 40, 0, 0, 3, true), CoverageState::Paused));
+        assert!(matches!(coverage_state(false, 40, 40, 0, 0, false), CoverageState::Ready));
+    }
 }

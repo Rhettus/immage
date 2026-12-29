@@ -25,6 +25,7 @@ import { stepName } from "./HistoryPanel";
 import { fieldText } from "./fieldText";
 import { LAYOUTS } from "./advancedLayout";
 import { AUTO_TONE_IDS } from "./autoTone";
+import { LOOK_X, LOOK_Y } from "./lookPadModel";
 import { applyFilmSimulation, filmStepDetail, listFilmSimulations } from "./mcp/film";
 import { runAiCommand, type AiHost } from "./aiSelect";
 import { addMask, deleteMask, editMask, listMasks, maskStepName, overlayMask } from "./mcp/masks";
@@ -494,13 +495,13 @@ function outcomeLines(tool: string, args: Args, start: Record<string, number>,
   else {
     lines.push(`What it had applied stays as one step in the window's History${Object.keys(values).length ? `. values_after: ${JSON.stringify(values)}` : "."}`);
     if (isMaskTool(tool)) lines.push("Mask changes may have been applied, in part or in full.");
-    if (tool === "auto" && args.tool === "tone") {
-      // moved once, by the zeroing, and 0 now; a measurement that also gave
-      // exactly 0 cannot be told apart, so the sentence allows for it
-      const zeroed = AUTO_TONE_IDS.filter((id) => applied.get(id) === 0 && moves.get(id) === 1 && start[id] !== 0);
-      if (zeroed.length)
-        lines.push(`${zeroed.join(", ")} ${zeroed.length === 1 ? "is" : "are"} at 0: the call set ${zeroed.length === 1 ? "it" : "them"} to 0 before the measurement and may not have set ${zeroed.length === 1 ? "it" : "them"} again (values before: ${JSON.stringify(Object.fromEntries(zeroed.map((id) => [id, start[id]])))}).`);
-    }
+  }
+  if ((outcome === "kept" || outcome === "photo") && tool === "auto" && args.tool === "tone") {
+    // moved once, by the zeroing, and 0 now; a measurement that also gave
+    // exactly 0 cannot be told apart, so the sentence allows for it
+    const zeroed = [...AUTO_TONE_IDS, LOOK_X, LOOK_Y].filter((id) => applied.get(id) === 0 && moves.get(id) === 1 && start[id] !== 0);
+    if (zeroed.length)
+      lines.push(`${zeroed.join(", ")} ${zeroed.length === 1 ? "is" : "are"} at 0: the call set ${zeroed.length === 1 ? "it" : "them"} to 0 before the measurement and may not have set ${zeroed.length === 1 ? "it" : "them"} again (values before: ${JSON.stringify(Object.fromEntries(zeroed.map((id) => [id, start[id]])))}).`);
   }
   return lines;
 }

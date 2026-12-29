@@ -32,14 +32,69 @@ New edits record the data pack they use. When you reopen an edit, the film
 and paper lists follow the pack darktable resolves for that edit. If the
 original pack is missing, darktable can render with a substitute while keeping
 the original pack identity in the edit. The built-in presets are offered
-when the default pack is recognized as a published darktable pack. Applying
-one starts on that default pack. **Copy Settings** and **Previous** carry
+when the pack for new edits has their films. Applying one starts on that
+pack. **Copy Settings** and **Previous** carry
 the source edit's pack and table when Film Simulation is selected.
 
 The data comes from the darktable-spektrafilm repository and is licensed
 under CC BY-SA 4.0. The download needs HTTPS access to
 `raw.githubusercontent.com`. On Windows, the Immage installer includes
 the certificates the downloader uses to verify GitHub's connection.
+
+## Add more films
+
+Add films that darktable's data does not have, such as CineStill 800T, Ilford
+HP5 or Fujifilm Velvia 50. They come in a film pack that you make on the
+[Spektrafilm Pack Creator](https://piratenpanda.github.io/spektrafilm-stock-repo/)
+site. The site is not part of Immage.
+
+1. Open **Film Simulation** and find **Film Packs** below the steps.
+2. Select **Get More Films…**. The site opens in your browser. If you have
+   darktable's film data, its films are already selected.
+3. Select the films you want to add. Leave darktable's films selected, because
+   new edits use one pack at a time.
+4. Select **Download pack** on the site.
+5. In Immage, select **Install Film Pack…** and choose the zip file. If your
+   browser unpacked the zip file, choose `pack.json` in the unpacked folder.
+
+The panel shows how many films and papers it installed. New edits use the new
+pack.
+
+Photos you already edited keep the pack they were made with. To use the new
+films on one of them, open the photo and select **Use New Pack in This Photo**.
+The look can change slightly, because the new pack can hold newer
+measurements. The button is not shown when the new pack does not have the
+photo's film or paper. Immage tells you so instead.
+
+If you applied only a preset in an older version of Immage, the photo did not
+record its pack. That photo follows the pack for new edits until you change
+another film setting.
+
+### Choose the pack for new edits
+
+Choose a pack in **Films for new edits**. **darktable's films** goes back to
+darktable's own data. The menu appears after you install a pack.
+
+A note appears when a pack leaves out some of darktable's films. To get them
+back, make a new pack that includes them, or choose **darktable's films**.
+
+### Remove a film pack
+
+1. Choose the pack in **Films for new edits**.
+2. Select **Remove Film Pack…**, then **Remove**.
+
+Photos that use the pack's films then look different, because other films
+replace the missing ones. Install the same pack again to get the look back.
+Immage removes only packs that you installed with **Install Film Pack…**.
+
+### About the films
+
+The films are licensed under CC BY-SA 4.0. The site marks some films as
+approximate: they are fitted to look like the film, not measured from it.
+
+Film packs go in the folder that darktable uses, so an edit made with one can
+render in darktable on the same computer. To use the films for new edits in
+darktable, follow the site's own instructions.
 
 ## Converting the photo
 
@@ -55,7 +110,7 @@ a film and, optionally, a print paper.
    from a built-in darktable look.
 3. Choose a film in **Stock**, then choose **Auto**, **None: scan the film**,
    or a paper in **Paper**. Hover over tiles to preview them on the photo.
-4. Adjust **Exposure**, **Color**, and **Grain & Halation** in the steps that
+4. Adjust **Exposure**, **Color**, and **Grain & Glow** in the steps that
    apply to your film and paper. Select **Done** when you finish.
 
 Set exposure and white balance before conversion when possible. Film
@@ -106,16 +161,32 @@ The steps are:
   is here too. The print controls are hidden while the film is scanned.
 - **Color**: the enlarger's magenta and yellow filtration, the darkroom's way
   of correcting a print's color. It is hidden while the film is scanned.
-- **Grain & Halation**: grain strength and size, and the red glow halation
-  puts around bright edges.
+- **Grain & Glow**: grain strength and size, the red glow halation puts
+  around bright edges, and the lens **Diffusion Filter**: its type and
+  strength, once it is on.
 - **Darkroom**: the last step, always listed. It holds the rest of darktable's controls, in folds that follow its tabs:
-  Development, DIR Couplers, Lens Diffusion, Print, Print Diffusion, Grain,
-  Halation, Scanner and Color Science. The Print folds are hidden while the
+  Development, DIR Couplers, Lens Diffusion (size and halo warmth), Print,
+  Print Diffusion, Grain, Halation, Scanner and Color Science. The Print folds are hidden while the
   film is scanned. Each control's tooltip gives darktable's name for it. Its
   summary ends with "changed" when any of these settings has been edited.
 
 Film Simulation is slow to render, especially with grain and halation on,
 so sliders can lag behind your drags.
+
+## Add a mist filter
+
+Add a soft glow and softer highlights, as a diffusion filter on the lens does.
+
+1. Open the **Grain & Glow** step and turn on **Diffusion Filter**.
+2. Choose a type in **Filter Type**: **Black Pro-Mist**, **Glimmerglass**,
+   **Pro-Mist**, or **CineBloom**. The photo changes as you choose.
+3. Set **Diffusion Strength**. A higher value makes the glow stronger.
+4. Check the step's line in the panel. It names the filter type and its
+   strength, such as "Pro-Mist 0.18".
+
+**Diffusion Size** and **Halo Warmth** are in **Darkroom › Lens
+Diffusion**. They change the spread and color of the glow. They have no effect
+while **Diffusion Filter** is off.
 
 ## Export a positive to the library
 

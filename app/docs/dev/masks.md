@@ -40,7 +40,18 @@ list of added and subtracted shapes, so an edit saved under the earlier
 pin, which darktable migrates on load, reopens with the shapes it was made
 with. Brush,
 linear and radial gradients become darktable's brush, gradient and ellipse
-forms. AI selections (Object, Subject, Sky, Depth Range and the rest) are
+forms. A linear gradient's `curvature` and `fade` are darktable's `curvature`
+and `state`; both are left out at their defaults. The bend is a length over a
+length squared in shown-image diagonals, so the engine scales it by the inverse
+of the width's factor (`_shape`, `_shape_json`), and a crop can take it past
+darktable's own limit of 2. The page's `coverage` (`masks.ts`) draws the same
+curve and soft fade for the overlay (`verify/curved-gradient.test.mjs`). The
+panel's Curvature slider is 50 times the stored value; the bend handle
+(`bendAt` in `MaskOverlay.tsx`) keeps a fixed place along the edge and moves
+only across it. The soft fade has no control and is only carried. Positions go
+between the page and darktable through `session_distort` (`engine/session.c`),
+at the photo's full size: darktable's flip mirrors about the last pixel of its
+last render, which moved a turned photo's shapes. AI selections (Object, Subject, Sky, Depth Range and the rest) are
 traced into path forms, so the model is needed only when the selection is
 made, never to render. A Subject, People or Object selection over a plain,
 colorful background is built so its feather stops at that color; see
@@ -127,6 +138,17 @@ default outline and names the hue shape `#k~off`. Whichever members are
 not in use are kept with darktable's disabled state, which its group
 passes over, so the switch, or moving the shape first in its mask, comes
 back to them after the photo is opened again.
+
+The models' results, SAM's encoding, the faces and the guide are kept under one
+key (`_ai_key_t`): photo, size and `geometry`, darktable's hash of the enabled
+distort modules (`dt_dev_hash_distort_plus`), as a flip or a moved crop keeps
+the size.
+
+darktable's own pixel and raster shapes reach the page as an id only, so the
+engine keeps each one that a write or a delete has seen, with its member
+settings, for the open photo (`_keep_members`, `_kept_member`); an Undo that
+names the id puts it back. `masks_mask` builds the new members beside the old
+ones: a refused shape restores the mask and adds no history.
 
 A selection stored as pixels (the usual case: `pixels` beside `backdrop`
 in the reply, `_trace_json` in ai.c) builds the same fold from the one

@@ -32,6 +32,7 @@ Linux.
    on the camera.
 4. Open a writable destination folder and turn on **Capture watch**. When the
    camera supports remote capture, its shutter appears and shots open in review.
+   With RAW+JPEG, both files are saved under the same name and the RAW opens.
 
 Camera controls depend on the model and mode (still capture, timer, interval,
 live view, autofocus, manual focus, bracketing). Close other tethering software
@@ -104,8 +105,21 @@ in **Wi-Fi Connection → PC Connection** on the same local network.
 2. Check the **Camera** card (exposure mode, compensation, shutter, aperture,
    ISO, white balance, High Res Shot, AF, drive, metering). Change settings by
    selecting a value tile or using **Read camera exposure**.
-3. Select the large shutter button and keep Immage open until saved. Live view
-   pauses during transfer.
+3. Select the large shutter button. Live view pauses during transfer.
+
+During live view you can also press the shutter button on an OM System camera.
+Immage saves the photo to the destination folder, with the same file naming.
+Keep the destination folder open in the Library until the photo is saved. If the
+camera is set to JPEG only, the photo is saved in a file whose name starts with
+**Recovered-**.
+
+If you quit during a transfer, Immage saves the photo first and then closes. Do
+not turn off or unplug the camera until Immage has closed.
+
+If a photo arrives but Immage cannot save it under its intended name, Immage
+keeps it in the destination folder in a file whose name starts with
+**Recovered-**. Such a file can be incomplete if the drive ran out of space or
+disconnected. Check that it opens before you format the camera card or move on.
 
 Exposure compensation uses step buttons from -5 to +5 EV. Additional settings
 open from icons for **Bracketing**, **Shooting**, **Focus**, **Image**, **White

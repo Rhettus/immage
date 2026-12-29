@@ -16,16 +16,20 @@ export function loadLutFolder(): string {
 }
 
 // the LUT 3D card lists its folder's files, so it reads them again when the
-// folder changes (a card left open while Preferences changed the folder)
-const listeners = new Set<() => void>();
-export function onLutFolder(f: () => void): () => void {
+// folder changes (a card left open while Preferences changed the folder), and
+// the editor draws the open photo again when it uses a LUT (`changed`)
+const listeners = new Set<(changed: boolean) => void>();
+export function onLutFolder(f: (changed: boolean) => void): () => void {
   listeners.add(f);
   return () => { listeners.delete(f); };
 }
+
+// a typed path sends one folder for each key, and the last one has to win
+let sent: Promise<unknown> = Promise.resolve();
 
 // kept, and handed to the engine at once so photos that use a LUT render from it
 export function storeLutFolder(folder: string) {
   const f = folder.trim();
   try { if (f) settings.set(KEY, f); else settings.remove(KEY); } catch { /* not kept */ }
-  commands.lutFolder(f).catch(() => {}).then(() => listeners.forEach((l) => l()));
+  sent = sent.then(() => commands.lutFolder(f)).catch(() => false).then((changed) => listeners.forEach((l) => l(changed)));
 }

@@ -389,6 +389,10 @@ pub(crate) mod tests {
             size: None,
             width: 0,
             height: 0,
+            exposure_program: String::new(),
+            metering_mode: String::new(),
+            sensor_width: 0,
+            sensor_height: 0,
         }
     }
 

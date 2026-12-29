@@ -124,6 +124,14 @@ export function paintClipping(src: HTMLCanvasElement, dst: HTMLCanvasElement, sh
   out.putImageData(new ImageData(clippingPixels(px, show, mode), src.width, src.height), 0, 0);
 }
 
+let scopeScratch: HTMLCanvasElement | null = null;
+function scratchCanvas(w: number, h: number): HTMLCanvasElement {
+  const c = scopeScratch ?? (scopeScratch = document.createElement("canvas"));
+  if (c.width !== w) c.width = w;
+  if (c.height !== h) c.height = h;
+  return c;
+}
+
 const COLORS = ["rgba(225, 70, 70, 0.9)", "rgba(80, 200, 90, 0.9)", "rgba(80, 120, 235, 0.9)"];
 
 export type ScopeMode = "histogram" | "waveform" | "parade" | "vectorscope" | "split";
@@ -296,8 +304,7 @@ function waveformInto(ctx: CanvasRenderingContext2D, x0: number, y0: number, W: 
         }
       }
     }
-    const tmp = document.createElement("canvas");
-    tmp.width = iw; tmp.height = ih;
+    const tmp = scratchCanvas(iw, ih);
     tmp.getContext("2d")!.putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(tmp, x0, y0, W, H);
@@ -513,8 +520,7 @@ function vectorscopeInto(ctx: CanvasRenderingContext2D, x0: number, y0: number, 
       }
       d[4 * k + 3] = 255;
     }
-    graph = document.createElement("canvas");
-    graph.width = n; graph.height = n;
+    graph = scratchCanvas(n, n);
     graph.getContext("2d")!.putImageData(img, 0, 0);
   }
 

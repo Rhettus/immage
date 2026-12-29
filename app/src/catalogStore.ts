@@ -6,7 +6,7 @@
 // sources again every few seconds while something shows them, and chains the two jobs of an
 // index. catalogEvents.ts and catalogModel.ts are the logic; this file is the wiring.
 import { useSyncExternalStore } from "react";
-import { commands, type CatalogStatus, type MetaProgress, type Progress, type SourceStatus } from "./commands";
+import { commands, type CatalogSettingsStatus, type CatalogStatus, type MetaProgress, type Progress, type SourceStatus } from "./commands";
 import { apply, EMPTY, tidy, type CatalogEvent, type JobsState, type Next } from "./catalogEvents";
 import { isAccelerator, type MetaDone, type ScanDone } from "./catalogModel";
 
@@ -14,10 +14,12 @@ export interface CatalogState extends JobsState {
   loaded: boolean;
   sources: SourceStatus[];
   status: CatalogStatus | null;
+  settings: CatalogSettingsStatus;
   error: string | null;
 }
 
-let state: CatalogState = { ...EMPTY, loaded: false, sources: [], status: null, error: null };
+const DEFAULT_SETTINGS: CatalogSettingsStatus = { auto_index: true, excluded: [], effective_excluded: [] };
+let state: CatalogState = { ...EMPTY, loaded: false, sources: [], status: null, settings: DEFAULT_SETTINGS, error: null };
 const listeners = new Set<() => void>();
 const set = (next: Partial<CatalogState>) => { state = { ...state, ...next }; listeners.forEach((l) => l()); };
 export const getCatalog = () => state;
@@ -29,9 +31,13 @@ let refreshSeq = 0;
 export async function refresh(): Promise<void> {
   const seq = ++refreshSeq;
   try {
-    const [sources, status] = await Promise.all([commands.sourcesList(), commands.catalogStatus()]);
+    const [sources, status, settings] = await Promise.all([
+      commands.sourcesList(),
+      commands.catalogStatus(),
+      commands.catalogSettingsGet(),
+    ]);
     if (seq !== refreshSeq) return;
-    set({ loaded: true, sources, status, error: null });
+    set({ loaded: true, sources, status, settings, error: null });
   } catch (e) {
     if (seq !== refreshSeq) return;
     set({ loaded: true, error: message(e) });
@@ -121,6 +127,23 @@ export async function rebuildCatalog(): Promise<number> {
   const n = await commands.catalogRebuild();
   for (const s of state.sources) if (s.availability.state === "Online" && !isAccelerator(s)) void indexSource(s.source.id);
   return n;
+}
+
+export async function setAutoIndex(enabled: boolean): Promise<void> {
+  const settings = await commands.catalogSetAutoIndex(enabled);
+  set({ settings });
+  await refresh();
+}
+
+export async function setExcluded(path: string, excluded: boolean): Promise<void> {
+  const settings = await commands.catalogSetExcluded(path, excluded);
+  set({ settings });
+  await refresh();
+}
+
+export async function clearEmbeddings(): Promise<void> {
+  await commands.catalogClearEmbeddings();
+  await refresh();
 }
 
 export function dismissEnded(id: number) {

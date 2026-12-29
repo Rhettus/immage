@@ -85,10 +85,11 @@ static gpointer _read_requests(void *data)
 });
 
 // command names a source file sends: {"cmd": "name"}, { cmd: "name" } and the
-// like in Rust, JS and Python, plus the two names Rust picks with an if
+// like in Rust, JS and Python, plus the two names Rust picks with an if. with
+// `args` beside it, it is a page call that a test's stand-in for Tauri noted
 function sentCommands(file, src) {
   if (file.endsWith('.rs')) src = src.replace(/^mod tests \{[\s\S]*$/m, ''); // tests send placeholders
-  const names = [...src.matchAll(/["']?\bcmd["']?\s*:\s*["']([a-z_0-9]+)["']/g)].map((m) => m[1]);
+  const names = [...src.matchAll(/["']?\bcmd["']?\s*:\s*["']([a-z_0-9]+)["'](?!\s*,\s*args\b)/g)].map((m) => m[1]);
   if (file.endsWith('.rs')) {
     for (const m of src.matchAll(/let cmd = if \w+ \{ "([a-z_0-9]+)" \} else \{ "([a-z_0-9]+)" \}/g)) names.push(m[1], m[2]);
     for (const m of src.matchAll(/\["cmd"\]\s*=\s*json!\("([a-z_0-9]+)"\)/g)) names.push(m[1]);
@@ -132,6 +133,24 @@ test('every command sent to the engine exists in engine/main.c', () => {
   const missing = [];
   for (const [n, files] of sent) if (!engine.has(n)) missing.push(`${[...files].join(', ')}: sends "${n}", which engine/main.c does not handle`);
   assert.deepEqual(missing, []);
+});
+
+// Tagged::request waits for a reply with its tag. The main loop's replies have
+// none, so a command only it answers would leave the caller waiting for good,
+// and fail the next ordinary request with "engine reply without rid"
+function taggedCommands(src) {
+  src = src.replace(/^mod tests \{[\s\S]*$/m, '');
+  return [...src.matchAll(/\.request(?:_with_progress)?\(\s*tag\s*,\s*json!\(\{\s*"cmd"\s*:\s*"([a-z_0-9]+)"/g)].map((m) => m[1]);
+}
+
+test('a tagged request goes only to a command that replies with its tag', () => {
+  const main = read('engine/main.c');
+  const at = main.indexOf('static gpointer _read_requests(');
+  const routed = new Set([...main.slice(at, main.indexOf('\n}\n', at))
+    .matchAll(/!g_strcmp0\(\s*cmd\s*,\s*"([a-z_0-9]+)"\s*\)/g)].map((m) => m[1]));
+  const found = ls('app/src-tauri/src/', '.rs').flatMap((f) => taggedCommands(read(f)).map((n) => [f, n]));
+  assert.ok(found.length > 5, `only ${found.length} tagged requests found in app/src-tauri/src/`);
+  assert.deepEqual(found.filter(([, n]) => !routed.has(n)).map(([f, n]) => `${f}: sends "${n}" tagged`), []);
 });
 
 test('engine commands nobody sends (informational)', (t) => {
@@ -227,8 +246,8 @@ test('LaMa cached ownership and idle sentinel preserve counter and session invar
   assert.match(main, /dt_conf_set_bool\("cache_disk_backend", FALSE\)/);
   assert.match(main, /dt_conf_set_bool\("cache_disk_backend_full", FALSE\)/,
     'R4 disk-orphan validation relies on both disk backends being disabled');
-  assert.match(main, /if\(export_queue\(parser\)\)\s*\{\s*if\(!g_strcmp0\(cmd, "lama_remove"\) \|\| !g_strcmp0\(cmd, "lama_apply"\)\s*\|\| !g_strcmp0\(cmd, "enhance_apply"\)\)\s*lama_remove_activity\(\);\s*parser = NULL;\s*\}/,
-    'reader activity follows successful tagged LaMa preview/Apply queueing only');
+  assert.match(main, /if\(export_queue\(parser\)\)\s*\{\s*if\(!g_strcmp0\(cmd, "lama_remove"\) \|\| !g_strcmp0\(cmd, "lama_apply"\)\s*\|\| !g_strcmp0\(cmd, "enhance_apply"\) \|\| !g_strcmp0\(cmd, "remove_inplace"\)\)\s*lama_remove_activity\(\);\s*parser = NULL;\s*\}/,
+    'reader activity follows successful tagged LaMa preview/Apply/in-place queueing only');
   assert.match(main, /g_thread_new\("lama idle", export_lama_idle_watch, NULL\)/);
   const helper = main.match(/void engine_trim_memory\(void\)\s*\{([\s\S]*?)\n\}/);
   assert.ok(helper, 'platform memory trim helper exists');

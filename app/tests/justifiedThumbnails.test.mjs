@@ -28,8 +28,10 @@ function fixture({ server = false, largerCached = true } = {}) {
       header.setUint32(4, sharper.height, true);
       return frame;
     },
-    async morfPhotoThumbnail(_path, edge) {
-      calls.push(["server", edge]);
+    async morfPhotoThumbnail(_path, edge, ask) {
+      // "saved" is answered from this computer, and it has none yet
+      calls.push([ask ?? "server", edge]);
+      if (ask === "saved") return { byteLength: 0 };
       return edge === null ? standard : { byteLength: 0 };
     },
   };
@@ -77,6 +79,6 @@ test("a missing morfPhoto variant keeps the standard thumbnail without reading t
   loader.requestDisplaySize(1, 1200);
   loader.request([1], true);
   await new Promise(setImmediate);
-  assert.deepEqual(calls, [["server", null], ["server", 1600]]);
+  assert.deepEqual(calls, [["saved", null], ["server", null], ["saved", 1600], ["server", 1600]]);
   assert.equal(loader.get(1), standard);
 });

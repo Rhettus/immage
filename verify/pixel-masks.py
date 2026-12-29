@@ -30,6 +30,11 @@ Cases (each prints PASS, FAIL or SKIP):
      kept (the compress held open by IMMAGE_TEST_COMPRESS_DELAY_MS)
   m  the stored pixel mask aligns with the guide outline through lens
      correction, rotation and crop, then survives a restart (--transformed-raw)
+  n  a selection after a flip, or after a crop moved at the same size, is made
+     on the photo as it is now, not on the framing of the selection before
+  o  a darktable pixel shape, or its whole mask, comes back after a delete, at its
+     place among the others and with its pixels after a save and restart; a refused
+     mask write leaves the mask, or the lack of one, as it was
 
 The cases that run the Select Object model are skipped when it is not in
 build/ai-models (or --models). Exit 1 on any FAIL. Photos are synthetic and
@@ -103,6 +108,11 @@ def flat_subject(u, v):
     if ((u - 0.5) / 0.2) ** 2 + ((v - 0.5) / 0.3) ** 2 < 1:
         return (230, 70, 50)
     return (40, 110, 220)
+
+
+def left_subject(u, v):
+    """flat_subject with the subject left of the centre: a flip moves it."""
+    return flat_subject(u + 0.25, v)
 
 
 class Case:
@@ -325,6 +335,22 @@ def case_c(base, engine, models):
         c.eng.ok({'cmd': 'save'})
         check('c: both entries are present after the save (no sweep on save)',
               set(c.entries()) == {r1['pixels']['entry'], r2['pixels']['entry']}, str(c.entries()))
+        both = set(c.entries())
+        xmp = next(c.dtdata.parent.glob('*.xmp'))
+
+        def kept(what):
+            c.eng.ok({'cmd': 'dtdata_sweep', 'imgid': 1})
+            time.sleep(1.5)
+            check(f'c: dtdata_sweep leaves {what} alone', set(c.entries()) == both, str(c.entries()))
+        # its undo steps, or a mask not in the history yet, may name either
+        kept('an open photo')
+        c.eng.ok({'cmd': 'close'})
+        # a sidecar another program or computer wrote may name either too
+        ours, stat = xmp.read_bytes(), xmp.stat()
+        xmp.write_bytes(ours + b'\n')
+        kept('a photo whose sidecar is not ours')
+        xmp.write_bytes(ours)
+        os.utime(xmp, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         # the sweep is queued on the AI thread and has no reply: wait for it
         c.eng.ok({'cmd': 'dtdata_sweep', 'imgid': 1})
         deadline = time.monotonic() + 30
@@ -787,7 +813,92 @@ def case_m(base, engine, models, source):
         c.stop()
 
 
-CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k, case_l, case_m]
+def case_n(base, engine, models):
+    c = Case(base, 'n', engine, models, pixel=left_subject)
+    try:
+        eng = c.start()
+
+        def select(label, x, beside):
+            """The object at x, and the mask it stores: on at x, off at `beside`, where the
+            framing before has the subject."""
+            r = c.ai(points=[[x, 0.5, 1]])
+            if not check(f'n: {label}: a mask is made', r.get('pixels'), r.get('error', '')):
+                return
+            c.mask('Obj', [c.object_shape(r, points=((x, 0.5, 1),))])
+            m, w, h = c.map('Obj')
+            on, off = at(m, w, h, x, 0.5), at(m, w, h, beside, 0.5)
+            area = sum(v >= 128 for v in m) / len(m)
+            # the ellipse, 0.2 by 0.3 of the photo, is 19% of it; the crops below are 0.7 of it each way
+            check(f'n: {label}: the mask is on the subject', on > 240 and off < 15 and area < 0.5,
+                  f'subject {on}, beside it {off}, area {area:.2f}')
+
+        select('as opened', 0.25, 0.75)
+        eng.ok({'cmd': 'set', 'op': 'flip', 'enabled': True, 'params': {'orientation': 2}})
+        select('flipped', 0.75, 0.25)
+        eng.ok({'cmd': 'set', 'op': 'flip', 'enabled': True, 'params': {'orientation': 0}})
+        # the subject's centre, 0.25 of the photo, in crops of one size
+        eng.ok({'cmd': 'set', 'op': 'crop', 'enabled': True, 'params': {'cx': 0.0, 'cy': 0.15, 'cw': 0.7, 'ch': 0.85}})
+        select('cropped', 0.25 / 0.7, 0.95)
+        eng.ok({'cmd': 'set', 'op': 'crop', 'enabled': True, 'params': {'cx': 0.2, 'cy': 0.15, 'cw': 0.9, 'ch': 0.85}})
+        select('crop moved', 0.05 / 0.7, 0.5)
+    finally:
+        c.stop()
+
+
+def case_o(base, engine, models):
+    c = Case(base, 'o', engine, models)
+
+    def ellipse(x):
+        return {'type': 'ellipse', 'x': x, 'y': 0.2, 'rx': 0.05, 'ry': 0.05, 'angle': 0, 'feather': 0.02, 'mode': 'add'}
+
+    def kinds():
+        return [(s['type'], s.get('id')) for s in c.shapes('Pix') or []]
+
+    try:
+        eng = c.start()
+        r = c.ai(points=[[0.5, 0.5, 1]])
+        c.mask('Pix', [c.object_shape(r, recipe=False)])
+        eng.ok({'cmd': 'save'})
+        pid = [s['id'] for s in c.shapes('Pix') if s['type'] == 'pixel'][0]
+        shapes = [ellipse(0.2), {'type': 'pixel', 'id': pid, 'mode': 'add'}, ellipse(0.8)]
+        c.mask('Pix', shapes)
+        want, (before, w, h) = kinds(), c.map('Pix')
+        check('o: the mask has its three shapes', [k for k, _ in want] == ['ellipse', 'pixel', 'ellipse'], str(want))
+
+        c.mask('Pix', [ellipse(0.2), ellipse(0.8)])
+        check('o: the pixel shape is deleted', [k for k, _ in kinds()] == ['ellipse', 'ellipse'], str(kinds()))
+        c.mask('Pix', shapes)
+        again = c.map('Pix')[0]
+        check('o: and comes back at its place', kinds() == want and close_to(before, again) <= 2,
+              f'{kinds()}, worst {close_to(before, again)}')
+
+        for label, bad in (('an unknown pixel id', {'type': 'pixel', 'id': 987654, 'mode': 'add'}),
+                           ('an unknown type', {'type': 'nosuchshape', 'mode': 'add'})):
+            a = eng.ask({'cmd': 'mask', 'name': 'Pix', 'shapes': [ellipse(0.5), bad, ellipse(0.8)]}, 60)
+            kept = c.map('Pix')[0]
+            check(f'o: {label} is refused and the mask unchanged',
+                  not a.get('ok') and kinds() == want and close_to(before, kept) <= 2, f'{a.get("error")}, {kinds()}')
+            a = eng.ask({'cmd': 'mask', 'name': 'New', 'shapes': [ellipse(0.5), bad]}, 60)
+            check(f'o: {label} makes no new mask', not a.get('ok') and c.shapes('New') is None, str(c.shapes('New')))
+
+        eng.ok({'cmd': 'mask_delete', 'name': 'Pix'})
+        check('o: the mask is deleted', c.shapes('Pix') is None)
+        eng.ok({'cmd': 'save'})
+        c.mask('Pix', shapes)
+        again = c.map('Pix')[0]
+        check('o: and comes back whole', kinds() == want and close_to(before, again) <= 2,
+              f'{kinds()}, worst {close_to(before, again)}')
+        eng.ok({'cmd': 'save'})
+        assert c.quit() == 0, 'engine failed to quit'
+        c.start()
+        again = c.map('Pix')[0]
+        check('o: and is there after a restart', [k for k, _ in kinds()] == ['ellipse', 'pixel', 'ellipse']
+              and close_to(before, again) <= 2, f'{kinds()}, worst {close_to(before, again)}')
+    finally:
+        c.stop()
+
+
+CASES = [case_a, case_b, case_c, case_d, case_e, case_f, case_g, case_h, case_i, case_j, case_k, case_l, case_m, case_n, case_o]
 
 
 def main():

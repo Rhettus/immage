@@ -6,6 +6,7 @@
 // narrowed by the server instead (immich.ts), all but the stars and type
 import { shutter } from "./exportTokens";
 import { inRange, roundAs } from "./rangeModel";
+import { NO_PEOPLE, faceAllows, faceSets, faceSetsVersion, immichAnswers, peopleOnFilter, type PeopleFilter } from "./facesFilter";
 import { PICK_KEYWORD, fileExt, fileKind, kindsInclude, isVideo, takenAt, type ImageEntry, type Known } from "./library";
 
 export const EXPOSURE = ["iso", "aperture", "focal", "shutter"] as const;
@@ -48,6 +49,7 @@ export type Filter = {
   kinds: string[]; cameras: string[]; bodies: string[]; lenses: string[]; keywords: string[];
   takenFrom: string; takenTo: string;       // YYYY-MM-DD or YYYY-MM-DDTHH:MM, "" for open
   gps: GpsFilter;
+  people: PeopleFilter;                       // who is in the photo, by source (facesFilter.ts); local photos by path sets
   orientations: Orientation[]; aspectRatios: string[];
   width: number; height: number; minMegapixels: number; maxMegapixels: number;
   // exposure ranges, shutter in seconds; 0 is open
@@ -60,7 +62,7 @@ export type Filter = {
 export const NO_FILTER: Filter = {
   unrated: false, noKeywords: false, noMetadataText: false,
   minRating: 0, rejected: "all", edited: "all", labels: 0, unlabeled: false, kinds: [], cameras: [], bodies: [], lenses: [],
-  keywords: [], takenFrom: "", takenTo: "", gps: "any", iso: [], aperture: [], focal: [], shutter: [],
+  keywords: [], takenFrom: "", takenTo: "", gps: "any", people: NO_PEOPLE, iso: [], aperture: [], focal: [], shutter: [],
   orientations: [], aspectRatios: [], width: 0, height: 0, minMegapixels: 0, maxMegapixels: 0,
   minIso: 0, maxIso: 0, minAperture: 0, maxAperture: 0, minShutter: 0, maxShutter: 0,
   minFocal: 0, maxFocal: 0, focal35: true,
@@ -190,6 +192,8 @@ export const passes = (i: Known, f: Filter) =>
   && f.keywords.every((k) => hasKeyword(i, k))
   && passesCapture(i, f)
   && (!f.gps || f.gps === "any" || (f.gps === "has") === hasGps(i))
+  // Immich has matched its own results' people; the path sets know only this computer's photos
+  && (!peopleOnFilter(f.people) || (i.remote ? immichAnswers(f.people) : faceAllows(i.path, f.people, faceSets())))
   && passesGeometry(i, f)
   && passesText(i, f)
   && EXPOSURE.every((k) => !f[k].length || f[k].includes(exposureLabel(k, value(i, k))))
@@ -293,3 +297,83 @@ export function facets(images: ImageEntry[]): Facets {
 // shown's own choice, or choosing one value would hide the others
 export const facetsWithin = (images: ImageEntry[], f: Filter, clear: Partial<Filter>) =>
   facets(images.filter((i) => passes(i, { ...f, ...clear })));
+
+const facetWithinCache = new WeakMap<ImageEntry[], Map<string, [string, number][]>>();
+
+// Compute and cache a single facet for `images` under `{ ...f, ...clear }`,
+// avoiding computing all 12 facets on every render of FindPanel/FilterEditor.
+export function facetWithin<K extends keyof Facets>(
+  images: ImageEntry[], f: Filter, clear: Partial<Filter>, key: K,
+): Facets[K] {
+  let byKey = facetWithinCache.get(images);
+  if (!byKey) { byKey = new Map(); facetWithinCache.set(images, byKey); }
+  const merged = { ...f, ...clear };
+  // who is in the photos arrives, and changes, with the photos and the filter as they were
+  const cacheKey = `${key}\0${peopleOnFilter(merged.people) ? faceSetsVersion() : ""}\0${JSON.stringify(merged)}`;
+  const cached = byKey.get(cacheKey);
+  if (cached) return cached as Facets[K];
+
+  const subset = images.filter((i) => passes(i, merged));
+  const lowestFirst = (of: (i: ImageEntry) => number, label: (v: number) => string): [string, number][] => {
+    const m = new Map<string, { v: number; n: number }>();
+    for (const i of subset) {
+      const v = of(i), l = label(v);
+      if (l) m.set(l, { v: Math.min(v, m.get(l)?.v ?? v), n: (m.get(l)?.n ?? 0) + 1 });
+    }
+    return [...m].sort(([, a], [, b]) => a.v - b.v).map(([l, { n }]) => [l, n]);
+  };
+  let result: [string, number][];
+  switch (key) {
+    case "kinds": {
+      const exts = counted(subset.map((i) => fileExt(i.filename)));
+      const isRaw = (ext: string) => fileKind(`.${ext}`) === "RAW";
+      const rawCount = subset.filter((i) => !isVideo(i) && fileKind(i.filename) === "RAW").length;
+      const byExt = (raw: boolean) => [...exts].filter(([e]) => isRaw(e) === raw).sort(([a], [b]) => a.localeCompare(b));
+      const videoCount = subset.filter(isVideo).length;
+      result = [
+        ...(rawCount ? [["RAW", rawCount] as [string, number]] : []),
+        ...(videoCount ? [["VIDEO", videoCount] as [string, number]] : []),
+        ...byExt(true), ...byExt(false),
+      ];
+      break;
+    }
+    case "cameras":
+      result = byName(counted(subset.map(cameraOf)));
+      break;
+    case "lenses":
+      result = byName(counted(subset.map((i) => i.exif.lens)));
+      break;
+    case "bodies":
+      result = byName(subset.reduce((m, i) => {
+        const k = bodyOf(i);
+        m.set(k, (m.get(k) ?? 0) + 1);
+        return m;
+      }, new Map<string, number>()));
+      break;
+    case "keywords":
+      result = byName(counted(subset.flatMap((i) => [...new Set((i.keywords ?? []).flatMap((k) =>
+        k.split("|").map((_, n, parts) => parts.slice(0, n + 1).join("|"))))])));
+      break;
+    case "months":
+      result = [...counted(subset.map((i) => takenAt(i) && day(i).slice(0, 7)))].sort(([a], [b]) => b.localeCompare(a));
+      break;
+    case "focal35":
+      result = lowestFirst(equivalentFocal, (v) => v > 0 ? `${roundAs("focal", v)} mm` : "");
+      break;
+    case "megapixels":
+      result = [...counted(subset.map(megapixelLabel))].sort(([a], [b]) => Number(a) - Number(b));
+      break;
+    case "iso":
+    case "aperture":
+    case "focal":
+    case "shutter":
+      result = lowestFirst((i) => value(i, key), (v) => exposureLabel(key, v));
+      break;
+    default:
+      result = facets(subset)[key];
+  }
+  // Keep cache bounded per images array in case a user toggles many filter combos
+  if (byKey.size >= 64) byKey.clear();
+  byKey.set(cacheKey, result);
+  return result as Facets[K];
+}

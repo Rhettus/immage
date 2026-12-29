@@ -323,4 +323,85 @@ mod tests {
         apply(path, vec![capture("fresh", generation(path).unwrap())]).unwrap();
         assert_eq!(load(path).unwrap().len(), 1);
     }
+
+    fn hex_key(n: usize) -> String {
+        format!("{n:032x}")
+    }
+
+    fn portable_example(n: usize, ver: &str) -> Example {
+        Example {
+            key: hex_key(n),
+            session: 1,
+            at: n as i64,
+            version: ver.to_string(),
+            merit: vec![0.8, 0.4],
+            x: vec![[0.1; 7], [0.2; 7]],
+            planned: 0,
+            chosen: 1,
+        }
+    }
+
+    #[test]
+    fn backup_rejects_damaged_wrong_format_duplicate_key_and_other_version() {
+        let cur = version();
+        let valid = portable_example(1, &cur);
+
+        assert!(parse_backup(b"{not json").is_err());
+
+        let wrong_fmt = serde_json::to_vec(&Backup { format: BACKUP_FORMAT + 1, examples: vec![valid.clone()] }).unwrap();
+        assert!(parse_backup(&wrong_fmt).is_err());
+
+        let empty = serde_json::to_vec(&Backup { format: BACKUP_FORMAT, examples: vec![] }).unwrap();
+        assert!(parse_backup(&empty).is_err());
+
+        let dup = serde_json::to_vec(&Backup { format: BACKUP_FORMAT, examples: vec![valid.clone(), valid.clone()] }).unwrap();
+        assert!(parse_backup(&dup).is_err());
+
+        let other_ver = serde_json::to_vec(&Backup { format: BACKUP_FORMAT, examples: vec![portable_example(2, "0.0-old")] }).unwrap();
+        assert!(parse_backup(&other_ver).is_err());
+
+        let mut bad_key = valid.clone();
+        bad_key.key = "not-a-32-hex-key".into();
+        let bad_key_bytes = serde_json::to_vec(&Backup { format: BACKUP_FORMAT, examples: vec![bad_key] }).unwrap();
+        assert!(parse_backup(&bad_key_bytes).is_err());
+
+        // Valid backup restores and writes the prior active set to `pre`.
+        let dir = tempfile::tempdir().unwrap();
+        let pre = dir.path().join("pre-restore.json");
+        let gen0 = generation(dir.path()).unwrap();
+        apply(dir.path(), vec![Delta::Capture { token: "t1".into(), generation: gen0, example: portable_example(10, &cur) }]).unwrap();
+        let incoming = serde_json::to_vec(&Backup { format: BACKUP_FORMAT, examples: vec![portable_example(20, &cur)] }).unwrap();
+        restore_backup(dir.path(), &incoming, &pre).unwrap();
+        assert!(pre.is_file(), "pre-restore backup should be written");
+        let loaded = load(dir.path()).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].key, hex_key(20));
+    }
+
+    #[test]
+    fn retention_prunes_past_max_sets_and_activate_toggles_visibility() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let gen0 = generation(path).unwrap();
+        let total = MAX_SETS + 5;
+        let deltas: Vec<Delta> = (0..total)
+            .map(|i| Delta::Capture {
+                token: format!("tok-{i}"),
+                generation: gen0,
+                example: portable_example(i + 1, &version()),
+            })
+            .collect();
+        apply(path, deltas).unwrap();
+        let loaded = load(path).unwrap();
+        assert_eq!(loaded.len(), MAX_SETS);
+        assert!(loaded.iter().any(|e| e.key == hex_key(total)));
+        assert!(!loaded.iter().any(|e| e.key == hex_key(1)));
+
+        // Deactivate newest token, then reactivate it.
+        let newest = format!("tok-{}", total - 1);
+        apply(path, vec![Delta::Activate { token: newest.clone(), active: false }]).unwrap();
+        assert!(!load(path).unwrap().iter().any(|e| e.key == hex_key(total)));
+        apply(path, vec![Delta::Activate { token: newest, active: true }]).unwrap();
+        assert!(load(path).unwrap().iter().any(|e| e.key == hex_key(total)));
+    }
 }

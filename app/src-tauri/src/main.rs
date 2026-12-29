@@ -7,8 +7,9 @@
 
 mod cache;
 mod stall_watch;
-mod search_cache;
+mod catalog_index;
 mod search_analysis;
+mod search_discovery;
 mod library_ids;
 mod analysis_queue;
 mod analysis_image;
@@ -16,27 +17,21 @@ mod catalog_meta;
 mod catalog_meta_iso;
 mod catalog_meta_tiff;
 mod catalog_meta_xmp;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_cluster;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_cmds;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+#[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
 mod faces_culling;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_detect;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_doubt;
+#[allow(dead_code)] // closed eyes for Find and the cull ranking: not wired up yet
 mod faces_eyes;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod faces_feed;
 mod faces_models;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_service;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
+mod morf_faces;
 mod people;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod faces_store;
-#[allow(dead_code)] // People is not registered yet: kept for it, see people.rs
 mod tags_health;
-mod search_reconcile;
 mod clip_models;
 mod packs;
 mod analysis_settings;
@@ -69,6 +64,7 @@ mod memory_budget;
 mod settings;
 #[cfg(target_os = "linux")]
 mod scale;
+mod quit;
 #[cfg(target_os = "linux")]
 mod renderer;
 #[cfg(target_os = "linux")]
@@ -76,6 +72,8 @@ mod pinch;
 mod pinch_math;
 mod volumes;
 mod catalog_db;
+mod catalog_migrate_cache;
+mod catalog_settings;
 mod catalog_sources;
 mod catalog_scan;
 mod catalog_cmds;
@@ -92,6 +90,7 @@ mod typed_catalog;
 mod scrub;
 mod support_bundle;
 mod backup;
+mod film_packs;
 mod model_dirs;
 mod cli;
 mod cli_js;
@@ -99,6 +98,7 @@ mod cli_process;
 mod mcp;
 mod mcp_window;
 mod instance_lock;
+mod keyword_suggest;
 mod assistant_link;
 mod assistant_window;
 mod bindings;
@@ -144,7 +144,7 @@ mod video_transport;
 use cache::Caches;
 use engine::{BaseCancel, Engine, Tagged, Timing};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -159,7 +159,7 @@ use crate::app_cmds::supervise;
 
 struct AppState {
     // disposable local search metadata; darktable's catalog remains in-memory
-    search_cache: Option<Arc<search_cache::SearchCache>>,
+    catalog_index: Option<Arc<catalog_index::CatalogIndex>>,
     // the local copy of the morfPhoto catalog; its sync thread owns the file
     mirror: Arc<morf_mirror::Mirror>,
     analysis_queue: Arc<analysis_queue::AnalysisQueue>,
@@ -178,6 +178,8 @@ struct AppState {
     tagged: Tagged,
     // export_images' running jobs, which export_cancel stops
     export_cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
+    // the file names export_images' running jobs have given out
+    export_claims: export_cmds::ExportClaims,
     // move_files' running jobs, which move_cancel stops
     move_cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
     presets_path: PathBuf,
@@ -197,6 +199,9 @@ struct AppState {
     perf_by_request: Mutex<HashMap<u64, Vec<Timing>>>,
     perf_modules_dropped: AtomicU64,
     perf_dir: PathBuf,
+    // the page's AI Denoise prepares, by photo, for aidenoise_cancel; held
+    // only to read or change the map
+    plane_cancels: Mutex<HashMap<i64, Arc<AtomicBool>>>,
     runtime: PathBuf,
     // darktable's resource level the engine started with (a respawn reads it again)
     resource_level: Mutex<String>,
@@ -275,7 +280,7 @@ impl AppState {
                 }
                 match result {
                     Ok((affected, out)) => {
-                        link.update_search_cache(affected);
+                        link.update_catalog_index(affected);
                         return Ok(out);
                     }
                     Err(e) if e == engine::NEEDS_IMPORT => continue,
@@ -377,6 +382,23 @@ fn places(resources: &std::path::Path, data: &std::path::Path) -> Places {
     Places { engine: std::env::var_os("DT_ENGINE_BIN").map(PathBuf::from).unwrap_or(engine), looks, models }
 }
 
+// WebKit's web process inherits this limit. With NVIDIA's driver, pictures
+// WebKit painted on the GPU leaked sync_file descriptors (the driver's
+// eglWaitSync), and at a desktop launch's soft limit of 1024 the web process
+// ran out and the window stopped responding. renderer.rs paints them on the CPU
+// there; the hard limit is headroom for anything that still leaks.
+#[cfg(target_os = "linux")]
+fn raise_fd_limit() {
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit and setrlimit only read and write the struct passed
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < limit.rlim_max {
+            limit.rlim_cur = limit.rlim_max;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        }
+    }
+}
+
 fn main() {
     let mut context = tauri::generate_context!();
     // the command line ends here, with no window, webview or engine
@@ -388,6 +410,8 @@ fn main() {
         }));
     }
     // before GTK and WebKit start, and before any other thread
+    #[cfg(target_os = "linux")]
+    raise_fd_limit();
     #[cfg(target_os = "linux")]
     renderer::init(&context.config().identifier).expect("cannot select the webview renderer");
     // Tauri otherwise creates configured windows before setup. Wait until the
@@ -404,9 +428,11 @@ fn main() {
     ));
     tauri::async_runtime::set(runtime.handle().clone());
     // the first argument naming a file or folder; macOS adds -psn_... to apps it starts
+    // the AppImage's AppRun moves to its own folder; a relative path is the caller's
+    let caller = PathBuf::from(std::env::var_os("IMMAGE_CWD").unwrap_or_default());
     let arg = std::env::args_os().skip(1)
         .filter(|a| !a.to_string_lossy().starts_with('-'))
-        .find_map(|a| launch_path(Path::new(&a)));
+        .find_map(|a| launch_path(&caller.join(a)));
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -446,7 +472,18 @@ fn main() {
         .manage(Launch(Mutex::new(arg)))
         // custom items reach the page by id; predefined ones act natively
         .on_menu_event(|app, event| {
+            // Quit does not depend on the page answering
+            if event.id().as_ref() == "quit" {
+                quit::ask(app);
+                return;
+            }
             let _ = app.emit("menu", event.id().as_ref());
+        })
+        .manage(quit::Quit::default())
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
+                quit::page_loading(webview.app_handle());
+            }
         })
         .setup(|app| {
             memory_budget::watch(app.handle().clone());
@@ -465,6 +502,16 @@ fn main() {
             // one-time move of the old loose files; the engine flags below
             // then read settings.json
             om_capture::trace::init(&runtime);
+            // a second Immage on the same data: its engine could not open the
+            // database, and it would write the first one's settings over
+            match instance_lock::only_app(&runtime) {
+                Ok(lock) => { app.manage(lock); }
+                Err(()) => {
+                    app.dialog().message(instance_lock::already_open_message(settings::read_key(&runtime, "immage.language")))
+                        .title("Immage").kind(MessageDialogKind::Info).show(|_| std::process::exit(1));
+                    return Ok(());
+                }
+            }
             // before anything is read from the folder, and until the process
             // ends: a restore from the command line needs it to itself
             match instance_lock::for_app(&runtime) {
@@ -483,25 +530,79 @@ fn main() {
             if let Err(e) = settings.migrate() {
                 eprintln!("settings: cannot move the old preference files: {e}");
             }
+            let startup_excluded = catalog_settings::effective_excluded(&settings);
+            let startup_accel = catalog_container::accelerator_root(&runtime);
             app.manage(settings);
-            let search_cache = match search_cache::SearchCache::open(&runtime.join("search-cache.sqlite")) {
-                Ok(cache) => Some(Arc::new(cache)),
-                Err(e) => { eprintln!("local search disabled for this session: {e}"); None }
+            let catalog_db = match catalog_db::CatalogDb::open_or_recover(&runtime.join(catalog_db::FILE)) {
+                Ok((db, recovered)) => {
+                    if recovered {
+                        eprintln!("catalog: recovered from corrupt database; rebuilding from settings");
+                    }
+                    let shared = Arc::new(db);
+                    catalog_cmds::share_db(shared.clone());
+                    Some(shared)
+                }
+                Err(e) => {
+                    eprintln!("catalog / local search disabled for this session: {e}");
+                    None
+                }
             };
+            let catalog_index = catalog_db
+                .as_ref()
+                .map(|db| Arc::new(catalog_index::CatalogIndex::from_catalog(db.clone(), startup_excluded.clone(), startup_accel.clone())));
             let resource_level = engine::resource_level(&runtime);
             let gpu_edits = engine::gpu_edits(&runtime);
             let engine = Engine::spawn(&bin, &runtime, &models_dir)
                 .map_err(|e| format!("cannot start {}: {e}", bin.display()))?;
             // after the spawn, which may start engine.log afresh
             stall_watch::start(app.handle().clone(), runtime.join("engine.log"));
-            engine.set_search_cache(search_cache.clone());
+            engine.set_catalog_index(catalog_index.clone());
             let analysis_queue = Arc::new(analysis_queue::AnalysisQueue::new(engine::thumb_threads(&runtime) as usize, 256));
             analysis_queue.pause(settings::read_key(&runtime,search_cmds::PAUSED).as_deref()==Some("1"));
-            search_reconcile::startup(search_cache.clone(), &runtime, &analysis_queue, app.handle());
+            if let Some(db) = catalog_db.clone() {
+                let handle = app.handle().clone();
+                let rt = runtime.clone();
+                let discovery = catalog_index.clone().map(|cache| (cache, analysis_queue.clone(), engine.tagged()));
+                tauri::async_runtime::spawn_blocking(move || {
+                    let s = handle.state::<settings::Settings>();
+                    let accel = catalog_container::accelerator_root(&rt);
+                    let added = match catalog_cmds::sync_auto_sources(&db, &s, accel.as_deref()) {
+                        Ok(added) => added,
+                        Err(e) => {
+                            eprintln!("catalog startup sync: {e}");
+                            Vec::new()
+                        }
+                    };
+                    let ex = catalog_settings::effective_excluded_resolved(&s);
+                    if let Some((cache, _, _)) = discovery.as_ref() {
+                        cache.set_excluded(ex.clone());
+                    }
+                    match catalog_migrate_cache::migrate_legacy_search_cache(&rt, &db, &ex, accel.as_deref()) {
+                        Ok(st) if !st.already_done && (st.assets_imported > 0 || st.legacy_deleted) => {
+                            eprintln!(
+                                "catalog: migrated {} assets, {} variants, {} analyses from search-cache.sqlite",
+                                st.assets_imported, st.variants_imported, st.analyses_imported
+                            );
+                        }
+                        Err(e) => eprintln!("catalog legacy cache migration: {e}"),
+                        _ => {}
+                    }
+                    // after the import, whose rows scans and discovery would otherwise make first
+                    catalog_cmds::start_auto_scans(&handle, added);
+                    if let Some((cache, queue, tagged)) = discovery {
+                        search_discovery::submit(&cache, &queue, &rt, None, Arc::new(move || tagged.quiet_for()));
+                    }
+                });
+            }
             let frame_output = Arc::new(frame_output::FrameOutput::new(&runtime));
             let engine_link = engine.link();
             let events = app.handle().clone();
             engine_link.set_events(move |event| { let _ = events.emit("engine-state", event); });
+            // listed now, before a download can start: what is removed is an earlier run's
+            let left = clip_models::leftovers(&model_dirs::clip(&runtime));
+            if !left.is_empty() {
+                std::thread::spawn(move || clip_models::remove_leftovers(left));
+            }
             let clip_models = Arc::new(clip_models::Models::new(model_dirs::clip(&runtime)));
             // model packs (Preferences > General > AI models): Faces, with its optional eye model
             let faces_models = Arc::new(faces_models::Models::new(model_dirs::faces(&runtime), model_dirs::faces_eyes(&runtime)));
@@ -526,7 +627,7 @@ fn main() {
             // faces.sqlite and the scan service open on first use, not here (people.rs)
             let people = people::Lazy::new(runtime.join("faces.sqlite"), {
                 let (cache, models, queue, engine, output, runtime) =
-                    (search_cache.clone(), faces_models.clone(), analysis_queue.clone(), engine.tagged(), frame_output.clone(), runtime.clone());
+                    (catalog_index.clone(), faces_models.clone(), analysis_queue.clone(), engine.tagged(), frame_output.clone(), runtime.clone());
                 move |store| faces_service::start(cache.clone(), models.clone(), store, queue.clone(), engine.clone(), output.clone(), runtime.clone(), faces_emit.clone())
             });
             app.manage(pack_cmds::AiState { packs, faces: faces_models, people,
@@ -547,7 +648,7 @@ fn main() {
             }
             let search_analysis = search_analysis::start(
                 app.handle().clone(),
-                search_cache.clone(),
+                catalog_index.clone(),
                 clip_models.clone(),
                 clip_providers.clone(),
                 analysis_queue.clone(),
@@ -558,7 +659,7 @@ fn main() {
             app.manage(AppState {
                 mirror,
                 search_analysis,
-                search_cache,
+                catalog_index,
                 analysis_queue,
                 search_clear_lock: Mutex::new(()),
                 local_search_requests: Arc::new(local_search_cmds::Requests::default()),
@@ -567,6 +668,7 @@ fn main() {
                 base_cancel: engine.base_cancel(),
                 tagged: engine.tagged(),
                 export_cancels: Mutex::new(HashMap::new()),
+                export_claims: Default::default(),
                 move_cancels: Mutex::new(HashMap::new()),
                 engine: perf_trace::TracedMutex::new(engine),
                 frame_path: frame_output.path("frame.rgba"),
@@ -582,6 +684,7 @@ fn main() {
                 perf_last: Mutex::new(Vec::new()),
                 perf_by_request: Mutex::new(HashMap::new()),
                 perf_modules_dropped: AtomicU64::new(0),
+                plane_cancels: Mutex::default(),
                 perf_dir,
                 runtime: runtime.clone(),
                 resource_level: Mutex::new(resource_level),
@@ -635,45 +738,13 @@ fn main() {
         .invoke_handler(bindings::handler())
         .build(context)
         .expect("error while running Immage");
-    static PREVIEW_EXIT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
     app.run(move |_app, _event| {
-        use std::sync::atomic::Ordering;
-        let close_after_preview = || {
-            om_capture::begin_shutdown();
-            camera::stop_gphoto_preview();
-            if PREVIEW_EXIT
-                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-            {
-                let app = _app.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    // A shutter request already fired owns the camera until
-                    // its download is complete. Do not apply the preview's
-                    // shutdown deadline to that capture.
-                    while camera::still_capture_active() {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
-                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-                    while (om_capture::active() || camera::live_view_active())
-                        && std::time::Instant::now() < deadline
-                    {
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
-                    om_capture::release_parked();
-                    PREVIEW_EXIT.store(2, Ordering::Release);
-                    app.exit(0);
-                });
-            }
-        };
-        if let tauri::RunEvent::ExitRequested { api, .. } = &_event {
-            let exit_state = PREVIEW_EXIT.load(Ordering::Acquire);
-            if (camera::live_view_active() || om_capture::has_parked_usb() || exit_state == 1)
-                && exit_state != 2
-            {
+        // held until everything is saved (quit.rs), which then asks to exit
+        // itself. a relaunch cannot be held: its callers save first
+        if let tauri::RunEvent::ExitRequested { code, api, .. } = &_event {
+            if *code != Some(tauri::RESTART_EXIT_CODE) && !_app.state::<quit::Quit>().leaving() {
                 api.prevent_exit();
-                close_after_preview();
-            } else if om_capture::active() && exit_state != 2 {
-                api.prevent_exit();
+                quit::ask(_app);
             }
         }
         if let tauri::RunEvent::WindowEvent {
@@ -682,12 +753,9 @@ fn main() {
             ..
         } = &_event
         {
-            let preview_active = label == "main" && camera::live_view_active();
-            if label == "main" && (om_capture::active() || preview_active) {
+            if label == "main" && !_app.state::<quit::Quit>().leaving() {
                 api.prevent_close();
-                if preview_active {
-                    close_after_preview();
-                }
+                quit::ask(_app);
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {
@@ -695,6 +763,12 @@ fn main() {
             // is told the window is closing (bounded, 500 ms)
             if let Some(assistant) = _app.try_state::<assistant_window::Assistant>() {
                 assistant.quit();
+            }
+            // an edit the page could not save: macOS's Quit in the Dock and
+            // logout come straight here, and a stuck page is not waited for.
+            // before the app goes, which on Linux ends the engine with it
+            if let Some(state) = _app.try_state::<AppState>() {
+                state.engine_link.quit_within(quit::ENGINE_WAIT);
             }
             om_capture::begin_shutdown();
             camera::stop_gphoto_preview();
@@ -731,6 +805,17 @@ mod catalog_fakefs;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // run under `prlimit --nofile=1024:` to start from a desktop launch's limit
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fd_limit_is_raised_to_the_hard_limit() {
+        raise_fd_limit();
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: getrlimit only writes the struct passed
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) }, 0);
+        assert_eq!(limit.rlim_cur, limit.rlim_max);
+    }
 
     #[test]
     fn async_workers_leave_room_beside_engine_waiters() {

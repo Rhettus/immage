@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, FileDown, Plus, Save, Share, Trash } from "lucide-react";
 import { blacksFromLinear, controlById, isModuleSetting, panels, SF_CHOICES, type Values } from "./manifest";
 import { commands, type Value } from "./commands";
+import { presetFile } from "./presetFile";
 import type { CustomHslColor } from "./bindings";
 import type { Frame } from "./session";
 import { settings } from "./settings";
@@ -94,15 +95,20 @@ const MIGRATIONS: Record<number, (presets: Preset[]) => Preset[]> = {
     [id, /^(?:l_)?hsl_(?:sat|lum)_|^bw_(?!mode$)/.test(id) ? Math.max(-100, Math.min(100, 2 * x)) : x]))),
 };
 
-export async function loadPresets(): Promise<Preset[]> {
+export async function readPresets(): Promise<Preset[]> {
   const raw = await commands.presetsLoad();
   let { version, presets } = (Array.isArray(raw) ? { version: 1, presets: raw } : raw) as { version: number; presets: Preset[] };
   if (version > PRESETS_VERSION) throw new Error("presets.json is from a newer Immage");
+  if (!Array.isArray(presets)) throw new Error("presets.json holds no list of presets");
   for (; version < PRESETS_VERSION; version++) presets = MIGRATIONS[version](presets);
   return presets;
 }
-export const savePresets = (presets: Preset[]) =>
-  commands.presetsSave({ version: PRESETS_VERSION, presets: presets as unknown as Value[] });
+const file = presetFile(readPresets, (presets: Preset[]) =>
+  commands.presetsSave({ version: PRESETS_VERSION, presets: presets as unknown as Value[] }));
+// the window's list; savePresets refuses until this has succeeded
+export const loadPresets = file.load;
+export const savePresets = file.save;
+export const presetsFailure = file.failure;
 // a preset that turns on a film simulation moves the tools it runs on to
 // the modules the film keeps, as turning it on in its panel does (App.tsx,
 // sfTurnOn): the tone mapper they would otherwise drive is off
@@ -275,10 +281,25 @@ export class PreviewCache {
   private queue: PreviewJob[] = [];
   private running = false;
   private version = 0;
+  // bumped by clear(): a render that was running then is another photo's
+  private generation = 0;
+  // bitmaps a caller still draws (a Look pad drag's frames), and those of
+  // them replaced or cleared meanwhile: closed when the last hold ends
+  private held = new Map<ImageBitmap, number>();
+  private retired = new Set<ImageBitmap>();
 
-  constructor(private isIdle: () => boolean, private onLoaded: () => void) {}
+  // onDrained: each time the renders asked for are done, or dropped
+  constructor(private isIdle: () => boolean, private onLoaded: () => void, private onDrained?: () => void) {}
 
   get(key: string) { return this.bitmaps.get(key); }
+
+  // renders asked for and not yet done
+  get pending() { return this.running || this.queue.length > 0; }
+  // renders asked for and not yet begun
+  get queued() { return this.queue.length; }
+
+  // the bitmap was rendered for the current version, not an earlier one
+  isFresh(key: string) { return this.fresh.has(key) && this.bitmaps.has(key); }
 
   // these, in this order, in place of whatever was waiting
   request(jobs: PreviewJob[]) {
@@ -286,9 +307,41 @@ export class PreviewCache {
     void this.run();
   }
 
-  invalidate() { this.version++; this.fresh.clear(); }
+  // stale: what was waiting is dropped too, as its jobs were made for the
+  // old state (sizes, values); the callers request again
+  invalidate() { this.version++; this.fresh.clear(); this.queue = []; }
 
-  clear() { this.invalidate(); this.bitmaps.clear(); this.queue = []; }
+  // these are shown until rendered again, by the next request for them
+  expire(keys: string[]) { for (const k of keys) this.fresh.delete(k); }
+
+  clear() {
+    this.invalidate();
+    this.generation++;
+    for (const b of this.bitmaps.values()) this.retire(b);
+    this.bitmaps.clear();
+  }
+
+  // keep these open until the returned release is called, even if replaced
+  // or cleared meanwhile; each bitmap is up to 1800 px, so a replaced one is
+  // closed at once rather than left for the collector
+  hold(bitmaps: ImageBitmap[]): () => void {
+    for (const b of bitmaps) this.held.set(b, (this.held.get(b) ?? 0) + 1);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      for (const b of bitmaps) {
+        const n = (this.held.get(b) ?? 1) - 1;
+        if (n > 0) { this.held.set(b, n); continue; }
+        this.held.delete(b);
+        if (this.retired.delete(b)) b.close();
+      }
+    };
+  }
+
+  private retire(b: ImageBitmap) {
+    if (this.held.has(b)) this.retired.add(b); else b.close();
+  }
 
   private async run() {
     if (this.running) return;
@@ -296,12 +349,19 @@ export class PreviewCache {
     try {
       while (this.queue.length) {
         while (!this.isIdle()) await new Promise((r) => setTimeout(r, 80));
-        const job = this.queue.shift()!;
+        // invalidate() or clear() may have emptied the queue during the wait
+        const job = this.queue.shift();
+        if (!job) break;
         if (this.fresh.has(job.key)) continue;
-        const version = this.version;
+        const version = this.version, generation = this.generation;
         try {
           const f = await job.run();
-          this.bitmaps.set(job.key, await createImageBitmap(new ImageData(f.pixels, f.width, f.height)));
+          const bitmap = await createImageBitmap(new ImageData(f.pixels, f.width, f.height));
+          // cleared while it rendered: another photo's, never shown
+          if (generation !== this.generation) { bitmap.close(); continue; }
+          const old = this.bitmaps.get(job.key);
+          if (old && old !== bitmap) this.retire(old);
+          this.bitmaps.set(job.key, bitmap);
           if (version === this.version) this.fresh.add(job.key);
           this.onLoaded();
         } catch {
@@ -310,6 +370,7 @@ export class PreviewCache {
       }
     } finally {
       this.running = false;
+      this.onDrained?.();
     }
   }
 }
@@ -375,7 +436,8 @@ export const presetPartLabels = (preset: Pick<Preset, "values" | "customHsl" | "
 
 // a tile's menu opens toward the tile's start from its ⋯ button; on a tile
 // near the panel's edge it would run past the panel and be cut off, so it
-// opens the other way there
+// opens the other way there. on the last rows it opens upward for the same
+// reason, or scrolls into view where there is no room above either
 function keepMenuInside(menu: HTMLDivElement | null) {
   if (!menu) return;
   const panel = menu.closest(".presets-panel")?.getBoundingClientRect();
@@ -383,6 +445,19 @@ function keepMenuInside(menu: HTMLDivElement | null) {
   const r = menu.getBoundingClientRect();
   if (r.left < panel.left) { menu.style.right = "auto"; menu.style.left = "3px"; }
   else if (r.right > panel.right) { menu.style.left = "auto"; menu.style.right = "3px"; }
+  let top = 0, bottom = window.innerHeight;
+  for (let e = menu.parentElement; e; e = e.parentElement) {
+    if (!/auto|scroll|hidden/.test(getComputedStyle(e).overflowY)) continue;
+    const clip = e.getBoundingClientRect();
+    top = Math.max(top, clip.top);
+    bottom = Math.min(bottom, clip.bottom);
+  }
+  if (r.bottom <= bottom) return;
+  menu.style.top = "auto";
+  menu.style.bottom = "calc(100% - 3px)";
+  if (menu.getBoundingClientRect().top >= top) return;
+  menu.style.top = menu.style.bottom = "";
+  menu.scrollIntoView({ block: "nearest" });
 }
 
 // the presets and looks in the right-hand panel, by group, each as a

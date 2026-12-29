@@ -58,6 +58,9 @@ fn dates_offsets_and_subseconds() {
     assert_eq!(parse_offset("+0530"), Some(19_800));
     assert_eq!(parse_offset("+99:00"), None);
     assert_eq!(parse_offset("garbage"), None);
+    // unreadable bytes, which `clean` turns into U+FFFD
+    assert_eq!(parse_offset("+1\u{FFFD}"), None);
+    assert_eq!(parse_offset("+\u{1F600}"), None);
     assert_eq!(parse_subsec("12"), Some(120));
     assert_eq!(parse_subsec("123456"), Some(123));
     assert_eq!(parse_subsec("5"), Some(500));
@@ -417,6 +420,36 @@ fn darktable_sidecar() {
 }
 
 #[test]
+fn xmp_cdata_unterminated_ascii_and_entities() {
+    let xml = concat!(
+        "<x:xmpmeta><rdf:RDF><rdf:Description xmp:Rating=\"3\">",
+        "<dc:subject><rdf:Bag>",
+        "<rdf:li><![CDATA[raw <tag> & text]]></rdf:li>",
+        "<rdf:li>a &amp; &lt;b&gt; &quot;c&quot; &apos;d&apos; &#65; &#x42; &unknown; bare&amp</rdf:li>",
+        "</rdf:Bag></dc:subject>",
+        "</rdf:Description></rdf:RDF></x:xmpmeta>",
+    );
+    let x = crate::catalog_meta_xmp::parse(xml.as_bytes()).unwrap();
+    assert_eq!(x.rating, Some(3));
+    assert_eq!(
+        x.keywords,
+        vec![
+            "raw <tag> & text".to_string(),
+            "a & <b> \"c\" 'd' A B &unknown; bare&amp".to_string(),
+        ]
+    );
+
+    // Unterminated ASCII sections must not panic or hang.
+    for cut in [
+        "<xmp:Rating>5</xmp:Rating><!-- unterminated",
+        "<xmp:Rating>5</xmp:Rating><?xpacket begin",
+        "<dc:subject><rdf:Bag><rdf:li><![CDATA[ascii-only",
+    ] {
+        let _ = crate::catalog_meta_xmp::parse(cut.as_bytes());
+    }
+}
+
+#[test]
 fn darktable_default_history_is_not_an_edit() {
     let xml = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="r"><rdf:Description xmlns:darktable="d" darktable:history_end="2">
         <darktable:history><rdf:Seq>
@@ -454,6 +487,11 @@ fn xmp_is_tolerant_and_bounded() {
     assert!(crate::catalog_meta_xmp::parse(b"<rdf:Description xmp:Rating=\"3").is_none());
     let x = crate::catalog_meta_xmp::parse(b"<rdf:Description xmp:Rating='5' xmp:Label='Red'/>").unwrap();
     assert_eq!((x.rating, x.labels), (Some(5), Some(1)));
+    // a CDATA section cut short just after a character of several bytes
+    let _ = crate::catalog_meta_xmp::parse("<a><![CDATA[ab€x".as_bytes());
+    let _ = crate::catalog_meta_xmp::parse("<a><![CDATA[€".as_bytes());
+    let x = crate::catalog_meta_xmp::parse(b"<dc:subject><rdf:li><![CDATA[sea]]></rdf:li></dc:subject>").unwrap();
+    assert_eq!(x.keywords, ["sea"]);
     // deep nesting, many keywords, and a size over the cap
     let deep = "<a>".repeat(10_000);
     let _ = crate::catalog_meta_xmp::parse(deep.as_bytes());

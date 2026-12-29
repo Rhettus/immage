@@ -108,7 +108,7 @@ export function JobActivity({ job }: { job: Job }) {
               <span>{job.what}: {job.stage}</span>
               <div className="bar"><div style={{ width: `${(100 * job.done) / job.total}%` }} /></div>
             </div>
-          ) : <span>{job.what}: {job.stage}…</span>
+          ) : <span>{job.what}: {job.stage}{/%$/.test(job.stage) ? "" : "…"}</span>
         ) : job.total ? (
           <div className="progress">
             <span>{t("library.activity.jobProgress", { what: job.what, done: job.done.toLocaleString(), total: job.total.toLocaleString() })}</span>

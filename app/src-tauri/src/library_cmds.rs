@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use crate::typed_library::{CaptureTimeEntry, CaptureTimesReply, CopyReply, FilesReply, FolderReply, KeywordsReply, LibraryImage, SubFolder, ThumbReply};
+use crate::typed_library::{CaptureTimeEntry, CaptureTimesReply, CopyReply, FilesReply, FolderReply, KeptFile, KeywordsReply, LibraryImage, SubFolder, ThumbReply, TrashReply};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use crate::AppState;
 use crate::typed_library::{video_candidate, MediaKind};
@@ -92,7 +92,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     };
     let Early { known, listing, scope, config } = early;
     if let Some(known) = known {
-        let _ = app.emit("folder-progress", json!({ "token": token, "done": 0, "total": 0, "images": [],
+        emit_progress(&app, &json!({ "token": token, "done": 0, "total": 0, "images": [],
                                                     "known": known, "syncedThumbnails": config.sync_thumbnails }));
     }
     // the copy served this read, or will stand in for it: have the sync catch up
@@ -150,9 +150,6 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                     emitted_pages += 1;
                     page_images.retain(|image| visible_morf_path(Path::new(&image.path), &dir, &skip));
                     overlay.apply(&mut page_images, &mut seen);
-                    if let Some(index) = state.search_cache.as_deref() {
-                        supplement_morf_folder_metadata(index, &mut page_images, cancelled);
-                    }
                     let mut batch = Vec::with_capacity(page_images.len());
                     for mut image in page_images {
                         identify_library_image(&state.tagged, &mut image);
@@ -164,9 +161,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                         streamed_images.push(image);
                     }
                     if !batch.is_empty() && !cancelled() {
-                        let _ = handle.emit(
-                            "folder-progress",
-                            json!({
+                        emit_progress(&handle, &json!({
                                 "token": token,
                                 "done": seen_files,
                                 "total": total_files.unwrap_or(seen_files),
@@ -180,10 +175,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                     let note = Some(SourceNote { local_copy: false, synced_at: None });
                     if stream_emit && emitted_pages > 0 {
                         // photos moved or copied in that no page named
-                        let mut extra = overlay.finish(&seen);
-                        if let Some(index) = state.search_cache.as_deref() {
-                            supplement_morf_folder_metadata(index, &mut extra, cancelled);
-                        }
+                        let extra = overlay.finish(&seen);
                         let mut batch = Vec::with_capacity(extra.len());
                         for mut image in extra {
                             identify_library_image(&state.tagged, &mut image);
@@ -196,7 +188,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                         }
                         if !batch.is_empty() && !cancelled() {
                             let count = streamed_files.len();
-                            let _ = handle.emit("folder-progress", json!({
+                            emit_progress(&handle, &json!({
                                 "token": token, "done": count, "total": count, "images": batch }));
                         }
                         Ok(Some(Supplied { mapped, images: streamed_images, files: Some(streamed_files), cache_write, streamed: true, note }))
@@ -204,9 +196,6 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                         images.retain(|image| visible_morf_path(Path::new(&image.path), &dir, &skip));
                         overlay.apply(&mut images, &mut seen);
                         images.extend(overlay.finish(&seen));
-                        if let Some(index) = state.search_cache.as_deref() {
-                            supplement_morf_folder_metadata(index, &mut images, cancelled);
-                        }
                         for image in &mut images {
                             apply_video_metadata(&state.runtime, image);
                         }
@@ -245,7 +234,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             publish_listing(&app.state::<Caches>().listed, cache::Listed::default(),
                 || state.folder_token.load(Ordering::SeqCst) == token);
             let count = files.len();
-            let _ = app.emit("folder-progress", json!({ "token": token, "done": count, "total": count,
+            emit_progress(&app, &json!({ "token": token, "done": count, "total": count,
                 "images": [], "files": files }));
             if let Some(write) = cache_write {
                 tauri::async_runtime::spawn_blocking(move || write.persist());
@@ -264,7 +253,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             publish_listing(&app.state::<Caches>().listed, cache::Listed::default(),
                 || state.folder_token.load(Ordering::SeqCst) == token);
             let count = supplied_files.len();
-            let _ = app.emit("folder-progress", json!({ "token": token, "done": count, "total": count,
+            emit_progress(&app, &json!({ "token": token, "done": count, "total": count,
                 "images": supplied_images, "files": supplied_files }));
             if let Some(write) = cache_write {
                 tauri::async_runtime::spawn_blocking(move || write.persist());
@@ -273,7 +262,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             return serde_json::from_value(json!({ "images": supplied_images }))
                 .map_err(|e| format!("open_folder: unexpected reply: {e}"));
         }
-        let _ = app.emit("folder-progress", json!({ "token": token, "done": 0, "total": 0,
+        emit_progress(&app, &json!({ "token": token, "done": 0, "total": 0,
             "images": supplied_images }));
         if let Some(write) = cache_write {
             tauri::async_runtime::spawn_blocking(move || write.persist());
@@ -291,7 +280,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         Some(false) => return Err(format!("folder not found: {path}")),
         Some(true) => {}
     }
-    if let Some(index) = state.search_cache.clone() {
+    if let Some(index) = state.catalog_index.clone() {
         let observed = path.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let volume = volumes::volume_online(&observed);
@@ -329,7 +318,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     let total = files.len();
     let supplied_count = supplied_files.len();
     supplied_files.extend(files.iter().map(|p| p.to_string_lossy().into_owned()));
-    let _ = app.emit("folder-progress", json!({ "token": token, "done": supplied_count, "total": total + supplied_count, "images": [],
+    emit_progress(&app, &json!({ "token": token, "done": supplied_count, "total": total + supplied_count, "images": [],
                                                 "files": supplied_files }));
     // stamps the listing could not give (Linux) are read side by side, for
     // a few seconds at most, before the cached rows are checked against
@@ -361,7 +350,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             return Err("superseded".into());
         }
         let batch = &files[done..total.min(done + size)];
-        let cached_index = state.search_cache.clone();
+        let cached_index = state.catalog_index.clone();
         let runtime = state.runtime.clone();
         let cached_listing = listed_cache.clone();
         let candidates = batch.to_vec();
@@ -369,11 +358,12 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             let mut cached = Vec::new(); let mut missing = Vec::new();
             let mut cached_mode = None;
             let mut count = 0;
-            for path in candidates {
+            let prefetched = cached_folder_metadata_batch(cached_index.as_deref(), &cached_listing, &candidates);
+            for (path, prefetched_meta) in candidates.into_iter().zip(prefetched) {
                 let found = if video_candidate(&path) {
                     Some(video_row(&runtime, &path).into_iter().collect())
                 } else {
-                    cached_folder_metadata(cached_index.as_deref(), &cached_listing, &path)
+                    prefetched_meta
                 };
                 let hit = found.is_some();
                 if cached_mode.is_some_and(|mode| mode != hit) { break; }
@@ -417,7 +407,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         // blocking pool. It yields to the folder read (no lock is held while
         // the engine works) and is skipped once another folder supersedes this
         // read. Not awaited: a slow cache write never delays folder-progress.
-        if let Some(index) = state.search_cache.clone() {
+        if let Some(index) = state.catalog_index.clone() {
             let listed = listed_cache.clone();
             let mut metadata = got.clone();
             metadata.extend(cached.iter().filter(|row| row["media_kind"] == "video").cloned());
@@ -458,7 +448,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         }
         images.extend(got.iter().cloned());
         if let Some(got) = progress.add(got, Instant::now(), done == total) {
-            let _ = app.emit("folder-progress", json!({ "token": token, "done": done + supplied_count, "total": total + supplied_count, "images": got }));
+            emit_progress(&app, &json!({ "token": token, "done": done + supplied_count, "total": total + supplied_count, "images": got }));
         }
     }
     // Keep the last filesystem snapshot for fallback. A mixed listing can
@@ -594,9 +584,6 @@ fn mirror_supplied(handle: &AppHandle, listing: crate::morf_mirror::MirrorListin
     let synced_at = listing.synced_at;
     let mut images = listing.images;
     images.retain(|image| visible_morf_path(Path::new(&image.path), dir, skip));
-    if let Some(index) = state.search_cache.as_deref() {
-        supplement_morf_folder_metadata(index, &mut images, cancelled);
-    }
     for image in &mut images {
         if cancelled() { break; }
         apply_video_metadata(&state.runtime, image);
@@ -665,38 +652,10 @@ pub(crate) fn supplement_morf_metadata(image: &mut LibraryImage, cached: &Librar
     (target.sensor_width, target.sensor_height) = (source.sensor_width, source.sensor_height);
 }
 
-// API results place all versions of a photo together. Reuse their cache
-// lookup while they are consecutive, with no filesystem reads.
-fn supplement_morf_folder_metadata(index: &crate::search_cache::SearchCache,
-                                   images: &mut [LibraryImage], cancelled: impl Fn() -> bool) {
-    let mut current = String::new();
-    let mut rows = Vec::new();
-    for image in images {
-        if cancelled() { return; }
-        if current != image.path {
-            current.clone_from(&image.path);
-            rows = index.path_metadata(&current).unwrap_or_default();
-        }
-        let version = if image.version == 0 { String::new() } else { format!("version:{}", image.version) };
-        let Some((_, _, _, raw)) = rows.iter().find(|(v, _, _, _)| *v == version) else { continue };
-        let Ok(mut value) = serde_json::from_str::<Value>(raw) else { continue };
-        let Some(object) = value.as_object_mut() else { continue };
-        object.insert("imgid".into(), json!(0));
-        if let Ok(cached) = serde_json::from_value::<LibraryImage>(value) {
-            supplement_morf_metadata(image, &cached);
-        }
-    }
-}
-
-// A complete, validated group only: one unknown/new/deleted sidecar forces
-// ordinary engine import, including all current virtual copies. No engine IDs
-// or negative (unsupported-file) results are persisted here.
-fn cached_folder_metadata(
-    index: Option<&crate::search_cache::SearchCache>, listed: &Mutex<cache::Listed>, path: &Path,
+fn validate_cached_folder_metadata(
+    listed: &Mutex<cache::Listed>, path: &Path, rows: &[(String, String, String, String)],
 ) -> Option<Vec<Value>> {
-    let index = index?;
     let versions = listed.lock().ok()?.versions(path)?;
-    let rows = index.path_metadata(path.to_str()?).ok()?;
     if rows.len() != versions.len() { return None; }
     let mut result = Vec::new();
     for version in versions {
@@ -710,21 +669,56 @@ fn cached_folder_metadata(
             None if cache::metadata_unreached(listed, path, version) => {}
             None => return None,
         }
-        let image: Value = serde_json::from_str(metadata).ok()?;
         // Reject malformed disposable rows rather than breaking folder replies.
-        let mut typed = image.clone(); typed["imgid"] = json!(1);
-        let parsed: LibraryImage = serde_json::from_value(typed).ok()?;
+        let parsed = LibraryImage::from_cached_json(metadata).ok()?;
         if parsed.path != path.to_str()? || i64::from(parsed.version) != version { return None; }
+        let image: Value = serde_json::from_str(metadata).ok()?;
         result.push(image);
     }
     Some(result)
+}
+
+fn cached_folder_metadata_batch(
+    index: Option<&crate::catalog_index::CatalogIndex>, listed: &Mutex<cache::Listed>, paths: &[PathBuf],
+) -> Vec<Option<Vec<Value>>> {
+    let Some(index) = index else { return vec![None; paths.len()]; };
+    let mut lookup_indices = Vec::new();
+    let mut lookup_strs = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        if !video_candidate(path) {
+            if let Some(s) = path.to_str() {
+                lookup_indices.push(i);
+                lookup_strs.push(s);
+            }
+        }
+    }
+    let Ok(rows_batch) = index.path_metadata_batch(&lookup_strs) else {
+        return vec![None; paths.len()];
+    };
+    let mut out = vec![None; paths.len()];
+    for (idx, rows) in lookup_indices.into_iter().zip(rows_batch) {
+        out[idx] = validate_cached_folder_metadata(listed, &paths[idx], &rows);
+    }
+    out
+}
+
+// A complete, validated group only: one unknown/new/deleted sidecar forces
+// ordinary engine import, including all current virtual copies. No engine IDs
+// or negative (unsupported-file) results are persisted here.
+#[cfg(test)]
+fn cached_folder_metadata(
+    index: Option<&crate::catalog_index::CatalogIndex>, listed: &Mutex<cache::Listed>, path: &Path,
+) -> Option<Vec<Value>> {
+    let index = index?;
+    let rows = index.path_metadata(path.to_str()?).ok()?;
+    validate_cached_folder_metadata(listed, path, &rows)
 }
 
 // Keep the already-extracted EXIF/library metadata in the disposable local
 // index. The engine's imgid is deliberately omitted: it exists only for this
 // process and must never become the persistent search identity.
 pub(crate) fn index_imported_metadata(
-    index: Option<&crate::search_cache::SearchCache>,
+    index: Option<&crate::catalog_index::CatalogIndex>,
     listed: &std::sync::Mutex<cache::Listed>,
     images: &[Value],
 ) {
@@ -751,7 +745,7 @@ pub(crate) fn index_imported_metadata(
         };
         rows.push(Row { path: path.into(), key, original, edited, ns, raw, offset, json });
     }
-    let items: Vec<_> = rows.iter().map(|r| crate::search_cache::BatchItem {
+    let items: Vec<_> = rows.iter().map(|r| crate::catalog_index::BatchItem {
         path: &r.path, copy_key: &r.key, original: &r.original, edited: &r.edited,
         capture_time_ns: r.ns, capture_time_raw: r.raw.as_deref(),
         timezone_offset_seconds: r.offset, metadata: r.json.as_deref(),
@@ -762,14 +756,14 @@ pub(crate) fn index_imported_metadata(
 }
 
 fn mutation_metadata_snapshot(
-    index: &crate::search_cache::SearchCache,
+    index: &crate::catalog_index::CatalogIndex,
     path: &str,
     copy_key: &str,
-) -> Result<Option<crate::search_cache::PendingAnalysis>, String> {
+) -> Result<Option<crate::catalog_index::PendingAnalysis>, String> {
     let Some(variant) = index.variant(path, copy_key)? else { return Ok(None) };
     let Some(asset) = index.asset(variant.asset_id)? else { return Ok(None) };
     if asset.path != path { return Ok(None) }
-    Ok(Some(crate::search_cache::PendingAnalysis {
+    Ok(Some(crate::catalog_index::PendingAnalysis {
         variant_id: variant.id,
         asset_id: asset.id,
         path: asset.path,
@@ -781,7 +775,7 @@ fn mutation_metadata_snapshot(
     }))
 }
 
-fn metadata_refresh_key(row: &crate::search_cache::PendingAnalysis) -> String {
+fn metadata_refresh_key(row: &crate::catalog_index::PendingAnalysis) -> String {
     // after_success assigns a fresh random edited fingerprint on each
     // invalidation; save/open refreshes for the same photo therefore don't
     // deduplicate one another across invalidation generations.
@@ -797,7 +791,7 @@ struct PreparedMetadata {
 // File stats and serialization can block on a NAS; prepare them before taking
 // Job::commit's queue lock. The publication step below is only the CAS query.
 fn prepare_mutation_metadata(
-    row: &crate::search_cache::PendingAnalysis,
+    row: &crate::catalog_index::PendingAnalysis,
     image: &Value,
 ) -> Result<Option<PreparedMetadata>, String> {
     let Some(path) = image.get("path").and_then(Value::as_str) else { return Ok(None) };
@@ -817,8 +811,8 @@ fn prepare_mutation_metadata(
 }
 
 fn publish_mutation_metadata(
-    index: &crate::search_cache::SearchCache,
-    row: &crate::search_cache::PendingAnalysis,
+    index: &crate::catalog_index::CatalogIndex,
+    row: &crate::catalog_index::PendingAnalysis,
     prepared: PreparedMetadata,
 ) -> Result<bool, String> {
     index.finish_analysis_metadata(
@@ -830,8 +824,8 @@ fn publish_mutation_metadata(
 }
 
 fn cache_mutation_metadata(
-    index: &crate::search_cache::SearchCache,
-    row: &crate::search_cache::PendingAnalysis,
+    index: &crate::catalog_index::CatalogIndex,
+    row: &crate::catalog_index::PendingAnalysis,
     image: &Value,
 ) -> Result<bool, String> {
     let Some(prepared) = prepare_mutation_metadata(row, image)? else { return Ok(false) };
@@ -842,7 +836,7 @@ fn cache_mutation_metadata(
 // Re-read the engine's authoritative metadata and repopulate the disposable
 // search index without making a successful edit depend on cache availability.
 pub(crate) async fn refresh_search_metadata(state: &AppState, imgid: i64) {
-    let Some(index) = state.search_cache.clone() else { return };
+    let Some(index) = state.catalog_index.clone() else { return };
     let Some(photo) = state.tagged.known_photo(imgid) else { return };
     let copy_key = if photo.version == 0 { String::new() } else { format!("version:{}", photo.version) };
     let row = match mutation_metadata_snapshot(&index, &photo.path, &copy_key) {
@@ -872,7 +866,7 @@ pub(crate) async fn refresh_search_metadata(state: &AppState, imgid: i64) {
 // Lifecycle refreshes run on the bounded shared queue so opening the next
 // photo never waits on metadata I/O for the one just left.
 pub(crate) fn queue_search_metadata_refresh(state: &AppState, photo: crate::library_ids::Photo) {
-    let Some(index) = state.search_cache.clone() else { return };
+    let Some(index) = state.catalog_index.clone() else { return };
     let copy_key = if photo.version == 0 { String::new() } else { format!("version:{}", photo.version) };
     let row = match mutation_metadata_snapshot(&index, &photo.path, &copy_key) {
         Ok(Some(row)) => row,
@@ -985,6 +979,14 @@ const IMPORT_BATCH: (usize, usize, usize) = (8, 1, 64);
 
 const IMPORT_TARGET: Duration = Duration::from_millis(150);
 
+// one folder-progress event. its rows go as JSON in a string: an event reaches
+// the page as script, and a large folder's rows written out in it held the
+// page for seconds, where JSON.parse reads them in a fraction of one
+// (library.ts, openFolder)
+fn emit_progress(app: &AppHandle, progress: &Value) {
+    let _ = app.emit("folder-progress", progress.to_string());
+}
+
 // a folder's batches, reported as a folder-progress event at most every
 // PROGRESS_EVERY: each event redraws the filmstrip, a cell for every file
 // in the folder, and a network share's batch is a file or two, so an
@@ -1055,7 +1057,7 @@ pub(crate) async fn register_capture(
     check_orf: Option<bool>,
 ) -> Result<FolderReply, String> {
     let engine = state.tagged.clone();
-    let index = state.search_cache.clone();
+    let index = state.catalog_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let file = Path::new(&path);
         if !file.is_absolute() || !photo_candidate(file)
@@ -1154,7 +1156,7 @@ pub(crate) fn refresh_video_search_metadata(app: &AppHandle, path: &Path, marks:
     row["rejected"] = json!(marks.rejected);
     row["labels"] = json!(marks.labels);
     row["keywords"] = json!(marks.keywords);
-    index_imported_metadata(state.search_cache.as_deref(), &Mutex::new(cache::Listed::default()), &[row]);
+    index_imported_metadata(state.catalog_index.as_deref(), &Mutex::new(cache::Listed::default()), &[row]);
 }
 
 // Collect only library metadata. The decoder opens the original on demand.
@@ -1207,8 +1209,43 @@ pub(crate) fn raster_candidate(path: &Path) -> bool {
 // and packages are left out, and so are the subfolders in `skip`
 // each file's stamp, sidecars' too, goes in `listed`, so its thumbnail is
 // checked without asking the disk again (cache::listed_thumb_name)
+// a link to a folder is followed, but no folder is listed twice, so a link
+// to a folder above it ends there
 fn folder_files(dir: &Path, recursive: bool, skip: &HashSet<PathBuf>, out: &mut Vec<PathBuf>,
                 listed: &mut cache::Listed) {
+    let real = if recursive { std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()) } else { dir.to_path_buf() };
+    let mut seen = Seen { trees: vec![real.clone()], folders: HashSet::new() };
+    walk_folder(dir, real, recursive, skip, out, listed, &mut seen);
+}
+
+// the folders a read has gone through, by their real paths
+struct Seen {
+    // the folder read, and each folder a link led to
+    trees: Vec<PathBuf>,
+    folders: HashSet<PathBuf>,
+}
+
+impl Seen {
+    // where a link leads, when its photos are not listed under their own
+    // folder: a hidden folder in a tree is not
+    fn follow(&mut self, link: &Path) -> Option<PathBuf> {
+        let real = std::fs::canonicalize(link).ok()?;
+        let listed = self.trees.iter().any(|tree| real.strip_prefix(tree).is_ok_and(|rel| {
+            !rel.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+        }));
+        if listed || self.folders.contains(&real) {
+            return None;
+        }
+        self.trees.push(real.clone());
+        Some(real)
+    }
+}
+
+fn walk_folder(dir: &Path, real: PathBuf, recursive: bool, skip: &HashSet<PathBuf>, out: &mut Vec<PathBuf>,
+               listed: &mut cache::Listed, seen: &mut Seen) {
+    if !seen.folders.insert(real.clone()) {
+        return;
+    }
     let (mut files, mut dirs, mut stamps) = (Vec::new(), Vec::new(), Vec::new());
     let Some(entries) = listing::list_within(dir, LIST_WAIT) else {
         listed.stalled.push(dir.to_path_buf());
@@ -1235,7 +1272,7 @@ fn folder_files(dir: &Path, recursive: bool, skip: &HashSet<PathBuf>, out: &mut 
         };
         if is_dir {
             if recursive && !skip.contains(&p) && !is_package(&p) {
-                dirs.push((name, p));
+                dirs.push((name, p, real.join(&e.name), matches!(e.kind, listing::Kind::Other)));
             }
             continue;
         }
@@ -1248,8 +1285,9 @@ fn folder_files(dir: &Path, recursive: bool, skip: &HashSet<PathBuf>, out: &mut 
     files.sort();
     dirs.sort();
     out.extend(files.into_iter().map(|(_, p)| p));
-    for (_, d) in dirs {
-        folder_files(&d, true, skip, out, listed);
+    for (_, d, real, link) in dirs {
+        let Some(real) = (if link { seen.follow(&d) } else { Some(real) }) else { continue };
+        walk_folder(&d, real, true, skip, out, listed, seen);
     }
 }
 
@@ -1295,12 +1333,15 @@ pub(crate) async fn path_kind(path: String) -> Option<&'static str> {
 // another application. a sync command on purpose: GTK (Linux) and AppKit
 // (macOS) must start a drag on the main thread, which is the event loop that
 // runs it. it only hands the paths over (no file or database work, no lock),
-// so it returns at once; the drag itself runs on after it returns. "drag-out-done"
+// so it returns at once; the drag itself runs on after it returns. Windows'
+// shell looks at the files as it takes them, so the page first asks whether
+// their folders answer (photoDrag.ts, startDragOut). "drag-out-done"
 // is emitted when the drop happens or the drag is cancelled
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> Result<(), String> {
-    let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| p.is_absolute()).collect();
+    let files: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).filter(|p| p.is_absolute())
+        .map(crate::cli_process::plain_path).collect();
     if files.is_empty() {
         return Err("no files to drag".into());
     }
@@ -1327,15 +1368,81 @@ pub(crate) fn drag_out(window: tauri::WebviewWindow, paths: Vec<String>) -> Resu
     ).map_err(|e| e.to_string())
 }
 
+// a photo trash_files was asked for and has checked
+struct Checked {
+    id: i64,
+    path: String,
+    copy: bool,
+    version: i64,
+    filename: String,
+}
+
+// what trash_files removes: files to trash, originals gone and to forget,
+// virtual copies removed, and files left alone
+#[derive(Default)]
+struct TrashPlan {
+    items: Vec<PathBuf>,
+    gone: Vec<String>,
+    forget: Vec<i64>,
+    copies: Vec<crate::library_ids::Photo>,
+    kept: Vec<KeptFile>,
+}
+
+// the versions of the file, but `id`, that are not rejected. `import` lists
+// them all, those whose sidecar it has not read yet included
+fn versions_kept(engine: &dyn Fn(Value) -> Result<Value, String>, id: i64, path: &str) -> Result<Vec<i64>, String> {
+    let reply = engine(json!({ "cmd": "import", "files": [path] }))?;
+    let versions = reply["images"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if !versions.iter().any(|v| v["imgid"].as_i64() == Some(id)) {
+        return Err(format!("the virtual copies of {path} could not be checked; nothing was deleted"));
+    }
+    Ok(versions.iter()
+        .filter(|v| v["imgid"].as_i64() != Some(id) && v["rejected"].as_bool() != Some(true))
+        .map(|v| v["version"].as_i64().unwrap_or(0))
+        .collect())
+}
+
+// a virtual copy takes only its own sidecars, leaving the file to the other
+// versions. an original takes the file and every version's sidecars, and so
+// stays, with all of them, while any other version is not rejected. this
+// removes the copies from the engine's library
+fn plan_trash(engine: &dyn Fn(Value) -> Result<Value, String>, checked: Vec<Checked>) -> Result<TrashPlan, String> {
+    let mut plan = TrashPlan::default();
+    // every original is checked before any copy is removed
+    let mut deleting = Vec::new();
+    for photo in checked {
+        if !photo.copy {
+            let versions = versions_kept(engine, photo.id, &photo.path)?;
+            if !versions.is_empty() {
+                plan.kept.push(KeptFile { filename: photo.filename, versions });
+                continue;
+            }
+        }
+        deleting.push(photo);
+    }
+    for Checked { id, path, copy, version, .. } in deleting {
+        let cmd = if copy { "remove_copy" } else { "sidecars" };
+        let reply = engine(json!({ "cmd": cmd, "imgid": id }))?;
+        if copy {
+            plan.copies.push(crate::library_ids::Photo { path, version });
+        } else {
+            plan.items.push(PathBuf::from(&path));
+            plan.gone.push(path);
+            plan.forget.push(id);
+        }
+        plan.items.extend(reply["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).map(PathBuf::from));
+    }
+    Ok(plan)
+}
+
 // rejected photos to the system's Trash. the engine, not the client, says
 // whether each is rejected and where it is: if any is not rejected, nothing
 // moves. the last enhancement confirmation allows one enhanced DNG into the
-// local Trash. a virtual copy takes only its own sidecars, leaving the file to
-// the other versions; an original takes the file and every version's
-// sidecars, as darktable deletes them. returns the trashed files' paths
+// local Trash. returns the trashed files' paths and the files kept for a
+// virtual copy that is not rejected (plan_trash)
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, enhanced: Option<bool>) -> Result<Vec<String>, String> {
+pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, enhanced: Option<bool>) -> Result<TrashReply, String> {
     let enhanced = enhanced.unwrap_or(false);
     if enhanced && imgids.len() != 1 {
         return Err("enhance_recipe_changed".into());
@@ -1358,29 +1465,16 @@ pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, en
             let name = image["filename"].as_str().unwrap_or("a photo");
             return Err(format!("{name} is not rejected; nothing was deleted"));
         }
-        checked.push((id, path, copy, image["version"].as_i64().unwrap_or(0)));
+        let version = image["version"].as_i64().unwrap_or(0);
+        let filename = image["filename"].as_str().unwrap_or_default().to_string();
+        checked.push(Checked { id, path, copy, version, filename });
     }
-    let mut items: Vec<PathBuf> = Vec::new();
-    let mut gone = Vec::new();
-    let mut forget = Vec::new();
-    let mut copies = Vec::new();
-    for (id, path, copy, version) in checked {
-        let cmd = if copy { "remove_copy" } else { "sidecars" };
-        let reply = state.request("trash_files", json!({ "cmd": cmd, "imgid": id }))?;
-        if copy {
-            copies.push(crate::library_ids::Photo { path, version });
-        } else {
-            items.push(PathBuf::from(&path));
-            gone.push(path);
-            forget.push(id);
-        }
-        items.extend(reply["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).map(PathBuf::from));
-    }
+    let TrashPlan { items, gone, forget, copies, kept } = plan_trash(&|req| state.request("trash_files", req), checked)?;
     trash_existing_with_mode(items, enhanced).await?;
     // the local copy of the catalog shows them gone at once, not when the server re-indexes
     crate::mirror_notes::gone(&state, gone.clone());
     for photo in copies { crate::mirror_notes::copy_removed(&state, Some(photo)); }
-    if let Some(index)=&state.search_cache {
+    if let Some(index)=&state.catalog_index {
         for path in &gone { if let Err(e)=index.remove_path(path) { eprintln!("search cache trash: {e}"); } }
     }
     // only once the files are gone: a new file at the same path then
@@ -1388,7 +1482,7 @@ pub(crate) async fn trash_files(state: State<'_, AppState>, imgids: Vec<i64>, en
     for id in forget {
         state.request("trash_files", json!({ "cmd": "forget", "imgid": id }))?;
     }
-    Ok(gone)
+    Ok(TrashReply { gone, kept })
 }
 
 // files on network shares, which have no Trash, and the rest
@@ -1467,7 +1561,7 @@ pub(crate) async fn on_network_share(paths: Vec<String>) -> Vec<bool> {
 pub(crate) async fn create_virtual_copy(state: State<'_, AppState>, imgid: i64) -> Result<LibraryImage, String> {
     let reply = state.request("create_virtual_copy", json!({ "cmd": "copy", "imgid": imgid }))?;
     if let Some(image)=reply.get("image") {
-        index_imported_metadata(state.search_cache.as_deref(), &Mutex::new(cache::Listed::default()), std::slice::from_ref(image));
+        index_imported_metadata(state.catalog_index.as_deref(), &Mutex::new(cache::Listed::default()), std::slice::from_ref(image));
     }
     let copy = serde_json::from_value::<CopyReply>(reply).map(|r| r.image).map_err(|e| format!("copy: unexpected reply: {e}"))?;
     let made = copy.clone();
@@ -1681,10 +1775,11 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     let out = storage.path(&format!("thumb-{tag}.rgba"));
     let listed = caches.listed.clone();
     let known = caches.thumbs.clone();
-    let (name, reply, mut pixels) = tauri::async_runtime::spawn_blocking(move || {
+    let (name, standard, stale, embedded, width, height, pixels, source_jpeg) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         // the cache name stats the photo and its sidecar: here, off the async
         // runtime, as a stuck drive's stat would hold its worker
-        let name = path.filter(|_| !proof).and_then(|p| cache::refresh(&listed, Path::new(&p), version.unwrap_or(0), size).map(|n| (p, n)));
+        let name = path.filter(|_| !proof).and_then(|p| cache::refresh_sizes(&listed, Path::new(&p), version.unwrap_or(0), [size, STANDARD_THUMB]).map(|n| (p, n)));
+        let (name, standard) = name.map_or((None, None), |(p, [name, standard])| (Some((p, name)), Some(standard)));
         // a thumbnail was kept for the photo under another name: its file
         // (or sidecar) changed since, so the engine checks the file before
         // answering from the pixels it holds, which may be the old ones
@@ -1706,28 +1801,42 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
             .and_then(|reply| Ok((name, reply, frame_output::FrameOutput::read(&out).map_err(|e| format!("thumb: {e}"))?)));
         storage.remove(&out);
         drop(storage);
-        got
+        let (name, reply, mut pixels) = got?;
+        // the photo's file changed but its old pixels were in use (open,
+        // exporting), or were served unchecked: shown, not kept
+        let stale = reply.get("stale").and_then(|v| v.as_bool()).unwrap_or(false);
+        let embedded = reply.get("source").and_then(|v| v.as_str()) == Some("embedded");
+        // Native-resolution previews may come from the independent export pipe.
+        // Decode off the async runtime and keep the original JPEG bytes for disk caching.
+        let (width, height, source_jpeg) = if reply.get("encoding").and_then(|v| v.as_str()) == Some("jpeg") {
+            let jpeg = std::mem::take(&mut pixels);
+            let need_rgba = !cache_only || name.as_ref().is_some_and(|(_, _, a)| a.is_some() && embedded && !stale);
+            if need_rgba {
+                let image = image::load_from_memory(&jpeg).map_err(|e| format!("preview: {e}"))?.to_rgba8();
+                let (w, h) = (image.width(), image.height());
+                pixels = image.into_raw();
+                (w, h, Some(jpeg))
+            } else {
+                let (w, h) = image::ImageReader::new(std::io::Cursor::new(&jpeg))
+                    .with_guessed_format()
+                    .map_err(|e| format!("preview: {e}"))?
+                    .into_dimensions()
+                    .map_err(|e| format!("preview: {e}"))?;
+                (w, h, Some(jpeg))
+            }
+        } else {
+            // the thumbnail cache leaves the fourth byte at 0, which a canvas takes
+            // for fully transparent
+            for a in pixels.iter_mut().skip(3).step_by(4) {
+                *a = 255;
+            }
+            let ThumbReply { width, height } = serde_json::from_value(reply).map_err(|e| format!("thumb: unexpected reply: {e}"))?;
+            (width, height, None)
+        };
+        Ok((name, standard, stale, embedded, width, height, pixels, source_jpeg))
     })
     .await
     .map_err(|e| e.to_string())??;
-    // the photo's file changed but its old pixels were in use (open,
-    // exporting), or were served unchecked: shown, not kept
-    let stale = reply.get("stale").and_then(|v| v.as_bool()).unwrap_or(false);
-    let embedded = reply.get("source").and_then(|v| v.as_str()) == Some("embedded");
-    // Native-resolution previews may come from the independent export pipe.
-    // Normalize both sources to the same RGBA frame protocol.
-    let reply = if reply.get("encoding").and_then(|v| v.as_str()) == Some("jpeg") {
-        let image = image::load_from_memory(&pixels).map_err(|e| format!("preview: {e}"))?.to_rgba8();
-        let dimensions = json!({ "width": image.width(), "height": image.height() });
-        pixels = image.into_raw();
-        dimensions
-    } else { reply };
-    // the thumbnail cache leaves the fourth byte at 0, which a canvas takes
-    // for fully transparent
-    for a in pixels.iter_mut().skip(3).step_by(4) {
-        *a = 255;
-    }
-    let ThumbReply { width, height } = serde_json::from_value(reply).map_err(|e| format!("thumb: unexpected reply: {e}"))?;
     let mut out = Vec::with_capacity(8 + if cache_only { 0 } else { pixels.len() });
     out.extend_from_slice(&width.to_le_bytes());
     out.extend_from_slice(&height.to_le_bytes());
@@ -1736,9 +1845,21 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     if let Some((photo, name, analysis)) = name.filter(|_| !stale) {
         let thumbs = caches.thumbs.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            if let Ok(jpeg) = cache::encode_jpeg(&pixels, width, height) {
+            let jpeg = match source_jpeg {
+                Some(bytes) => Ok(bytes),
+                None => cache::encode_jpeg(&pixels, width, height),
+            };
+            if let Ok(jpeg) = jpeg {
                 if thumbs.write(&name, &jpeg).is_ok() && size > 0 && !prefer_source && !camera_preview && !edited_preview {
-                    thumbs.set_known(Path::new(&photo), version.unwrap_or(0), size, &name);
+                    let photo = Path::new(&photo);
+                    thumbs.set_known(photo, version.unwrap_or(0), size, &name);
+                    // a larger one makes the standard one too, for the rows and
+                    // the next time the folder is opened
+                    if let Some(standard) = standard.filter(|_| size > STANDARD_THUMB) {
+                        let kept = thumbs.has(&standard) || cache::standard_thumb(&pixels, width, height)
+                            .is_some_and(|jpeg| thumbs.write(&standard, &jpeg).is_ok());
+                        if kept { thumbs.set_known(photo, version.unwrap_or(0), STANDARD_THUMB, &standard); }
+                    }
                 }
             }
             if let Some(name) = analysis.filter(|_| embedded) {
@@ -1750,6 +1871,9 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     }
     Ok(bindings::Frame(Response::new(out)))
 }
+
+// the size the page asks for first (library.ts, THUMB_SIZE)
+const STANDARD_THUMB: u32 = 240;
 
 // Keep source-based Fit previews distinct from ordinary rendered thumbnails,
 // and rendered previews of edited photos (edit-) apart for the cache's
@@ -1793,6 +1917,122 @@ pub(crate) async fn thumb_cached(state: State<'_, AppState>, caches: State<'_, C
     Ok(bindings::Frame(Response::new(bytes.unwrap_or_default())))
 }
 
+// the long side of the picture shown while a photo opens: about a fitted
+// view's, so it looks sharp before the engine has rendered the photo
+const OPENING_EDGE: u32 = 2048;
+
+// by the photo and its sidecar as they are on disk now, not as the folder
+// listing found them: a save after the listing changed the sidecar, and the
+// next start, which has no listing yet, looks at the files
+fn opening_name(photo: &Path, version: i64) -> Option<String> {
+    let file = cache::stamp(&std::fs::metadata(photo).ok()?);
+    let side = std::fs::metadata(cache::sidecar(photo, version)).map_or_else(|_| "-".into(), |m| cache::stamp(&m));
+    Some(format!("open-{}", cache::named(photo, version, OPENING_EDGE, (file, side))))
+}
+
+// the picture to show while a photo opens, as JPEG, or nothing; the engine
+// is not asked, so it shows while darktable is still starting. an edited
+// photo has the one kept when its edits were last saved
+// (opening_preview_put), named by its sidecar so a later edit misses it; an
+// unedited one the camera's preview embedded in the RAW, or the file itself
+// for a JPEG. the page falls back to the filmstrip's thumbnail
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn opening_preview(caches: State<'_, Caches>, path: String, version: i64, edited: bool)
+    -> Result<bindings::Frame, String> {
+    let thumbs = caches.thumbs.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let photo = Path::new(&path);
+        // a share that does not answer is the filmstrip thumbnail's to stand in for
+        if !volumes::answering(photo) { return None; }
+        if edited {
+            return thumbs.read(&opening_name(photo, version)?);
+        }
+        let picture = crate::analysis_image::picture_at(photo, OPENING_EDGE)?;
+        let (w, h) = picture.rgb.dimensions();
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88)
+            .encode(picture.rgb.as_raw(), w, h, image::ExtendedColorType::Rgb8).ok()?;
+        Some(out)
+    }).await.map_err(|e| e.to_string())?;
+    Ok(bindings::Frame(Response::new(bytes.unwrap_or_default())))
+}
+
+// the id the folder listing gives a photo, before the folder is read: the
+// Library Index's handle for a cached row (library_ids.rs), else
+// darktable's id once known. a photo opened by it before its listing
+// arrives is the same cell in the filmstrip (App's startup restore). in
+// memory only, without the engine
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn photo_id(state: State<'_, AppState>, path: String, version: i64) -> i64 {
+    state.tagged.cached_photo(&path, version)
+}
+
+// keeps the edited photo's picture for its next open (opening_preview), as
+// the page last showed it once its edits were saved. Sent as base64 rather
+// than a JSON byte array to avoid multi-megabyte JSON number serialization.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn opening_preview_put(caches: State<'_, Caches>, path: String, version: i64, jpeg: String)
+    -> Result<(), String> {
+    let thumbs = caches.thumbs.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let photo = Path::new(&path);
+        if !volumes::answering(photo) { return Err("the photo's drive does not answer".into()); }
+        let name = opening_name(photo, version).ok_or("the photo cannot be read")?;
+        let bytes = crate::morf_faces::decode_base64(&jpeg).ok_or("invalid opening preview encoding")?;
+        thumbs.write(&name, &bytes)
+    }).await.map_err(|e| e.to_string())?
+}
+
+// whether the thumbnail kept under the photo's path (cache::known_name) is
+// the one its current listing names: one shown by its path
+// alone is then the same file, and needs no second read (library.ts, adopt and
+// checkOwn). an error when the photo cannot be looked at now
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn thumb_known_current(caches: State<'_, Caches>, path: String, version: i64, size: u32) -> Result<bool, String> {
+    let (thumbs, listed) = (caches.thumbs.clone(), caches.listed.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let photo = Path::new(&path);
+        // the listing may not stamp it, and then the photo is looked at: not
+        // on a share that does not answer (the page reads it again instead)
+        if !volumes::answering(photo) { return Err("the photo's drive does not answer".to_string()); }
+        let name = cache::listed_thumb_name(&listed, photo, version, size).ok_or("the photo cannot be read")?;
+        Ok(thumbs.read(&cache::known_name(photo, version, size)).as_deref() == Some(name.as_bytes()))
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+pub(crate) struct SavedThumbAsk {
+    path: String,
+    version: i64,
+    // the Accelerator's thumbnail is the one shown for it
+    server: bool,
+}
+
+// which of these photos have a thumbnail saved here, as its width and height,
+// found by path alone as in thumb_known: the page leaves those on disk until
+// they are scrolled to (library.ts, skipSaved)
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn thumbs_saved(state: State<'_, AppState>, caches: State<'_, Caches>,
+    photos: Vec<SavedThumbAsk>, size: u32) -> Result<Vec<Option<(u32, u32)>>, String> {
+    let (thumbs, offline, browsed) = (caches.thumbs.clone(), caches.morfphoto_offline.clone(), caches.morfphoto_thumbs.clone());
+    let runtime = state.runtime.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let config = photos.iter().any(|p| p.server).then(|| crate::morf_photo::load(&runtime));
+        photos.iter().map(|p| {
+            let path = Path::new(&p.path);
+            let jpeg = config.as_ref().filter(|_| p.server)
+                .and_then(|c| c.offline_thumbnail(path, &offline).or_else(|| c.thumbnail_saved(path, &browsed, None)))
+                .or_else(|| thumbs.read_known(path, p.version, size))?;
+            cache::jpeg_size(&jpeg)
+        }).collect()
+    }).await.map_err(|e| e.to_string())
+}
+
 // the photo's last thumbnail as JPEG, or nothing, found by its path alone:
 // the photo is not looked at, so this is quick on a network share, but it
 // may be of the photo as it was. thumb_cached() is the one to trust
@@ -1829,7 +2069,7 @@ pub(crate) async fn cache_limits(caches: State<'_, Caches>, limits: cache::Limit
 #[specta::specta]
 pub(crate) async fn cache_usage(caches: State<'_, Caches>) -> Result<cache::Usage, String> {
     let (a, b, c) = (caches.thumbs.clone(), caches.immich_thumbs.clone(), caches.immich_originals.clone());
-    let offline = caches.morfphoto_offline.clone();
+    let (offline, browsed) = (caches.morfphoto_offline.clone(), caches.morfphoto_thumbs.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let (thumbs, thumbs_edited) = a.usage_split();
         let morfphoto_thumbs = offline.usage();
@@ -1837,13 +2077,15 @@ pub(crate) async fn cache_usage(caches: State<'_, Caches>) -> Result<cache::Usag
             thumbs: thumbs + morfphoto_thumbs,
             thumbs_edited,
             morfphoto_thumbs,
+            morfphoto_browsed: browsed.usage(),
             immich_thumbs: b.usage(),
             immich_originals: c.usage(),
         }
     }).await.map_err(|e| e.to_string())
 }
 
-// Clear the shared disk cache and morfPhoto thumbnails. Edited originals stay.
+// Clear the shared disk cache and morfPhoto thumbnails. Originals with edits or
+// results beside them stay.
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn cache_clear(state: State<'_, AppState>, caches: State<'_, Caches>, which: String) -> Result<(), String> {
@@ -1871,7 +2113,7 @@ pub(crate) async fn cache_clear(state: State<'_, AppState>, caches: State<'_, Ca
 #[specta::specta]
 pub(crate) async fn meta(state: State<'_, AppState>, imgid: i64) -> Result<bindings::MetaReply, String> {
     let reply = state.request("meta", json!({ "cmd": "meta", "imgid": imgid }))?;
-    if let (Some(index), Some(image)) = (state.search_cache.clone(), reply.get("image").cloned()) {
+    if let (Some(index), Some(image)) = (state.catalog_index.clone(), reply.get("image").cloned()) {
         tauri::async_runtime::spawn_blocking(move || index_imported_metadata(Some(&index), &Mutex::new(cache::Listed::default()), &[image]))
             .await.map_err(|e| e.to_string())?;
     }
@@ -2177,20 +2419,22 @@ mod tests {
     #[ignore = "manual metadata cache benchmark"]
     fn benchmark_warm_folder_metadata() {
         let dir=tempfile::tempdir().unwrap();let photos=dir.path().join("photos");std::fs::create_dir(&photos).unwrap();
-        let index=crate::search_cache::SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let index=crate::catalog_index::CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let fixture:Value=serde_json::from_str(include_str!("../tests/engine-replies/import.json")).unwrap();
         let mut metadata=Vec::new();
         for n in 0..1000 { let path=photos.join(format!("photo-{n:04}.jpg"));std::fs::write(&path,b"synthetic source").unwrap();
             let mut image=fixture[2]["reply"]["images"][0].clone();image["path"]=json!(path);image["filename"]=json!(path.file_name().unwrap().to_str().unwrap());image["version"]=json!(0);image["copy"]=json!(false);metadata.push(image); }
         let listing=|| {let mut listed=cache::Listed::default();let mut paths=Vec::new();folder_files(&photos,false,&HashSet::new(),&mut paths,&mut listed);(paths,Mutex::new(listed))};
         let (paths,listed)=listing();let start=Instant::now();
-        assert!(paths.iter().all(|p|cached_folder_metadata(Some(&index),&listed,p).is_none()));
+        assert!(cached_folder_metadata_batch(Some(&index),&listed,&paths).iter().all(Option::is_none));
         let misses=start.elapsed().as_secs_f64()*1000.0;
+        let idx_start=Instant::now();
         index_imported_metadata(Some(&index),&listed,&metadata);
+        let idx_ms=idx_start.elapsed().as_secs_f64()*1000.0;
         let mut times=Vec::new();
-        for _ in 0..6 {let start=Instant::now();let (paths,listed)=listing();assert!(paths.iter().all(|p|cached_folder_metadata(Some(&index),&listed,p).is_some()));times.push(start.elapsed().as_secs_f64()*1000.0);}
+        for _ in 0..6 {let start=Instant::now();let (paths,listed)=listing();assert!(cached_folder_metadata_batch(Some(&index),&listed,&paths).iter().all(Option::is_some));times.push(start.elapsed().as_secs_f64()*1000.0);}
         let first=times.remove(0);times.sort_by(f64::total_cmp);
-        eprintln!("FOLDER_CACHE_BENCH rows=1000 missing_lookup_ms={misses:.3} first_warm_ms={first:.3} warm_median_ms={:.3} warm_samples_ms={times:?} debug={}",times[2],cfg!(debug_assertions));
+        eprintln!("FOLDER_CACHE_BENCH rows=1000 missing_lookup_ms={misses:.3} index_ms={idx_ms:.3} first_warm_ms={first:.3} warm_median_ms={:.3} warm_samples_ms={times:?} debug={}",times[2],cfg!(debug_assertions));
     }
 
     #[test]
@@ -2211,7 +2455,7 @@ mod tests {
         let photo = temp.path().join("a.tif");
         std::fs::write(&photo, b"pixels").unwrap();
         std::fs::write(temp.path().join("a.tif.xmp"), b"original edit").unwrap();
-        let index = crate::search_cache::SearchCache::open(&temp.path().join("cache.sqlite")).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&temp.path().join("cache.sqlite")).unwrap();
         let fixture: Value = serde_json::from_str(include_str!("../tests/engine-replies/import.json")).unwrap();
         let mut original = fixture[2]["reply"]["images"][0].clone();
         original["path"] = json!(photo); original["filename"] = json!("a.tif");
@@ -2260,7 +2504,7 @@ mod tests {
         let photo = dir.join("a.jpg");
         std::fs::write(&photo, b"original pixels").unwrap();
         let cache_path = dir.join("search.sqlite");
-        let index = crate::search_cache::SearchCache::open(&cache_path).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&cache_path).unwrap();
         let mut listed = cache::Listed::default();
         let mut files = Vec::new();
         folder_files(&dir, false, &HashSet::new(), &mut files, &mut listed);
@@ -2297,8 +2541,10 @@ mod tests {
             std::fs::write(&p, "").unwrap();
         }
         // a link to a folder is listed as one, though the listing calls it a link
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("c.jpg"), "").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(dir.join("sub"), dir.join("link")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.join("link")).unwrap();
         let mut got = Vec::new();
         folder_files(&dir, true, &HashSet::new(), &mut got, &mut cache::Listed::default());
         let names: Vec<String> = got.iter().map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned()).collect();
@@ -2314,6 +2560,33 @@ mod tests {
         }
         want.push("sub/c.jpg");
         assert_eq!(names, want);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_to_folders_list_each_photo_once() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("photos");
+        for f in ["photos/a.jpg", "photos/sub/b.jpg", "outside/c.jpg", "outside/deep/d.jpg"] {
+            let p = temp.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "").unwrap();
+        }
+        // to itself, to its parent, to a folder that is listed anyway, and twice to one outside
+        symlink(".", root.join("latest")).unwrap();
+        symlink("..", root.join("sub/up")).unwrap();
+        symlink(root.join("sub"), root.join("again")).unwrap();
+        symlink(temp.path().join("outside"), root.join("link")).unwrap();
+        symlink(temp.path().join("outside"), root.join("link2")).unwrap();
+        let mut got = Vec::new();
+        folder_files(&root, true, &HashSet::new(), &mut got, &mut cache::Listed::default());
+        let names: Vec<_> = got.iter().map(|p| p.strip_prefix(&root).unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["a.jpg", "link/c.jpg", "link/deep/d.jpg", "sub/b.jpg"]);
+        // a folder opened through a link lists its photos under that name
+        let mut got = Vec::new();
+        folder_files(&root.join("link"), true, &HashSet::new(), &mut got, &mut cache::Listed::default());
+        assert_eq!(got, [root.join("link/c.jpg"), root.join("link/deep/d.jpg")]);
     }
 
     #[test]
@@ -2349,6 +2622,57 @@ mod tests {
         assert_eq!(tauri::async_runtime::block_on(trash_existing(vec![])), Ok(()));
     }
 
+    // the engine of a RAW with its original rejected and two virtual copies,
+    // `rejected` naming which of the copies are
+    fn versions_engine(rejected: [bool; 2]) -> impl Fn(Value) -> Result<Value, String> {
+        move |req: Value| Ok(match req["cmd"].as_str().unwrap() {
+            "import" => json!({ "images": [
+                { "imgid": 1, "version": 0, "rejected": true },
+                { "imgid": 2, "version": 1, "rejected": rejected[0] },
+                { "imgid": 3, "version": 2, "rejected": rejected[1] },
+            ] }),
+            "sidecars" => json!({ "files": ["/p/a.raw.xmp", "/p/a_01.raw.xmp", "/p/a_02.raw.xmp"] }),
+            "remove_copy" => json!({ "files": [format!("/p/a_0{}.raw.xmp", req["imgid"].as_i64().unwrap() - 1)] }),
+            other => return Err(format!("unexpected {other}")),
+        })
+    }
+
+    fn checked(id: i64) -> Checked {
+        Checked { id, path: "/p/a.raw".into(), copy: id != 1, version: id - 1, filename: "a.raw".into() }
+    }
+
+    #[test]
+    fn a_rejected_original_keeps_its_file_while_a_copy_is_not_rejected() {
+        let plan = plan_trash(&versions_engine([false, true]), vec![checked(1)]).unwrap();
+        assert_eq!(plan.items, Vec::<PathBuf>::new());
+        assert!(plan.gone.is_empty() && plan.forget.is_empty() && plan.copies.is_empty());
+        assert_eq!(plan.kept, vec![KeptFile { filename: "a.raw".into(), versions: vec![1] }]);
+        // a rejected copy in the same batch still goes, alone
+        let plan = plan_trash(&versions_engine([false, true]), vec![checked(1), checked(3)]).unwrap();
+        assert_eq!(plan.items, vec![PathBuf::from("/p/a_02.raw.xmp")]);
+        assert_eq!(plan.copies.len(), 1);
+        assert!(plan.gone.is_empty() && plan.forget.is_empty());
+    }
+
+    #[test]
+    fn a_rejected_original_takes_its_rejected_copies_along() {
+        let plan = plan_trash(&versions_engine([true, true]), vec![checked(1)]).unwrap();
+        assert_eq!(plan.gone, ["/p/a.raw"]);
+        assert_eq!(plan.forget, [1]);
+        assert_eq!(plan.items.len(), 4);
+        assert!(plan.kept.is_empty());
+    }
+
+    #[test]
+    fn unknown_versions_delete_nothing() {
+        let engine = |req: Value| match req["cmd"].as_str().unwrap() {
+            "import" => Ok(json!({ "images": [], "unanswered": ["/p/a.raw"] })),
+            other => Err(format!("{other} before the check")),
+        };
+        let error = plan_trash(&engine, vec![checked(3), checked(1)]).map(|_| ()).unwrap_err();
+        assert!(error.contains("nothing was deleted"), "{error}");
+    }
+
     // the split sends only the paths the predicate calls network to direct
     // deletion; nothing here touches the disk or the user's Trash
     #[test]
@@ -2364,7 +2688,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let photo = dir.path().join("edited.jpg");
         std::fs::write(&photo, b"disposable photo bytes").unwrap();
-        let index = crate::search_cache::SearchCache::open(&dir.path().join("search.sqlite")).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
         let fixture: Value = serde_json::from_str(include_str!("../tests/engine-replies/import.json")).unwrap();
         let mut image = fixture[2]["reply"]["images"][0].clone();
         image["imgid"] = json!(712);
@@ -2475,5 +2799,18 @@ mod paired_jpeg_tests {
         assert_eq!(paired_jpeg_size_at(&dir.join("P1.ORF")), Some([54, 20]));
         assert_eq!(paired_jpeg_size_at(&dir.join("P2.ORF")), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_dragged_file_keeps_its_name() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::path::Path;
+        let uri = |p: &str| drag::file_uri(Path::new(p));
+        assert_eq!(uri("/a/b-1.orf"), "file:///a/b-1.orf");
+        assert_eq!(uri("/a/Trip #2/100%.jpg"), "file:///a/Trip%20%232/100%25.jpg");
+        assert_eq!(uri("/a/a%41?.jpg"), "file:///a/a%2541%3F.jpg");
+        assert_eq!(uri("/a/é.jpg"), "file:///a/%C3%A9.jpg");
+        assert_eq!(drag::file_uri(Path::new(std::ffi::OsStr::from_bytes(b"/a/\xe9.jpg"))), "file:///a/%E9.jpg");
     }
 }

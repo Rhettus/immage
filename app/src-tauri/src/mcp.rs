@@ -188,6 +188,7 @@ fn tool_list() -> Value {
         "mode": { "type": "string", "enum": ["add", "subtract"] },
         "x": { "type": "number" }, "y": { "type": "number" }, "rx": { "type": "number" }, "ry": { "type": "number" },
         "angle": { "type": "number" }, "feather": { "type": "number" }, "width": { "type": "number" },
+        "curvature": { "type": "number" },
         "points": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
         "size": { "type": "number" }, "hardness": { "type": "number" }, "density": { "type": "number" },
         "lo": { "type": ["number", "null"] }, "hi": { "type": ["number", "null"] },
@@ -325,7 +326,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "add_mask",
-            "description": "Add a mask with its own adjustments. Coordinates are 0 to 1 across the width and height of the picture render shows; rx, ry and a brush's size are fractions of its width. Parts: ellipse (x, y center, rx, ry, angle in degrees, feather 0 to 0.95 inward), gradient (x, y, angle, width as a fraction of the diagonal; full effect on the side opposite angle, fading toward it: angle 90 is full at the top, 0 full at the left), brush (points [[x,y],...], size, hardness, density), luminance (lo, hi in EV, null for an open end, feather; or at [x,y] to pick the range there, half_width EV either side), color (hue 0 to 1, width, feather, chroma; or at [x,y]). Luminance and color ranges narrow the other parts, or the whole photo alone, one of each. AI parts, made by Immage's own models: subject, background (everything but the subject), people, sky, water, vegetation, mountains, ground, architecture, artificial_ground; object (points [[x,y,include 1 or 0],...], box [x0,y0,x1,y1], or both); face (parts from face, skin, eyebrows, eyes, nose, lips, mouth, ears, hair, neck; points [[x,y],...] to pick faces, none for all; only with the Immage window); depth (near and far from 0, the nearest, to 1, or at [x,y]; feather 0 to 20). A model the user has not downloaded is refused and never downloaded here. A selection can take a minute; headless edges are traced outlines, harder around hair and fur. Each drawn or AI part after the first is added or subtracted by mode. invert inverts the finished mask: modes here are as drawn before it. Check the result with render and mask.",
+            "description": "Add a mask with its own adjustments. Coordinates are 0 to 1 across the width and height of the picture render shows; rx, ry and a brush's size are fractions of its width. Parts: ellipse (x, y center, rx, ry, angle in degrees, feather 0 to 0.95 inward), gradient (x, y, angle, width as a fraction of the diagonal; full effect on the side opposite angle, fading toward it: angle 90 is full at the top, 0 full at the left; curvature -2 to 2 bends it into an arc, 0 straight: above 0 the full side bulges toward the fade at x, y, below 0 it hollows there), brush (points [[x,y],...], size, hardness, density), luminance (lo, hi in EV, null for an open end, feather; or at [x,y] to pick the range there, half_width EV either side), color (hue 0 to 1, width, feather, chroma; or at [x,y]). Luminance and color ranges narrow the other parts, or the whole photo alone, one of each. AI parts, made by Immage's own models: subject, background (everything but the subject), people, sky, water, vegetation, mountains, ground, architecture, artificial_ground; object (points [[x,y,include 1 or 0],...], box [x0,y0,x1,y1], or both); face (parts from face, skin, eyebrows, eyes, nose, lips, mouth, ears, hair, neck; points [[x,y],...] to pick faces, none for all; only with the Immage window); depth (near and far from 0, the nearest, to 1, or at [x,y]; feather 0 to 20). A model the user has not downloaded is refused and never downloaded here. A selection can take a minute; headless edges are traced outlines, harder around hair and fur. Each drawn or AI part after the first is added or subtracted by mode. invert inverts the finished mask: modes here are as drawn before it. Check the result with render and mask.",
             "inputSchema": object(json!({
                 "parts": parts("The mask's components, in order."),
                 "name": text("A name of its own; refused if taken. Default: after the first part, as in the app."),
@@ -335,7 +336,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "edit_mask",
-            "description": "Change a mask. Parts are as for add_mask; indexes are those list_masks gives before the call. In this order: duplicate_as (the other changes then apply to the copy, and the mask stays as it was), replace_part and remove_parts, add_parts, invert, opacity, hidden, refine, reset_adjustments, values, rename. Here mode is as shown: on an inverted mask, add adds to the area the mask affects. A mask keeps at least one part. Parametric, existing AI and darktable parts can be removed or kept, not changed; add_parts and replace_part can make new AI parts. One faulty entry refuses the whole call.",
+            "description": "Change a mask. Parts are as for add_mask (a gradient replaced without curvature keeps its bend); indexes are those list_masks gives before the call. In this order: duplicate_as (the other changes then apply to the copy, and the mask stays as it was), replace_part and remove_parts, add_parts, invert, opacity, hidden, refine, reset_adjustments, values, rename. Here mode is as shown: on an inverted mask, add adds to the area the mask affects. A mask keeps at least one part. Parametric, existing AI and darktable parts can be removed or kept, not changed; add_parts and replace_part can make new AI parts. One faulty entry refuses the whole call.",
             "inputSchema": object(json!({
                 "mask": text("The mask's name."),
                 "rename": text("Its new name."),
@@ -588,6 +589,8 @@ impl Live {
         }
         let full = plain_path(given.canonicalize().map_err(|e| format!("cannot read {path}: {e}"))?);
         if !full.is_file() || !photo_candidate(&full) { return Err(format!("{path} is not a photo")); }
+        // a link can lead to one
+        crate::cli_process::sendable(&full)?;
         self.open_path(full, defaults)
     }
 
@@ -599,14 +602,35 @@ impl Live {
         let sidecar = sidecar_of(&full);
         let reply = self.engine.borrow_mut().request(json!({ "cmd": "import", "files": [&full] }))?;
         let images = reply["images"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let opened = self.open_imported(&full, images, defaults);
+        let (imgid, info) = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                // no photo is open, so nothing else would drop these records: the
+                // engine keeps a known photo's edit when its sidecar is gone, so an
+                // edit reset meanwhile would come back, and save_edits would write it
+                let _ = self.mcp("close", &Value::Null);
+                let mut engine = self.engine.borrow_mut();
+                let _ = engine.request(json!({ "cmd": "close" }));
+                for id in images.iter().filter_map(|i| i["imgid"].as_i64()) {
+                    engine.request(json!({ "cmd": "forget", "imgid": id }))
+                        .map_err(|e| format!("{error} (and the photo could not be let go: {e})"))?;
+                }
+                return Err(error);
+            }
+        };
+        self.opened = Some(Opened { path: full, imgid, defaults, sidecar, changed: false });
+        Ok(vec![tool_text(add_mode(&serde_json::to_string_pretty(&info).unwrap_or_default(), "headless"))])
+    }
+
+    fn open_imported(&self, full: &Path, images: &[Value], defaults: bool) -> Result<(i64, Value), String> {
         // the photo itself (version 0, whose sidecar is <photo>.xmp, the one
         // save_edits watches), not a virtual copy
         let imgid = images.iter().find(|i| i["version"].as_i64() == Some(0) && i["copy"] != json!(true))
             .and_then(|i| i["imgid"].as_i64())
             .ok_or("this photo could not be read as itself: only a virtual copy of it was found")?;
-        let info = self.mcp("open", &json!({ "path": &full, "imgid": imgid, "defaults": defaults }))?;
-        self.opened = Some(Opened { path: full, imgid, defaults, sidecar, changed: false });
-        Ok(vec![tool_text(add_mode(&serde_json::to_string_pretty(&info).unwrap_or_default(), "headless"))])
+        let info = self.mcp("open", &json!({ "path": full, "imgid": imgid, "defaults": defaults }))?;
+        Ok((imgid, info))
     }
 
     // the engine's record of the photo that was open goes with it, so opening
@@ -845,6 +869,7 @@ impl LazyHeadless<'_> {
             }
             Private::new(runtime, small)?
         };
+        crate::cli_process::share_aidenoise_cache(runtime);
         let engine = Engine::spawn_without_sidecars(&bin, &private.dir, &models)
             .map_err(|e| failed(format!("cannot start {}: {e}", bin.display())))?;
         let engine = Rc::new(RefCell::new(engine));
@@ -981,6 +1006,16 @@ mod tests {
         assert_eq!(read_message(&mut Cursor::new(b"Content-Length: 5\r\n\r\n{}".to_vec())).map_err(|e| e.kind()), Err(std::io::ErrorKind::UnexpectedEof));
         // a multi-byte character in a header's place does not split a boundary
         assert!(read_message(&mut Cursor::new("ééééééééé\n".as_bytes().to_vec())).unwrap().is_some());
+        // Content-Length above MAX_MESSAGE is refused without allocating
+        let huge = format!("Content-Length: {}\r\n\r\n", MAX_MESSAGE + 1);
+        let err = read_message(&mut Cursor::new(huge.into_bytes())).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("too long"));
+        // Invalid UTF-8 on a line is an I/O error
+        let bad_utf8 = read_message(&mut Cursor::new(vec![0xff, 0xfe, b'\n'])).unwrap_err();
+        assert_eq!(bad_utf8.kind(), std::io::ErrorKind::InvalidData);
+        // EOF while reading headers ends cleanly with None
+        assert_eq!(read_message(&mut Cursor::new(b"Content-Length: 2\r\nX-Only: 1".to_vec())).unwrap(), None);
     }
 
     #[test]

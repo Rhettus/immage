@@ -24,8 +24,72 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   the face scan, the store (`faces.sqlite`, biometric, kept only in the app's data folder), grouping, the
   `faces_*` commands and the stored eye verdicts. Auto Cull uses `faces_service::detect_faces`, `faces_eyes`'s
   eye crops and verdict rule and `faces_cmds::load_picture`. Nothing here runs at start-up: `faces.sqlite` and
-  the scan service open on first use (`people.rs`), the `faces_*` commands are not registered, and this build has no
-  control for the Faces analysis switch (the People view is not part of it), so nothing is scanned or stored.
+  the scan service open on first use (`people.rs`), when People asks through a `faces_*` command, and nothing is
+  scanned or stored until the user turns People on and consents in the People view. `faces_eye_state` and
+  `faces_eyes_for` (closed eyes in Find) are not registered yet.
+- `faces_doubt.rs`: unlikely faces (on animals, statues, wheels), judged only for grouping. A grouping sets a face
+  aside (`faces.doubt`) when the detector score is under 0.80, the photo's `person_share` (synced from Immage
+  Accelerator in schema v7 `photos.person_share`) or stored Smart search vector reads as other than people, and no
+  named person, joined pair or restore speaks for it. It is listed in Hidden and left out of the counts; the open
+  photo still shows it. A short SFace embedding (`faces.strength`) may join a group but not start one.
+- `morf_faces.rs`: delta sync of NAS faces from Immage Accelerator (`/api/v1/faces/changes`) into `faces.sqlite`
+  via `put_scan_with_share_at` and `delete_photo_at`. Runs as a single-flight `"faces:accelerator"` job on
+  `AnalysisQueue`, verifies recognizer-family compatibility (`sface` vs `arcface`), skips local scanning under
+  the Accelerator root while active, and lets `faces_cmds::crop_file` fetch NAS face crops from
+  `/api/v1/faces/crop` and Auto Cull (`cull_cmds::cached_face_reading`) reuse stored or Accelerator faces.
+  Its place in the changes is `meta.accel_faces_seq`. It starts from 0 when the server, its catalog, the recognizer, the
+  local model version or the folder mapping changes, and when the key is missing: `mark_all_stale` (Reprocess) deletes
+  it. `advance_accel_seq_at` moves it only from where the pass read it, so a reprocess during a pass is not lost. After
+  a mapping change, records at the old local paths move to the new ones with their names (`old_place`; the earlier
+  mappings wait in `accel_faces_moved_from` until every change is read). Stale photos under the Accelerator's folder
+  count as pending only until the sync has caught up (`State::settled_root`).
+- `faces_feed.rs`: what the scan does next. A pass (`Service::scan`, every 4 s, or sooner when the list runs low) lists up
+  to 1024 photos; each photo that finishes starts the next one, never more than two at a time. While the user opened,
+  rendered or browsed photos in the last 2 s, only the regular pass starts photos. Its locks are leaves, and a slot is
+  freed when its job ends in any way, also when `AnalysisQueue::cancel` drops it. The list is emptied when People is
+  stopped or turned off, on `wake`, when a folder is asked for (it goes first) and while the command line scans.
+  Grouping runs when the scan is idle, after a review decision, and during a scan at most every 60 s.
+- Who may scan: `faces_service::may_scan` (pack, switch, this computer's consent, not stopped) allows a pass;
+  `Models::scanning` is the same from memory, asked before each file. `may_ask` leaves the stop out: a folder asked
+  for while People is stopped is queued and waits for Resume. `analysis_set` ends a stop when it turns People on.
+- Find's `people` filter is answered by each source for itself. Immich gets its own people as `personIds` with
+  `personAny` (`facesFilter.ts` `immichPeople`), and its results are not checked against the local path sets
+  (`filter.ts` `passes`). Local searches never get Immich's ids (`immich.ts` `localSearchArgs`).
+- Find's value lists follow the People filter: `find_facets` applies the same path sets as the search
+  (`local_search_cmds::people_sets`), and the page counts again when the sets change (`faceSetsVersion`). Paths asked for
+  before a change to the faces are shown when they arrive and asked for again (`facesFilter.ts` `wantFaceSets`).
+- A RAW and its JPEG (same folder and name, same shape within 1 %) are one picture: the second file scanned copies the
+  first's faces and mirrors it (`photos.companion_of`), and an answer about a face goes to the same face (IoU >= 0.5)
+  in the other file. Two photos are scanned at a time, so both files of a pair can miss each other and find their own
+  faces. `put_scan_at` therefore looks for the companion again inside its transaction, where writes take turns, and
+  `link_companion` fills in the answers both ways, never over one the user gave. `link_stored_pairs` does the same
+  once, when the store opens, for pairs stored apart before (`meta` key `pairs_linked`).
+- A name the user gave outlives its row. `put_scan_with_share_at` (a face not found again), `put_failure_at` and
+  `delete_photo_at` (the Accelerator's deletions) copy the names to `kept_answers`, and `give_back` puts them on an
+  unanswered face that overlaps (IoU >= 0.5): of the same path, or of the same file (name and fingerprint) elsewhere
+  once the old photo is no longer stored, so a photo moved on the NAS keeps its names whichever of the two changes
+  arrives first. At the same path a file that changed (`same_file`) must also show the same face, by its embedding:
+  another photo can take a file name. A kept name goes once its face has any answer, when the naming is undone, and
+  with `delete_all`. "Not a face" answers are not kept.
+- Moves and renames in Immage call `FaceStore::move_photos` (`move_cmds.rs` `faces_moved`, per photo) or
+  `move_folder` (a folder renamed whole, after the reply) once the files moved, on a worker thread, through
+  `people::Lazy::moved`, which does nothing without face data. Rows change path in steps of 200 photos, each one
+  transaction under the store's lock only. A record of another file at the new path is dropped with its answers kept
+  by fingerprint; the same picture there gets the answers of both. A RAW+JPG pair moves one file at a time:
+  `pair_again` parts it and links it again.
+- `faces.scope` (settings, written by the page) is "catalog" (the Library's folders, `library_selection`) or
+  "folder" (only folders given to `faces_scan_folder` / `faces_scan_folder_with`, kept across a restart in
+  faces.sqlite). Network shares are left out unless the user allowed them (`faces.network_sources`). Crops reach
+  the page as bytes (`faces_crop_bytes`). Backup's `faces` component copies the live database with SQLite's
+  online backup (`faces_store::snapshot_to`) and restores into it (`check_backup`, `restore_into`).
+- The page: `peopleStore.ts` is the one door to the `faces_*` commands (`PeopleApi`, so the harness
+  `app/harness/people.html` runs on fixtures); see People in [code-map.md](code-map.md). Changes and Undo run one at a
+  time, in order (`inTurn`): a job must not wait for another `inTurn`, and its backend calls are bounded. The tiles a
+  change takes away leave at once (`leaving`), are put back when it is refused (`putBack`), and a read that a change overtook is thrown away
+  (`verify/people-store.test.mjs`).
+- Group ids: `set_analysis_at` keeps a group's id only when it has exactly the faces it had, and gives any other a
+  number never used before (`cluster_next` in `meta`). So an id the page still shows finds those faces or none, and
+  none is said to the user. The name field asks for a group's faces when it opens (`facesOf`), not when it saves.
 - `analysis_image.rs`: a small decoded picture of a photo without the pixel pipeline (the JPEG, or a RAW's
   embedded preview turned to the displayed orientation). It reads RAW headers with `catalog_meta*.rs`, the
   bounded, read-only EXIF/TIFF/ISO-BMFF extractor, which has no other user here.

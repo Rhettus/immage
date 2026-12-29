@@ -12,7 +12,7 @@ import { useEffect } from "react";
 import { cullKey, frameStep, OWN, type CullKey } from "./cullKeys";
 import { reviewBridge, runKey, setMenuFrom } from "./cullEdits";
 import { canRedoEdit, canUndoEdit, viewFor } from "./cullModel";
-import { barShown, cullState } from "./cullStore";
+import { barShown, cullState, keywordUndoNext } from "./cullStore";
 import { fieldKeeps, IS_MAC } from "./keys";
 
 const AREA = "[data-cull-area]";
@@ -64,7 +64,7 @@ const contextOf = (e: KeyboardEvent) => {
   return {
     mac: IS_MAC, focus: inArea(), typing: typing(e), applying: s.applying !== null,
     sets: !!s.plan && s.plan.sets.length > 0 && viewFor(s.view, s.plan) === "set",
-    tray: s.tray.length, selected: s.picked.size ? 2 : s.sel.size, canUndo: canUndoEdit(s.history), canRedo: canRedoEdit(s.history),
+    tray: s.tray.length, selected: s.picked.size ? 2 : s.sel.size, canUndo: canUndoEdit(s.history) || keywordUndoNext(s), canRedo: canRedoEdit(s.history),
   };
 };
 

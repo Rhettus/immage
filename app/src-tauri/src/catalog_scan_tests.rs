@@ -20,7 +20,7 @@ fn fast() -> ScanConfig {
 }
 
 fn opts(root: &Path) -> ScanOptions {
-    ScanOptions { root: root.to_path_buf(), include_subfolders: true, dir_skip: false, light: false, fresh: false }
+    ScanOptions { root: root.to_path_buf(), include_subfolders: true, dir_skip: false, light: false, fresh: false, excluded: Vec::new() }
 }
 
 struct Rig {
@@ -577,6 +577,34 @@ fn the_real_file_system_end_to_end() {
     assert!(list_sources(&rig.db.read().unwrap()).unwrap().len() == 1);
 }
 
+// names whose 4th byte from the end is inside a character
+#[test]
+fn non_english_file_names_do_not_stop_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("lib");
+    std::fs::create_dir_all(&root).unwrap();
+    for f in ["a.jpg", "a.jpg.XMP", "写真.db", "メモ"] {
+        std::fs::write(root.join(f), b"x").unwrap();
+    }
+    let rig = rig();
+    let fs = RealFs::new(root.clone());
+    let mut cfg = ScanConfig::for_network(false);
+    cfg.online_check_every_dirs = 0;
+    let src = rig.source();
+    let o = opts(&root);
+    let r = run_scan(
+        &rig.db,
+        &fs,
+        &src,
+        &o,
+        &cfg,
+        &ScanControl::default(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!((r.state, r.totals.found), ("complete", 1));
+}
+
 #[test]
 fn a_stuck_listing_helper_is_bounded() {
     let fs = RealFs::new(PathBuf::from("/"));
@@ -594,6 +622,51 @@ fn a_stuck_listing_helper_is_bounded() {
 }
 
 #[test]
+fn excluded_subfolders_and_root_are_skipped() {
+    let rig = rig();
+    let fs = FakeFs::new();
+    fs.add_file("keep.jpg", 10, BASE_MTIME);
+    fs.add_file("2024/a.jpg", 10, BASE_MTIME);
+    fs.add_file("Exports/b.jpg", 10, BASE_MTIME);
+    fs.add_file("Exports/Web/c.jpg", 10, BASE_MTIME);
+    fs.add_file("Exports2/d.jpg", 10, BASE_MTIME);
+
+    let mut o = opts(&fs.root);
+    o.excluded = vec!["Exports".into()];
+    let r = run_scan(&rig.db, &fs, &rig.source(), &o, &fast(), &ScanControl::default(), &mut |_| {}).unwrap();
+    assert_eq!(r.state, "complete");
+    assert_eq!(r.totals.found, 3, "keep.jpg, 2024/a.jpg, Exports2/d.jpg");
+    let listed = fs.listed_dirs.lock().unwrap().clone();
+    assert!(!listed.iter().any(|d| d == "Exports" || d.starts_with("Exports/")), "{listed:?}");
+
+    // whole-root exclusion skips listing completely
+    fs.listed_dirs.lock().unwrap().clear();
+    o.excluded = vec![String::new()];
+    let r = run_scan(&rig.db, &fs, &rig.source(), &o, &fast(), &ScanControl::default(), &mut |_| {}).unwrap();
+    assert_eq!(r.state, "complete");
+    assert_eq!(r.totals.found, 0);
+    assert!(fs.listed_dirs.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_failed_write_fails_its_own_scan_only() {
+    let rig = rig();
+    let fs = small_tree();
+    assert_eq!(rig.scan(&fs).state, "complete");
+    // the disk is full while a new photo is recorded; an old one is gone
+    fs.add_file("new.jpg", 1, BASE_MTIME);
+    fs.remove_file("b.ARW");
+    let sql = |sql: &'static str| rig.db.exec(move |c| c.execute_batch(sql).map_err(|e| e.to_string())).unwrap();
+    sql("CREATE TRIGGER full BEFORE INSERT ON photos BEGIN SELECT RAISE(ABORT, 'disk full'); END;");
+    let r = rig.scan(&fs);
+    assert_eq!(r.state, "failed");
+    assert_eq!(rig.missing(), 0, "a scan that lost a write sweeps nothing");
+    sql("DROP TRIGGER full;");
+    let r = rig.scan(&fs);
+    assert_eq!((r.state, r.totals.new, rig.missing()), ("complete", 1, 1), "{:?}", r.error);
+}
+
+#[test]
 fn a_very_large_synthetic_tree_without_files() {
     let rig = rig();
     let s = Synth { seed: 42, fanout: 6, depth: 4, files: 40 };
@@ -603,7 +676,7 @@ fn a_very_large_synthetic_tree_without_files() {
     cfg.workers = 4;
     let r = rig.scan_with(&fs, &cfg, &ScanControl::default(), |_| {});
     assert_eq!((r.state, r.totals.found, r.dirs_listed), ("complete", files, dirs));
-    assert!(rig.db.failure().is_none());
+    assert_eq!(rig.db.failures(), 0);
     let r = rig.scan(&fs);
     assert_eq!((r.totals.unchanged, r.totals.new, r.totals.changed), (files, 0, 0));
 }
@@ -701,4 +774,22 @@ fn bench_500k() {
     let t = Instant::now();
     let r = run("rescan after edits");
     println!("({:.2} s) changed {}", t.elapsed().as_secs_f64(), r.totals.changed);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_photo_that_cannot_be_looked_at_is_not_taken_for_a_deleted_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.jpg"), "x").unwrap();
+    let fs = RealFs::new(dir.path().to_path_buf());
+    assert_eq!(fs.list(dir.path(), Duration::from_secs(5)).unwrap().len(), 1);
+    // the folder lists its names, but no file in it can be looked at
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o444)).unwrap();
+    let as_root = std::fs::metadata(dir.path().join("a.jpg")).is_ok();
+    let listed = fs.list(dir.path(), Duration::from_secs(5));
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    if !as_root {
+        assert!(matches!(listed, Err(FsError::Denied)), "{listed:?}");
+    }
 }

@@ -5,6 +5,7 @@ import { click,reveal,inspect,openTool } from '../support/controls.mjs';
 import { openFirstPresetGroup,panel,textButton,Blocked,openMaskGroup } from '../support/scenario.mjs';
 import { until,pause } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
+import { readSetting } from '../support/settings.mjs';
 import * as read from '../support/observations.mjs';
 
 export async function histogramEndpoints(t){
@@ -103,6 +104,13 @@ async function heldDetailFrame(t,id){
  }finally{await t.driver.release();}
  const after=await settledPhoto(t,p=>p.hash!==settled.hash);
  t.measure({name:'detail-fit-drag',control:id,held:{width:held.width,height:held.height},settled:{width:after.width,height:after.height}});
+ // editing on the CPU, a detail slider dragged at Fit takes ordinary smaller
+ // drafts (0.54); only the GPU still holds the sharp frame
+ if((await readSetting(t,'immage.cpuEdits'))==='1'){
+  assert(held.width<=after.width&&held.height<=after.height,`${id}: the held draft is no larger than the settled Fit frame`);
+  assert(Math.abs(held.width/held.height-after.width/after.height)<0.01,`${id}: the held draft keeps the frame's shape`);
+  return;
+ }
  assert.equal(held.width,after.width,`${id}: held draft width matches the settled Fit frame`);
  assert.equal(held.height,after.height,`${id}: held draft height matches the settled Fit frame`);
 }

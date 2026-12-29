@@ -43,6 +43,8 @@ A focused menu keeps its arrow keys, Space and Enter for choosing.
 | L | Next canvas: dark, neutral gray, white |
 | Tab | Hide or show the side panels |
 | ⇧Tab | Hide or show the side panels and filmstrip |
+| ⇧P | [People](people.md): the faces in your photos; press again to return. In it, N names the selected groups, the arrows move, ⌘A selects all, M merges, H hides |
+| ⇧F | Show or hide the face boxes on the open photo, while People is on |
 | Z | Fit or the navigator's zoom (100% until another is picked) |
 | ⌘= ⌘- | Zoom in or out, in order of size: half of fit, 1:2 (50%), fit, fill, 1:1, 2:1, 3:1, 4:1 |
 | Click | Zoom to 100% there, or back to fit |
@@ -105,6 +107,7 @@ In Culling Preview, **K** keeps, **X** toggles rejection, and **B** makes the ac
 | G | Grid view of the folder, as the rail's **Library view** button (G or Esc goes back) |
 | ⌘= ⌘- | In grid view: larger or smaller thumbnails |
 | Pinch, ⌘-scroll | In grid view: resize the thumbnails smoothly |
+| ↑ ↓, Home, End | On the grid's timeline, after a click on it: newer or older date, newest or oldest photo |
 
 ## Adjustments
 
@@ -147,7 +150,10 @@ letters below replace their usual shortcuts; other keys keep working. See
 | R | Crop & Geometry tool; R or Enter applies |
 | Esc | Leave the crop tool without applying |
 | X | Swap the aspect between landscape and portrait |
+| O | Show the next crop guide |
+| ⇧O | Turn the golden spiral or the triangles |
 | ⇧-drag, or right-drag | Straighten: along what should be level or upright |
+| Drag outside the frame | Rotate the photo; hold ⇧ during the drag for fine steps |
 | ⌘[ | Rotate left |
 | ⌘] | Rotate right |
 

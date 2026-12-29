@@ -25,6 +25,13 @@ export type FolderIndex = {
   remove(source: SourceStatus): void;
   /** the indexed folder `path` is in, when its drive is away: a click says so, as it cannot open */
   away(path: string): SourceStatus | null;
+  /** true when `path` itself is explicitly excluded from the Library Index */
+  isExcluded(path: string): boolean;
+  /** true when an ancestor of `path` (or hidden folder) excludes it */
+  isAncestorExcluded(path: string): boolean;
+  /** true when `path` belongs to the Immage Accelerator root */
+  isAcceleratorPath(path: string): boolean;
+  setExcluded(path: string, excluded: boolean): void;
 };
 
 export function IndexMenuItems({ path, listed, offline, x, y, index, go }: {
@@ -32,15 +39,28 @@ export function IndexMenuItems({ path, listed, offline, x, y, index, go }: {
 }) {
   const row = index.row(path, listed);
   const at = () => new DOMRect(x, y, 0, 0);
-  if (row.kind === "under") return null;
+  const accel = (row.kind === "in" && row.accelerator) || index.isAcceleratorPath(path);
+  const excluded = index.isExcluded(path);
+  const ancestorExcluded = !excluded && index.isAncestorExcluded(path);
+  if (row.kind === "under") {
+    if (accel || ancestorExcluded) return null;
+    return <>
+      {excluded
+        ? <button onClick={go(() => index.setExcluded(path, false))}>{t("catalog.folder.include")}</button>
+        : <button onClick={go(() => index.setExcluded(path, true))}>{t("catalog.folder.exclude")}</button>}
+      <div className="menu-sep" />
+    </>;
+  }
   return <>
-    {row.kind === "add" && <button disabled={offline} title={offline ? t("library.folders.notConnected") : undefined}
+    {row.kind === "add" && !excluded && !ancestorExcluded && <button disabled={offline} title={offline ? t("library.folders.notConnected") : undefined}
                                    onClick={go(() => index.add(path, at()))}>{t("catalog.folder.add")}</button>}
     {row.kind === "holds" && <button onClick={go(() => index.showInside(path, at()))}>{t("catalog.folder.details")}</button>}
     {row.kind === "holds" && <button disabled={offline || !row.whole} title={offline ? t("library.folders.notConnected") : row.whole ? undefined : t("catalog.part.accel")}
                                      onClick={go(() => index.add(path, at(), true))}>{t("catalog.part.all", { name: baseName(path) })}</button>}
     {row.kind === "in" && <button onClick={go(() => index.show(row.source, at()))}>{t("catalog.folder.details")}</button>}
     {row.kind === "in" && !row.accelerator && <button onClick={go(() => index.remove(row.source))}>{t("catalog.folder.remove")}</button>}
+    {!accel && excluded && <button onClick={go(() => index.setExcluded(path, false))}>{t("catalog.folder.include")}</button>}
+    {!accel && !excluded && !ancestorExcluded && <button onClick={go(() => index.setExcluded(path, true))}>{t("catalog.folder.exclude")}</button>}
     <div className="menu-sep" />
   </>;
 }

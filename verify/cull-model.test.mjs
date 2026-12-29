@@ -2,7 +2,7 @@
 // cullModel.ts: the scope, options, chips, grid order and status of Auto Cull.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, restorable, statusOf, toSettings,
+import { scopeKey, runView, addMark, badgeOf, chipCounts, chipsFor, decisionKey, inChip, parseDefaults, planIsOf, samePlace, restorable, statusOf, toSettings,
   runSettings, DEFAULT_SETTINGS, GENRE_DEFAULTS, SHOOT_TYPES, genreOf, genreVisibility, canReset, optionsChanged, showRowsFor, changesToLose, nextChip, canApply, reviewOrder, scopeFor, withEdit, byKey, BLUR_NAMES, SIMILARITY_NAMES, SIMILARITY_DISPLAY_NAMES, flipStep, STEP_DEFAULT, STEP_COUNT, stepIndex, stepValue,
   exifSeconds, spanOf, spanIsRange, scopeSource, TIERS, DEFAULT_TIER, effectiveTier, clipExtra, clipHintKey, groupingNote, applyStart, applyNext, applyView,
   parseView, hasSets, viewFor, setsOf, sectionSummary, arrange, chunkRows, groupedRows, groupedGeometry, displayedIds, defaultCollapsed, toggleCollapsed,
@@ -861,7 +861,7 @@ test('By set in review: To review, Reviewed and No look-alikes, each photo in on
   assert.deepEqual(dockedRows(start), [0, 6, 7]);
   assert.deepEqual(dockInsets(start, 0), { top: 0, bottom: 88 });
   assert.deepEqual(dockInsets(start, 1), { top: 44, bottom: 88 });
-  assert.deepEqual(dockInsets(start, 9), { top: 44, bottom: 0 });
+  assert.deepEqual(dockInsets(start, 9), { top: 132, bottom: 0 });
   // an applied cull has no sections
   const applied = arrangeCompact(photos, dec, 'all', new Set(SECTIONS_FOLDED), undefined, { open: null, sets: new Map([set(1, false)]) });
   assert.equal(applied[0].key, 'sec:sets');
@@ -1035,11 +1035,21 @@ test('unfinished culls: days ago go by the calendar, not by 24 hours', () => {
   assert.equal(daysAgo(at, new Date(2026, 2, 6, 1, 0).getTime()), 3);
 });
 
-test('toggleSection: Focus mode keeps one section open, Alt does the reverse, and sets keep their folds', () => {
-  const t = (folded, key, focus, alt = false) => [...toggleSection(new Set(folded), key, focus, alt)].sort();
-  assert.deepEqual(t(['sec:done', 'sec:singles', 'drawer-rej:1'], 'sec:done', true), ['drawer-rej:1', 'sec:singles', 'sec:todo']);
-  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:todo', true), ['sec:done', 'sec:singles', 'sec:todo'], 'the open one folds');
-  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:done', true, true), ['sec:singles']);
-  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:done', false), ['sec:singles']);
-  assert.deepEqual(t([], 'sec:done', false, true), ['sec:singles', 'sec:todo'], 'Alt without Focus mode opens it alone');
+test('toggleSection: a click changes one section only, Alt opens it alone, and sets keep their folds', () => {
+  const t = (folded, key, alt = false) => [...toggleSection(new Set(folded), key, alt)].sort();
+  assert.deepEqual(t(['sec:done', 'sec:singles', 'drawer-rej:1'], 'sec:singles'), ['drawer-rej:1', 'sec:done'], 'To review stays open');
+  assert.deepEqual(t(['sec:done', 'sec:singles'], 'sec:todo'), ['sec:done', 'sec:singles', 'sec:todo'], 'all three can be folded');
+  assert.deepEqual(t([], 'sec:done'), ['sec:done']);
+  assert.deepEqual(t(['drawer-rej:1'], 'sec:done', true), ['drawer-rej:1', 'sec:singles', 'sec:todo'], 'Alt opens it alone');
+  assert.deepEqual(t(['sec:done', 'sec:todo'], 'sec:done', true), ['sec:singles', 'sec:todo']);
+  assert.deepEqual(t(['sec:done', 'sec:todo'], 'sec:singles', true), ['sec:done', 'sec:singles', 'sec:todo'], 'Alt folds the one open alone');
+});
+
+test('a finished cull shows its review only where it was started', () => {
+  const at = (o = {}) => ({ folder: '/a', immich: null, stats: null, ...o }), stats = {};
+  assert.ok(samePlace(at(), at()));
+  assert.ok(!samePlace(at(), at({ folder: '/b' })));
+  assert.ok(!samePlace(at(), at({ immich: {} })), 'an Immich album over the folder');
+  assert.ok(!samePlace(at(), at({ stats })), 'the photos of a statistic');
+  assert.ok(samePlace(at({ stats }), at({ stats })));
 });

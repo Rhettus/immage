@@ -7,13 +7,14 @@
 import "./prelude";
 import { missing, opened } from "./host";
 import { ready } from "../settings";
+import { IN_PLACE_REFUSED, inPlaceAllowed, turnsOnInPlace } from "../denoiseMode";
 import { loadNewPhotosPreset, presetHasHsl, presetValues } from "../Presets";
 import { all, findPreset } from "../mcp/presets";
 import { runPaste } from "../batchPaste";
 import { newPhotoDefaults, preparePastePhoto } from "../pasteDefaults";
-import { BUILTINS as EXPORT_BUILTINS, DEFAULTS as EXPORT_DEFAULTS, frameFor, loadPresets as loadExportPresets,
+import { BUILTINS as EXPORT_BUILTINS, DEFAULTS as EXPORT_DEFAULTS, frameFor, readPresets as readExportPresets,
   type ExportPreset, type Settings as ExportSettings } from "../exportSettings";
-import { expand } from "../exportTokens";
+import { customStem, expand } from "../exportTokens";
 import type { ImageEntry } from "../library";
 import { commands } from "../commands";
 // gives the host `immageMcp` too, for `immage mcp` (mcp.rs)
@@ -41,6 +42,7 @@ async function edit(request: string): Promise<string> {
   const clip = preset
     ? { values: presetValues(preset), ...(presetHasHsl(preset) ? { customHsl: preset.customHsl ?? [] } : {}) }
     : { values: {} };
+  if (turnsOnInPlace(clip, preset?.modulePresets) && !inPlaceAllowed()) throw new Error(`${preset!.name}: ${IN_PLACE_REFUSED}`);
   missing.length = 0;
   opened.raw = true;
   let failure: string | null = null, edited = false;
@@ -56,7 +58,7 @@ async function edit(request: string): Promise<string> {
 // ------------------------------------------------------------ export presets
 async function allExport(): Promise<ExportPreset[]> {
   await ready;
-  return [...EXPORT_BUILTINS, ...await loadExportPresets()];
+  return [...EXPORT_BUILTINS, ...await readExportPresets()];
 }
 
 function findExport(list: ExportPreset[], query: string): ExportPreset {
@@ -99,7 +101,7 @@ async function exportPlan(request: string): Promise<string> {
   const m = image.metadata ?? {};
   const meta = { title: m.title ?? "", description: m.description ?? "", creator: m.creator ?? "", rights: m.rights ?? "" };
   const stem = s.naming === "original" ? null
-    : s.naming === "custom" ? `${s.customName.trim()}-${String(seq).padStart(3, "0")}`
+    : s.naming === "custom" ? customStem(s.customName, seq)
     : expand(s.template, image, meta, seq, total, s.dateFormat);
   return JSON.stringify({ frame: frameFor(s, image, meta), stem });
 }

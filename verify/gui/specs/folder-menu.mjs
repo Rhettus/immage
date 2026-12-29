@@ -60,16 +60,24 @@ export async function folderMenu(t) {
   await foldersCard(t);
 
   // the menu: its six items, Show offered for a connected folder; Esc closes it
-  const items = await openMenu(t, root);
+  // the folder is indexed automatically (0.54), shortly after it is listed: its menu then offers
+  // Library Index details, Remove and Exclude in place of Add
+  const items = await until(async () => {
+    const found = await openMenu(t, root);
+    if (found.some((i) => i.text === 'Library Index details…')) return found;
+    await t.driver.keys(ESC);
+    await pause(500);
+    return null;
+  }, 'the fixture folder is in the Library Index', 60000);
   t.measure({ name: 'menu', items });
   await t.evidence('menu');
-  // FolderTree.tsx FolderMenu as it stands (user-accepted in
-  // notes/gui-audit-0.52/held-cases-review.md): New Folder…, Auto Cull…,
-  // Statistics for this folder, Add to Library Index…, Show in <manager>,
-  // Remove from List. Auto Cull… is disabled only while a cull runs (none
-  // does here), so on a connected folder every item is enabled.
+  // FolderMenu.tsx for an indexed local folder: New Folder…, Auto Cull…, Statistics for this folder,
+  // Library Index details…, Remove from Library Index…, Exclude from Library Index, Show in <manager>,
+  // Remove from List. Auto Cull… is disabled only while a cull runs (none does here), so on a connected
+  // folder every item is enabled.
   assert.deepEqual(items.map((i) => i.text.replace(/^Show in .*/, 'Show in')),
-                   ['New Folder…', 'Auto Cull…', 'Statistics for this folder', 'Add to Library Index…', 'Show in', 'Remove from List'],
+                   ['New Folder…', 'Auto Cull…', 'Statistics for this folder', 'Library Index details…',
+                    'Remove from Library Index…', 'Exclude from Library Index', 'Show in', 'Remove from List'],
                    `the menu items (${JSON.stringify(items)})`);
   assert(items.every((i) => !i.disabled), 'all items enabled on a connected folder with no cull running');
   const showIn = items.find((i) => /^Show in /.test(i.text));

@@ -43,7 +43,8 @@ const TOOL_STUBS = {
   '../Presets': 'export const presetHasHsl = () => false; export const presetValues = () => ({});',
   './presets': 'export const all = async () => []; export const findPreset = () => null;',
   '../batchPaste': 'export const applyClip = () => {};',
-  '../manifest': 'export const TONE_MAPPER_ALL_OPS = new Set(); export const agxRuns = () => true;',
+  '../manifest': 'export const TM_AGX = 1; export const TONE_MAPPER_ALL_OPS = new Set(); export const agxRuns = () => true; '
+    + 'export const isAgxProfile = () => false; export const profileSelection = (profile) => ({ profile });',
   '../autoTone': 'export const AUTO_TONE_IDS = ["contrast"]; export const autoExposure = (exposure) => ({ exposure }); export const autoTone = () => globalThis.live.measured;',
   '../zones': 'export const DEFAULT_TRANSITION = 0; export const parseZones = () => ({});',
   '../commands': STUBS['./commands'],
@@ -73,7 +74,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
 
 globalThis.live = { forgot: 0, tools: {}, listen: async () => () => {}, command: async () => {} };
-const { makeHost, startAssistantLive, refusal, recheckAssistantWait, watchAssistantWait, STEP_MS, WAIT_PREVIOUS_MS } = await import('../app/src/assistantLive.ts');
+const { makeHost, startAssistantLive, refusal, recheckAssistantWait, watchAssistantWait, STEP_MS, WAIT_PREVIOUS_MS, TOOLS } = await import('../app/src/assistantLive.ts');
 const { pushAside, finishAside, UNDO_LIMIT } = await import('../app/src/undoStack.ts');
 
 // ------------------------------------------------------------------ fakes
@@ -852,8 +853,8 @@ test('App.tsx bumps the user-edit counter where the user changes the photo', () 
   assert.match(bodyUntil('restoreEngine', 'lost.current;'), /userEdits\.current\+\+/, 'the start of an engine restore');
   assert.match(app.slice(app.indexOf('if (e.state === "down")'), app.indexOf('if (e.state === "failed")')), /userEdits\.current\+\+/, 'the engine going down');
   assert.match(bodyUntil('compressHistory', 's.compressHistory()'), /userEdits\.current\+\+/, 'compress history');
-  const drag = app.slice(app.indexOf('onDragPoints={'), app.indexOf('onCommit={', app.indexOf('onDragPoints={')));
-  assert.match(drag, /\.then\([^]*userEdits\.current\+\+;\s*s\.setFields\(/, 'Graduated density: inside the then, next to setFields');
+  const drag = app.slice(app.indexOf('onDragPoints={'), app.indexOf('onWheelAdjust={', app.indexOf('onDragPoints={')));
+  assert.match(drag, /\.then\([^]*record\([^\n]*gesture\);\s*s\.setFields\(/, 'Graduated density: recorded inside the then, before setFields');
 });
 
 test('App.tsx busy() names every reason the design lists', () => {
@@ -959,4 +960,40 @@ test('every Session mutator App.tsx calls in a handler comes after record or a u
     const [, mutator] = key.split(':');
     assert.ok(new RegExp(`\\.${mutator}\\(`).test(code), `reviewed ${key} is stale`);
   }
+});
+
+test('apply_preset, set_module, auto, and apply_film_simulation resolve History step labels', async () => {
+  const s = fakeSession();
+  // apply_preset looks up the preset by id or name and falls back to raw name when missing
+  assert.equal(await TOOLS.apply_preset.label(s, { name: 'p1' }), 'Warm');
+  assert.equal(await TOOLS.apply_preset.label(s, { name: 'Warm' }), 'Warm');
+  assert.equal(await TOOLS.apply_preset.label(s, { name: 'Missing' }), 'Missing');
+
+  // set_module uses translated layout title for known op and raw op otherwise
+  assert.equal(TOOLS.set_module.label(s, { op: 'exposure' }), '[Exposure]');
+  assert.equal(TOOLS.set_module.label(s, { op: 'custom_op' }), 'custom_op');
+
+  // auto maps known tools to i18n keys and falls back to tool string
+  assert.equal(TOOLS.auto.label(s, { tool: 'tone' }), 'fields.history.assistantAutoTone');
+  assert.equal(TOOLS.auto.label(s, { tool: 'unknown' }), 'unknown');
+
+  // apply_film_simulation uses off label when enabled === false
+  assert.equal(TOOLS.apply_film_simulation.label(s, { enabled: false }), 'fields.history.assistantFilmOff');
+  assert.equal(TOOLS.apply_film_simulation.label(s, { enabled: true }), 'app.panel.filmSimulation');
+});
+
+test('apply_preset runs through makeHost with resolved label and apply_look validates arguments', async () => {
+  tools({ applyPreset: async (ctx) => { ctx.mutate(() => ctx.s.setMany([['exposure', 0.4]])); return { ok: true }; } });
+  const app = fakeApp();
+  const { call } = host(app);
+
+  const okReply = await call(1, 'apply_preset', { name: 'p1' });
+  assert.equal(okReply.isError, false);
+  assert.deepEqual(app.u.past.map((x) => x.label), ['fields.history.assistant:Warm']);
+
+  // apply_look rejects missing name, missing path, and out-of-range amount before mutating
+  assert.match(textOf(await call(2, 'apply_look', { path: '/x.cube' })), /needs a name/);
+  assert.match(textOf(await call(3, 'apply_look', { name: 'L' })), /file was not found/);
+  assert.match(textOf(await call(4, 'apply_look', { name: 'L', path: '/x.cube', amount: 150 })), /0 to 100/);
+  assert.match(textOf(await call(5, 'apply_look', { name: 'L', path: '/x.cube', amount: -1 })), /0 to 100/);
 });

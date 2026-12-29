@@ -18,6 +18,7 @@ import type { CullDecision } from "./commands";
 import { letterOf, lightboxKey as reviewKey } from "./cullKeys";
 import { AUTO_ADVANCE_KEY, PAIR_FORMAT_KEY, PAN_SLOP, autoAdvanceStep, cullingKey, cullingReadAhead, fitNoUpscale, fallbackPhoto, parsePairFormat, pickCullingTarget, fitLightbox, keywordTargets, preferredStackMember, PreviewQueue, wheelZoom, type PairFormat } from "./culling";
 import { LABEL_COLORS, cullStackPartners, fetchCachedThumb, fetchThumb, fileKind, isPicked, isVideo, warmThumb, type ImageEntry } from "./library";
+import { stackEdits } from "./photoMarks";
 import { KeywordingPanel, parseKeyword } from "./Keywording";
 import { ZoomBar } from "./Toolbar";
 import { SegmentedControl } from "./SegmentedControl";
@@ -47,7 +48,7 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
   refreshPending?: (imgid: number) => boolean;
   prepare: (id: number) => Promise<void>; onEdit: (image: ImageEntry) => void;
   onMeta: (image: ImageEntry, fields: Partial<ImageEntry>) => void;
-  onTogglePick: (image: ImageEntry) => void;
+  onTogglePick: (images: ImageEntry[]) => void;
   onKeywords: (id: number, keywords: string[]) => void;
   // library entries an Auto Cull override rewrote
   onCullChanges: (changes: CullChange[]) => void;
@@ -162,6 +163,13 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
   const video = !!current && isVideo(current);
   const remotePhoto = !!current && isRemote(current) && !video;
   const lightboxOpen = !!current;
+  // the other files of a collapsed stack: marks go to them too, as in the grid, whichever file is on show
+  const mates = head && current && covers.has(head.imgid)
+    ? [head, ...covers.get(head.imgid)!].filter((i) => i.imgid !== current.imgid && !isRemote(i)) : [];
+  const mark = (fields: Partial<ImageEntry>) => {
+    for (const edit of stackEdits(current!, mates, fields)) onMeta(edit.photo, edit.fields);
+  };
+  const togglePick = () => onTogglePick([current!, ...mates.filter((i) => isPicked(i) === isPicked(current!))]);
   // the photos the arrows walk: the set's, when By set gives one, else the grid's
   const walk = head && scope ? scope(head.imgid) : null;
   const images = walk?.list ?? gridImages;
@@ -472,21 +480,21 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
           break;
         }
         case "rate": if (!remotePhoto) {
-          onMeta(current!, { rating: action.value, rejected: false });
+          mark({ rating: action.value, rejected: false });
           // a rating is a keep: it takes a photo the cull proposed to reject off the reject list
           const d = reviewing ? reviewDecision() : undefined;
           if (d?.status === "reject" && action.value >= 1) decideCull(d, "keep");
           advance();
         } break;
         // a held key repeats: only its first press toggles, or the label or flag flickers to a chance state
-        case "label": if (!remotePhoto && !e.repeat) { onMeta(current!, { labels: current!.labels ^ (1 << action.bit) }); advance(); } break;
-        case "togglePick": if (!remotePhoto) { onTogglePick(current!); advance(); } break;
+        case "label": if (!remotePhoto && !e.repeat) { mark({ labels: current!.labels ^ (1 << action.bit) }); advance(); } break;
+        case "togglePick": if (!remotePhoto) { togglePick(); advance(); } break;
         // during a review X decides the cull's proposal (written on Apply, undoable in its history), not the library flag
         case "toggleReject": {
           if (e.repeat) break;
           const d = reviewing ? reviewDecision() : undefined;
           if (d) { decideCull(d, d.status === "reject" ? "keep" : "reject"); advance(); }
-          else if (!remotePhoto) { onMeta(current!, { rejected: !current!.rejected }); advance(); }
+          else if (!remotePhoto) { mark({ rejected: !current!.rejected }); advance(); }
           break;
         }
       }
@@ -795,11 +803,13 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
     if (targets.length && lists.length === targets.length)
       document.querySelector<HTMLInputElement>("[data-grid-keywords-dialog] input")?.focus();
   }, [targets, lists.length]);
-  const change = async (add: string[], remove: string[]) => {
+  // `only` limits the change to those photos, for a suggestion that fits some
+  const change = async (add: string[], remove: string[], only?: number[]) => {
     if (writing) return;
     setWriting(true); setError("");
     try {
-      const result = await Promise.allSettled(targets.map(async i => {
+      const result = await Promise.allSettled(targets.map(async (i, n) => {
+        if (only && !only.includes(i.imgid)) return lists[n] ?? [];
         const names = [...new Set(add.map(parseKeyword).filter(Boolean))];
         const list = isVideo(i) ? (await commands.videoMetadataSet(...videoIdentity(i), { add_keywords: names, remove_keywords: remove })).keywords
           : await commands.keywordsSet(i.imgid, names, remove);
@@ -958,13 +968,13 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
           {!remotePhoto && <div className="culling-rating-controls">
             <span className="tool-group" role="group" aria-label={t("library.culling.rating")}>
               <button className={`tool${current.rejected ? " on" : ""}`} aria-label={t("library.culling.reject")} aria-pressed={current.rejected}
-                title={t("library.culling.rejectShortcut")} onClick={() => onMeta(current, { rejected: !current.rejected })}><BanIcon /></button>
+                title={t("library.culling.rejectShortcut")} onClick={() => mark({ rejected: !current.rejected })}><BanIcon /></button>
               {[1, 2, 3, 4, 5].map(n => <button key={n} className="tool"
                 aria-label={t("library.culling.stars", { count: n })} aria-pressed={!current.rejected && current.rating >= n}
                 title={t("library.culling.starsClear", { count: n })}
                 onClick={() => {
                   const fields = starMeta(current, n);
-                  onMeta(current, fields);
+                  mark(fields);
                   if (reviewing && decision?.status === "reject" && fields.rating > 0) decideCull(decision, "keep");
                 }}>
                 <StarIcon filled={!current.rejected && current.rating >= n} />
@@ -976,11 +986,11 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
                 return <button key={color} className={`swatch${current.labels & (1 << n) ? " on" : ""}`}
                   style={{ background: color }} aria-label={t("library.culling.colorLabel", { color: name })} aria-pressed={!!(current.labels & (1 << n))}
                   title={t(n < 4 ? "library.culling.colorLabelShortcut" : "library.culling.colorLabel", { color: name, key: n + 6 })}
-                  onClick={() => onMeta(current, { labels: current.labels ^ (1 << n) })} />;
+                  onClick={() => mark({ labels: current.labels ^ (1 << n) })} />;
               })}
             </span>
             {video && <button className="tool" aria-label={t("library.filters.picked")} title={t("library.filters.picked")}
-              aria-pressed={isPicked(current)} onClick={() => onTogglePick(current)}><Flag size={16} aria-hidden="true" /></button>}
+              aria-pressed={isPicked(current)} onClick={() => togglePick()}><Flag size={16} aria-hidden="true" /></button>}
           </div>}
           {!video && !remotePhoto && zoomBar}
           <div className="culling-bar-end">
@@ -1008,6 +1018,14 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
         <div className="modal-body">
           <fieldset className="keyword-dialog-fields" disabled={writing}>
             {lists.length === targets.length && <KeywordingPanel keywords={shared} known={known}
+              suggest={{
+                photos: targets.map((i, n) => ({
+                  id: i.imgid, path: i.path, version: i.version ?? 0, datetime: i.exif.datetime, keywords: lists[n],
+                  analyzable: !isVideo(i) && !isRemote(i) && !i.indexOnly,
+                })),
+                all: allImages,
+                onAccept: (name, ids) => { if (!writing) void change([name], [], ids); },
+              }}
               onAdd={names => { if (!writing) void change(names, []); }}
               onRemove={name => { if (!writing) void change([], [name]); }} />}
           </fieldset>

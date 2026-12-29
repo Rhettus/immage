@@ -50,6 +50,11 @@ Keep the photo and its XMP file together when you move or back up a folder.
 If a notice says Immage cannot save, check that you can write to the folder
 and that the disk has free space. The next edit tries to save again.
 
+When you quit, Immage saves your last edit before it closes. If that takes more
+than a second, a message says what Immage is waiting for. Select **Quit anyway**
+to close at once. If the edit cannot be saved, you can also select **Keep Immage
+open**.
+
 If you also edit in darktable, read [darktable
 compatibility](darktable.md#compatibility) before sharing edits between
 versions.
@@ -90,6 +95,8 @@ If the computer runs low on memory, try **Small** under [Preferences
 
 A photo with no prior edits starts with the **AgX** tone mapper, the
 **AgX Default** profile, and the **Default** preset for lens corrections.
+A RAW photo also keeps the [exposure compensation set on the
+camera](preferences.md#camera-exposure-compensation).
 Change the starting settings in [Preferences › New Photos](preferences.md#new-photos).
 Photos with an existing edit keep their settings.
 

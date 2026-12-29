@@ -42,6 +42,11 @@ static void _channels_json(JsonBuilder *b, const GPtrArray *chans);
 // instances named "<name>" that carry the mask's adjustments. all of it is
 // ordinary darktable history, so stock darktable shows the same masks
 #define _MASK_PREFIX "immage: "
+// the longest name of a mask, in bytes (app/src/maskName.ts, MASK_NAME_BYTES).
+// darktable keeps 127 of a form's or instance's name, and the longest made
+// from a mask's is "immage channels: immage hsl: <name>#10000": a name cut
+// short there is not found again
+#define _MASK_NAME_BYTES 90
 
 // a client mask's name from its group's, or NULL for a group that is not one
 const char *masks_mask_name(const char *full)
@@ -349,7 +354,8 @@ static gboolean _holds_mask(const dt_masks_point_group_t *pt, const dt_masks_for
   if(pt->formid == root->formid) return TRUE;
   const dt_masks_form_t *f = dt_masks_get_from_id(&_s.dev, pt->formid);
   const size_t n = strlen(root->name);
-  return f && !strncmp(f->name, root->name, n) && !strncmp(f->name + n, " #", 2);
+  // a group is a mask of its own, whose name may well be "<name> #2"
+  return f && !(f->type & DT_MASKS_GROUP) && !strncmp(f->name, root->name, n) && !strncmp(f->name + n, " #", 2);
 }
 
 // the combined masks holding mask `root` in an older edit's way, as one of
@@ -529,7 +535,7 @@ void masks_repair_brushes(void)
 static void _to_input(const float x, const float y, float *ix, float *iy)
 {
   float p[2] = { x * _s.pipe.processed_width, y * _s.pipe.processed_height };
-  dt_dev_distort_backtransform_plus(&_s.dev, &_s.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, p, 1);
+  session_distort(&_s.pipe, TRUE, 0, DT_DEV_TRANSFORM_DIR_ALL, p, 1);
   *ix = p[0] / _s.pipe.iwidth;
   *iy = p[1] / _s.pipe.iheight;
 }
@@ -553,7 +559,10 @@ static void _to_input_vec(const float x, const float y, const float dx, const fl
 //            feather (0-1, inward)
 //   gradient: x, y (where it is half on), angle (degrees, the direction it
 //             fades toward), width (the fade, as a fraction of the shown
-//             image's diagonal)
+//             image's diagonal), curvature (the bend, 0 straight: at
+//             `across` from x, y along the edge, it lies curvature * across^2
+//             against the angle, both in shown diagonals), fade ("sigmoid"
+//             for darktable's soft fade, linear without it)
 //   brush:   points [[x, y], ...], size (fraction of the shown width),
 //            hardness (0-1), density (0-1)
 static dt_masks_form_t *_shape(JsonObject *o, char **err)
@@ -598,10 +607,14 @@ static dt_masks_form_t *_shape(JsonObject *o, char **err)
     _to_input_vec(x, y, cosf(a) * 0.01f, sinf(a) * 0.01f * pw / ph, &len, &ang);
     g->rotation = -ang * 180.0f / M_PI + 90.0f;
     // darktable fades over twice the compression, in input diagonals
-    g->compression = width / 2.0f * hypotf(pw, ph) / hypotf(_s.pipe.iwidth, _s.pipe.iheight);
+    const float diag = hypotf(pw, ph) / hypotf(_s.pipe.iwidth, _s.pipe.iheight);
+    g->compression = width / 2.0f * diag;
     g->steepness = 0.0f;
-    g->curvature = 0.0f;
-    g->state = DT_MASKS_GRADIENT_STATE_LINEAR;
+    // a length over a length squared, so it scales the other way. not held to
+    // darktable's +-2: a crop takes the same bend past it
+    g->curvature = json_object_get_double_member_with_default(o, "curvature", 0.0) / diag;
+    g->state = g_strcmp0(json_object_get_string_member_with_default(o, "fade", ""), "sigmoid")
+      ? DT_MASKS_GRADIENT_STATE_LINEAR : DT_MASKS_GRADIENT_STATE_SIGMOIDAL;
     f->points = g_list_append(f->points, g);
     return f;
   }
@@ -1162,11 +1175,94 @@ static void _store_recipes(dt_masks_form_t *grp, JsonArray *shapes)
   }
 }
 
+// darktable's pixel and raster shapes, which the page knows by id alone and
+// cannot make again: each one seen in a mask that was rewritten or deleted,
+// and its member there (opacity, refinement, state), so an Undo that names it
+// puts it back. for the open photo; its pixels stay in the sidecar as long
+// (dtdata_sweep)
+typedef struct _kept_t
+{
+  dt_masks_form_t *form;
+  dt_masks_point_group_t member;
+} _kept_t;
+static GHashTable *_kept = NULL;
+static dt_imgid_t _kept_imgid = NO_IMGID;
+
+static void _kept_free(gpointer data)
+{
+  _kept_t *k = data;
+  dt_masks_free_form(k->form);
+  g_free(k);
+}
+
+// the pixel and raster members of the groups in `forms`, as they stand
+static void _keep_members(GHashTable *forms)
+{
+  if(!_kept) _kept = g_hash_table_new_full(NULL, NULL, NULL, _kept_free);
+  if(_kept_imgid != _s.imgid) g_hash_table_remove_all(_kept);
+  _kept_imgid = _s.imgid;
+  GHashTableIter it;
+  gpointer key;
+  g_hash_table_iter_init(&it, forms);
+  while(g_hash_table_iter_next(&it, &key, NULL))
+  {
+    const dt_masks_form_t *gf = key;
+    if(!(gf->type & DT_MASKS_GROUP)) continue;
+    for(const GList *l = gf->points; l; l = g_list_next(l))
+    {
+      const dt_masks_point_group_t *pt = l->data;
+      if(dt_masks_point_is_marker(pt)) continue;
+      const dt_masks_form_t *mf = dt_masks_get_from_id(&_s.dev, pt->formid);
+      if(!mf || !(mf->type & (DT_MASKS_PIXEL_FORMS | DT_MASKS_RASTER))) continue;
+      _kept_t *k = g_new0(_kept_t, 1);
+      k->form = dt_masks_dup_masks_form(mf);
+      k->member = *pt;
+      g_hash_table_replace(_kept, GINT_TO_POINTER(pt->formid), k);
+    }
+  }
+}
+
+// the member form `id` had, and the form in the image again if it had left
+static const dt_masks_point_group_t *_kept_member(const int id)
+{
+  const _kept_t *k = _kept && _kept_imgid == _s.imgid ? g_hash_table_lookup(_kept, GINT_TO_POINTER(id)) : NULL;
+  if(!k) return NULL;
+  const dt_masks_form_t *f = dt_masks_get_from_id(&_s.dev, id);
+  if(f && f->type != k->form->type) return NULL;
+  if(!f) _s.dev.forms = g_list_append(_s.dev.forms, dt_masks_dup_masks_form(k->form));
+  return &k->member;
+}
+
+// a mask with no adjustments has no instance whose history item would carry a
+// change to it, but another mask's or module's item stored it with the shapes
+// it had then, and the photo would reopen with those. darktable's own entry for
+// shapes without a module takes the change. a mask the history does not hold
+// yet needs none: it is stored with the first item that follows
+static void _record_unused_mask(const dt_mask_id_t id)
+{
+  gboolean held = FALSE;
+  for(const GList *h = _s.dev.history; h && !held; h = g_list_next(h))
+    for(const GList *f = ((const dt_dev_history_item_t *)h->data)->forms; f && !held; f = g_list_next(f))
+      held = ((const dt_masks_form_t *)f->data)->formid == id;
+  dt_iop_module_t *manager = held ? dt_iop_get_module_by_op_priority(_s.dev.iop, "mask_manager", 0) : NULL;
+  if(manager) dt_dev_add_masks_history_item_ext(&_s.dev, manager, FALSE, TRUE);
+}
+
 // replace the shapes of mask `name` (made when missing); each shape adds
-// to the mask, or with "subtract" takes away from it
+// to the mask, or with "subtract" takes away from it. a shape that is refused
+// leaves the mask as it was
 gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
 {
   dt_masks_form_t *grp = _mask_group(name);
+  // an edit made before this limit keeps its longer name
+  if(!grp && strlen(name) > _MASK_NAME_BYTES)
+  {
+    *err = g_strdup_printf("the mask name '%s' is too long", name);
+    return FALSE;
+  }
+  // what a refused shape goes back to: the forms and, below, the members
+  GHashTable *before = g_hash_table_new(NULL, NULL);
+  for(GList *l = _s.dev.forms; l; l = g_list_next(l)) g_hash_table_add(before, l->data);
   if(!grp)
   {
     grp = _new_form(DT_MASKS_GROUP);
@@ -1191,33 +1287,15 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
   }
   _combined_adopt(grp);
   // darktable's pixel and raster members as they stood, for the page's
-  // "pixel" and "raster" shapes to take back (opacity, refinement, state)
-  GHashTable *kept = g_hash_table_new_full(NULL, NULL, NULL, free);
+  // "pixel" and "raster" shapes to take back; those of `grp` itself last
+  _keep_members(old);
   {
-    GHashTableIter it;
-    gpointer key;
-    GList *groups = g_list_prepend(NULL, grp);
-    g_hash_table_iter_init(&it, old);
-    while(g_hash_table_iter_next(&it, &key, NULL)) groups = g_list_prepend(groups, key);
-    for(GList *g = groups; g; g = g_list_next(g))
-    {
-      const dt_masks_form_t *gf = g->data;
-      if(!(gf->type & DT_MASKS_GROUP)) continue;
-      for(const GList *l = gf->points; l; l = g_list_next(l))
-      {
-        const dt_masks_point_group_t *pt = l->data;
-        if(dt_masks_point_is_marker(pt)) continue;
-        const dt_masks_form_t *mf = dt_masks_get_from_id(&_s.dev, pt->formid);
-        if(!mf || !(mf->type & (DT_MASKS_PIXEL_FORMS | DT_MASKS_RASTER))) continue;
-        if(g_hash_table_contains(kept, GINT_TO_POINTER(pt->formid))) continue;
-        dt_masks_point_group_t *copy = malloc(sizeof(*copy));
-        *copy = *pt;
-        g_hash_table_insert(kept, GINT_TO_POINTER(pt->formid), copy);
-      }
-    }
-    g_list_free(groups);
+    GHashTable *own = g_hash_table_new(NULL, NULL);
+    g_hash_table_add(own, grp);
+    _keep_members(own);
+    g_hash_table_destroy(own);
   }
-  g_list_free_full(grp->points, free);
+  GList *members = grp->points;
   grp->points = NULL;
 
   // range components are not shapes: they multiply into them
@@ -1262,7 +1340,7 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
     {
       // darktable's form, not recreated: only its place in the group is
       const int id = (int)json_object_get_int_member_with_default(o, "id", 0);
-      const dt_masks_point_group_t *was = g_hash_table_lookup(kept, GINT_TO_POINTER(id));
+      const dt_masks_point_group_t *was = _kept_member(id);
       if(!was)
       {
         if(err) *err = g_strdup_printf("%s mask %d is not in mask '%s'", type, id, name);
@@ -1300,6 +1378,31 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
     grp->points = g_list_append(grp->points, pt);
   }
 
+  if(!ok)
+  {
+    g_list_free_full(grp->points, free);
+    grp->points = members;
+    for(GList *l = _s.dev.forms; l;)
+    {
+      GList *next = g_list_next(l);
+      dt_masks_form_t *f = l->data;
+      if(!g_hash_table_contains(before, f))
+      {
+        _s.dev.forms = g_list_delete_link(_s.dev.forms, l);
+        dt_masks_free_form(f);
+      }
+      l = next;
+    }
+    g_hash_table_destroy(before);
+    g_hash_table_destroy(old);
+    json_array_unref(ranges);
+    g_ptr_array_free(users, TRUE);
+    g_array_free(inverts, TRUE);
+    return FALSE;
+  }
+  g_hash_table_destroy(before);
+  g_list_free_full(members, free);
+
   // the shapes as a classic group lists them, folded as darktable converts
   // one: where the operator changes, what comes before becomes a group of
   // its own (dt_masks_group_mark_classic_runs)
@@ -1320,7 +1423,6 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
       _apply_ranges(m, grp, inv);
   }
   _free_unreached(old);
-  g_hash_table_destroy(kept);
   for(guint i = 0; i < users->len; i++)
   {
     dt_iop_module_t *m = g_ptr_array_index(users, i);
@@ -1330,11 +1432,12 @@ gboolean masks_mask(const char *name, JsonArray *shapes, char **err)
     // develop, so a reshaped mask would be served the old render
     masks_invalidate_from(m->iop_order, "mask ");
   }
+  if(!users->len) _record_unused_mask(grp->formid);
   g_ptr_array_free(users, TRUE);
   g_array_free(inverts, TRUE);
   _combined_member_changed(grp, FALSE);
   session_changed(DT_DEV_PIPE_SYNCH);
-  return ok;
+  return TRUE;
 }
 
 // a combined mask's members holding an empty mask are disabled: classic's
@@ -1488,7 +1591,7 @@ gboolean masks_combine(const char *name, JsonArray *members, JsonArray *ranges, 
 static void _to_shown(const float ix, const float iy, float *x, float *y)
 {
   float p[2] = { ix * _s.pipe.iwidth, iy * _s.pipe.iheight };
-  dt_dev_distort_transform_plus(&_s.dev, &_s.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, p, 1);
+  session_distort(&_s.pipe, FALSE, 0, DT_DEV_TRANSFORM_DIR_ALL, p, 1);
   *x = p[0] / _s.pipe.processed_width;
   *y = p[1] / _s.pipe.processed_height;
 }
@@ -1565,8 +1668,15 @@ static void _shape_json(JsonBuilder *b, const dt_masks_form_t *f, const gboolean
     masks_add_num(b, "x", x);
     masks_add_num(b, "y", y);
     masks_add_num(b, "angle", ang);
-    masks_add_num(b, "width", g->compression * 2.0f * hypotf(_s.pipe.iwidth, _s.pipe.iheight)
-                         / hypotf(pw, _s.pipe.processed_height));
+    const float diag = hypotf(pw, _s.pipe.processed_height) / hypotf(_s.pipe.iwidth, _s.pipe.iheight);
+    masks_add_num(b, "width", g->compression * 2.0f / diag);
+    if(g->curvature != 0.0f) masks_add_num(b, "curvature", g->curvature * diag);
+    // as darktable's renderer reads it: anything but linear is the soft fade
+    if(g->state != DT_MASKS_GRADIENT_STATE_LINEAR)
+    {
+      json_builder_set_member_name(b, "fade");
+      json_builder_add_string_value(b, "sigmoid");
+    }
   }
   else if((f->type & DT_MASKS_BRUSH) && f->points)
   {
@@ -2782,6 +2892,12 @@ gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
   if(root)
     _hsl_parent_blend_props(root, mask, &mask_invert, &mask_opacity, &mask_feather,
                             &mask_blur, &mask_detail, &mask_contrast);
+  // the request's are newer than the instances': with a custom color as the
+  // mask's only adjustment, the instance read back would be the color's own
+  mask_invert = json_object_get_boolean_member_with_default(req, "invert", mask_invert);
+  mask_opacity = CLAMP(json_object_get_double_member_with_default(req, "opacity", mask_opacity), 0.0, 100.0);
+  JsonObject *refine = json_object_has_member(req, "refine")
+    ? json_object_get_object_member(req, "refine") : NULL;
 
   dt_iop_module_t *prev = mask ? dt_iop_get_module_by_op_priority(_s.dev.iop, _MASK_ANCHOR, 0)
                                : dt_iop_get_module_by_op_priority(_s.dev.iop, "colorequal", 0);
@@ -2874,8 +2990,12 @@ gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
       grp = NULL;
     }
 
+    // both instances are made before either is written: making one rebuilds the
+    // pipe, and dt_dev_pixelpipe_synch_all resets the blend parameters, with
+    // the mask, of an instance the history does not hold yet
     dt_iop_module_t *cb = _hsl_get_or_make("colorbalancergb", mask, slot, err);
-    if(!cb)
+    dt_iop_module_t *ch = cb && unif > 1e-6 ? _hsl_get_or_make("colorharmonizer", mask, slot, err) : NULL;
+    if(!cb || (unif > 1e-6 && !ch))
     {
       _free_unreached(old);
       return FALSE;
@@ -2911,20 +3031,14 @@ gboolean masks_hsl_custom_set(JsonObject *req, JsonBuilder *b, char **err)
     bp->blur_radius = root ? mask_blur : 0.0f;
     bp->details = root ? mask_detail : 0.0f;
     bp->contrast = root ? mask_contrast : 0.0f;
+    if(root) session_refine_into(bp, refine);
 
     const gboolean muted = hidden || (!mask && bw_mode);
     const gboolean has_adj = fabs(hue) > 1e-6 || fabs(sat) > 1e-6 || fabs(light) > 1e-6 || unif > 1e-6;
     cb->enabled = !muted && has_adj;
 
-    dt_iop_module_t *ch = NULL;
-    if(unif > 1e-6)
+    if(ch)
     {
-      ch = _hsl_get_or_make("colorharmonizer", mask, slot, err);
-      if(!ch)
-      {
-        _free_unreached(old);
-        return FALSE;
-      }
       if(!session_write_field(ch, "rule", 0.0, err)
          || !session_write_field(ch, "anchor_hue", ucs_hue, err)
          || !session_write_field(ch, "pull_strength", CLAMP(unif / 100.0, 0.0, 1.0), err)
@@ -3464,7 +3578,7 @@ static void _to_shown_many(float *p, const size_t n)
     p[2 * i] *= _s.pipe.iwidth;
     p[2 * i + 1] *= _s.pipe.iheight;
   }
-  dt_dev_distort_transform_plus(&_s.dev, &_s.pipe, 0, DT_DEV_TRANSFORM_DIR_ALL, p, n);
+  session_distort(&_s.pipe, FALSE, 0, DT_DEV_TRANSFORM_DIR_ALL, p, n);
   for(size_t i = 0; i < n; i++)
   {
     p[2 * i] /= _s.pipe.processed_width;
@@ -3828,6 +3942,7 @@ gboolean masks_mask_delete(const char *name, char **err)
   _combined_adopt(grp);
   _combined_member_changed(grp, TRUE);
   GHashTable *old = _mask_forms(grp);
+  _keep_members(old);
   GPtrArray *users = g_ptr_array_new();
   gchar *hsl_mask_prefix = g_strdup_printf("%s%s#", _HSL_MASK_PREFIX, grp->name);
   gchar *hsl_chan_prefix = g_strdup_printf("%s%s%s#", _CHANNELS_PREFIX, _HSL_CHAN_PREFIX, name);
@@ -3868,9 +3983,11 @@ gboolean masks_mask_delete(const char *name, char **err)
   dt_masks_form_t *channels = _channels_group(grp);
   if(channels) channels->name[0] = '\0';
   grp->name[0] = '\0';
+  const dt_mask_id_t id = grp->formid;
   _free_unreached(old);
   for(guint i = 0; i < users->len; i++)
     dt_dev_add_masks_history_item_ext(&_s.dev, g_ptr_array_index(users, i), FALSE, TRUE);
+  if(!users->len) _record_unused_mask(id);
   g_ptr_array_free(users, TRUE);
   session_changed(DT_DEV_PIPE_SYNCH);
   return TRUE;
@@ -3891,6 +4008,11 @@ gboolean masks_mask_rename(const char *name, const char *to, char **err)
   if(!to || !to[0] || _mask_group(to))
   {
     *err = g_strdup_printf("there is already a mask named '%s'", to ? to : "");
+    return FALSE;
+  }
+  if(strlen(to) > _MASK_NAME_BYTES)
+  {
+    *err = g_strdup_printf("the mask name '%s' is too long", to);
     return FALSE;
   }
   dt_masks_form_t *ranged = _ranges_group(grp);
@@ -3953,6 +4075,7 @@ gboolean masks_mask_rename(const char *name, const char *to, char **err)
     else dt_dev_add_history_item_ext(&_s.dev, m, m->enabled, TRUE);
     recorded = TRUE;
   }
+  if(!recorded) _record_unused_mask(grp->formid);
   return TRUE;
 }
 
@@ -5821,6 +5944,7 @@ gboolean masks_satcurvergb_histogram(dt_iop_module_t *target, JsonBuilder *b, ch
 gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_grad,
                                   float a, float b_val, float c, float d, JsonBuilder *b, char **err)
 {
+  session_pipe_ready();
   dt_dev_pixelpipe_t *pipe = &_s.pipe;
   if(!pipe || pipe->processed_width <= 0 || pipe->processed_height <= 0)
   {
@@ -5843,7 +5967,7 @@ gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_gra
     // (a, b_val) = (xa, ya), (c, d) = (xb, yb) in normalized shown-image [0..1]
     float pts[4] = { a * wd, b_val * ht, c * wd, d * ht };
     if(piece)
-      dt_dev_distort_backtransform_plus(&_s.dev, pipe, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
+      session_distort(pipe, TRUE, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
     const float ua = pts[0] / wp, va = pts[1] / hp;
     const float ub = pts[2] / wp, vb = pts[3] / hp;
     const float v = atan2f(vb - va, ub - ua);
@@ -5922,7 +6046,7 @@ gboolean masks_graduatednd_points(dt_iop_module_t *target, const gboolean to_gra
   }
   float pts[4] = { xx1, yy1, xx2, yy2 };
   if(piece)
-    dt_dev_distort_transform_plus(&_s.dev, pipe, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
+    session_distort(pipe, FALSE, target->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, 2);
   masks_add_num(b, "xa", pts[0] / wd);
   masks_add_num(b, "ya", pts[1] / ht);
   masks_add_num(b, "xb", pts[2] / wd);
@@ -6088,10 +6212,39 @@ gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect,
   return TRUE;
 }
 
+// a point (0-1) of the picture as its file shows it, turned by the EXIF
+// orientation and nothing else of the edit (what a face scan measures,
+// faces_service.rs), as a point of the shown image: the turn is undone as
+// flip.c's distort_backtransform does, a raw's sensor margins (rawprepare's
+// crop, which the scanned picture never had) are added back, and the point
+// goes from the input through every module, as Guided's lines do
+// (`_to_shown`), so flip's own turn, the crop, straighten and lens
+// corrections all move it
+static void _oriented_to_shown(const float x, const float y, float *ox, float *oy)
+{
+  const dt_image_t *img = &_s.dev.image_storage;
+  const dt_image_orientation_t o = dt_image_orientation(img);
+  float fx = x, fy = y;
+  if(o & ORIENTATION_SWAP_XY)
+  {
+    fx = y;
+    fy = x;
+  }
+  if(o & ORIENTATION_FLIP_X) fx = 1.0f - fx;
+  if(o & ORIENTATION_FLIP_Y) fy = 1.0f - fy;
+  if(dt_image_is_raw(img) && img->p_width > 0 && img->p_height > 0 && img->width > 0 && img->height > 0)
+  {
+    fx = (img->crop_x + fx * img->p_width) / (float)img->width;
+    fy = (img->crop_y + fy * img->p_height) / (float)img->height;
+  }
+  _to_shown(fx, fy, ox, oy);
+}
+
 // points (x, y pairs, 0-1) of the shown image as points of the input
 // image, before any distortion, or the reverse: where Guided's lines,
-// kept in the input, show
-void masks_points(JsonArray *pts, const gboolean to_shown, JsonBuilder *b)
+// kept in the input, show. `oriented`: the points are of the picture as its
+// file shows it (`_oriented_to_shown`), and go to the shown image
+void masks_points(JsonArray *pts, const gboolean to_shown, const gboolean oriented, JsonBuilder *b)
 {
   json_builder_set_member_name(b, "points");
   json_builder_begin_array(b);
@@ -6101,7 +6254,8 @@ void masks_points(JsonArray *pts, const gboolean to_shown, JsonBuilder *b)
     const float x = json_array_get_double_element(pts, 2 * k);
     const float y = json_array_get_double_element(pts, 2 * k + 1);
     float ox, oy;
-    if(to_shown) _to_shown(x, y, &ox, &oy);
+    if(oriented) _oriented_to_shown(x, y, &ox, &oy);
+    else if(to_shown) _to_shown(x, y, &ox, &oy);
     else _to_input(x, y, &ox, &oy);
     json_builder_add_double_value(b, ox);
     json_builder_add_double_value(b, oy);

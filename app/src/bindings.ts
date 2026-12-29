@@ -54,6 +54,96 @@ export const commands = {
 	analysisStatus: () => __TAURI_INVOKE<AnalysisStatusAll>("analysis_status"),
 	/**  The same pause as `search_pause` and the Find icon. */
 	analysisPause: (paused: boolean) => __TAURI_INVOKE<null>("analysis_pause", { paused }),
+	facesStatus: () => __TAURI_INVOKE<FacesStatus>("faces_status"),
+	/**  Scans a folder and its subfolders once, whether or not it is in the library. Needs the pack. */
+	facesScanFolder: (path: string) => __TAURI_INVOKE<null>("faces_scan_folder", { path }),
+	/**
+	 *  `faces_scan_folder` with the choice of subfolders (only that folder when `subfolders` is false) and of
+	 *  network shares: a folder on one is refused unless `allow_network` is true.
+	 */
+	facesScanFolderWith: (path: string, subfolders: boolean, allowNetwork: boolean) => __TAURI_INVOKE<null>("faces_scan_folder_with", { path, subfolders, allowNetwork }),
+	/**  Allows (or stops allowing) Faces to scan a library source on a network share. Off for every source until then. */
+	facesNetworkSource: (path: string, allowed: boolean) => __TAURI_INVOKE<string[]>("faces_network_source", { path, allowed }),
+	/**  Takes faces back from "not a face". */
+	facesUnignore: (faces: number[]) => __TAURI_INVOKE<null>("faces_unignore", { faces }),
+	/**  The photos the scan could not read, for the strip's "Show". */
+	facesFailedPhotos: (limit: number) => __TAURI_INVOKE<string[]>("faces_failed_photos", { limit }),
+	/**  `faces_crop` as the JPEG bytes (the page cannot read a path: the CSP has no file scheme), like `thumb_cached`. */
+	facesCropBytes: (face: number, size: number) => __TAURI_INVOKE<ArrayBuffer>("faces_crop_bytes", { face, size }),
+	/**  Stops or resumes People's scanning only (until a restart): Smart search and other background analysis carry on. */
+	facesPause: (paused: boolean) => __TAURI_INVOKE<null>("faces_pause", { paused }),
+	facesRetry: () => __TAURI_INVOKE<null>("faces_retry"),
+	facesSettings: () => __TAURI_INVOKE<FacesSettings>("faces_settings"),
+	/**  Sets how readily faces are called the same person and regroups at once; nothing is scanned again. */
+	facesSetStrictness: (level: string) => __TAURI_INVOKE<FacesSettings>("faces_set_strictness", { level }),
+	/**
+	 *  Scans every photo again (Catalog, or the folders asked for), keeping people and review decisions: a new face is
+	 *  matched to an old one by where it is in its photo, so a face named Ann stays Ann when another model re-embeds it.
+	 *  Faces the model no longer finds lose their naming; progress comes through `faces-progress` as in any scan.
+	 */
+	facesReprocess: () => __TAURI_INVOKE<number>("faces_reprocess"),
+	/**  Sets the detection size. Photos scanned at another size are scanned again (naming is kept), so the page confirms first. */
+	facesSetDetectSize: (size: number) => __TAURI_INVOKE<FacesSettings>("faces_set_detect_size", { size }),
+	/**
+	 *  Chooses the embedding network: "sface" (default) or "arcface" (needs the local file, refused with the reason otherwise).
+	 *  Photos made by the other network are re-embedded by the running scan (names kept, as with `faces_reprocess`).
+	 */
+	facesSetRecognizer: (kind: string) => __TAURI_INVOKE<FacesSettings>("faces_set_recognizer", { kind }),
+	facesPeople: (includeRemoved: boolean) => __TAURI_INVOKE<PersonRow[]>("faces_people", { includeRemoved }),
+	facesGroups: () => __TAURI_INVOKE<ClusterRow[]>("faces_groups"),
+	facesList: (filter: FaceFilter, offset: number, limit: number) => __TAURI_INVOKE<FaceRow[]>("faces_list", { filter, offset, limit }),
+	facesPersonCreate: (name: string, faces: number[]) => __TAURI_INVOKE<number>("faces_person_create", { name, faces }),
+	facesPersonRename: (id: number, name: string) => __TAURI_INVOKE<null>("faces_person_rename", { id, name }),
+	facesPersonMerge: (from: number, into: number) => __TAURI_INVOKE<null>("faces_person_merge", { from, into }),
+	/**  "Remove person" (hide and exclude from suggestions) or restore. */
+	facesPersonRemove: (id: number, removed: boolean) => __TAURI_INVOKE<null>("faces_person_remove", { id, removed }),
+	facesPersonCover: (id: number, face: number) => __TAURI_INVOKE<null>("faces_person_cover", { id, face }),
+	/**  Names faces after a person: the bulk assign and the confirm of a suggestion. */
+	facesAssign: (person: number, faces: number[]) => __TAURI_INVOKE<null>("faces_assign", { person, faces }),
+	facesUnassign: (faces: number[]) => __TAURI_INVOKE<null>("faces_unassign", { faces }),
+	/**
+	 *  Pairs the page may offer to join: groups that look like one person, a group that looks like a named
+	 *  person (using all their confirmed faces), two people that look alike. Strongest first; only a suggestion.
+	 */
+	facesMergeSuggestions: () => __TAURI_INVOKE<MergeSuggestion[]>("faces_merge_suggestions"),
+	/**  Joins two unnamed groups without naming them (undoable). The analysis keeps them together afterwards. */
+	facesMergeGroups: (fromGroup: number, intoGroup: number) => __TAURI_INVOKE<null>("faces_merge_groups", { fromGroup, intoGroup }),
+	/**  The photos of a person, one page: confirmed first, then those with a suggested face of theirs. */
+	facesPersonPhotos: (person: number, offset: number, limit: number) => __TAURI_INVOKE<PersonPhotoPage>("faces_person_photos", { person, offset, limit }),
+	facesStats: () => __TAURI_INVOKE<FacesStats>("faces_stats"),
+	/**  The faces of one photo for the editor's overlay (read only, one indexed query). */
+	facesPhotoFaces: (path: string) => __TAURI_INVOKE<PhotoFace[]>("faces_photo_faces", { path }),
+	/**
+	 *  The faces of the photo open in the editor, placed on its picture as shown: a face is kept in the photo as its file
+	 *  shows it, and the edit's crop, straighten, rotation and lens corrections move it (the engine's `points` with
+	 *  `from: "oriented"`, engine/masks.c). A box is the rectangle around its four corners there; a face the crop leaves out
+	 *  is not listed.
+	 */
+	facesPhotoFacesShown: (path: string) => __TAURI_INVOKE<PhotoFace[]>("faces_photo_faces_shown", { path }),
+	facesFilterPaths: (people: PeopleFilter) => __TAURI_INVOKE<FilterPaths>("faces_filter_paths", { people }),
+	/**
+	 *  "Not the same" for two groups, two people, or a group and a person; remembered, so the suggestions and the
+	 *  automatic merge leave the pair alone (undoable).
+	 */
+	facesNotSame: (a: Side, b: Side) => __TAURI_INVOKE<null>("faces_not_same", { a, b }),
+	/**  "Not this person": rejects a suggestion or a naming, for good. */
+	facesNotPerson: (person: number, faces: number[]) => __TAURI_INVOKE<null>("faces_not_person", { person, faces }),
+	/**  "Not a face": a false detection. */
+	facesNotFace: (faces: number[]) => __TAURI_INVOKE<null>("faces_not_face", { faces }),
+	/**  Reverses the latest change; returns what it was. */
+	facesUndo: () => __TAURI_INVOKE<string | null>("faces_undo"),
+	/**
+	 *  Deletes every face, person, group and crop, and the copies of face data kept from earlier restores, and turns the
+	 *  switch off so nothing is scanned again unasked. A scan in progress stops at its next photo, and the photo it is on
+	 *  is refused its write (faces_store.rs `put_scan_at`). Backups the user saved elsewhere are not touched.
+	 */
+	facesDeleteAll: () => __TAURI_INVOKE<null>("faces_delete_all"),
+	/**
+	 *  A face's picture as a JPEG file in the local cache, made from the source photo the first time it
+	 *  is asked for (`size` 32 to 512). The cache holds no more than a few thousand and is emptied by
+	 *  `faces_delete_all`.
+	 */
+	facesCrop: (face: number, size: number) => __TAURI_INVOKE<string>("faces_crop", { face, size }),
 	/**  Every source with where it is now; relinks a volume that was remounted elsewhere. */
 	sourcesList: () => __TAURI_INVOKE<SourceStatus[]>("sources_list"),
 	sourceAdd: (args: SourceAdd) => __TAURI_INVOKE<Source>("source_add", { args }),
@@ -74,6 +164,10 @@ export const commands = {
 	/**  The last progress of every running scan. */
 	jobsActive: () => __TAURI_INVOKE<Progress[]>("jobs_active"),
 	catalogStatus: () => __TAURI_INVOKE<CatalogStatus>("catalog_status"),
+	catalogSettingsGet: () => __TAURI_INVOKE<CatalogSettingsStatus>("catalog_settings_get"),
+	catalogSetAutoIndex: (enabled: boolean) => __TAURI_INVOKE<CatalogSettingsStatus>("catalog_set_auto_index", { enabled }),
+	catalogSetExcluded: (path: string, excluded: boolean) => __TAURI_INVOKE<CatalogSettingsStatus>("catalog_set_excluded", { path, excluded }),
+	catalogClearEmbeddings: () => __TAURI_INVOKE<null>("catalog_clear_embeddings"),
 	/**
 	 *  The folders under each of `parents` ("" is the source's root) with their photo counts, from the
 	 *  catalog alone: it never touches the source's path. `generation` is the one the last reply gave;
@@ -214,7 +308,7 @@ export const commands = {
 	 *  one change. The key is the property code in hex, as `Other`.
 	 */
 	cameraMoreSettings: (camera: CameraRef, change: SettingChange | null) => __TAURI_INVOKE<Setting[]>("camera_more_settings", { camera, change }),
-	cameraCapture: (folder: string, camera: CameraRef, naming: CaptureNaming | null, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("camera_capture", { folder, camera, naming, onProgress }),
+	cameraCapture: (folder: string, camera: CameraRef, naming: CaptureNaming | null, collect: boolean, onProgress: Channel<CaptureProgress>) => __TAURI_INVOKE<SavedCapture>("camera_capture", { folder, camera, naming, collect, onProgress }),
 	cameraPreviewRecoveryPending: () => __TAURI_INVOKE<boolean>("camera_preview_recovery_pending"),
 	cameraPreviewRecoveryDiscard: (camera: CameraRef) => __TAURI_INVOKE<null>("camera_preview_recovery_discard", { camera }),
 	cameraPreviewStart: (camera: CameraRef, recover: boolean, onStatus: Channel<PreviewStatus>) => __TAURI_INVOKE<number>("camera_preview_start", { camera, recover, onStatus }),
@@ -223,19 +317,31 @@ export const commands = {
 	cameraPreviewControl: (id: number, control: CameraControl) => __TAURI_INVOKE<PreviewFocusFrame | null>("camera_preview_control", { id, control }),
 	cameraWait: (ms: number) => __TAURI_INVOKE<void>("camera_wait", { ms }),
 	cameraRelease: (camera: CameraRef) => __TAURI_INVOKE<void>("camera_release", { camera }),
+	cameraFinish: () => __TAURI_INVOKE<void>("camera_finish"),
+	cameraResume: () => __TAURI_INVOKE<void>("camera_resume"),
 	listSubfolders: (path: string) => __TAURI_INVOKE<SubFolder[]>("list_subfolders", { path }),
 	createFolder: (parent: string, name: string) => __TAURI_INVOKE<string>("create_folder", { parent, name }),
 	folderVolumes: (paths: string[]) => __TAURI_INVOKE<Volume[]>("folder_volumes", { paths }),
 	thumb: (imgid: number, size: number, path: string | null, version: number | null, proof: boolean | null, foreground: boolean | null, preview: PreviewKinds | null, background: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb", { imgid, size, path, version, proof, foreground, preview, background }),
 	thumbThreads: (threads: number) => __TAURI_INVOKE<null>("thumb_threads", { threads }),
 	thumbCached: (path: string, version: number, size: number, preferSource: boolean | null, cameraPreview: boolean | null, editedPreview: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_cached", { path, version, size, preferSource, cameraPreview, editedPreview }),
+	openingPreview: (path: string, version: number, edited: boolean) => __TAURI_INVOKE<ArrayBuffer>("opening_preview", { path, version, edited }),
+	openingPreviewPut: (path: string, version: number, jpeg: string) => __TAURI_INVOKE<null>("opening_preview_put", { path, version, jpeg }),
+	photoId: (path: string, version: number) => __TAURI_INVOKE<number>("photo_id", { path, version }),
+	thumbKnownCurrent: (path: string, version: number, size: number) => __TAURI_INVOKE<boolean>("thumb_known_current", { path, version, size }),
 	thumbKnown: (path: string, version: number, size: number, morfphoto: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size, morfphoto }),
+	thumbsSaved: (photos: SavedThumbAsk[], size: number) => __TAURI_INVOKE<([number, number] | null)[]>("thumbs_saved", { photos, size }),
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
 	keywords: () => __TAURI_INVOKE<string[]>("keywords"),
 	keywordsSet: (imgid: number, add: string[], remove: string[]) => __TAURI_INVOKE<string[]>("keywords_set", { imgid, add, remove }),
+	/**
+	 *  The fitting built-in words of each photo, in the order asked. More than
+	 *  `PHOTOS_MAX` photos answer as none analyzed.
+	 */
+	keywordScores: (photos: KeywordPhoto[]) => __TAURI_INVOKE<KeywordScores[]>("keyword_scores", { photos }),
 	captureTimes: (entries: CaptureTimeEntry[]) => __TAURI_INVOKE<CaptureTimesReply>("capture_times", { entries }),
 	sampleFolder: () => __TAURI_INVOKE<string>("sample_folder"),
-	trashFiles: (imgids: number[], enhanced: boolean | null) => __TAURI_INVOKE<string[]>("trash_files", { imgids, enhanced }),
+	trashFiles: (imgids: number[], enhanced: boolean | null) => __TAURI_INVOKE<TrashReply>("trash_files", { imgids, enhanced }),
 	onNetworkShare: (paths: string[]) => __TAURI_INVOKE<boolean[]>("on_network_share", { paths }),
 	createVirtualCopy: (imgid: number) => __TAURI_INVOKE<LibraryImage>("create_virtual_copy", { imgid }),
 	removeVirtualCopy: (imgid: number) => __TAURI_INVOKE<string | null>("remove_virtual_copy", { imgid }),
@@ -281,6 +387,8 @@ export const commands = {
 	panoPreview: (job: number, imgids: number[], projection: string) => __TAURI_INVOKE<PanoPreview>("pano_preview", { job, imgids, projection }),
 	panoCanMerge: () => __TAURI_INVOKE<boolean>("pano_can_merge"),
 	lamaRemove: (job: number, imgid: number, path: string, rects: ([(number | null), (number | null), (number | null), (number | null)])[], maxEdge: number | null, mask: LamaRemoveMask | null) => __TAURI_INVOKE<LamaRemoveReply>("lama_remove", { job, imgid, path, rects, maxEdge, mask }),
+	removeInplace: (job: number, imgid: number, path: string, mask: LamaRemoveMask | null, undo: number | null) => __TAURI_INVOKE<RemoveInplaceReply>("remove_inplace", { job, imgid, path, mask, undo }),
+	removalMasks: (imgid: number, path: string, params: string) => __TAURI_INVOKE<RemovalMasksReply>("removal_masks", { imgid, path, params }),
 	lamaApply: (job: number, imgid: number, path: string, mask: LamaRemoveMask, request: number) => __TAURI_INVOKE<LamaApplyReply>("lama_apply", { job, imgid, path, mask, request }),
 	enhanceApply: (job: number, imgid: number, path: string, change: EnhanceChange, request: number) => __TAURI_INVOKE<EnhanceApplyReply>("enhance_apply", { job, imgid, path, change, request }),
 	enhanceRecipe: (path: string) => __TAURI_INVOKE<EnhanceRecipe | null>("enhance_recipe", { path }),
@@ -302,8 +410,12 @@ export const commands = {
 	aiFaces: () => __TAURI_INVOKE<([number, number, number, number])[]>("ai_faces"),
 	aiDepth: (size: number) => __TAURI_INVOKE<DepthMap>("ai_depth", { size }),
 	dtdataSweep: (imgid: number) => __TAURI_INVOKE<null>("dtdata_sweep", { imgid }),
-	aiDenoise: (path: string, strength: number, imgid: number) => __TAURI_INVOKE<GeneratedReply>("ai_denoise", { path, strength, imgid }),
-	aiDenoisePreview: (u: number, v: number, size: number, imgid: number, path: string | null) => __TAURI_INVOKE<ArrayBuffer>("ai_denoise_preview", { u, v, size, imgid, path }),
+	aiDenoise: (path: string, strength: number, detail: number, imgid: number) => __TAURI_INVOKE<GeneratedReply>("ai_denoise", { path, strength, detail, imgid }),
+	aiDenoisePreview: (u: number, v: number, size: number, imgid: number, path: string, inplace: boolean, edits: ModuleEdit[], mask: string | null) => __TAURI_INVOKE<ArrayBuffer>("ai_denoise_preview", { u, v, size, imgid, path, inplace, edits, mask }),
+	aidenoisePrepare: (imgid: number) => __TAURI_INVOKE<DenoisePlaneReply>("aidenoise_prepare", { imgid }),
+	aidenoiseCancel: (imgid: number) => __TAURI_INVOKE<void>("aidenoise_cancel", { imgid }),
+	aidenoiseStatus: (imgids: number[], refresh: boolean) => __TAURI_INVOKE<DenoisePlaneStates>("aidenoise_status", { imgids, refresh }),
+	aidenoiseCache: (clear: boolean, limitMb: number) => __TAURI_INVOKE<DenoiseCache>("aidenoise_cache", { clear, limitMb }),
 	aiAccel: () => __TAURI_INVOKE<AccelProvider[]>("ai_accel"),
 	maskShapes: (name: string, shapes: Value[]) => __TAURI_INVOKE<null>("mask_shapes", { name, shapes }),
 	combine: (name: string, members: CombineMember[], ranges: Value[] | null) => __TAURI_INVOKE<null>("combine", { name, members, ranges }),
@@ -316,7 +428,7 @@ export const commands = {
 	spots: (spots: Spot[] | null, observedFormIds: number[] | null) => __TAURI_INVOKE<SpotsReply>("spots", { spots, observedFormIds }),
 	spotsEnable: (on: boolean) => __TAURI_INVOKE<null>("spots_enable", { on }),
 	spotsFill: (layer: number | null, blend: string | null, opacity: number | null, ranges: Value[] | null) => __TAURI_INVOKE<FillSettings>("spots_fill", { layer, blend, opacity, ranges }),
-	hslCustom: (mask: string | null, colors: CustomHslColor[] | null, bwMode: boolean | null) => __TAURI_INVOKE<HslCustomReply>("hsl_custom", { mask, colors, bwMode }),
+	hslCustom: (mask: string | null, colors: CustomHslColor[] | null, bwMode: boolean | null, invert: boolean | null, opacity: number | null, refine: Refine | null) => __TAURI_INVOKE<HslCustomReply>("hsl_custom", { mask, colors, bwMode, invert, opacity, refine }),
 	spotSource: (spot: NewSpot) => __TAURI_INVOKE<SpotSource>("spot_source", { spot }),
 	upright: (mode: string, guides: number[] | null, aspect: number) => __TAURI_INVOKE<UprightReply>("upright", { mode, guides, aspect }),
 	looksList: () => __TAURI_INVOKE<LookInfo[]>("looks_list"),
@@ -333,12 +445,15 @@ export const commands = {
 	positiveExport: (imgid: number, original: string, format: string, kind: string) => __TAURI_INVOKE<GeneratedReply>("positive_export", { imgid, original, format, kind }),
 	spektraStocks: () => __TAURI_INVOKE<FilmStocks>("spektra_stocks"),
 	spektraFetch: (action: string) => __TAURI_INVOKE<FilmFetch>("spektra_fetch", { action }),
+	filmPacks: (pick: string | null) => __TAURI_INVOKE<FilmPacks>("film_packs", { pick }),
+	filmPackInstall: (path: string) => __TAURI_INVOKE<string>("film_pack_install", { path }),
+	filmPackRemove: (id: string) => __TAURI_INVOKE<FilmPacks>("film_pack_remove", { id }),
 	lenses: () => __TAURI_INVOKE<LensMenu>("lenses"),
 	wbPresets: () => __TAURI_INVOKE<WbPresets>("wb_presets"),
 	lutFiles: (priority: number, pick: boolean) => __TAURI_INVOKE<LutFiles | null>("lut_files", { priority, pick }),
 	checkerAnalyze: (chart: number, priority: number, optimization: number, scale: number, boxPoints: number[] | null, validate: boolean, imgid: number | null) => __TAURI_INVOKE<CheckerReply>("checker_analyze", { chart, priority, optimization, scale, boxPoints, validate, imgid }),
 	colormappingAcquire: (which: string, n: number) => __TAURI_INVOKE<ColormappingClusters>("colormapping_acquire", { which, n }),
-	lutFolder: (folder: string) => __TAURI_INVOKE<null>("lut_folder", { folder }),
+	lutFolder: (folder: string) => __TAURI_INVOKE<boolean>("lut_folder", { folder }),
 	pickFolder: (start: string) => __TAURI_INVOKE<string | null>("pick_folder", { start }),
 	watermarks: () => __TAURI_INVOKE<Watermarks>("watermarks"),
 	rasterfileInfo: (priority: number) => __TAURI_INVOKE<RasterfileInfo>("rasterfile_info", { priority }),
@@ -364,6 +479,10 @@ export const commands = {
 	licenses: () => __TAURI_INVOKE<Licenses>("licenses"),
 	engineQuit: () => __TAURI_INVOKE<null>("engine_quit"),
 	engineRestart: () => __TAURI_INVOKE<void>("engine_restart"),
+	quitApp: () => __TAURI_INVOKE<void>("quit_app"),
+	/**  The page listens for "quit-asked". */
+	quitReady: () => __TAURI_INVOKE<void>("quit_ready"),
+	quitStep: (step: QuitStep) => __TAURI_INVOKE<void>("quit_step", { step }),
 	menuSet: (menus: NativeMenu[]) => __TAURI_INVOKE<null>("menu_set", { menus }),
 	cspViolation: (directive: string, blocked: string, source: string, line: number, sample: string) => __TAURI_INVOKE<void>("csp_violation", { directive, blocked, source, line, sample }),
 	stallBeat: (beat: Beat) => __TAURI_INVOKE<void>("stall_beat", { beat }),
@@ -472,7 +591,7 @@ export const commands = {
 	morfPhotoStatus: () => __TAURI_INVOKE<MorfPhotoStatus>("morf_photo_status"),
 	morfPhotoMetrics: () => __TAURI_INVOKE<Value | null>("morf_photo_metrics"),
 	morfPhotoRescan: () => __TAURI_INVOKE<boolean>("morf_photo_rescan"),
-	morfPhotoThumbnail: (path: string, edge: number | null) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path, edge }),
+	morfPhotoThumbnail: (path: string, edge: number | null, ask: ThumbnailAsk | null) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path, edge, ask }),
 	morfPhotoSetSyncThumbnails: (enabled: boolean) => __TAURI_INVOKE<null>("morf_photo_set_sync_thumbnails", { enabled }),
 	morfPhotoSave: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_save", { settings, key }),
 	morfPhotoTest: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_test", { settings, key }),
@@ -526,6 +645,22 @@ export type AccelProvider = {
 	id: string,
 	name: string,
 	devices: AccelDevice[],
+};
+
+export type AcceleratorFacesStatus = {
+	/**  "idle", "indexing", "warming", "paused", "starting", "retrying", "error", "disabled" */
+	state: string,
+	/**  Recognizer running on the Accelerator ("sface" or "arcface"). */
+	recognizer: string,
+	/**
+	 *  True when the Accelerator's recognizer differs from Immage's active recognizer;
+	 *  syncing is paused to avoid mixing embedding vector spaces.
+	 */
+	mismatch: boolean,
+	/**  Photos indexed on the Accelerator (from its status report). */
+	indexed: number,
+	/**  Photos synced into this computer's faces.sqlite in this session. */
+	synced: number,
 };
 
 /**  The Accelerator's part of the Catalog, for the Library card and Preferences. */
@@ -843,6 +978,13 @@ export type CarryReport = {
 	dropped: number,
 };
 
+/**  User-configured Library Index settings and effective exclusions. */
+export type CatalogSettingsStatus = {
+	auto_index: boolean,
+	excluded: string[],
+	effective_excluded: string[],
+};
+
 /**
  *  Everything the Statistics > Catalog page shows, read from the stored catalog
  *  databases and the in-memory job state. No photo, folder or source is touched to make it.
@@ -904,6 +1046,16 @@ export type ChosenFile = {
 };
 
 export type ClipProvider = "morfPhoto" | "immich" | "local";
+
+export type ClusterRow = {
+	id: number,
+	rep_face_id: number,
+	size: number,
+	/**  The photos (shots) the group's faces are in. */
+	photos: number,
+	/**  Up to four faces of the group for a collage, the representative first. */
+	members: number[],
+};
 
 export type ColorBalanceMaskPreview = {
 	imgid: number,
@@ -1315,6 +1467,30 @@ export type Defs = {
 	shutter: ShutterDef[],
 };
 
+export type DenoiseCache = {
+	bytes: number | null,
+	count: number,
+	removed: number,
+};
+
+export type DenoisePlaneReply = {
+	imgid: number,
+	generation: string,
+	seconds: number | null,
+};
+
+export type DenoisePlaneState = {
+	imgid: number,
+	state: string,
+	wanted: boolean,
+	enabled?: boolean,
+	rgb?: boolean,
+};
+
+export type DenoisePlaneStates = {
+	photos: DenoisePlaneState[],
+};
+
 export type DepthMap = {
 	width: number,
 	height: number,
@@ -1356,10 +1532,11 @@ export type EnhanceApplyReply = {
 	current_hash: string,
 };
 
-export type EnhanceChange = { kind: "add"; denoise?: number | null; mask?: LamaRemoveMask | null } | { kind: "undoRemoval"; id: string } | { kind: "denoiseOff" };
+export type EnhanceChange = { kind: "add"; denoise?: number | null; detail?: number | null; mask?: LamaRemoveMask | null } | { kind: "undoRemoval"; id: string } | { kind: "denoiseOff" };
 
 export type EnhanceRecipe = {
 	denoise: number | null,
+	detail?: number | null,
 	removals: EnhanceRemoval[],
 	base_available: boolean,
 };
@@ -1463,12 +1640,127 @@ export type ExposurePickReply = {
 	black: number | null,
 };
 
+export type EyePair = {
+	left_open: number | null,
+	right_open: number | null,
+};
+
 /**  The optional eye model (OCEC) on Preferences > General > AI models: whether the pinned file is there. */
 export type EyesModelStatus = {
 	installed: boolean,
 	bytes: number,
 	/**  the Faces model (its face detector) is installed: closed-eye checks need both */
 	detector: boolean,
+};
+
+/**  Where a list of faces comes from. */
+export type FaceFilter = { kind: "person"; id: number } | { kind: "cluster"; id: number } | 
+/**  Unreviewed faces suggested for this person. */
+{ kind: "suggested"; id: number } | 
+/**  Unreviewed faces with no suggestion and no group. */
+{ kind: "unknown" } | { kind: "photo"; path: string } | 
+/**  Faces marked "not a face", then those set aside as doubtful. */
+{ kind: "ignored" };
+
+export type FaceRow = {
+	id: number,
+	path: string,
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+	score: number | null,
+	frontal: number | null,
+	person_id: number | null,
+	state: string,
+	suggested_person: number | null,
+	suggested_sim: number | null,
+	cluster_id: number | null,
+	/**  Set aside as probably no face, and nobody has said otherwise. */
+	doubtful: boolean,
+};
+
+export type FaceTotals = {
+	photos: number,
+	faces: number,
+	people: number,
+	unreviewed: number,
+	groups: number,
+	suggestions: number,
+	/**  Unreviewed faces nobody is suggested for and no group holds (the loose ones). */
+	unknown: number,
+	/**  Faces marked "not a face" or set aside as doubtful (the Ignored section). */
+	ignored_faces: number,
+	/**  People who were removed and can be restored. */
+	ignored_people: number,
+	/**  Photos the scan gave up on (could not be read). */
+	failed_photos: number,
+};
+
+/**  The settings Preferences > Faces shows. */
+export type FacesSettings = {
+	enabled: boolean,
+	/**  "catalog" or "folder" */
+	scope: string,
+	/**  "loose", "balanced" or "strict" */
+	strictness: string,
+	/**  "sface" or "arcface" */
+	recognizer: string,
+	/**  The long edge photos are decoded at for detection: 1024, 1600 or 2048 (larger also looks at tiles for small faces). */
+	detect_size: number,
+	/**  The local ArcFace file is in place with the right hash (the only thing that lets it be chosen). */
+	arcface_available: boolean,
+};
+
+/**  What Preferences > Faces shows: counts, sizes on disk and the model in use. Read only. */
+export type FacesStats = {
+	store: StoreStats,
+	/**  Bytes in the face picture cache. */
+	crops_bytes: number,
+	crops_files: number,
+	/**  "sface" or "arcface", and the model version new scans store. */
+	recognizer: string,
+	model_version: string,
+	pack_installed: boolean,
+	eyes_available: boolean,
+	arcface_available: boolean,
+};
+
+export type FacesStatus = {
+	/**  The Faces switch (Preferences > AI models). */
+	enabled: boolean,
+	/**  The embedding network in use: "sface" (default) or "arcface" (hidden setting `faces.recognizer`, local file only). */
+	recognizer: string,
+	/**  The YuNet and SFace pack is installed. */
+	installed: boolean,
+	/**  The user has supplied the eye-state model (optional, never downloaded). */
+	eyes_available: boolean,
+	totals: FaceTotals,
+	/**  Photos scanned in this session and the faces found in them. */
+	scanned: number,
+	faces_found: number,
+	/**  Photos still to scan, once counted. */
+	pending: number | null,
+	folders_waiting: number,
+	/**  Library folders that do not answer now (an unplugged drive, a share that is down). */
+	offline_folders: number,
+	/**  Library folders on a network share that Faces does not scan (not allowed for Faces). */
+	skipped_network_sources: number,
+	/**  Milliseconds of the last photo's detection and embedding, once measured. */
+	infer_ms: number | null,
+	/**  "ok", "retrying" or "blocked", with the reason once not ok. */
+	health: string,
+	failure: string | null,
+	undo: string | null,
+	/**  People's own Stop (`faces_pause`): scanning waits; Smart search and the rest carry on. */
+	paused: boolean,
+	/**
+	 *  The face data's identity, new after Delete all or a restore: the page drops the face pictures it holds when it
+	 *  changes. None while there is no face data.
+	 */
+	instance: string | null,
+	/**  Immage Accelerator face sync state, when the Accelerator is configured and serving faces. */
+	accelerator: AcceleratorFacesStatus | null,
 };
 
 export type FacetReply = {
@@ -1520,6 +1812,20 @@ export type FilmPack = {
 	hand_installed?: boolean,
 };
 
+export type FilmPackIdentity = {
+	dir: string,
+	pack_hash: number,
+	lut_hash: number,
+	stocks?: string[] | null,
+};
+
+export type FilmPacks = {
+	folder: string,
+	chosen: string,
+	current: FilmPackIdentity | null,
+	packs: InstalledFilmPack[],
+};
+
 export type FilmStock = {
 	hash: number,
 	stock: string,
@@ -1535,6 +1841,15 @@ export type FilmStocks = {
 	pack: FilmPack | null,
 	stocks: FilmStock[],
 	shipped_presets?: boolean | null,
+	default_pack?: FilmPackIdentity | null,
+};
+
+/**  What a Find People filter allows and denies, as paths, for a grid filtered on the page. Empty while Faces is off. */
+export type FilterPaths = {
+	/**  Only these photos pass; None when the filter has no positive condition. */
+	allow: string[] | null,
+	/**  These photos never pass. */
+	deny: string[],
 };
 
 export type FindFacetsArgs = {
@@ -1702,6 +2017,11 @@ export type GphotoDevice = {
 export type GpuEditState = {
 	running: boolean,
 	next: boolean,
+	/**
+	 *  true once an engine crashed in the GPU driver this session: the
+	 *  engine now runs without OpenCL until Immage restarts
+	 */
+	cpu_fallback: boolean,
 };
 
 export type GridFilter = {
@@ -1785,6 +2105,11 @@ export type HslCustomReply = {
 	colors: CustomHslColor[],
 };
 
+export type InPlaceRemoval = {
+	box: [number, number, number, number],
+	mask: string,
+};
+
 export type Insight = {
 	id: InsightId,
 	params: { [key in string]: ParamValue },
@@ -1792,6 +2117,15 @@ export type Insight = {
 };
 
 export type InsightId = "keeper-body" | "keeper-lens" | "favourite-focal" | "best-aperture" | "peak-month" | "handheld-share" | "golden-hour";
+
+export type InstalledFilmPack = {
+	id: string,
+	dir: string,
+	added: boolean,
+	extra: boolean,
+	current: boolean,
+	stocks: string[],
+};
 
 export type Instance = {
 	op: string,
@@ -1829,9 +2163,31 @@ export type KeeperRate = {
 	n: number,
 };
 
+export type KeptFile = {
+	filename: string,
+	versions: number[],
+};
+
 export type KeyCount = {
 	key: string,
 	n: number,
+};
+
+export type KeywordPhoto = {
+	path: string,
+	version: number,
+};
+
+export type KeywordScore = {
+	word: string,
+	score: number | null,
+};
+
+export type KeywordScores = {
+	/**  A stored analysis of the photo as it is now was found. */
+	analyzed: boolean,
+	/**  The fitting words, best first. */
+	words: KeywordScore[],
 };
 
 /**
@@ -2089,6 +2445,19 @@ export type MemoryBudget = {
 	thumbMemoryMb: number,
 };
 
+/**  A pair the page may offer to join: two groups, two people, or a group and a person. */
+export type MergeSuggestion = {
+	/**  "groups", "group_person" (a group that looks like a named person) or "people" */
+	kind: string,
+	/**  The first side: a group id, or a person id for "people". For "group_person" it is the group. */
+	a: number,
+	/**  The second side: a group id, or a person id. */
+	b: number,
+	similarity: number | null,
+	/**  "high" (at the merge threshold), "medium" or "low" */
+	confidence: string,
+};
+
 /**  How many photos of each state a catalog (or one source) holds. */
 export type MetaCoverage = {
 	done: number,
@@ -2187,6 +2556,11 @@ export type MirrorStatus = {
 	complete: boolean,
 	error: string | null,
 	diskFull: boolean,
+};
+
+export type ModelCount = {
+	model: string,
+	faces: number,
 };
 
 export type ModelStatus = {
@@ -2609,17 +2983,59 @@ export type PendingRoot = {
 };
 
 /**
- *  Photos by the people in them. `include` matches photos with any of those people (all of them when
- *  `together`), `exclude` photos with none of them, `none` photos with no faces, `unnamed` photos with a face
- *  nobody is named for. Only confirmed faces count as a person being in a photo.
+ *  Photos by the people in them, whichever source knows them. `include` matches photos with any of those people
+ *  (all of them when `together`), `exclude` photos with none of them, `none` photos with no faces, `unnamed` photos
+ *  with a face nobody is named for. Each source answers for its own people only: a source that knows none of the
+ *  people included has no photo to show. Only confirmed faces count as a person being in a photo.
  */
 export type PeopleFilter = {
-	include?: number[],
-	exclude?: number[],
+	include?: PersonRef[],
+	exclude?: PersonRef[],
 	together?: boolean,
 	none?: boolean,
 	unnamed?: boolean,
 };
+
+/**  A photo on a person's page: what its thumbnail needs. */
+export type PersonPhoto = {
+	path: string,
+	/**  The session's handle; the engine reads the file only if it has to make a thumbnail. */
+	imgid: number,
+	/**  Immage Accelerator has the photo, unedited: its thumbnail is the one to show. */
+	served: boolean,
+};
+
+export type PersonPhotoPage = {
+	photos: PersonPhoto[],
+	/**  Shots, not files (see `person_photos`). */
+	total: number,
+};
+
+/**
+ *  A person as a filter names them: their source and that source's permanent id (People's `uid`, an Immich
+ *  person id). Never a row id, which can be given again after a delete or a restore.
+ */
+export type PersonRef = {
+	source: PersonSource,
+	id: string,
+};
+
+export type PersonRow = {
+	id: number,
+	/**  The permanent id saved filters keep (row ids can be given again after a delete or a restore). */
+	uid: string,
+	name: string,
+	state: string,
+	faces: number,
+	photos: number,
+	cover_face_id: number | null,
+	cover_manual: boolean,
+	/**  Unreviewed faces the analysis suggests for this person. */
+	suggestions: number,
+};
+
+/**  Where a person is known: Immage's own People (faces.sqlite) or an Immich server. */
+export type PersonSource = "local" | "immich";
 
 export type Phase = "off" | "unavailable" | "idle" | "syncing" | "error";
 
@@ -2637,6 +3053,25 @@ export type PhotoCraftPreflight = {
 	volumeReadOnly: boolean,
 	otherVersions: number | null,
 	canEditOriginal: boolean,
+};
+
+/**
+ *  A face of one photo for the editor's overlay. The box is in the picture's displayed orientation
+ *  (faces are found on the oriented picture) and does not follow crops or rotations made in the editor.
+ */
+export type PhotoFace = {
+	face: number,
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+	person: number | null,
+	name: string | null,
+	/**  "confirmed", "suggested", "unassigned" or "rejected" */
+	state: string,
+	detector_confidence: number | null,
+	/**  Only with the optional eye model, which this read never runs (`faces_eye_state` does). */
+	eyes: EyePair | null,
 };
 
 export type PhotoRef = {
@@ -2813,6 +3248,7 @@ export type PreviewStatus = {
 	status: string,
 	sequence: number,
 	settings: number,
+	shots: number,
 };
 
 export type PrintProfile = {
@@ -2903,6 +3339,23 @@ export type Progress = {
 	paused: boolean,
 };
 
+/**  What the page says of its part. Any of them tells that it heard. */
+export type QuitStep = 
+/**  a batch changes photos, or the user is asked something: no limit */
+"busy" | 
+/**  a photo is opening ahead of the save */
+"opening" | 
+/**  the last save is on its way */
+"saving" | 
+/**  it failed, and the user is asked */
+"failed" | "done" | 
+/**  the user's Quit anyway while a shot is saved: the edit still is */
+"skipShot" | 
+/**  the user's Quit anyway */
+"anyway" | 
+/**  the user's Keep Immage open */
+"keep";
+
 export type RasterfileInfo = {
 	has_source: boolean,
 	kind: string,
@@ -2937,6 +3390,16 @@ export type Refine = {
 export type RelinkCheck = {
 	sample_matched: number,
 	of: number,
+};
+
+export type RemovalMasksReply = {
+	removals: InPlaceRemoval[],
+};
+
+export type RemoveInplaceReply = {
+	was: string,
+	state: ModuleState,
+	count: number,
 };
 
 export type RemovePreview = {
@@ -3033,6 +3496,12 @@ export type SavedCapture = {
 	nextSequence: number | null,
 };
 
+export type SavedThumbAsk = {
+	path: string,
+	version: number,
+	server: boolean,
+};
+
 export type SchemaEnumValue = {
 	name: string,
 	value: number,
@@ -3080,6 +3549,8 @@ export type SearchArgs = {
 	country?: string | null,
 	city?: string | null,
 	personIds?: string[],
+	/**  Photos with any of `person_ids`; without it, those with all of them. */
+	personAny?: boolean,
 	tagIds?: string[],
 	albumIds?: string[],
 	next?: string | null,
@@ -3163,6 +3634,9 @@ export type ShutterRow = {
 	top: number,
 	cover: PhotoRef | null,
 };
+
+/**  One side of a suggested pair. */
+export type Side = { kind: "group"; id: number } | { kind: "person"; id: number };
 
 /**
  *  How look-alikes are found. `Hash` compares the picture itself and needs no
@@ -3471,6 +3945,22 @@ export type Status = {
 	failed: number,
 };
 
+export type StoreStats = {
+	/**  Files scanned, and the photos (shots) they make up. */
+	files: number,
+	photos: number,
+	faces: number,
+	people: number,
+	ignored_people: number,
+	groups: number,
+	unassigned: number,
+	rejected: number,
+	failed: number,
+	db_bytes: number,
+	/**  Faces per model version stored (more than one while a recognizer change is being re-scanned). */
+	models: ModelCount[],
+};
+
 export type SubFolder = {
 	name: string,
 	path: string,
@@ -3492,6 +3982,8 @@ export type SubjectFocus =
 "all";
 
 export type ThumbRef = { kind: "cache"; id: string } | { kind: "none" };
+
+export type ThumbnailAsk = "saved" | "changed";
 
 export type TimeStats = {
 	known: number,
@@ -3538,6 +4030,11 @@ export type TopPageReply = {
 	next: string | null,
 };
 
+export type TrashReply = {
+	gone: string[],
+	kept: KeptFile[],
+};
+
 /**  One directory of a source, as the page draws it. */
 export type TreeNode = {
 	/**  The directory this one is under (its rel path; "" is the source root). */
@@ -3577,6 +4074,7 @@ export type Usage = {
 	thumbs: number,
 	thumbsEdited: number,
 	morfphotoThumbs: number,
+	morfphotoBrowsed: number,
 	immichThumbs: number,
 	immichOriginals: number,
 };

@@ -96,7 +96,11 @@ impl FrameOutput {
             return shared_read(name, out);
         }
         use std::io::Read;
-        std::fs::File::open(path)?.read_to_end(out)?;
+        let mut file = std::fs::File::open(path)?;
+        if let Ok(len) = file.metadata().and_then(|m| usize::try_from(m.len()).map_err(|_| std::io::Error::other("overflow"))) {
+            out.reserve(len);
+        }
+        file.read_to_end(out)?;
         Ok(())
     }
 

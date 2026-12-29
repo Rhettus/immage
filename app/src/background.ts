@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { loadCullLearn } from "./cullLearn";
 import { commands, type CullPlan, type CullScope, type CullSettings, type ExportReply } from "./commands";
 import { formatNumber, t } from "./i18n";
-import { engineText } from "./engineState";
+import { outputErrorText } from "./exportResult";
 import { cullState, endFill, markMeasured, setCull, setFillJob } from "./cullStore";
 import { addMark, applyNext, applyStart, finishOf, type ApplyEvent, type ApplyKind, type FinishKind } from "./cullModel";
 import { askNotifyPermission, notifyCullEnded, type NotifyApi } from "./cullNotify";
@@ -21,11 +21,11 @@ export type Action = { label: string; run: () => void };
 
 export type Job = {
   id: number;
-  what: string;            // "Exporting", "Uploading"...
+  what: string;            // "Exporting", "Uploading"..., translated
   done: number;
   total: number;           // 0 for work with no count, as a denoise
   stage: string | null;    // past the count, as a panorama's "blending"
-  cancel: "export" | "merge" | "move" | "cull" | null;   // the kind of command that stops it, if any
+  cancel: "export" | "merge" | "move" | "cull" | "faces" | null;   // the kind of command that stops it, if any
   stopping: boolean;
   summary: string | null;  // set once it is over
   failed: boolean;
@@ -76,7 +76,7 @@ const track = async <R,>(id: number, run: () => Promise<R>, summarize: (r: R) =>
       return null;
     }
     // an engine that exited meanwhile is restarted; the rest of the job is not resumed
-    update(id, { summary: `${failed}: ${engineText(e)}`, failed: true });
+    update(id, { summary: `${failed}: ${outputErrorText(e)}`, failed: true });
     return null;
   }
 };
@@ -84,10 +84,14 @@ const track = async <R,>(id: number, run: () => Promise<R>, summarize: (r: R) =>
 let progress: Promise<unknown> | null = null;
 const afterRender = new Map<number, string>();
 
-const listenForExports = () => progress ??= listen<{ job: number; done: number; total: number }>(
-  "export-progress", ({ payload: { job, done, total } }) => {
+// `denoise`: a photo's AI Denoise prepared before it exports (export_cmds.rs),
+// its share done
+const listenForExports = () => progress ??= listen<{ job: number; done: number; total: number; denoise?: number }>(
+  "export-progress", ({ payload: { job, done, total, denoise } }) => {
     const finishing = afterRender.get(job);
-    update(job, finishing && done === total ? { what: finishing, done, total: 0 } : { done });
+    const stage = typeof denoise === "number"
+      ? t("app.aidenoise.exportStage", { pct: Math.round(denoise * 100) }) : null;
+    update(job, finishing && done === total ? { what: finishing, done, total: 0, stage: null } : { done, stage });
   });
 
 // runs `run`, which starts export_images under the job number it is given,
@@ -97,7 +101,7 @@ export async function runExport(what: string, total: number, run: (job: number) 
                                 summarize: (r: ExportReply) => Outcome): Promise<ExportReply | null> {
   await listenForExports();
   const id = start(what, total, "export");
-  return track(id, () => run(id), summarize, "Export failed");
+  return track(id, () => run(id), summarize, t("dialogs.export.job.failed"));
 }
 
 export async function runRenderedEditIn<R>(what: string, total: number, finishing: string,
@@ -320,6 +324,14 @@ export function runInBackground<R>(what: string, run: () => Promise<R>, summariz
   return track(start(what, 0, null), run, summarize, failed);
 }
 
+// as runInBackground, the work told how to show a stage on its line, as
+// "preparing AI Denoise 40%" (null clears it)
+export function runInBackgroundStaged<R>(what: string, run: (stage: (text: string | null) => void) => Promise<R>,
+                                         summarize: (r: R) => Outcome | null, failed: string): Promise<R | null> {
+  const id = start(what, 0, null);
+  return track(id, () => run((stage) => update(id, { stage })), summarize, failed);
+}
+
 // A series of independent photos processed by an existing single-photo command.
 export function runPhotoBatch<R>(what: string, total: number, run: (advance: (done: number) => void) => Promise<R>,
                                  summarize: (r: R) => Outcome): Promise<R | null> {
@@ -332,15 +344,38 @@ export function runPhotoBatch<R>(what: string, total: number, run: (advance: (do
 export function stopJob(job: Job) {
   if (!job.cancel) return;
   update(job.id, { stopping: true });
-  void (job.cancel === "export" ? commands.exportCancel(job.id)
+  // the face scan's Stop is People's own (faces_pause): Smart search and the rest carry on
+  void (job.cancel === "faces" ? commands.facesPause(true)
+    : job.cancel === "export" ? commands.exportCancel(job.id)
     : job.cancel === "cull" ? commands.cullCancel(job.id)
     : job.cancel === "move" ? commands.moveCancel(job.id) : commands.mergeCancel(job.id));
 }
+
+// the face scan (peopleStore.ts) as an activity line: its count, and Stop, which pauses it (what was found
+// is kept; Resume is in the People view). `null` removes the line.
+const SCAN_JOB = -4201;
+export function setScanJob(p: { done: number; total: number; paused: boolean } | null) {
+  if (!p) { if (jobs.some((j) => j.id === SCAN_JOB)) dismissJob(SCAN_JOB); return; }
+  const what = t(p.paused ? "people.activity.paused" : "people.activity.what");
+  const cancel = p.paused ? null : "faces";
+  const cur = jobs.find((j) => j.id === SCAN_JOB);
+  if (!cur) {
+    jobs = [...jobs, { id: SCAN_JOB, what, done: p.done, total: p.total, stage: null, cancel, stopping: false, summary: null, failed: false, action: null }];
+    emit();
+  } else if (cur.what !== what || cur.done !== p.done || cur.total !== p.total || cur.cancel !== cancel || cur.stopping) {
+    update(SCAN_JOB, { what, done: p.done, total: p.total, cancel, stopping: false });
+  }
+}
+
+export const activeJobs = (): readonly Job[] => jobs;
 
 export function dismissJob(id: number) {
   jobs = jobs.filter((j) => j.id !== id);
   emit();
 }
+
+// what is still running, for the question before Immage starts again
+export const runningWork = (): Pick<Job, "id" | "what">[] => jobs.filter((j) => j.summary === null);
 
 export function useJobs(): Job[] {
   const [shown, setShown] = useState(jobs);

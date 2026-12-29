@@ -56,6 +56,23 @@ const start = component.indexOf('    const key = (e: KeyboardEvent)');
 const end = component.indexOf('    window.addEventListener("keydown"', start);
 const body = transformSync('handler.ts', component.slice(start, end)).code;
 const createHandler = new Function('env', `with(env) { ${body}; return key; }`);
+// the component's own `mates`, `mark` and `togglePick`, on the fixture's photo and stacks
+const marksStart = component.indexOf('  const mates = head && current');
+const marksEnd = component.indexOf('\n', component.indexOf('  const togglePick = ', marksStart));
+const marksBody = transformSync('marks.ts', component.slice(marksStart, marksEnd)).code;
+const marksFile = readFileSync(new URL('../app/src/photoMarks.ts', import.meta.url), 'utf8');
+const editsStart = marksFile.indexOf('export function stackEdits');
+const stackEdits = new Function(`${transformSync('edits.ts', marksFile.slice(editsStart, marksFile.indexOf('\n}\n', editsStart) + 3))
+  .code.replace('export function', 'return function').replace(/export\s*\{[^}]*\};?/, '')}`)();
+const createMarks = new Function('env', `with(env) { ${marksBody}; return { mark, togglePick }; }`);
+function marksOf(env, calls) {
+  const base = { covers: new Map(), isRemote: () => false, isPicked: (i) => !!i.picked, stackEdits, ...env };
+  base.onMeta = (i, v) => calls.push(['meta', i.imgid, v]);
+  base.onTogglePick = (list) => calls.push(['pick', ...list.map((i) => i.imgid)]);
+  const now = () => { const current = env.current; return createMarks({ ...base, current, head: env.head ?? current }); };
+  env.mark = (fields) => now().mark(fields);
+  env.togglePick = () => now().togglePick();
+}
 function fixture(overrides = {}) {
   const calls = [];
   const images = [{ imgid: 1, labels: 0 }, { imgid: 2, labels: 0 }, { imgid: 3, labels: 0 }];
@@ -66,8 +83,8 @@ function fixture(overrides = {}) {
     setTargets: v => calls.push(['targets', v]), keywordGeneration: { current: 0 }, space: {current:false}, setSpaceHeld() {},
     setPhoto: v => calls.push(['photo', v]), keywords: v => calls.push(['keywords', v.map(i => i.imgid)]),
     setZoom: v => calls.push(['zoom', v]),
-    onTogglePick: i => calls.push(['pick', i.imgid]),
-    onMeta: (i, v) => calls.push(['meta', i.imgid, v]), ...overrides };
+    ...overrides };
+  marksOf(env, calls);
   const press = (key, target = {}, modifiers = {}) => createHandler(env)({key, ...modifiers, target: {closest: () => false, ...target},
     preventDefault() {}, stopImmediatePropagation() {}});
   return { env, calls, press };
@@ -90,6 +107,23 @@ test('a stack file receives ratings while arrows navigate from its grid tile', (
   press('3');
   press('ArrowRight');
   assert.deepEqual(calls, [['meta', 9, { rating: 3, rejected: false }], ['photo', 3]]);
+});
+
+test('a mark in the lightbox goes to every file of a collapsed stack, whichever is shown', () => {
+  const raw = { imgid: 2, labels: 4 }, jpeg = { imgid: 9, labels: 0 };
+  const collapsed = { photo: 2, head: raw, current: jpeg, covers: new Map([[2, [jpeg]]]) };
+  const f = fixture(collapsed);
+  f.press('5'); f.press('x'); f.press('6'); f.press('p', {}, { code: 'KeyP' });
+  assert.deepEqual(f.calls, [
+    ['meta', 9, { rating: 5, rejected: false }], ['meta', 2, { rating: 5, rejected: false }],
+    ['meta', 9, { rejected: true }], ['meta', 2, { rejected: true }],
+    ['meta', 9, { labels: 1 }], ['meta', 2, { labels: 5 }],
+    ['pick', 9, 2],
+  ]);
+  // an expanded stack, or stacking off: only the file on show
+  const alone = fixture({ ...collapsed, covers: new Map() });
+  alone.press('5');
+  assert.deepEqual(alone.calls, [['meta', 9, { rating: 5, rejected: false }]]);
 });
 
 test('physical P toggles Pick on the displayed photo and ignores held keys', () => {
@@ -167,17 +201,18 @@ assert.ok(saveMethod, 'finds the Session.saveForPreview method');
 const saveForPreview = new Function('traced', 'commands', 'window',
   `return async function saveForPreview() {\n${saveMethod[1]}};`)((_, fn) => fn(), {save: async () => ({edited:true})}, {clearTimeout(){}});
 test('an unchanged editor never delays preview waiting for its background rendering', async () => {
-  const owner = {unsaved:false, dirty:new Set(), liquifyDirty:new Map(), modulePending:[],
-    settled() { throw Error('must not wait for unrelated rendering'); }};
+  const owner = {unsaved:false, saving:null, dirty:new Set(), liquifyDirty:new Map(), modulePending:[],
+    settledAndSaved() { throw Error('must not wait for unrelated rendering'); }};
   await saveForPreview.call(owner);
 });
 test('pending edits are flushed and saved before their processed preview', async () => {
   const calls = [];
-  const owner = {unsaved:true, dirty:new Set(), liquifyDirty:new Map(), modulePending:[],
-    flushEdits() { calls.push('flush'); }, async settled() { calls.push('settle'); },
-    onSaved(edited) { calls.push(edited); }};
+  const owner = {unsaved:true, saving:null, dirty:new Set(), liquifyDirty:new Map(), modulePending:[],
+    flushEdits() { calls.push('flush'); },
+    async settledAndSaved() { calls.push('settle'); },
+    async saveNow() { calls.push('save'); this.unsaved = false; }};
   await saveForPreview.call(owner);
-  assert.deepEqual(calls, ['flush','settle',true]);
+  assert.deepEqual(calls, ['flush','settle','save']);
   assert.equal(owner.unsaved, false);
 });
 

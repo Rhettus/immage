@@ -21,6 +21,7 @@
   --success: #78bb87;
   --warn: #f5b041;
   --guide: 255, 255, 255;   /* the guides over the photo, as r, g, b: Preferences' Guide color */
+  --look-layer: #f2a33a;    /* the Look pad's share on a slider, and where it takes the value */
   --radius-panel: 14px;
   --radius-card: 12px;
   --radius-ctl: 9px;
@@ -478,6 +479,27 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 
 .denoise-tools { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; }
+/* AI Denoise's status line: one fixed height whatever it says, so the
+   sliders under it never move; the bar fades in only while preparing */
+.aidn { display: flex; flex-direction: column; gap: 2px; margin: 0 0 6px; }
+.aidn-status { position: relative; display: flex; align-items: center; gap: 8px; height: 28px; padding-bottom: 6px; box-sizing: border-box;
+  font-size: var(--fs-small); color: var(--text-2); white-space: nowrap; overflow: hidden; }
+.aidn-status .aidn-text { overflow: hidden; text-overflow: ellipsis; }
+.aidn-status.ok { color: var(--success); }
+.aidn-status.bad { color: var(--warn); }
+/* the app's progress bar (.progress), drawn only while the plane is prepared */
+.aidn-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 2px;
+  overflow: hidden; background: transparent; transition: background 0.2s; }
+.aidn-bar.on { background: var(--inset); }
+.aidn-bar > span { display: block; height: 100%; background: var(--accent); transform-origin: left;
+  transition: transform 0.4s linear, opacity 0.2s; }
+.aidn-hint { margin: 0; }
+.aidn-error { color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical; overflow: hidden; }
+/* while the engine is asked whether the photo is prepared: a sliding band */
+.aidn-bar.looking > span { width: 30%; animation: aidn-looking 1.1s ease-in-out infinite; }
+@keyframes aidn-looking { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .aidn-bar.looking > span { animation: none; width: 100%; opacity: 0.4; } }
 /* AI Denoise's dialog: the piece at 1:1, and the small photo that moves it */
 .modal.denoise { width: min(860px, calc(100vw - 32px)); }
 .modal.hdr-merge { width: min(440px, calc(100vw - 32px)); }
@@ -527,6 +549,14 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 .denoise-side { flex: 1; min-width: 0; }
 .denoise-overview { cursor: crosshair; }
+.denoise-more { margin: 6px 0 10px; padding: 0; }
+.denoise-more-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 0; border: none;
+  background: none; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-align: start; }
+.denoise-more-head:hover { color: var(--text); }
+.denoise-more-head .chevron { width: 13px; height: 13px; transform: rotate(90deg); }
+.denoise-more-head .chevron.open { transform: rotate(180deg); }
+.denoise-side .denoise-sharpening { margin: 14px 0 10px; padding: 0; }
+.denoise-sharpening h3 { margin: 0 0 6px; font-size: var(--fs-small); color: var(--text-2); }
 
 /* segmented control: a recessed bordered tray, the selection a raised pill */
 .segmented {
@@ -597,6 +627,49 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 .slider.probed label { color: var(--text); }
 .slider.at-neutral .value { color: var(--text-3); }
+/* marks drawn in a slider's track (Controls.tsx): with Filled sliders on
+   (filledSliders.ts) a short upright line across it at 0 (`zeroed`), and the
+   Look pad's bar (`layered`). the track grows to the thumb's height,
+   transparent but for its 3px line, and the thumb sits on it without its
+   offset; the thumb's half width (6.5px) keeps the marks under its center */
+.slider input[type="range"]:is(.zeroed, .layered) {
+  --zero-x: 0px;
+  --zero-line: linear-gradient(transparent, transparent);
+  --line: linear-gradient(var(--track), var(--track));
+  --layer-bar: linear-gradient(transparent, transparent);
+}
+.slider input[type="range"]:is(.zeroed, .layered).custom-track { --line: var(--track); }
+.slider input[type="range"].zeroed {
+  --zero-x: calc(6.5px + (100% - 13px) * var(--zero) - 0.5px);
+  --zero-line: linear-gradient(var(--text-3), var(--text-3));
+}
+.slider input[type="range"].zeroed:dir(rtl) { --zero-x: calc(100% - 6.5px - (100% - 13px) * var(--zero) - 0.5px); }
+.slider input[type="range"]:is(.zeroed, .layered)::-webkit-slider-runnable-track {
+  height: 13px;
+  border-radius: 0;
+  background:
+    var(--zero-line) var(--zero-x) center / 1px 9px no-repeat,
+    var(--layer-bar) center / 100% 3px no-repeat,
+    var(--line) center / 100% 3px no-repeat;
+}
+.slider input[type="range"]:is(.zeroed, .layered)::-webkit-slider-thumb { margin-top: 0; }
+/* the Look pad's share (lookPadModel.ts): the knob stands at the value the
+   photo gets, the slider's own plus the pad's, and moves as a plain
+   slider's does (Controls.tsx); the knob is orange (a ring, or filled with
+   Filled sliders on), with an orange bar from 0 to it and the readout in
+   orange. */
+.slider input[type="range"].layered {
+  --layer-bar: linear-gradient(90deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
+                 var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
+}
+.slider input[type="range"].layered:dir(rtl) {
+  --layer-bar: linear-gradient(270deg, transparent calc(6.5px + (100% - 13px) * var(--layer-from)),
+                 var(--look-layer) 0 calc(6.5px + (100% - 13px) * var(--layer-to)), transparent 0);
+}
+.slider input[type="range"].layered:not(:disabled)::-webkit-slider-thumb { border-color: var(--look-layer); }
+:root[data-filled-sliders] .slider input[type="range"].layered:not(:disabled)::-webkit-slider-thumb { background: var(--look-layer); }
+.slider .value.layered, .slider.at-neutral .value.layered { color: var(--look-layer); }
+:root[data-scheme="light"] { --look-layer: #a65c00; }   /* before applyTheme sets each theme's shade (lookLayerColor.ts) */
 /* in the adjustment cards a plain slider is one row: label, track, value */
 .adjust .slider.compact { grid-template-columns: 82px 1fr minmax(40px, auto); column-gap: 8px; margin: 0 0 3px; min-height: 24px; }
 .adjust .slider.compact > label { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -685,7 +758,8 @@ input[type="range"]::-webkit-slider-runnable-track {
 }
 /* a slider's own --track (inline style) replaces the neutral one */
 input[type="range"].custom-track::-webkit-slider-runnable-track { opacity: 0.9; }
-/* a ring, the track showing through it: a solid white thumb drew the eye */
+/* a ring, the track showing through it: a solid white thumb drew the eye.
+   Preferences' Filled sliders fills it (filledSliders.ts) */
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   box-sizing: border-box;
@@ -697,8 +771,10 @@ input[type="range"]::-webkit-slider-thumb {
   background: transparent;
   box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
 }
+:root[data-filled-sliders] input[type="range"]::-webkit-slider-thumb { background: var(--thumb); }
 input[type="range"]:disabled { cursor: default; }
 input[type="range"]:disabled::-webkit-slider-thumb { border-color: var(--ui-border-4a4a4a, #4a4a4a); box-shadow: none; }
+:root[data-filled-sliders] input[type="range"]:disabled::-webkit-slider-thumb { background: var(--ui-border-4a4a4a, #4a4a4a); }
 
 /* switches */
 .toggle {
@@ -989,6 +1065,7 @@ button.thumb-type.thumb-stack-toggle:focus-visible {
 .tool .icon { width: 17px; height: 17px; }
 .tool:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .tool.on { color: var(--text); }
+.tool.library-timeline.on { background: var(--inset); color: var(--accent); }
 .tool.edit-mode { position: relative; }
 .tool.edit-mode .advanced-dot { inset: auto; inset-block-start: 3px; inset-inline-end: 3px; }
 .edit-mode-tooltip {
@@ -1109,6 +1186,11 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 .kw-chip button:hover { color: var(--text); background: var(--hover); }
 /* a chip's remove: the X icon every remove uses, always shown as chips are small */
 .kw-chip button, .kw-recent-remove, .zone-chip .x { display: inline-grid; place-items: center; }
+/* a suggested keyword: a chip not yet added, dashed, clicked to add */
+.kw-suggested { border: 1px dashed var(--text-3); background: none; }
+.kw-chip .kw-suggested-add { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; font-size: inherit; line-height: inherit; color: var(--text-2); }
+.kw-suggested-count { color: var(--text-3); }
+.kw-body > .kw-label + .kw-chips, .keyword-dialog-content > .kw-label + .kw-chips { margin-bottom: 0; }
 .kw-add { position: relative; }
 .kw-add .field {
   width: 100%; padding: 5px 8px; background: var(--inset); border: 1px solid transparent;
@@ -1185,6 +1267,101 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 .wheel-lum { width: 100%; margin-top: 2px; }
 .wheel-lum .slider { margin-bottom: 4px; }
 
+/* Basic's Look pad (LookPad.tsx): a 3:2 live map of the photo with the
+   side names around it, the active ones lit with their amount */
+.look-value { margin-inline-start: auto; color: var(--text-3); font-weight: 500; font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* between two sections, so in line with their rows */
+.basic-view { margin: 6px 14px 6px; }
+.look-status {
+  position: absolute; inset-block-end: 6px; inset-inline-start: 50%; transform: translateX(-50%);
+  padding: 2px 8px; border-radius: 999px; background: rgb(0 0 0 / 0.55); color: #fff;
+  font-size: var(--fs-small); white-space: nowrap; pointer-events: none;
+}
+[dir="rtl"] .look-status { transform: translateX(50%); }
+.look-actions { display: flex; justify-content: flex-end; margin: 4px 0 2px; }
+.look-actions .btn { display: inline-flex; align-items: center; gap: 5px; }
+.look-elsewhere.note-plain { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 14px 6px; }
+.look-pad-box {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px; align-items: center; gap: 3px;
+  margin: 0 0 8px;
+}
+.look-edge {
+  color: var(--text-3); font-size: var(--fs-micro); font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; text-align: center; white-space: nowrap;
+}
+.look-edge b { margin-inline-start: 4px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.look-edge.on { color: var(--text); }
+.look-edge.top { grid-column: 2; grid-row: 1; }
+.look-edge.bottom { grid-column: 2; grid-row: 3; }
+.look-edge.start, .look-edge.end { grid-row: 2; writing-mode: vertical-rl; justify-self: center; }
+.look-edge.start { grid-column: 1; transform: rotate(180deg); }
+.look-edge.end { grid-column: 3; }
+.look-pad {
+  grid-column: 2; grid-row: 2; position: relative; aspect-ratio: 3 / 2; overflow: hidden;
+  border-radius: var(--radius-ctl); background: var(--inset); cursor: crosshair; touch-action: none;
+}
+/* the pad's edge, always drawn: the photo on it has no edge of its own */
+.look-pad { outline: 1px solid var(--text-3); outline-offset: 1px; }
+.look-pad:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.look-pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* the pad's center lines, where each axis adds nothing, and the pull from
+   the center to the dot (an SVG over the map, -100..100 on both axes) */
+.look-guides { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.look-guides:dir(rtl) { transform: scaleX(-1); }
+.look-guides line { vector-effect: non-scaling-stroke; }
+.look-axis { stroke: #fff; stroke-opacity: 0.7; stroke-width: 1; stroke-dasharray: 3 3; }
+.look-pull { stroke: #fff; stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
+.look-handle {
+  position: absolute; width: 18px; height: 18px; margin-block-start: -9px; margin-inline-start: -9px;
+  border: 2px solid #fff; border-radius: 50%; background: rgba(255, 255, 255, 0.15);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 1px 4px rgba(0, 0, 0, 0.5); pointer-events: none;
+}
+.look-pad-box.disabled .look-pad { opacity: 0.4; cursor: default; }
+
+/* Basic > Look's Colors, under the pad (ColorSquares.tsx): each of the photo's main
+   colors as a square, up lighter, right richer, and + to pick one */
+.color-squares { margin: 6px 0 4px; }
+.color-squares-head {
+  display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; color: var(--text-2);
+}
+.color-squares-key { margin-inline-start: auto; color: var(--text-3); font-size: var(--fs-small); }
+.color-squares-row { display: flex; flex-wrap: wrap; gap: 10px 8px; }
+.color-square { position: relative; display: grid; gap: 4px; width: 64px; }
+.color-square-pad {
+  position: relative; width: 64px; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-6);
+  cursor: crosshair; touch-action: none;
+}
+.color-square-pad:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.color-square-pad canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.color-square-pad.disabled { opacity: 0.4; cursor: default; }
+.color-square-dot {
+  position: absolute; width: 12px; height: 12px; margin-block-start: -6px; margin-inline-start: -6px;
+  border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); pointer-events: none;
+}
+/* the whole name, centered under the square; a long one takes a second line */
+.color-square-name {
+  color: var(--text-2); font-size: var(--fs-small); line-height: 1.25; text-align: center;
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* remove: a small chip on the square's top corner, shown on hover or focus */
+/* a RemoveButton (shown on hover, focus, and always on touch screens), on
+   the square's corner as a round chip so it reads over the colors */
+.remove-button.color-square-remove {
+  position: absolute; top: -7px; inset-inline-end: -7px; z-index: 1; width: 20px; height: 20px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.15)); border-radius: 50%; background: var(--panel, #222);
+  color: var(--text-2);
+}
+.remove-button.color-square-remove svg { width: 12px; height: 12px; }
+.remove-button.color-square-remove:disabled { display: none; }
+.color-square-add {
+  display: grid; place-items: center; width: 64px; height: 64px; padding: 0; border: 1px dashed var(--track);
+  border-radius: var(--radius-6); background: none; color: var(--text-2); cursor: pointer;
+}
+.color-square-add:hover:not(:disabled), .color-square-add.on { border-color: var(--text-2); color: var(--text); }
+.color-square-add.on { background: var(--accent); color: var(--on-accent, #111); border-style: solid; }
+.color-square-add:disabled { opacity: 0.45; cursor: default; }
+
 /* drag handles between panels, in the gaps; they light up when grabbed */
 .splitter { position: relative; z-index: 2; }
 .splitter.x { cursor: col-resize; }
@@ -1231,13 +1408,14 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .modal-body { padding: 0 18px 8px; overflow-y: auto; }
 .modal-body h3 { margin: 14px 0 8px; font-size: var(--fs-body); font-weight: 600; }
 .modal-body .row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
-.modal-body .row.copy-auto-wb { margin-inline-start: 20px; }
+.modal-body .row.copy-auto-wb, .modal-body .row.copy-module { margin-inline-start: 20px; }
+.modal-body .row.copy-module:not(.check), .modal-body .row.copy-module.blocked { color: var(--text-3); cursor: default; }
 .modal-body .row .k { width: 92px; flex: none; color: var(--text-2); }
 .modal-body .row.check { color: var(--text-2); cursor: pointer; }
 .modal-body .row input[type="range"] { flex: 1; }
 .modal-body .num { width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
 .modal-body .folder { width: 100%; margin: 0; }
-.modal-body .field, .modal-body select, .prefs-scroll .field, .prefs-scroll select, .shortcuts-search .field {
+.modal-body .field, .modal-body select, .prefs-scroll .field, .prefs-scroll select, .shortcuts-search .field, .prefs-search .field {
   padding: 6px 9px;
   background: var(--inset);
   border: 1px solid transparent;
@@ -1249,7 +1427,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 }
 .modal-body .field { flex: 1; min-width: 0; }
 .modal-body .field:focus, .modal-body select:focus,
-.prefs-scroll .field:focus, .prefs-scroll select:focus, .shortcuts-search .field:focus { border-color: var(--focus, #555); }
+.prefs-scroll .field:focus, .prefs-scroll select:focus, .shortcuts-search .field:focus, .prefs-search .field:focus { border-color: var(--focus, #555); }
 .modal-body .field:disabled { opacity: 0.4; }
 .modal-body .num-field { flex: 0 0 90px; }
 .modal-body select { flex: 1; }
@@ -1257,6 +1435,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .progress .bar { height: 100%; background: var(--accent); transition: width 0.2s; }
 .summary { margin: 8px 18px 0; color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
 .summary.error { color: var(--error); }
+.export-removal { margin-block-end: 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.export-removal > span { min-inline-size: 0; }
+.export-removal > .btn { flex: none; }
 .modal-body .hint { margin: 2px 0 8px 102px; color: var(--text-3); font-size: var(--fs-small); line-height: 1.45; }
 .modal-body .row.check.disabled { opacity: 0.45; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
@@ -1301,6 +1482,10 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .update-foot .btn { white-space: nowrap; }
 .update-foot:empty { display: none; }
 
+/* what changed about the open photo (CameraBiasNotice.tsx): over the photo,
+   beside the activity lines, under menus and dialogs */
+.bias-notice { position: absolute; left: 0; right: 0; bottom: 48px; margin-inline: auto; z-index: 26; width: min(440px, calc(100% - 32px)); }
+
 /* crop tool */
 .crop-overlay { position: absolute; z-index: 5; touch-action: none; }
 .crop-shade { position: absolute; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
@@ -1340,6 +1525,11 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
     linear-gradient(90deg, var(--g) 0 1px, var(--d) 1px 2px, transparent 2px) 0 0 / calc(100% / 6) 100%,
     linear-gradient(180deg, var(--g) 0 1px, var(--d) 1px 2px, transparent 2px) 0 0 / 100% calc(100% / 6);
 }
+/* the other guides are lines in the crop's pixels, one screen pixel wide at
+   any size, over a wider dark one */
+.crop-guides { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.crop-guides path { fill: none; stroke: rgba(var(--guide), 0.65); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.crop-guides path.under { stroke: rgba(0, 0, 0, 0.35); stroke-width: 3; }
 /* edge handles are short bars, corner handles L-shapes; their hit areas
    are larger than what is drawn */
 .crop-handle { position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; }
@@ -1380,6 +1570,8 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 }
 .crop-custom span { color: var(--text-2); }
 .crop-aspect select { flex: 1; }
+.crop-guide-row { margin-bottom: 12px; }
+.crop-guide-row select { width: 100%; }
 .crop-dims { display: flex; flex-direction: column; gap: 3px; margin: -4px 0 12px; font-size: 12px; }
 .crop-dim { display: flex; justify-content: space-between; gap: 8px; }
 .crop-dim span:first-child { color: var(--text-2); }
@@ -1389,6 +1581,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .crop-angle { display: flex; align-items: center; gap: 6px; }
 .crop-angle .slider { flex: 1; min-width: 0; }
 .viewer.straightening, .viewer.straightening * { cursor: crosshair; }
+/* a drag outside the crop frame turns the photo; the frame and its handles
+   keep their own cursors */
+.viewer.crop-rotate { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg stroke='%23181818' stroke-width='4'%3E%3Cpath d='M5 12a7 7 0 1 0 2.2-5.1'/%3E%3Cpath d='M7 3v4.2h4.2'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.8'%3E%3Cpath d='M5 12a7 7 0 1 0 2.2-5.1'/%3E%3Cpath d='M7 3v4.2h4.2'/%3E%3C/g%3E%3C/svg%3E") 12 12, grab; }
 /* Space held on a zoomed photo pans over any tool */
 .viewer.space-pan, .viewer.space-pan * { cursor: grab !important; }
 .viewer.space-pan.space-dragging, .viewer.space-pan.space-dragging * { cursor: grabbing !important; }
@@ -1446,6 +1641,9 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .rail .tool { width: 34px; height: 34px; border-radius: 9px; }
 .rail .tool .icon { width: 19px; height: 19px; }
 .rail .tool.on { background: var(--inset); color: var(--accent); }
+/* a dot on a rail button: People has faces waiting for review */
+.rail .tool:has(> .rail-dot) { position: relative; }
+.rail .tool > .rail-dot { position: absolute; top: 5px; inset-inline-end: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); pointer-events: none; }
 .rail-fill { flex: 1; }
 .rail-group { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .rail-sep { flex: none; width: 20px; height: 1px; margin: 5px 0; background: var(--border, #333); }
@@ -1609,6 +1807,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .strip-slot.grid { z-index: 25; min-height: 0; background: var(--panel); }
 /* Statistics covers the grid and its toolbar, which work on photos it does not show */
 .stats-open > :not(.stats-slot) { visibility: hidden; } /* nor can Tab reach them */
+.people-open > :not(.people-pane-slot) { visibility: hidden; }
+.library-grid > .people-pane-slot { grid-area: 1 / 1 / 3 / 2; z-index: 26; position: relative; min-width: 0; overflow: hidden; background: var(--panel); border-radius: var(--radius-panel); }
 .library-grid > .stats-slot { grid-area: 1 / 1 / 3 / 2; z-index: 26; position: relative; min-width: 0; overflow: hidden; background: var(--panel); border-radius: var(--radius-panel); }
 /* as many columns as fit at the chosen size (--grid-column, from Filmstrip),
    each exactly that wide and the rows centered: stretched to fill the row,
@@ -1630,6 +1830,31 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   overflow-anchor: none;
   scrollbar-gutter: stable;
 }
+/* the grid's timeline (GridTimeline.tsx) stands beside it, in its scrollbar's place */
+.filmstrip.grid.timed { margin-inline-end: 72px; border-start-end-radius: 0; border-end-end-radius: 0; scrollbar-width: none; scrollbar-gutter: auto; }
+.filmstrip.grid.timed::-webkit-scrollbar { display: none; }
+.grid-timeline {
+  position: absolute; inset-block: 8px; inset-inline-end: 4px; width: 68px;
+  background: var(--ui-window-161616, #161616);
+  border-start-end-radius: var(--radius-card); border-end-end-radius: var(--radius-card);
+  cursor: row-resize; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.grid-timeline:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.grid-timeline > span { position: absolute; pointer-events: none; white-space: nowrap; }
+.grid-timeline-label { inset-inline-end: 21px; transform: translateY(-50%); font-size: var(--fs-small); line-height: 14px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.grid-timeline-label.lit { color: var(--text); font-weight: 700; }
+.grid-timeline-dot { inset-inline-end: 10px; width: 4px; height: 4px; margin-block-start: -2px; border-radius: 50%; background: var(--text-3); transition: transform 0.12s; }
+.grid-timeline-dot.lit { transform: scale(1.9); background: var(--accent); }
+.grid-timeline-now { inset-inline-end: 0; width: 18px; height: 2px; margin-block-start: -1px; border-radius: 2px; background: var(--accent); }
+/* wider than the strip: it lies over the photos */
+.grid-timeline-tag {
+  inset-inline-end: 0; z-index: 2; transform: translateY(-100%); padding: 5px 12px 4px 14px; text-align: end;
+  background: var(--panel); border-block-end: 2px solid var(--accent); box-shadow: 0 4px 16px #0006;
+  border-start-start-radius: var(--radius-ctl); border-end-start-radius: var(--radius-ctl);
+  font-size: var(--fs-card); font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums;
+}
+.grid-timeline-tag.below { transform: none; }
+.grid-timeline-tag small { display: block; font-size: var(--fs-caption); font-weight: 500; color: var(--text-2); }
 .filmstrip.justified .thumb-image,
 .filmstrip.justified .thumb.stack-collapsed .thumb-image { padding: 0; min-width: 0; }
 .filmstrip.justified .thumb-image canvas {
@@ -1731,6 +1956,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .viewer.wb-picking canvas.layer { cursor: crosshair; }
 .viewer.wb-picking.wb-pointer-active canvas.layer { cursor: none; }
 .viewer.wb-picking.space-pan canvas.layer { cursor: grab; }
+.viewer.spot-pointer-active :is(.spot-svg.picking, .zone-object-box) { cursor: none; }
 .viewer.space-pan .wb-pointer { display: none; }
 /* Physical pointer coordinates in every writing direction. Move the follower
    on its own compositor layer, not through per-frame layout over the canvas. */
@@ -1785,7 +2011,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 
 /* adjustment panels ease open and shut, as the side panels slide */
+/* visibility: the importer's Tailwind utilities, loaded once it opens and kept,
+   have a .collapse of their own, which hid the body of every panel */
 .collapse {
+  visibility: inherit;
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
@@ -1819,19 +2048,45 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 /* Editing Presets: search, the groups, then the chosen preset and Apply. rows
    look and select as Collections' saved filters do */
 .editing-presets-body { padding: 0 8px 12px; }
+.editing-presets-body.dragging { user-select: none; cursor: grabbing; }
 .editing-presets-search { inline-size: 100%; margin: 0 0 6px; }
 .editing-presets-group > .group-heading { margin: 4px 0 2px; padding-inline: 6px; }
+.editing-presets-list { position: relative; }
 .editing-presets-body > .note-plain { margin-inline: 6px; }
+.editing-preset-item { position: relative; display: flex; align-items: center; border-radius: 5px; }
+.editing-preset-item:hover { background: var(--hover); }
+.editing-preset-item.selected { background: var(--inset); }
+.editing-preset-item.ghost { opacity: 0.25; outline: 1px dashed var(--text-3); outline-offset: -1px; }
+.editing-preset-item .preset-drop { position: absolute; inset-inline: 0; inset-block-start: -2px; z-index: 4; pointer-events: none; }
+.editing-preset-item .preset-drop.end { inset-block-start: auto; inset-block-end: -2px; }
 .editing-preset-row {
-  display: flex; align-items: center; gap: 6px; inline-size: 100%; min-block-size: 28px; padding: 2px 5px;
+  display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; min-block-size: 28px; padding: 2px 4px;
   padding-inline-start: 26px; border: 0; border-radius: 5px; background: none; color: var(--text-2);
   font: inherit; font-size: var(--fs-body); text-align: start; cursor: pointer;
 }
 .editing-preset-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.editing-preset-row:hover { background: var(--hover); color: var(--text); }
-.editing-preset-row[aria-pressed="true"] { background: var(--inset); color: var(--text); }
+.editing-preset-item:hover .editing-preset-row,
+.editing-preset-row[aria-pressed="true"] { color: var(--text); }
 .editing-preset-row:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; }
 .editing-preset-mark { flex: none; color: var(--text-3); }
+.editing-preset-star {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  inline-size: 24px; block-size: 24px; padding: 0; margin-inline-end: 2px;
+  border: 0; border-radius: 4px; background: none; color: var(--text-3);
+  cursor: pointer; opacity: 0; transition: opacity 120ms ease, color 120ms ease;
+}
+.editing-preset-item:hover .editing-preset-star,
+.editing-preset-item:focus-within .editing-preset-star,
+.editing-preset-star.on { opacity: 1; }
+.editing-preset-star:hover { color: var(--text); }
+.editing-preset-star.on { color: var(--warn); }
+.editing-preset-star:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; opacity: 1; }
+.editing-preset-float {
+  inset-inline: 0; transform: none; gap: 6px; padding: 4px 8px; padding-inline-start: 26px;
+  min-block-size: 28px; font-size: var(--fs-body); color: var(--text);
+}
+.editing-preset-float .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editing-preset-float-star { flex: none; color: var(--warn); }
 .editing-presets-selection { display: grid; gap: 8px; margin-block-start: 8px; padding: 10px 6px 0; border-block-start: 1px solid var(--border, #333); }
 .editing-presets-selection p { margin: 0; overflow-wrap: anywhere; }
 .editing-presets-selection .meta-grid { margin: 0; padding: 0; }
@@ -1902,7 +2157,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 .mask-svg .mh.center { fill: var(--accent, #fff); }
 .mask-svg .mh.rot { fill: var(--accent); cursor: alias; }
-.mask-svg .mh.feather { fill: var(--focus, #555); }
+.mask-svg .mh.feather, .mask-svg .mh.bend { fill: var(--focus, #555); }
 .mask-svg .brush-cursor { fill: none; stroke: var(--accent, #fff); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
 .mask-svg .brush-cursor * { vector-effect: non-scaling-stroke; }
 .mask-svg .brush-cursor .inner { stroke-opacity: 0.55; }
@@ -1988,7 +2243,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 
 
-.mask-svg .guide ellipse, .mask-svg .guide line {
+.mask-svg .guide ellipse, .mask-svg .guide line, .mask-svg .guide path {
   fill: none; stroke: rgba(var(--guide), 0.8); stroke-width: 1.2; vector-effect: non-scaling-stroke; pointer-events: none;
   filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.7));
 }
@@ -2294,9 +2549,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .heal-saved span { min-inline-size: 0; overflow-wrap: anywhere; }
 .heal-remove-tool .icon-label-icon { display: inline-flex; flex: none; }
 .heal-remove-tool .icon { inline-size: 14px; block-size: 14px; flex: none; }
-.segmented.heal-remove-mode { margin-block: 8px 0; }
-.heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
-.heal-generative-head .btn { flex: none; font-weight: 400; }
+.segmented.heal-remove-mode { margin-block: 8px; }
+.heal-group-head { padding-block-end: 0; }
+.heal-generative-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; }
+.heal-generative-head > .btn { flex: none; font-weight: 400; }
 .heal-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .heal-row > span:first-child { flex: none; color: var(--text-2); min-inline-size: 64px; }
 .heal-swatch { flex: 1; block-size: 22px; border-radius: 4px; border: 1px solid var(--border, #444); }
@@ -2320,7 +2576,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .note-plain.warn { color: var(--warn); }
 
 /* Preferences: tabs down the left, a pane of cards on the right */
-.modal.prefs { width: 760px; height: min(560px, 86vh); display: flex; flex-direction: row; padding: 0; overflow: hidden; }
+.modal.prefs { width: min(860px, calc(100vw - 32px)); height: min(640px, 86vh); display: flex; flex-direction: row; padding: 0; overflow: hidden; }
 .modal.prefs:has(:is([data-pref-card="dxo-pureraw"], [data-pref-card="custom"])) { width: min(950px, calc(100vw - 32px)); }
 .prefs-tabs { flex: none; width: 196px; display: flex; flex-direction: column; gap: 2px; padding: 22px 12px;
               background: var(--window); border-right: 1px solid var(--inset, #262626); }
@@ -2795,9 +3051,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 /* the History panel: newest step at the top; those above the current one
    are undone, and come back with Redo or a click. every step is shown and
-   the Library column scrolls them: a list scrolling inside the scrolling
-   column was painted by WebKitGTK with its rows piled on one line below the
-   card (#41) */
+   the Library column scrolls them */
 /* the History panel's snapshots, above its steps (SnapshotList.tsx) */
 .snapshots { padding: 0 8px 6px; }
 .snapshot-list { list-style: none; margin: 0; padding: 0; }
@@ -2829,8 +3083,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .history-list .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history-list .note { color: var(--text-2); font-size: var(--fs-small); }
 .history-list .off { flex: none; color: var(--text-3); font-size: var(--fs-micro); }
-/* darktable's stack below this session's steps: shown, not a place to go */
-.history-list button.fixed { color: var(--text-2); }
+/* darktable's stack below this session's steps: shown, not a place to go.
+   not .fixed: the importer's Tailwind utilities, loaded once it opens and
+   kept, made that position: fixed, and the rows piled up on one line below
+   the card (#41, #172) */
+.history-list button.opened { color: var(--text-2); }
 .history-list button:disabled { cursor: default; }
 /* Keep the label within the available width when hover actions appear.
    Keep both columns in flow to avoid WebKit's overlapping row paint bug. */
@@ -2859,7 +3116,24 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .license-view { width: min(720px, calc(100vw - 32px)); }
 .license-view pre { margin: 0; white-space: pre-wrap; color: var(--text-2); font-size: var(--fs-small); user-select: text; }
 .prefs-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.prefs-scroll { flex: 1; overflow-y: auto; padding: 22px 24px 8px; }
+.prefs-search { flex: none; padding-block: 16px 6px; padding-inline: 24px; }
+.prefs-search .field { width: 100%; box-sizing: border-box; }
+.prefs-scroll { flex: 1; overflow-y: auto; padding: 14px 24px 8px; }
+.prefs-search-results { display: flex; flex-direction: column; gap: 16px; }
+.prefs-search-group h3 { margin: 0 0 6px; font-size: var(--fs-small); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+.prefs-search-list { display: flex; flex-direction: column; gap: 2px; }
+.prefs-search-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding-block: 8px; padding-inline: 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: start; cursor: pointer; font: inherit; }
+.prefs-search-item:hover, .prefs-search-item.active { background: var(--hover); }
+.prefs-search-item-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; }
+.prefs-search-item-label { font-weight: 500; color: var(--text); }
+.prefs-search-item-card { font-size: var(--fs-small); color: var(--text-3); flex-shrink: 0; }
+.prefs-search-item-summary { font-size: var(--fs-small); color: var(--text-2); line-height: 1.4; }
+.prefs-search-empty { margin: 24px 0; text-align: center; color: var(--text-3); }
+@keyframes pref-search-flash {
+  0% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  100% { background: transparent; }
+}
+.pref-search-hit { border-radius: 6px; animation: pref-search-flash 1.4s ease-out; }
 .prefs-lead { margin: 0 0 16px; color: var(--text-2); font-size: var(--fs-small); line-height: 1.5; }
 .prefs-foot { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 12px 24px 18px; }
 .prefs-note { color: var(--text-3); font-size: var(--fs-small); }
@@ -2880,6 +3154,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .pref-hint code { font-size: var(--fs-small); color: var(--text-2); word-break: break-all; }
 .pref-control { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
 .pref-control > .field, .pref-control > select { width: 100%; }
+/* a selector is as wide as its labels, and wraps before it cuts one off */
+.prefs-scroll .segmented:not(.stacker-segments) { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.prefs-scroll .segmented:not(.stacker-segments) button { flex: 1 0 auto; max-width: 100%; white-space: normal; overflow-wrap: break-word; }
 .pref-inline { display: flex; align-items: center; gap: 8px; width: 100%; justify-content: flex-end; }
 :is([data-pref-card="helicon-focus"], [data-pref-card="macro-studio"], [data-pref-card="dxo-pureraw"], [data-pref-card="custom"]) .pref-label { flex-basis: 200px; }
 [data-pref-card="macro-studio"] .pref-label { flex-shrink: 1; min-inline-size: 0; overflow-wrap: anywhere; }
@@ -2998,7 +3275,14 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   --app-danger: var(--error);
   --app-highlight: var(--hover);
   --app-highlight-ring: var(--focus);
-  font-family: inherit;
+  --app-warning: var(--warn);
+  --app-card: var(--card);
+  --app-well: var(--ui-window-161616, #161616);
+  --app-text-tertiary: var(--text-3);
+  --app-track: var(--track);
+  --app-thumb: var(--thumb);
+  --app-thumb-off: var(--ui-hover-9a9a9a, #9a9a9a);
+  font: inherit;
 }
 /* Immage's own element rules (button, section, h3, range inputs) are
    unlayered and would beat the importer's layered utilities: give those
@@ -3140,6 +3424,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
                                      text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .export-section-body { padding: 0 2px 12px; }
 .export-section-body .folder { flex: 1; min-width: 0; }
+/* no folder chosen yet: the one thing Export waits for */
+.export-section-body .folder.needed { box-shadow: 0 0 0 1px var(--accent); }
 .modal-body .export-pattern-row { align-items: baseline; }
 .export-filename-pattern { flex: 1; min-width: 0; }
 .export-filename-pattern .field { width: 100%; box-sizing: border-box; }
@@ -3164,11 +3450,16 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .export-preview .preview-box img { max-width: 100%; max-height: 100%; object-fit: contain;
                                    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); transition: opacity 0.15s; }
 .export-preview .preview-box img.stale { opacity: 0.6; }
+.export-preview .preview-box { position: relative; }
+.export-preview .denoise-pending { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: calc(100% - 16px);
+                                   padding: 4px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.72); color: var(--text-2);
+                                   font-size: var(--fs-small); text-align: center; pointer-events: none; }
 .export-preview .preview-caption { margin-top: 8px; color: var(--text-3); font-size: var(--fs-small); text-align: center;
                                    overflow-wrap: anywhere; }
 .export-preview .warn { color: var(--error); }
 .modal.export .modal-foot { align-items: center; border-top: 1px solid var(--inset, #262626); }
 .modal.export .modal-foot .scope { margin-right: auto; }
+.export-missing { color: var(--text-2); font-size: var(--fs-small); text-align: end; }
 .frame-editor { display: flex; flex-direction: column; gap: 14px; }
 .frame-part { display: flex; flex-direction: column; gap: 6px; }
 .frame-part-head { display: flex; align-items: center; justify-content: space-between; }
@@ -3345,6 +3636,10 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .positive-foot .positive-row .btn { flex: 1; }
 .positive-foot > .btn { align-self: stretch; }
 /* the Film Simulation panel's Advanced folds */
+/* the pack's name is long: its menu takes a line of its own */
+.film-pack-choice { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 4px; }
+.film-pack-choice > span { color: var(--text-2); }
+.film-pack-choice > select { inline-size: 100%; min-inline-size: 0; box-sizing: border-box; }
 .panel.film .neg-sub.fold { display: flex; align-items: center; justify-content: space-between; cursor: pointer; }
 .panel.film .progress { margin: 8px 0 4px; }
 .modal.neg-warn { width: min(520px, calc(100vw - 32px)); }
@@ -4299,6 +4594,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .cull-bar-sub { flex: 0 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cull-bar-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin-inline-start: auto; }
 .cull-bar-actions .btn { white-space: nowrap; }
+/* an icon, with its words only where the bar has room to stay on one row */
+.cull-bar-keywords { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 1799px) { .cull-bar-keywords > span { display: none; } }
 .cull-bar-note { margin: 0; padding-inline-start: 34px; color: var(--text-2); font-size: var(--fs-small); line-height: 1.4; }
 .cull-bar-note.warn { color: var(--warn); }
 .cull-bar .cull-skipped { padding-inline-start: 34px; margin: 0; }
@@ -4776,13 +5074,19 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 @media (forced-colors: active) { .cg-dot > span { border-color: ButtonText; } .cg-dot.on > span { background: Highlight; } }
 
 /* the review's sections: To review, Reviewed and No look-alikes. The layer lies over the rows with each header on its own row;
-   sticky keeps a header at the grid's edge while its row is out of view (`bottom` is set per header, CullGroups.tsx) */
+   sticky keeps a header at the grid's edge while its row is out of view (`top` and `bottom` are set per header, so they stack: CullGroups.tsx) */
 .cg-docks { position: absolute; inset-inline: var(--justified-padding); top: var(--justified-padding); z-index: 4; display: flex; flex-direction: column; pointer-events: none; }
-.cg-section { position: sticky; top: calc(-1 * var(--justified-padding)); flex: none; padding: 0; background: var(--panel); border-block-end: 1px solid var(--border); pointer-events: auto; }
+.cg-section { position: sticky; flex: none; padding: 0; background: var(--panel); border-block-end: 1px solid var(--border); pointer-events: auto; }
 .cg-section .cg-title { height: 100%; }
 .cg-section-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 100%; padding: 0 4px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; }
 button.cg-section-main { cursor: pointer; }
 button.cg-section-main:hover { background: var(--hover); }
+/* a drag held over a folded section: a line fills until it opens (SPRING_MS, photoDrag.ts) */
+.cg-section.springing .cg-section-main { background: var(--hover); }
+.cg-section.springing::after { content: ""; position: absolute; inset-inline: 0; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; animation: cg-spring 500ms linear; }
+[dir="rtl"] .cg-section.springing::after { transform-origin: right; }
+@keyframes cg-spring { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .cg-section.springing::after { animation: none; } }
 button.cg-section-main:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .cg-section .cg-sum { font-size: var(--fs-body); }
 .cg-peek { display: flex; gap: 3px; flex: none; margin-inline-start: auto; }
@@ -5039,3 +5343,32 @@ button.idx-icon:hover { background: var(--hover); color: var(--text); }
 .assistant-menu .assistant-line.warn, .assistant-indicator .tool.warn { color: var(--warn); }
 .assistant-menu button { display: block; inline-size: 100%; text-align: start; }
 @media (prefers-reduced-motion: reduce) { .assistant-spinner { animation: none; } }
+
+/* Auto Cull › Keyword keepers: a row per set, its keepers over its words */
+.modal.cull-dialog.cull-keywords { width: min(880px, calc(100vw - 32px)); }
+.cull-kw { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.cull-kw-every { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.cull-kw-row { padding: 12px 0; border-top: 1px solid var(--border, #3e3e3e); }
+.cull-kw-row h3.cg-sub { margin: 0 0 8px; }
+.cull-kw-row h3 span { margin-inline-start: 6px; color: var(--text-2); font-weight: 400; }
+/* one line however many keepers: the rest scroll into view, and are drawn then */
+.cull-kw-strip { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 8px; padding-bottom: 4px; }
+.cull-kw-thumb { flex: none; inline-size: 96px; block-size: 72px; background: var(--inset); border-radius: 6px; overflow: hidden; }
+.cull-kw-thumb canvas { inline-size: 100%; block-size: 100%; object-fit: contain; }
+.cull-kw-words { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cull-kw-words .kw-add { flex: 1 1 220px; min-inline-size: 180px; }
+.cull-kw-words .kw-chip { font-size: var(--fs-body); min-block-size: 28px; }
+/* a word to tick: dashed until it will be written */
+.cull-kw-word {
+  gap: 4px; padding: 2px 10px; border: 1px dashed var(--text-3); background: none;
+  color: var(--text-2); font: inherit; cursor: pointer;
+}
+.cull-kw-word svg { visibility: hidden; }
+.cull-kw-word[aria-pressed="true"] { border-style: solid; background: var(--inset); color: var(--text); }
+.cull-kw-word[aria-pressed="true"] svg { visibility: visible; }
+.cull-kw-word:hover { background: var(--hover); }
+.cull-kw-word:focus-visible { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }
+.cull-kw-row .kw-status { margin-top: 6px; }
+.cull-keywords .modal-foot { align-items: center; flex-wrap: wrap; }
+.cull-kw-sum { flex: 1 1 auto; color: var(--text-2); font-size: var(--fs-body); }
+.kw-status { margin: 6px 0; color: var(--text-3); font-size: var(--fs-small); }

@@ -31,8 +31,19 @@ static void _follow(dt_engine_follower_t *f, const dt_dev_pixelpipe_change_t fla
   f->pending = f->pending ? f->pending | flags | DT_DEV_PIPE_SYNCH : flags;
 }
 
+void session_pipe_ready(void)
+{
+  if(_s.pipeless || !_s.pipe_pending) return;
+  _s.pipe.changed |= _s.pipe_pending;
+  dt_dev_pixelpipe_change(&_s.pipe, &_s.dev);
+  _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;
+}
+
 void session_changed(dt_dev_pixelpipe_change_t flags)
 {
+  // Temporary preview instances live only on _s.ppipe and are discarded before
+  // session_preview() returns, so _s.pipe and the followers must not see them.
+  if(_s.in_preview) return;
   // a conversion turned on or off, by a set, an undo or a paste, takes the
   // masks' Dehaze across negadoctor with it
   if(masks_place_haze())
@@ -42,12 +53,40 @@ void session_changed(dt_dev_pixelpipe_change_t flags)
   }
   if(!_s.pipeless)
   {
-    _s.pipe.changed |= flags;
-    dt_dev_pixelpipe_change(&_s.pipe, &_s.dev);
+    if(flags & DT_DEV_PIPE_REMOVE)
+    {
+      _s.pipe.changed |= _s.pipe_pending | flags;
+      _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;
+      dt_dev_pixelpipe_change(&_s.pipe, &_s.dev);
+    }
+    else
+    {
+      _s.pipe_pending = _s.pipe_pending ? _s.pipe_pending | flags | DT_DEV_PIPE_SYNCH : flags;
+    }
   }
   _follow(&_s.drag, flags);
   _follow(&_s.base, flags);
   _follow(&_s.check, flags);
+}
+
+gboolean session_distort(dt_dev_pixelpipe_t *pipe, const gboolean back, const double iop_order,
+                         const dt_dev_transform_direction_t direction, float *pts, const size_t n)
+{
+  if(pipe == &_s.pipe) session_pipe_ready();
+  dt_dev_pixelpipe_iop_t *flip = NULL;
+  for(GList *l = pipe->nodes; l; l = g_list_next(l))
+  {
+    dt_dev_pixelpipe_iop_t *piece = l->data;
+    if(dt_iop_module_is(piece->module, "flip")) flip = piece;
+  }
+  const float scale = flip ? flip->processed_roi_out.scale : 0.0f;
+  if(flip) flip->processed_roi_out.scale = 1.0f;
+  const gboolean ok = back
+    ? dt_dev_distort_backtransform_plus(&_s.dev, pipe, iop_order, direction, pts, n)
+    : dt_dev_distort_transform_plus(&_s.dev, pipe, iop_order, direction, pts, n);
+  // the pipe's own hashes and mask distortion read it
+  if(flip) flip->processed_roi_out.scale = scale;
+  return ok;
 }
 
 void session_follower_cleanup(dt_engine_follower_t *f)
@@ -57,9 +96,20 @@ void session_follower_cleanup(dt_engine_follower_t *f)
   f->pending = DT_DEV_PIPE_UNCHANGED;
 }
 
+// _s.imgid for other threads, and set before the photo's edit is read
+static gint _open_imgid = 0;
+
+gboolean session_is_open(const dt_imgid_t imgid)
+{
+  return g_atomic_int_get(&_open_imgid) == imgid;
+}
+
 void session_close_session(void)
 {
   if(!_s.open) return;
+  // left without a save: an export may have put its edit in the library
+  if(_s.unsaved) library_sidecar_behind(_s.imgid);
+  g_atomic_int_set(&_open_imgid, 0);
 #ifdef HAVE_AI
   ai_denoise_forget();
 #endif
@@ -76,6 +126,7 @@ void session_close_session(void)
   dt_dev_cleanup(&_s.dev);
   _s.open = FALSE;
   _s.pipeless = FALSE;
+  _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;
   _s.unsaved = FALSE;
   _s.before = FALSE;
   _s.fresh = FALSE;
@@ -495,14 +546,15 @@ static gboolean _maybe_automatic(const dt_imgid_t imgid)
 
 // and the part that needs the loaded modules: each entry is a module that
 // is on by default, at its defaults, or one of darktable's own automatic
-// presets. a saved baseline of a JPEG, or a preset of the user's applied in
+// presets, on or off as the preset has it. a saved baseline of a JPEG, or a preset of the user's applied in
 // darktable, has others
 static gboolean _automatic_history(void)
 {
   gboolean automatic = TRUE;
   sqlite3_stmt *stmt;
   DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
-                              "SELECT 1 FROM data.presets WHERE operation = ?1 AND name = ?2 AND writeprotect = 1",
+                              "SELECT 1 FROM data.presets WHERE operation = ?1 AND name = ?2 AND writeprotect = 1"
+                              " AND (enabled != 0) = ?3",
                               -1, &stmt, NULL);
   for(const GList *l = _s.dev.history; l && automatic; l = g_list_next(l))
   {
@@ -513,6 +565,7 @@ static gboolean _automatic_history(void)
       continue;
     DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 1, item->op_name, -1, SQLITE_TRANSIENT);
     DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 2, item->multi_name, -1, SQLITE_TRANSIENT);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 3, item->enabled != 0);
     automatic = !item->multi_name_hand_edited && sqlite3_step(stmt) == SQLITE_ROW;
     sqlite3_reset(stmt);
   }
@@ -585,6 +638,80 @@ static struct
   .threshold = 1.0f,
 };
 
+// Immage's own darktable modules, by the edit each makes: plugins the engine
+// loads itself (session_plugin_load)
+static const struct { const char *op, *name, *edit; } _plugins[]
+  = { { "airemove", "removal in place", "a generative removal" },
+      { "aidenoise", "AI Denoise", "an AI Denoise edit" } };
+
+// whether the saved history of photo `imgid`, or with NO_IMGID of any photo,
+// has an edit this engine cannot read, as the module that makes it did not
+// load. every load of a photo's history rewrites it (develop.c,
+// dt_dev_read_history_ext), leaving out the entries of modules darktable does
+// not know, so opening, a thumbnail or an export would drop the edit: each
+// asks here first. every other photo works
+gboolean session_plugin_unreadable(const dt_imgid_t imgid, char **err)
+{
+  for(size_t k = 0; k < G_N_ELEMENTS(_plugins); k++)
+  {
+    if(dt_iop_get_module_so(_plugins[k].op)) continue;
+    sqlite3_stmt *stmt;
+    DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                                "SELECT 1 FROM main.history"
+                                " WHERE (?1 = -1 OR imgid = ?1) AND operation = ?2 LIMIT 1",
+                                -1, &stmt, NULL);
+    DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, dt_is_valid_imgid(imgid) ? imgid : -1);
+    DT_DEBUG_SQLITE3_BIND_TEXT(stmt, 2, _plugins[k].op, -1, SQLITE_STATIC);
+    const gboolean found = sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    if(!found) continue;
+    if(err) *err = g_strdup_printf("this photo has %s, and the %s module did not load",
+                                      _plugins[k].edit, _plugins[k].name);
+    return TRUE;
+  }
+  return FALSE;
+}
+
+// darktable's own module loader (imageop.c), which no header declares
+int dt_iop_load_module_so(void *m, const char *libname, const char *module_name);
+
+// Immage's modules are plugins in a folder darktable does not scan:
+// <plugins>/immage. darktable will not start with a module its order tables do
+// not place, so each is loaded here, once darktable runs, and placed in the
+// default order right after rawprepare; the one loaded last is first. a
+// photo's own order gets it on the photo's first edit with it (_order_add)
+dt_iop_module_so_t *session_plugin_load(const char *op)
+{
+  char dir[PATH_MAX] = { 0 };
+  dt_loc_get_plugindir(dir, sizeof(dir));
+  gchar *where = g_build_filename(dir, "plugins", "immage", NULL);
+  // named as darktable names its modules (common/module.c), which
+  // g_module_build_path does not on macOS
+  gchar *lib = g_strdup_printf("%s%s%s%s%s", where, G_DIR_SEPARATOR_S, SHARED_MODULE_PREFIX, op,
+                               SHARED_MODULE_SUFFIX);
+  g_free(where);
+  dt_iop_module_so_t *so = calloc(1, sizeof(dt_iop_module_so_t));
+  if(!so || dt_iop_load_module_so(so, lib, op))
+  {
+    for(size_t k = 0; k < G_N_ELEMENTS(_plugins); k++)
+      if(!strcmp(op, _plugins[k].op))
+        dt_print(DT_DEBUG_ALWAYS, "[%s] cannot load %s: %s renders nothing", op, lib, _plugins[k].name);
+    free(so);
+    g_free(lib);
+    return NULL;
+  }
+  g_free(lib);
+  darktable.iop = g_list_append(darktable.iop, so);
+  GList *prev = dt_ioppr_get_iop_order_link(darktable.iop_order_list, "rawprepare", 0);
+  if(prev && !dt_ioppr_get_iop_order_link(darktable.iop_order_list, op, 0))
+  {
+    dt_iop_order_entry_t *e = calloc(1, sizeof(dt_iop_order_entry_t));
+    g_strlcpy(e->operation, op, sizeof(e->operation));
+    darktable.iop_order_list = g_list_insert_before(darktable.iop_order_list, g_list_next(prev), e);
+  }
+  return so;
+}
+
 // `version` picks one of the file's versions by imgid, and any other value
 // its lowest. `pipe_kind` "none" opens an edited photo for its edit alone
 // (_open_edit_only), and any other photo as "full"
@@ -611,6 +738,14 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
   // snapshots below, which copy the photo's EXIF
   library_refresh_changed(imgid);
   _hold_open(imgid);
+
+  // not opened, so as not to lose the edit
+  if(session_plugin_unreadable(imgid, err)) return FALSE;
+  g_atomic_int_set(&_open_imgid, imgid);
+
+#ifdef HAVE_AI
+  ai_planes_opened(imgid);
+#endif
 
   // a sidecar saved before history was compressed is compressed now, once,
   // so this session starts from the short history and saves stay small
@@ -694,6 +829,7 @@ gboolean session_open_image(const char *path, const dt_imgid_t version, const ch
                                   &_s.pipe.processed_width, &_s.pipe.processed_height);
   _s.imgid = imgid;
   _s.open = TRUE;
+  _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;
   _s.fresh = _s.baseline = fresh;
   return TRUE;
 }
@@ -798,6 +934,25 @@ static gboolean _write_details(dt_iop_module_t *mod, const double num, char **er
   return TRUE;
 }
 
+// "blend.opacity", besides the params: how much of the module's result is
+// mixed in, 0-100. below 100 it needs the blending on, uniformly when the
+// instance has no mask, and at 100 without a mask it is off again
+#define BLEND_OPACITY "blend.opacity"
+
+static gboolean _write_opacity(dt_iop_module_t *mod, const double num, char **err)
+{
+  dt_develop_blend_params_t *bp = mod->blend_params;
+  if(!bp || !(mod->flags() & IOP_FLAGS_SUPPORTS_BLENDING))
+  {
+    *err = g_strdup_printf("'%s' does not blend", mod->op);
+    return FALSE;
+  }
+  bp->opacity = CLAMP(num, 0.0, 100.0);
+  if(bp->mask_mode <= DEVELOP_MASK_ENABLED)
+    bp->mask_mode = bp->opacity < 100.0f ? DEVELOP_MASK_ENABLED : DEVELOP_MASK_DISABLED;
+  return TRUE;
+}
+
 // "lens_pick" of the lens module, besides its params: 0 for the lens
 // darktable matched from the EXIF (the default params'), else lenses_hash()
 // of the Lensfun lens chosen in its place. the params keep the lens's name
@@ -845,6 +1000,9 @@ static gboolean _write_lens_pick(dt_iop_module_t *mod, const double num, char **
   int type = 0;
   if(!lenses_find((unsigned)num, model, sizeof model, &type))
   {
+    // the lens already set, by a sidecar written with a newer database: Simple
+    // writes the whole lens map on every edit, so leave it as it is
+    if((unsigned)num == lenses_hash(lens)) return TRUE;
     *err = g_strdup("no such lens in the Lensfun database");
     return FALSE;
   }
@@ -984,6 +1142,7 @@ gboolean session_write_field(dt_iop_module_t *mod, const char *name, const doubl
      && (!g_strcmp0(name, "input_profile") || !g_strcmp0(name, "working_profile")))
     return _write_profile(mod, !strcmp(name, "working_profile"), num, err);
   if(!g_strcmp0(name, BLEND_DETAILS)) return _write_details(mod, num, err);
+  if(!g_strcmp0(name, BLEND_OPACITY)) return _write_opacity(mod, num, err);
   if(!g_strcmp0(name, LENS_PICK) && !g_strcmp0(mod->op, "lens")) return _write_lens_pick(mod, num, err);
   if(files_is_field(mod, name)) return files_write(mod, name, num, err);
   if(cmap_is_field(mod, name)) return cmap_write(mod, name, num, err);
@@ -1018,6 +1177,13 @@ gboolean session_read_field(dt_iop_module_t *mod, const char *name,
   {
     const dt_develop_blend_params_t *bp = from_defaults ? mod->default_blendop_params : mod->blend_params;
     *num = bp ? bp->details : 0.0;
+    return TRUE;
+  }
+  if(!g_strcmp0(name, BLEND_OPACITY))
+  {
+    const dt_develop_blend_params_t *bp = from_defaults ? mod->default_blendop_params : mod->blend_params;
+    // the opacity of a blending that is off has no effect
+    *num = bp && bp->mask_mode != DEVELOP_MASK_DISABLED ? bp->opacity : 100.0;
     return TRUE;
   }
   if((!g_strcmp0(name, WB_TEMP) || !g_strcmp0(name, WB_TINT)) && !g_strcmp0(mod->op, "temperature"))
@@ -1075,7 +1241,7 @@ gboolean session_read_field(dt_iop_module_t *mod, const char *name,
 // a mask's refinements in an instance's blend parameters, from `refine`'s
 // feather (px, 0-250), blur (px, 0-100), detail and contrast (-1-1); a
 // missing one is left
-static void _refine_into(dt_develop_blend_params_t *bp, JsonObject *refine)
+void session_refine_into(dt_develop_blend_params_t *bp, JsonObject *refine)
 {
   if(!refine) return;
   if(json_object_has_member(refine, "feather"))
@@ -1090,7 +1256,7 @@ static void _refine_into(dt_develop_blend_params_t *bp, JsonObject *refine)
 
 // with `instance`, the instance of that name (made when missing) instead
 // of the first; with `mask`, the mask group of that name drives it, at
-// `opacity` (0-100; negative leaves it) and with `refine` (_refine_into())
+// `opacity` (0-100; negative leaves it) and with `refine` (session_refine_into())
 // the module a placement names: "op" is its first instance, "op#name" the
 // instance so named; one not made yet is no constraint
 static dt_iop_module_t *_place_target(const char *name)
@@ -1142,6 +1308,33 @@ static gboolean _place(dt_iop_module_t *mod, const char *after, const char *befo
   return TRUE;
 }
 
+// a module darktable's order tables do not know, one of Immage's own, joins
+// the photo's order on its first edit, right after rawprepare: darktable keeps
+// that order with the photo as a custom one, so its history is read back. the
+// denoise goes after the removals, whose samples it must see. TRUE when it
+// was added
+static gboolean _order_add(dt_iop_module_t *mod)
+{
+  gboolean own = FALSE;
+  for(size_t k = 0; k < G_N_ELEMENTS(_plugins); k++) own |= !strcmp(mod->op, _plugins[k].op);
+  if(!own
+     || dt_ioppr_get_iop_order_link(_s.dev.iop_order_list, mod->op, mod->multi_priority))
+    return FALSE;
+  GList *prev = strcmp(mod->op, "aidenoise") ? NULL
+                                             : dt_ioppr_get_iop_order_link(_s.dev.iop_order_list, "airemove", 0);
+  if(!prev) prev = dt_ioppr_get_iop_order_link(_s.dev.iop_order_list, "rawprepare", 0);
+  if(!prev) return FALSE;
+  dt_iop_order_entry_t *e = calloc(1, sizeof(dt_iop_order_entry_t));
+  g_strlcpy(e->operation, mod->op, sizeof(e->operation));
+  e->instance = mod->multi_priority;
+  _s.dev.iop_order_list = g_list_insert_before(_s.dev.iop_order_list, g_list_next(prev), e);
+  // resync leaves a module outside the order where it was
+  mod->iop_order = 0;
+  dt_ioppr_resync_modules_order(&_s.dev);
+  _s.iop_gen++;
+  return TRUE;
+}
+
 // the instance of `op` with multi_priority `priority`; 0 is the first
 dt_iop_module_t *session_module_at(const char *op, const int priority, char **err)
 {
@@ -1174,12 +1367,12 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
   // iop_gen for a new instance, which always gets its history item)
   void *was = gen == _s.iop_gen && !mask ? g_malloc(mod->params_size) : NULL;
   if(was) memcpy(was, mod->params, mod->params_size);
-  // and the blend params, which "blend.details" alone changes
+  // and the blend params, which "blend.details" and "blend.opacity" alone change
   dt_develop_blend_params_t was_blend = { 0 };
   if(mod->blend_params) memcpy(&was_blend, mod->blend_params, sizeof(was_blend));
   const gboolean was_enabled = mod->enabled;
 
-  gboolean moved = FALSE;
+  gboolean moved = _order_add(mod);
   if(!_place(mod, after, before, &moved, err)) return FALSE;
 
   // one of color calibration's illuminant controls edited alone
@@ -1233,7 +1426,7 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
   else if(any) mod->enabled = TRUE;
   if(mask && !masks_attach_mask(mod, mask, invert, err)) return FALSE;
   if(mask && opacity >= 0.0) mod->blend_params->opacity = CLAMP(opacity, 0.0, 100.0);
-  if(mask) _refine_into(mod->blend_params, refine);
+  if(mask) session_refine_into(mod->blend_params, refine);
   // a client may send a module it keeps off and at neutral alongside the
   // one doing the work, as the app does for a tool's unchosen module. an
   // item for it would split the other module's items, which darktable
@@ -1819,8 +2012,11 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
   g_free(was);
   if(!same)
   {
+    const gboolean moved = _order_add(mod);
     dt_dev_add_history_item_ext(&_s.dev, mod, mod->enabled, TRUE);
-    session_changed(DT_DEV_PIPE_TOP_CHANGED);
+    session_changed(moved ? DT_DEV_PIPE_REMOVE : DT_DEV_PIPE_TOP_CHANGED);
+    // here, not _CMD_EDITS in main.c: the command is also used only to read
+    _s.unsaved = TRUE;
   }
   json_builder_set_member_name(b, "now");
   session_module_state_json(b, mod, TRUE);
@@ -1832,10 +2028,20 @@ gboolean session_module_state(const char *op, const int priority, const gboolean
 // mask shapes from darktable.develop (imageop.c, dt_iop_commit_params),
 // which is not this engine's develop, so its hash alone stays the same
 // when a mask is reshaped, and `have` would hand back the frame from before.
-// the soft proof and raw overexposure indicator are in no params either
+// the soft proof, the raw overexposure indicator and the LUT folder are in no
+// params either, nor is AI Denoise's plane, which lands after the edit that
+// asked for it
 dt_hash_t session_frame_hash(const dt_hash_t pipe_hash)
 {
-  dt_hash_t hash = print_proof_hash(pipe_hash);
+  dt_hash_t hash = files_frame_hash(print_proof_hash(pipe_hash));
+#ifdef HAVE_AI
+  const dt_iop_module_t *aidn = dt_iop_get_module_by_op_priority(_s.dev.iop, "aidenoise", 0);
+  if(aidn && aidn->enabled && _s.open)
+  {
+    const uint64_t generation = ai_plane_generation(_s.imgid);
+    hash = dt_hash(hash, &generation, sizeof(generation));
+  }
+#endif
   if(_s.dev.rawoverexposed.enabled)
   {
     const int vals[3] = {
@@ -3379,6 +3585,22 @@ dt_dev_pixelpipe_iop_t *session_piece(dt_dev_pixelpipe_t *pipe, const dt_iop_mod
 // with less a rotate drag reran 13 modules, not 9
 #define _WHOLE_PIPE_FRACTION 32
 
+// checkmem holds a pipe to that fraction only between runs, and a run keeps
+// every module's output until then: 760 MB each at 50 megapixels, 7 GB and
+// more before the base was done. so the whole-image pipes get no more lines
+// than the fraction holds, and at least two beside the two every pipe has:
+// the cache never hands out the line it gave last, the running module's
+// input (pixelpipe_cache.c, _get_oldest_cacheline). the lines are counted
+// for the full raw, the largest a module's output gets but for an enlarging one
+static void _limit_lines(dt_dev_pixelpipe_t *pipe)
+{
+  dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
+  const size_t line = MAX((size_t)1, sizeof(float) * 4 * pipe->iwidth * pipe->iheight);
+  const size_t lines = dt_get_available_mem() / _WHOLE_PIPE_FRACTION / line;
+  // the lines past the new count are still empty: the pipe has not run
+  cache->entries = MIN((size_t)cache->entries, DT_PIPECACHE_MIN + MAX((size_t)2, lines));
+}
+
 // the preview pipe, made on first use, with nodes for every instance and
 // the edit as it stands
 gboolean session_ppipe_ready(char **err)
@@ -3439,6 +3661,7 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
   dt_dev_pixelpipe_set_icc(&f->pipe, DT_COLORSPACE_SRGB, NULL, DT_INTENT_LAST);
   dt_dev_pixelpipe_set_input(&f->pipe, &_s.dev, (float *)_s.buf.buf,
                              _s.buf.width, _s.buf.height, _s.buf.iscale);
+  if(f != &_s.drag) _limit_lines(&f->pipe);
   dt_dev_pixelpipe_create_nodes(&f->pipe, &_s.dev);
   dt_dev_pixelpipe_synch_all(&f->pipe, &_s.dev);
   dt_dev_pixelpipe_get_dimensions(&f->pipe, &_s.dev, f->pipe.iwidth, f->pipe.iheight,
@@ -3613,7 +3836,9 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err)
   const char *look = json_object_get_string_member_with_default(req, "look", NULL);
   GList *saved_forms = _s.dev.forms;
   if(look) _s.dev.forms = dt_masks_dup_forms_deep(saved_forms, NULL);
+  _s.in_preview = TRUE;
   const gboolean ok = _preview_render(req, ow, oh, err);
+  _s.in_preview = FALSE;
   if(look)
   {
     g_list_free_full(_s.dev.forms, (GDestroyNotify)dt_masks_free_form);
@@ -3621,13 +3846,10 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err)
   }
   if(gen != _s.iop_gen)
   {
-    // Drop nodes before freeing modules they reference. cleanup_nodes keeps
-    // the preview backbuffer, which the caller still needs to write out.
-    dt_dev_pixelpipe_cleanup_nodes(&_s.pipe);
+    // Only _s.ppipe ever created nodes for these temporary instances; cleanup_nodes
+    // keeps the preview backbuffer, which the caller still needs to write out.
     if(_s.ppipe_ok) dt_dev_pixelpipe_cleanup_nodes(&_s.ppipe);
-    session_follower_cleanup(&_s.drag);
-    session_follower_cleanup(&_s.base);
-    session_follower_cleanup(&_s.check);
+    _s.ppipe_gen = -1;
     for(GList *l = _s.dev.iop; l; l = g_list_next(l))
       if(!g_list_find(saved_iop, l->data))
       {
@@ -3639,8 +3861,7 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err)
     g_list_free_full(_s.dev.iop_order_list, free);
     _s.dev.iop_order_list = saved_order;
     dt_ioppr_resync_modules_order(&_s.dev);
-    _s.iop_gen++;
-    session_changed(DT_DEV_PIPE_REMOVE);
+    _s.iop_gen = gen;
   }
   else
   {
@@ -3811,9 +4032,13 @@ static gboolean _paste_metadata_matches(const paste_image_t *image)
 static gboolean _paste_put_edit(const dt_imgid_t snap, const dt_imgid_t imgid,
                                 const dt_history_hash_values_t *hash, const gboolean cleared)
 {
-  if(!dt_history_copy_and_paste_on_image(snap, imgid, FALSE, NULL, TRUE, TRUE, FALSE)
-     || !dt_dtdata_merge(snap, imgid))
-    return FALSE;
+  library_sidecar_behind(imgid);
+  // the history first names the entries, then they are copied: no sweep between
+  eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  const gboolean copied = dt_history_copy_and_paste_on_image(snap, imgid, FALSE, NULL, TRUE, TRUE, FALSE)
+                          && dt_dtdata_merge(snap, imgid);
+  eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
+  if(!copied) return FALSE;
   if(cleared)
     // as the reset left it: a hash row of no history would make the photo
     // read as edited once it is opened again

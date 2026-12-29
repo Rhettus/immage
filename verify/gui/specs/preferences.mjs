@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import { until } from '../support/webdriver.mjs';
 import { inspect, click, reveal } from '../support/controls.mjs';
+import { choose } from '../support/scenario.mjs';
+import { waitSettings } from '../support/settings.mjs';
+import { startup } from './smoke.mjs';
 
 async function modules(t) {
   await click(t, 'button[data-tour="prefs"]');
@@ -125,4 +128,182 @@ export async function preferencesHelp(t) {
   await until(() => t.driver.observe(() => document.querySelector('.prefs .pref-card h4')?.textContent === 'GPU'), 'GPU section first in Performance');
   await click(t, '.prefs-foot button');
   t.measure({ name: 'preferences-help', coverage: ['short copy', 'hover help', 'focus help', 'tooltip bounds', 'Escape', 'blur', 'ARIA description', 'GPU section first in Performance'] });
+}
+
+export async function preferencesSearch(t) {
+  const searchInput = '.prefs-search input.field';
+  await click(t, 'button[data-tour="prefs"]');
+  await until(() => t.driver.observe(() => !!document.querySelector('.modal.prefs[role="dialog"]')), 'Preferences dialog opens');
+
+  const inputInfo = await reveal(t, searchInput);
+  assert.equal(
+    await t.driver.observe(s => document.querySelector(s)?.getAttribute('placeholder'), searchInput),
+    'Search preferences…',
+  );
+
+  // 1. Type "loupe" and verify matching result under Performance.
+  await t.driver.point(inputInfo.x, inputInfo.y);
+  await t.driver.keys(...'loupe');
+  await until(() => t.driver.observe(s => document.querySelector(s)?.value === 'loupe', searchInput), 'search input holds loupe');
+
+  const loupeResults = await until(() => t.driver.observe(() => {
+    const box = document.querySelector('.prefs-search-results');
+    if (!box) return null;
+    const groups = [...box.querySelectorAll('.prefs-search-group')].map(g => ({
+      title: g.querySelector('h3')?.textContent?.trim(),
+      items: [...g.querySelectorAll('.prefs-search-item')].map(btn => ({
+        label: btn.querySelector('.prefs-search-item-label')?.textContent?.trim(),
+        card: btn.querySelector('.prefs-search-item-card')?.textContent?.trim(),
+      })),
+    }));
+    return groups.length ? groups : null;
+  }), 'search results for loupe');
+
+  const perfGroup = loupeResults.find(g => g.title === 'Performance');
+  assert(perfGroup, `expected Performance group in search results: ${JSON.stringify(loupeResults)}`);
+  const loupeItem = perfGroup.items.find(i => i.label === 'Detail loupe');
+  assert(loupeItem, `expected Detail loupe item under Performance: ${JSON.stringify(perfGroup)}`);
+  await t.evidence('preferences-search-loupe');
+
+  // 2. Click the Detail loupe result and verify tab switch, search clear, Advanced expansion, and visible target row.
+  const itemPos = await until(() => t.driver.observe(() => {
+    const group = [...document.querySelectorAll('.prefs-search-results .prefs-search-group')]
+      .find(g => g.querySelector('h3')?.textContent?.trim() === 'Performance');
+    const target = group && [...group.querySelectorAll('.prefs-search-item')]
+      .find(b => b.querySelector('.prefs-search-item-label')?.textContent?.trim() === 'Detail loupe');
+    if (!target) return null;
+    const r = target.getBoundingClientRect();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    return (hit === target || target.contains(hit)) ? { x, y } : null;
+  }), 'Detail loupe search result button');
+  await t.driver.point(itemPos.x, itemPos.y);
+
+  await until(() => t.driver.observe(s => {
+    const input = document.querySelector(s);
+    const results = document.querySelector('.prefs-search-results');
+    const tab = document.querySelector('#prefs-tab-performance');
+    const fold = document.querySelector('button[data-pref-fold="performance-advanced"]');
+    return input?.value === ''
+      && !results
+      && tab?.getAttribute('aria-selected') === 'true'
+      && fold?.getAttribute('aria-expanded') === 'true';
+  }, searchInput), 'search cleared, Performance tab active, and Advanced expanded');
+
+  const detailRow = await until(async () => {
+    const c = await t.driver.observe(inspect, '[data-pref-label="Detail loupe"]');
+    return c?.visible ? c : null;
+  }, 'Detail loupe row visible after smooth scroll');
+  await t.evidence('preferences-search-detail-loupe');
+
+  // 3. Type an unmatched query and verify empty state.
+  const boxAgain = await reveal(t, searchInput);
+  await t.driver.point(boxAgain.x, boxAgain.y);
+  await t.driver.keys(...'zzzznonexistent');
+  await until(() => t.driver.observe(s => document.querySelector(s)?.value === 'zzzznonexistent', searchInput), 'search input holds zzzznonexistent');
+  const emptyText = await until(() => t.driver.observe(() => {
+    const el = document.querySelector('.prefs-search-empty');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility === 'visible' && s.display !== 'none'
+      ? el.textContent?.trim()
+      : null;
+  }), 'no matching preferences empty state');
+  assert.equal(emptyText, 'No matching preferences.');
+  await t.evidence('preferences-search-empty');
+
+  // 4. First Escape clears the search while keeping Preferences open; second Escape closes Preferences.
+  await t.driver.keys('\uE00C');
+  await until(() => t.driver.observe(s => {
+    const input = document.querySelector(s);
+    const empty = document.querySelector('.prefs-search-empty');
+    const modal = document.querySelector('.modal.prefs[role="dialog"]');
+    return !!modal && input?.value === '' && !empty;
+  }, searchInput), 'first Escape clears search and keeps Preferences open');
+  await t.evidence('preferences-search-escape-clear');
+
+  await t.driver.keys('\uE00C');
+  await until(() => t.driver.observe(() => !document.querySelector('.modal.prefs[role="dialog"]')), 'second Escape closes Preferences');
+
+  t.measure({
+    name: 'preferences-search',
+    detailRowBounds: detailRow.bounds,
+    coverage: [
+      'open Preferences',
+      'search matching result',
+      'jump to Performance > Previews > Advanced > Detail loupe',
+      'unmatched empty state',
+      'first Escape clears search',
+      'second Escape closes Preferences',
+    ],
+  });
+}
+
+// The window's size on every tab: inside the app, the sidebar and footer whole, no card wider than its pane.
+export async function preferencesSize(t, language = 'en') {
+  await click(t, 'button[data-tour="prefs"]');
+  await until(() => t.driver.observe(() => !!document.querySelector('.modal.prefs .prefs-tab-list button')), 'Preferences open');
+  const count = await t.driver.observe(() => document.querySelectorAll('.prefs-tab-list button').length);
+  assert(count >= 9, `every tab listed (${count})`);
+  const tabs = [];
+  for (let i = 0; i < count; i++) {
+    const at = await t.driver.observe(i => {
+      const r = document.querySelectorAll('.prefs-tab-list button')[i].getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, i);
+    await t.driver.point(at.x, at.y);
+    await until(() => t.driver.observe(i => document.querySelectorAll('.prefs-tab-list button')[i].classList.contains('on')
+      && !!document.querySelector('.prefs-scroll')?.childElementCount, i), `tab ${i} shown`);
+    const m = await t.driver.observe(i => {
+      const box = e => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+      const q = s => document.querySelector(`.modal.prefs ${s}`), scroll = q('.prefs-scroll');
+      return { tab: document.querySelectorAll('.prefs-tab-list button')[i].textContent.trim(), view: { width: innerWidth, height: innerHeight },
+        dialog: box(document.querySelector('.modal.prefs')), sidebar: box(q('.prefs-tabs')), list: box(q('.prefs-tab-list')), about: box(q('.prefs-about')), foot: box(q('.prefs-foot')),
+        wide: !!q(':is([data-pref-card="dxo-pureraw"], [data-pref-card="custom"])'),
+        clippedTabs: [...document.querySelectorAll('.prefs-tab-list button')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim()),
+        overflowX: scroll.scrollWidth - scroll.clientWidth };
+    }, i);
+    // every selector shown: each label inside its own button, each tray inside its row
+    m.selectors = await t.driver.observe(() => [...document.querySelectorAll('.prefs-scroll .segmented')].filter(e => e.getBoundingClientRect().width > 0).map(e => {
+      const tray = e.getBoundingClientRect(), row = (e.closest('.pref-control') ?? e.parentElement).getBoundingClientRect();
+      return { name: e.getAttribute('aria-label'), labels: [...e.querySelectorAll('button')].map(b => b.textContent.trim()),
+        outside: tray.left < row.left - 1 || tray.right > row.right + 1,
+        cut: [...e.querySelectorAll('button')].filter(b => {
+          const range = document.createRange(); range.selectNodeContents(b);
+          const r = range.getBoundingClientRect(), box = b.getBoundingClientRect();
+          return r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1;
+        }).map(b => b.textContent.trim()) };
+    }));
+    await t.evidence(`preferences-size-${language}-${i}`);
+    const width = Math.min(m.wide ? 950 : 860, m.view.width - 32), height = Math.min(640, m.view.height * 0.86);
+    assert(Math.abs(m.dialog.width - width) <= 1 && Math.abs(m.dialog.height - height) <= 1, `${m.tab}: ${m.dialog.width}x${m.dialog.height}, expected ${width}x${height}`);
+    assert(m.dialog.left >= 0 && m.dialog.top >= 0 && m.dialog.right <= m.view.width && m.dialog.bottom <= m.view.height, `${m.tab}: inside the app window`);
+    assert(m.list.bottom <= m.about.top + 1 && m.about.bottom <= m.sidebar.bottom + 1, `${m.tab}: tabs and version do not overlap`);
+    assert(m.foot.bottom <= m.dialog.bottom + 1, `${m.tab}: footer whole`);
+    assert.deepEqual(m.clippedTabs, [], `${m.tab}: tab names fit`);
+    assert(m.overflowX <= 1, `${m.tab}: no sideways scrolling (${m.overflowX}px)`);
+    assert.deepEqual(m.selectors.filter(s => s.cut.length || s.outside), [], `${m.tab}: selector labels whole`);
+    tabs.push(m);
+  }
+  assert(tabs.some(m => m.selectors.length), 'selectors were measured');
+  t.measure({ name: 'preferences-size', language, tabs });
+  await click(t, '.prefs-foot button');
+  await until(() => t.driver.observe(() => !document.querySelector('.prefs')), 'Preferences closed');
+}
+
+// The same checks in the other languages, whose labels are longer.
+export async function preferencesLanguages(t) {
+  for (const code of ['de', 'es', 'fr', 'it', 'ja', 'pt', 'en']) {
+    await click(t, 'button[data-tour="prefs"]');
+    await until(() => t.driver.observe(() => !!document.querySelector('[data-pref-label="Language"] select')), 'Language preference');
+    await choose(t, '[data-pref-label="Language"] select', code);
+    await waitSettings(t, `language ${code}`, m => m['immage.language'] === code);
+    await click(t, '.prefs-foot button');
+    await until(() => t.driver.observe(() => !document.querySelector('.prefs')), 'Preferences closed');
+    await t.restart();
+    await startup(t);
+    assert.equal(await t.driver.observe(() => document.documentElement.lang), code, `interface in ${code}`);
+    if (code !== 'en') await preferencesSize(t, code); // en: only put back
+  }
 }

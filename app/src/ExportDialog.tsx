@@ -23,12 +23,13 @@ import { SegmentedControl } from "./SegmentedControl";
 import { useDialogFocus } from "./useDialogFocus";
 import { SLOP } from "./photoDrag";
 import { KeywordChips, KeywordInput, parseKeyword } from "./Keywording";
-import { DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
+import { customStem, DATE_FORMATS, expand, fileTokenNames, folderPath, TOKENS, EMPTY_META, type Meta } from "./exportTokens";
 import { runExport } from "./background";
-import { engineText } from "./engineState";
+import { unwant, usePlane, want } from "./aidenoiseQueue";
+import { outputErrorText, exportSummary } from "./exportResult";
 import {
-  BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, withSupport, exportOptionsFor, colorOptionsFor,
-  canHdr, colorSpaces, hdrMode, isHdr, withHdrMode, clampPeak, PQ_PEAK_MIN, PQ_PEAK_MAX, type ColorSpace, type HdrMode, frameFor, hasQuality, readShared, sharedFile, loadPresets, loadSettings,
+  BUILTINS, DEFAULTS, PERSONAL_KEYS, availableFormats, bitDepths, depthOf, restChoice, type ConflictChoice, withSupport, exportOptionsFor, colorOptionsFor,
+  canHdr, colorSpaces, hdrMode, isHdr, withHdrMode, clampPeak, PQ_PEAK_MIN, PQ_PEAK_MAX, type ColorSpace, type HdrMode, frameFor, hasQuality, readShared, sharedFile, loadPresets, presetsFailure, loadSettings,
   movePreset, newId, presetEdited, presetOf, savePresets, saveSettings, type BitDepth, type ExportPreset, type Settings,
 } from "./exportSettings";
 import { commands, type Album, type ExportReply, type Value } from "./commands";
@@ -49,7 +50,7 @@ const PREVIEW_EDGE = 1400;
 const PREVIEWS_KEPT = 8;
 
 // what to do with a file that is already there, as Lightroom asks it
-type Choice = "unique" | "overwrite" | "skip" | "cancel";
+type Choice = ConflictChoice;
 type Ask = { name: string; dir: string; inBatch: boolean; left: number; all: boolean };
 
 
@@ -131,10 +132,13 @@ function presetIcon(p: ExportPreset): LucideIcon {
 const presetName = (p: { id: string; name: string; builtin?: boolean }) =>
   p.builtin ? t(`dialogs.export.builtin.${p.id.slice("builtin:".length)}`) : p.name;
 
-export function ExportDialog({ current, selected, shown, canUpscale, onClose, onKeywordsChanged }: {
+export function ExportDialog({ current, selected, shown, canUpscale, unsavedRemoval, onClose, onKeywordsChanged }: {
   current: ImageEntry | null;
   selected: ImageEntry[];                 // the filmstrip's selection, in its order
   shown: ImageEntry[]; canUpscale: boolean; onClose: () => void;
+  // a generative removal shown on the open photo but not saved, which no
+  // export can include; saving is null while it cannot start
+  unsavedRemoval?: { imgid: number; name: string; update: boolean; onSave: (() => void) | null } | null;
   onKeywordsChanged?: () => void;         // the export added keywords to the originals
 }) {
   // with several photos selected the dialog starts on them, as Lightroom's
@@ -213,7 +217,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     try { settings.set(GROUPS_KEY, JSON.stringify([...next])); } catch { /* not kept */ }
     return next;
   });
-  useEffect(() => { void loadPresets().then(setPresets); }, []);
+  useEffect(() => { loadPresets().then(setPresets, () => setError(t("dialogs.presets.notLoaded", { error: presetsFailure() }))); }, []);
   const choosePreset = (id: string | null) => {
     setPresetId(id);
     try { id ? settings.set("immage.export.preset", id) : settings.remove("immage.export.preset"); }
@@ -221,10 +225,14 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   };
   const presetsRef = useRef<ExportPreset[]>(presets);
   presetsRef.current = presets;
+  // false, and nothing kept, while export-presets.json has not loaded
   const storePresets = (list: ExportPreset[]) => {
+    const failure = presetsFailure();
+    if (failure !== null) { setError(t("dialogs.presets.notLoaded", { error: failure })); return false; }
     presetsRef.current = list;
     setPresets(list);
     void savePresets(list).catch((e) => setError(String(e)));
+    return true;
   };
 
   // ---- reordering My Presets: drag a row (pointer events: HTML drag and drop
@@ -244,8 +252,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   const reorder = (id: string, index: number) => {
     const list = presetsRef.current;
     const next = movePreset(list, id, index);
-    if (next === list) return false;
-    storePresets(next);
+    if (next === list || !storePresets(next)) return false;
     const at = next.findIndex((p) => p.id === id);
     setAnnounce(t("dialogs.export.presetMoved", {
       name: next[at].name, position: formatNumber(at + 1), count: formatNumber(next.length),
@@ -376,7 +383,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
       const added = readShared(file,
                                [...BUILTINS, ...presets].map((p) => p.name));
       if (!added.length) throw new Error(t("dialogs.export.noPresetsInFile"));
-      storePresets([...presets, ...added]);
+      if (!storePresets([...presets, ...added])) return;
       applyPreset(added[0]);
       setError(null);
     } catch (e) {
@@ -390,8 +397,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
       if (naming.id) storePresets(presets.map((p) => p.id === naming.id ? { ...p, name } : p));
       else {
         const p: ExportPreset = { id: newId(), name, settings: presetOf(s) };
-        storePresets([...presets, p]);
-        choosePreset(p.id);
+        if (storePresets([...presets, p])) choosePreset(p.id);
       }
     }
     setNaming(null);
@@ -461,7 +467,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   // without its extension
   const stemFor = (i: ImageEntry, meta: Meta, seq: number, total: number) =>
     s.naming === "original" ? i.filename.replace(/\.[^.]+$/, "")
-      : s.naming === "custom" ? `${s.customName.trim()}-${String(seq).padStart(3, "0")}`
+      : s.naming === "custom" ? customStem(s.customName, seq)
       : expand(s.template, i, meta, seq, total, s.dateFormat);
   // the folder under the chosen one the export puts that photo in
   const subdirFor = (i: ImageEntry, meta: Meta, seq: number, total: number) =>
@@ -481,10 +487,30 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
   // the first photo's folder from a subfolder pattern with tokens, shown under it
   const exampleFolder = s.useSubfolder && shownImage && /\{/.test(s.subfolder)
     ? subdirFor(shownImage, previewMeta?.meta ?? EMPTY_META, 1, items.length || 1) : "";
+  // AI Denoise on but not prepared: the preview would leave it out, so the
+  // photo is prepared in the background (the export then reuses it,
+  // aidenoise_for_export) and the preview drawn again once it is ready
+  const [denoiseWanted, setDenoiseWanted] = useState<number | null>(null);
+  useEffect(() => {
+    if (!shownImage) return;
+    const { imgid, path } = shownImage;
+    let live = true;
+    commands.aidenoiseStatus([imgid], false).then((r) => {
+      const p = r.photos[0];
+      if (!live || !p?.enabled || p.state !== "missing") return;
+      setDenoiseWanted(imgid);
+      void want("export", imgid, path, !p.rgb);
+    }).catch(() => { /* the preview stays as it is */ });
+    return () => { live = false; unwant("export"); };
+  }, [shownImage?.imgid]);
+  const plane = usePlane(denoiseWanted);
+  const denoiseShown = denoiseWanted !== null && denoiseWanted === shownImage?.imgid;
+  const denoisePending = denoiseShown && (plane.kind === "unknown" || plane.kind === "waiting" || plane.kind === "preparing");
   const previewFrame = shownImage && previewMeta?.imgid === shownImage.imgid
     ? frameFor(s, shownImage, previewMeta.meta) : undefined;
   const previewKey = shownImage && previewFrame !== undefined
-    ? JSON.stringify({ imgid: shownImage.imgid, frame: previewFrame, longEdge }) : null;
+    ? JSON.stringify({ imgid: shownImage.imgid, frame: previewFrame, longEdge, denoised: denoiseShown && plane.kind === "ready" })
+    : null;
   const [preview, setPreview] = useState<{ url: string; key: string } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const previewSeq = useRef(0);
@@ -522,7 +548,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
         setPreview({ url, key: previewKey });
         setPreviewError(null);
       } catch (e) {
-        if (seq === previewSeq.current) setPreviewError(String(e));
+        if (seq === previewSeq.current) setPreviewError(outputErrorText(e));
       }
     }, 400);
     return () => window.clearTimeout(t);
@@ -597,11 +623,12 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
         }
         // macOS and Windows file names ignore case
         const seen = new Set<string>();
-        const clash = files.map((f) => {
-          const key = f.path.toLowerCase(), twice = seen.has(key);
+        const twice = files.map((f) => {
+          const key = f.path.toLowerCase(), had = seen.has(key);
           seen.add(key);
-          return f.exists || twice;
+          return had;
         });
+        const clash = files.map((f, k) => f.exists || twice[k]);
         let all: Choice | null = null;
         for (let k = 0; k < items.length; k++) {
           if (!clash[k]) continue;
@@ -615,27 +642,22 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
             if (toAll) all = c;
             conflicts[k] = c;
           } else {
-            conflicts[k] = all;
+            conflicts[k] = restChoice(all, files[k].exists, twice[k]);
           }
         }
       }
-      const album = albums?.find((a) => a.id === s.album)?.name ?? "the album";
+      const album = albums?.find((a) => a.id === s.album)?.name ?? t("dialogs.export.immichAlbum");
       const total = items.length;
-      const summarize = (r: ExportReply) => {
-        const failed = r.failed.length ? `, ${r.failed.length} failed: ${engineText(r.failed[0].error)}` : "";
-        const stopped = r.cancelled ? "stopped: " : "";
-        const text = r.uploaded != null
-          ? `Upload ${stopped}${r.uploaded} of ${total} to ${album}`
-            + (r.duplicates ? `, ${r.duplicates} already in Immich (added to the album)` : "") + failed
-          : (s.sourceFolder
-            ? t(r.cancelled ? "dialogs.export.sourceStopped" : "dialogs.export.sourceResult",
-                { written: formatNumber(r.written.length), total: formatNumber(total) })
-            : `Export ${stopped}${r.written.length} of ${total} to ${r.dir}`)
-            + (r.skipped.length ? `, skipped ${r.skipped.length} already there` : "") + failed;
-        return { text, ok: !r.failed.length && !r.skipped.length };
-      };
-      const what = upscale ? `Upscaling ${upscale}× and exporting` : toImmich ? "Uploading" : "Exporting";
       const reveal = s.reveal && !toImmich, keywordsChanged = s.keywordsOnOriginal && s.keywords.length > 0;
+      const summarize = (r: ExportReply) => ({
+        text: exportSummary(r, total, album), ok: !r.failed.length && !r.skipped.length,
+        // unless the folder opens by itself
+        action: !reveal && r.written.length
+          ? { label: t("library.menu.showIn", { manager: FILE_MANAGER }), run: () => void revealItemInDir(r.written).catch(() => {}) }
+          : undefined,
+      });
+      const what = upscale ? t("dialogs.export.job.upscaling", { scale: upscale })
+        : t(toImmich ? "dialogs.export.job.uploading" : "dialogs.export.job.exporting");
       void runExport(what, total, (job) => commands.exportImages(job,
         items.map((i, k) => ({ ...destinations[k], created: i.exif.datetime || null,
                                       conflict: conflicts[k] ?? (s.conflict === "ask" ? "unique" : null),
@@ -673,8 +695,13 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
     }
   };
 
-  const canRun = (toImmich ? !!s.album && albums?.some((a) => a.id === s.album) : (s.sourceFolder || !!s.dir)) && items.length > 0 && !busy
-    && (s.naming !== "custom" || !!s.customName.trim()) && (s.naming !== "template" || !!s.template.trim());
+  // what is still missing before Export can run, said beside the button
+  const noPlace = toImmich ? (!s.album || (albums && !albums.some((a) => a.id === s.album)) ? t("dialogs.export.missing.album") : null)
+    : !s.sourceFolder && !s.dir ? t("dialogs.export.missing.folder")
+    : null;
+  const missingName = (s.naming === "custom" && !s.customName.trim()) || (s.naming === "template" && !s.template.trim());
+  const why = noPlace ?? (missingName ? t("dialogs.export.missing.name") : null);
+  const canRun = !why && !(toImmich && !albums) && items.length > 0 && !busy;
 
   const conflictNames = { ask: t("dialogs.export.askMe"), unique: t("dialogs.export.addNumber"), overwrite: t("dialogs.export.replaceIt"), skip: t("dialogs.export.skipIt") };
   const formatNames = { jpeg: "JPEG", tiff: "TIFF", png: "PNG", webp: "WebP", jxl: "JPEG XL", avif: "AVIF", heif: "HEIF", exr: "OpenEXR", dng: "DNG" };
@@ -811,6 +838,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                 <span className="k">{t("dialogs.export.saveTo")}</span>
                 <SegmentedControl
                   size="small"
+                  wrap
                   label={t("dialogs.export.saveTo")}
                   value={toImmich ? "immich" : "folder"}
                   onChange={(v) => set("target", v)}
@@ -830,7 +858,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
                   </label>
                   {!s.sourceFolder && <div className="row">
                     <span className="k">{t("dialogs.export.folderPath")}</span>
-                    <button className="folder" title={s.dir || undefined} onClick={() => void pickDir(s.useSubfolder)}>
+                    <button className={`folder${s.dir ? "" : " needed"}`} title={s.dir || undefined} onClick={() => void pickDir(s.useSubfolder)}>
                       <span>{s.dir || t("dialogs.export.chooseFolder")}</span>
                     </button>
                   </div>}
@@ -1115,21 +1143,37 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
               ) : (
                 <div className="note-plain">{shownImage ? t("dialogs.export.rendering") : t("dialogs.export.noPhoto")}</div>
               )}
+              {/* over the preview, so nothing moves when it goes */}
+              {denoisePending && (
+                <div className="denoise-pending" data-denoise-pending>
+                  {t("dialogs.export.denoisePending", { pct: plane.kind === "preparing" ? Math.round(plane.done * 100) : 0 })}
+                </div>
+              )}
             </div>
             <div className="preview-caption">
               {previewError ? <span className="warn">{previewError}</span>
                 : shownImage ? <>{stemFor(shownImage, previewMeta?.meta ?? EMPTY_META, 1, items.length || 1)}
                     .{ext(s.format)}{items.length > 1 ? t("dialogs.export.firstOf", { count: items.length }) : ""}</> : null}
             </div>
+
           </div>
         </div>
 
+        {unsavedRemoval && items.some((i) => i.imgid === unsavedRemoval.imgid) && (
+          <div className="summary export-removal" role="status">
+            <span>{t("dialogs.export.unsavedRemoval", { name: unsavedRemoval.name })}</span>
+            <button type="button" className="btn small" disabled={busy || !unsavedRemoval.onSave}
+                    onClick={() => { onClose(); unsavedRemoval.onSave?.(); }}>
+              {t(unsavedRemoval.update ? "fields.heal.generative.update" : "fields.heal.generative.save")}</button>
+          </div>
+        )}
         {note && busy && <div className="summary">{note}</div>}
         {error && <div className="summary error">{error}</div>}
 
         <div className="modal-foot">
           <SegmentedControl
             size="small"
+            wrap
             className="scope"
             value={s.scope}
             onChange={(v) => set("scope", v)}
@@ -1141,8 +1185,9 @@ export function ExportDialog({ current, selected, shown, canUpscale, onClose, on
               { value: "shown" as const, label: t("dialogs.export.allShownCount", { count: shown.length }) },
             ]}
           />
+          {why && !busy && <span id="export-missing" className="export-missing">{why}</span>}
           <button className="btn" disabled={busy} onClick={onClose}>{t("dialogs.export.cancel")}</button>
-          <button className="btn primary" disabled={!canRun} onClick={run}>
+          <button className="btn primary" disabled={!canRun} aria-describedby={why && !busy ? "export-missing" : undefined} onClick={run}>
             {busy ? t("dialogs.common.preparing") : t("dialogs.export.exportCount", { n: items.length, count: items.length })}
           </button>
         </div>

@@ -190,7 +190,13 @@ or the app's data folder, and the engine started with `--models <dir>`.
 Except for LaMa, the app downloads each model on first use. Select Object
 uses darktable's own model from [darktable-ai](https://github.com/darktable-org/darktable-ai);
 Select Subject and Background use BiRefNet, Select Sky, People and Landscape
-use SegFormer, and Depth Range uses Depth Anything V2. Generative removal
+use SegFormer, Depth Range uses Depth Anything V2, and AI Denoise uses
+darktable's RawNIND model plus RawForge's for X-Trans raws, and darktable's
+`denoise-nind` for JPEGs and other non-raw photos. The modules of AI Denoise
+and of generative removal in place are Immage's own darktable plugins, built
+from `engine/aidenoise/` and `engine/airemove/` into
+`lib/darktable/plugins/immage/` and installed and bundled with darktable's
+modules; the bundle scripts fail without them. Generative removal
 uses the pinned `lama` package (`lama/config.json` and `lama/model.onnx`),
 which is downloaded only after explicit license confirmation in Preferences;
 Heal never downloads it automatically.

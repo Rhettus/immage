@@ -143,6 +143,43 @@ pub struct GeneratedReply {
     pub image: LibraryImage,
 }
 
+// AI Denoise's plane for a photo (the engine's aidenoise_prepare): ready
+// now; `generation` names it, `seconds` is what the network took
+#[derive(Serialize, Deserialize, Type)]
+pub struct DenoisePlaneReply {
+    pub imgid: i64,
+    pub generation: String,
+    pub seconds: f64,
+}
+
+// a photo's plane: "ready", "missing" or "unsupported" (not a raw), and
+// whether a render asked for it
+#[derive(Serialize, Deserialize, Type)]
+pub struct DenoisePlaneState {
+    pub imgid: i64,
+    pub state: String,
+    pub wanted: bool,
+    // the saved edit has AI Denoise on: an export prepares it first
+    #[serde(default)]
+    pub enabled: bool,
+    // not a raw: darktable's RGB model rather than the raw one
+    #[serde(default)]
+    pub rgb: bool,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct DenoisePlaneStates {
+    pub photos: Vec<DenoisePlaneState>,
+}
+
+// the planes kept in the cache folder after a size check or Clear
+#[derive(Serialize, Deserialize, Type)]
+pub struct DenoiseCache {
+    pub bytes: f64,
+    pub count: u32,
+    pub removed: u32,
+}
+
 #[derive(Serialize, Deserialize, Type)]
 pub struct HdrReply {
     pub path: String,
@@ -200,6 +237,20 @@ pub struct LamaRemoveReply {
     pub infer_ms: f64,
 }
 
+// one removal made in place: its box [x, y, width, height] on the sensor grid
+// and the box's mask, a PNG in base64
+#[derive(Serialize, Deserialize, Type)]
+pub struct InPlaceRemoval {
+    #[serde(rename = "box")]
+    pub bounds: [u32; 4],
+    pub mask: String,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct RemovalMasksReply {
+    pub removals: Vec<InPlaceRemoval>,
+}
+
 // a generative removal Apply's derivative: the new file the engine wrote
 // beside the source, the library row it imported it as, and whether the
 // photo was edited while the job ran. `stale`, or the hold-time and current
@@ -239,6 +290,9 @@ pub enum EnhanceChange {
     Add {
         #[serde(default)]
         denoise: Option<Number>,
+        // how much of the texture is given back, 0 to 1, with `denoise`
+        #[serde(default)]
+        detail: Option<Number>,
         #[serde(default)]
         mask: Option<LamaRemoveMask>,
     },
@@ -258,12 +312,15 @@ pub struct EnhanceRemoval {
     pub mask: String,
 }
 
-// what a shared DNG was made with. `denoise` is the strength.
+// what a shared DNG was made with. `denoise` is the strength, `detail` how
+// much of the texture was given back.
 // `base_available`: a file with the base's name and size is beside it, as an
 // undo or a changed amount needs; the job itself checks its contents
 #[derive(Serialize, Deserialize, Type)]
 pub struct EnhanceRecipe {
     pub denoise: Option<Number>,
+    #[serde(default)]
+    pub detail: Option<Number>,
     pub removals: Vec<EnhanceRemoval>,
     pub base_available: bool,
 }

@@ -28,7 +28,7 @@ export type AutoCullHooks = {
   watch: string;                             // changes when the photos a run would look at may have
   clipReady: boolean; clipMissing: number | null; onSetUpClip: () => void;
   subjectReady: boolean | null; eyesReady: boolean | null; onSetUpModels: () => void;
-  onRun: (settings: CullSettings, keepMine: boolean) => void;
+  onRun: (settings: CullSettings) => void;
 };
 
 // "Measuring photos... 120 of 250", and about how long is left
@@ -170,9 +170,8 @@ export function CullingPanel({ disabled, onPreview, expanded, onToggle, autoCull
 
   const run = () => {
     if (!autoCull || !usable) return;
-    const settingsNow = runSettings(v, autoCull.clipReady);
     // the user's changes to the folder's last cull always carry over to the new one
-    autoCull.onRun(settingsNow, autoCull.ask?.carryFrom != null);
+    autoCull.onRun(runSettings(v, autoCull.clipReady));
   };
   const carry = autoCull?.ask?.carryFrom != null;
 

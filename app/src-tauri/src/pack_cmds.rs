@@ -13,14 +13,13 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
-#[allow(dead_code)] // the faces_* fields are read by the dormant People commands
 pub struct AiState {
     pub packs: Arc<PackManager>,
     /// The Faces pack (YuNet, SFace), its switch, store, background service and the places it writes to
     /// (faces_cmds.rs, faces_service.rs).
     pub faces: Arc<crate::faces_models::Models>,
-    /// The People side (faces.sqlite and the scan service) is opened on first use, never at start-up: nothing
-    /// in this build asks for it until People ships (see `People`).
+    /// The People side (faces.sqlite and the scan service), opened on first use, never at start-up: a user who
+    /// never turns People on has no database and no thread (people.rs).
     pub people: crate::people::Lazy,
     pub faces_crops: std::path::PathBuf,
     pub faces_runtime: std::path::PathBuf,
@@ -169,6 +168,17 @@ pub async fn analysis_set(
             }
             settings.set(ai::enabled_key(id), if enabled { "1" } else { "0" })?;
             ai.faces.enabled_flag().store(enabled, Ordering::Release);
+            if enabled {
+                // a Stop from before it was turned off does not outlast it
+                ai.faces.set_paused(false);
+            } else {
+                // off means off: no folder stays queued to start when People is on again, or after a restart
+                match ai.people.started() {
+                    Some(service) => service.forget_folders(),
+                    None if ai.people.exists() => crate::faces_service::forget_saved_folders(ai.people.store()?),
+                    None => {}
+                }
+            }
             Ok(analysis_settings(&settings))
         })
     }).await.map_err(|e| e.to_string())?
@@ -210,12 +220,8 @@ pub async fn analysis_status(app: AppHandle) -> Result<AnalysisStatusAll, String
 /// The same pause as `search_pause` and the Find icon.
 #[tauri::command]
 #[specta::specta]
-pub async fn analysis_pause(
-    state: State<'_, AppState>,
-    preferences: State<'_, Settings>,
-    paused: bool,
-) -> Result<(), String> {
-    crate::search_cmds::search_pause(state, preferences, paused).await
+pub async fn analysis_pause(app: AppHandle, paused: bool) -> Result<(), String> {
+    crate::search_cmds::search_pause(app, paused).await
 }
 
 /// The optional eye model (OCEC) on Preferences > General > AI models: whether the pinned file is there.

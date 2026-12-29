@@ -32,14 +32,14 @@ See [Tethering](tethering.md) for camera pairing, live view, capture review, sho
 <a id="cached-folder-metadata"></a>
 ### Folder details kept between visits
 
-- Keeps rebuildable local cache of metadata, ratings, labels, keywords, and camera details.
-- **Preferences > Performance > Local photo cache:** Manage cache, pause checks, clear/rebuild. Background Smart search uses **Preferences > General > Smart search (CLIP)**.
+- Keeps a rebuildable local index of metadata, ratings, labels, keywords, camera details, and Smart search embeddings.
+- **Preferences › General › Library Index:** Manage automatic indexing, excluded folders, background analysis, clearing embeddings, and rebuilding the index. Background Smart search uses **Preferences › General › Smart search (CLIP)**.
 - **Find:** Searches local metadata without servers. Smart search uses Accelerator, Immich, then local CLIP. **Show more like this** excludes the source photo and virtual copies.
 
 <a id="thumbnail-previews"></a>
 ### View photo previews
 
-Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back to smaller embedded previews (softer, uneditable). Edited photos require rendered thumbnails.
+Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back to smaller embedded previews (softer, uneditable). Edited photos require rendered thumbnails. Immage saves each one and shows it at once the next time. If the photo has changed, the old thumbnail stays until the new one is ready.
 
 <a id="metadata-reads-and-library-workers"></a>
 ### Metadata and worker settings
@@ -50,7 +50,9 @@ Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back t
 
 - **Move/Copy:** Drag thumbnails onto a **Folders** entry (hold Alt to copy). Or use **Photo > Move to Folder…** / **Photo > Copy to Folder…** (or right-click menu).
 - **Confirmation dialog:** Summarizes counts, destination, free space, and conflicts. Sort into subfolders using date, camera, lens, rating, or text. Stacked RAW+JPEG/HEIF/ORI companions travel together with XMP/mask sidecars.
+- **Leftover edits:** If the destination folder still holds the edit file of another photo with the same name, Immage counts it as a conflict. **Keep both** gives your photo a number, so it does not pick up that edit.
 - **Transfers:** Same-drive moves rename files; cross-drive copies verify before removing originals. Use progress bar and **Stop** to manage.
+- **Links:** If the destination folder holds a link to a photo or to one of its edit files, a move leaves that photo where it is. The dialog counts the photo as already in the folder.
 
 ### Troubleshooting macOS SMB transfers
 
@@ -70,16 +72,40 @@ Drag thumbnails out to chat, email, etc., to share original files (not edits). E
 
 Drag folders in **Folders** (hold Alt to copy). Merges matching folder names; choose **Skip** or **Overwrite** for conflicts. Copies verify before removing originals.
 
+- **A photo stays with its edits:** Immage copies a photo and its edit files (XMP sidecars and mask files) together. If you choose **Skip** for one of them, none of them is written to the destination. When you move a folder, they stay where they are.
+- **Overwriting a different photo:** The list also shows the edit files that only the destination has. Choose **Overwrite** for each of them to remove it together with the old photo. If you choose **Skip** for one, the old photo stays.
+
 <a id="the-filmstrip-and-the-grid"></a>
 ## Browse photos in the grid and filmstrip
 
 - **Layouts:** Switch between **Grid** (fixed size) and **Justified** (adaptive rows preserving proportions) using the right-hand Library panel header. Remembers choice across restarts (Grid default).
 - **Navigation:** Returns to exact scroll position or open photo on relaunch. Thumbnail-size slider (or trackpad pinch / ⌘-scroll / ⌘=/⌘-) adjusts preview size.
+- **Timeline:** Jump to any date in a folder. See [Jump to a date in the grid](#timeline).
 - **Thumbnails & Caches:** Justified loads sharper thumbnails on scroll (panoramas, high-DPI). View cache breakdown in **Preferences → Performance → Cache**.
-- **Filmstrip:** Orders photos by capture time (or file modification time if dateless). Shows file name, type, edit badge, rating, labels, and reject button.
+- **Filmstrip:** Orders photos by capture time, oldest first, or newest first with the [timeline](#timeline) on (or file modification time if dateless). Shows file name, type, edit badge, rating, labels, and reject button.
 
 ![Grid view with ratings and labels showing](images/library-grid.png)
 <!-- screenshot: Grid view of a folder, some photos rated, one rejected, one with a label -->
+
+<a id="timeline"></a>
+## Jump to a date in the grid
+
+Use the timeline to go straight to the photos of a year, a month, a day or a time.
+
+1. Open a folder in the grid. To see fewer photos, set filters in **Find**.
+2. Select the **Timeline** button at the top of the **Library** panel, beside **Statistics**. The dates of your photos appear at the right edge of the grid, and the newest photos move to the top.
+3. Point at the timeline. The date and its number of photos appear in bold.
+4. Click to go to that date, or drag to move through the photos.
+
+The timeline takes the place of the grid's scrollbar. A short line marks where you are, and the date also appears while you scroll. A date with many photos takes more space than a date with few photos. The timeline first names the years. Where one year fills a long part of the timeline, it also names months, days and times.
+
+- **Order:** With the timeline on, the grid, the filmstrip and the ← → keys go from the newest photo to the oldest. With the timeline off, they go from the oldest to the newest. **Rename** and **Export** always number photos from the oldest.
+- **Years, months or days:** The labels follow your photos. A folder with many years shows years. A folder with a few days shows days. The bold date names the day when there is enough room, and the month when there is not.
+- **Keyboard:** Click the timeline, then press **↓** for an older date or **↑** for a newer one. Press **Home** for the newest photo or **End** for the oldest.
+- **Photos without a date:** Immage uses the date of the file.
+- **Where it is not available:** The timeline needs photos in date order. It is hidden while you type a search in **Find** or search outside the open folder, during an Auto Cull, and for photos you open from **Statistics**. It comes back when you return to the folder.
+
+Select the button again to hide the timeline. Immage remembers your choice.
 
 <a id="selecting-photos"></a>
 ## Select photos
@@ -94,7 +120,10 @@ Drag folders in **Folders** (hold Alt to copy). Merges matching folder names; ch
 
 1. [Select photos in the grid](#select-photos).
 2. Expand **Editing Presets** in the left panel and choose a preset.
-3. Select **Review and apply…**, check counts/adjustments, and select **Apply preset**. (Undoes as one action).
+3. Select **Apply to … photos**. If the preset has metadata or a lens name, select
+   **Review and apply…** instead, choose what to include, and select **Apply preset**.
+
+One **Undo** takes the preset off all the photos.
 
 <a id="picks"></a>
 ## Mark picks
@@ -118,6 +147,9 @@ Press **P** or right-click to **Pick** / **Clear pick**. Filters via **Find → 
 ### Search and filters
 
 Filters reflect search scope and active filters. Local metadata changes update results instantly.
+
+While [People](people.md) is on, **Photo** also has a **People** filter: tick
+names to show the photos those people are in.
 
 ### Filter by a range
 
@@ -155,7 +187,7 @@ Named searches accessible via sidebar or shortcuts. Right-click for rename, upda
 <a id="rawjpeg-pairs"></a>
 ## Browse RAW, JPEG and DNG versions as one photo
 
-A stack keeps a RAW photo, its camera JPEG or HEIF, and the DNG made by **AI Denoise** or generative removal together. For Bayer RAWs, both tools update the same enhanced DNG.
+A stack keeps a RAW photo, its camera JPEG or HEIF, and the DNG made by **AI Denoise** or generative removal together. For Bayer and X-Trans RAWs, both tools update the same enhanced DNG.
 
 - Turn on **Stack RAW, JPEG and DNG versions as one photo** in **Preferences › General**.
 - The top photo of a stack is the finished DNG when there is one. The grid shows it, opens it and exports it. If your filters hide every DNG, the RAW is on top.
@@ -163,12 +195,14 @@ A stack keeps a RAW photo, its camera JPEG or HEIF, and the DNG made by **AI Den
 - A rating, color label, reject or delete on a collapsed stack changes every file in the stack. In an expanded stack, it changes only the files you select.
 - Batch **AI Denoise**, DxO PureRAW and HDR merge use the camera's RAW from a collapsed stack, even when a DNG is on top. **AI Denoise** in the editor uses the photo that is open.
 - **Auto Cull** compares the camera's RAW photos.
-- Use the bottom toolbar button to stack or unstack all photos in the view.
+- Use the bottom toolbar button to stack or unstack all photos in the view. When you unstack photos in a filter or in search results, the grid shows every file of each matching photo, even when only one file matches. Filters for file type and rejected photos still hide files.
 
 <a id="virtual-copies"></a>
 ## Create virtual copies
 
 Press ⌘' or right-click **Create Virtual Copy**. Has its own sidecar. Remove via right-click **Remove Virtual Copy** (sidecar moves to Trash).
+
+The sidecar of a virtual copy has a number in its name. The first copy of **IMG.jpg** uses **IMG_01.jpg.xmp**. If the folder has a photo named **IMG_01.jpg**, that sidecar belongs to that photo, and the copy gets the next free number.
 
 <a id="generated-photos"></a>
 ## Work with generated photos
@@ -191,6 +225,11 @@ Generated photos open automatically (HDR, panoramas). Turn off **Open generated 
 
 Select rejected photos (or filter rejects and press ⌘A), right-click **Delete Rejected Photo…**. Moves to Trash with sidecars (permanent on network drives without Trash).
 
+Deleting a rejected original also deletes its virtual copies, so all of them
+must be rejected. While one of them is not, Immage keeps the file, the original
+and every sidecar, and tells you which virtual copy kept the file. A rejected
+virtual copy is deleted on its own.
+
 <a id="the-right-click-menu"></a>
 ## Find photo actions in the right-click menu
 
@@ -198,7 +237,8 @@ Right-click a photo or selection for:
 - Rating, Color Label, Reject/Unreject, Keywords…
 - Edit In, Move/Copy to Folder, Create/Remove Virtual Copy
 - HDR/Panorama Merge, Adjust Capture Time, Transform (rotate/flip)
-- Reset Photo, Show in Library, Show in Finder, Import Parent Folder, Show in Immich, Delete Rejected Photo
+- Adjustments: Copy Adjustments…, Paste Adjustments and Reset Adjustments ([Copying settings](history-and-sync.md#copying-settings-to-other-photos))
+- Show in Library, Show in Finder, Import Parent Folder, Show in Immich, Delete Rejected Photo
 
 <a id="metadata"></a>
 ## Read and change metadata
@@ -229,6 +269,39 @@ Enter lat/long decimal degrees in the Metadata panel or use **Show map** (expand
 ## Add keywords
 
 The **Keywording** card displays keywords. Add comma-separated keywords or hierarchies (`Places > Paris`). Remove via **×**. Recent keywords provide autocomplete suggestions.
+
+<a id="keyword-suggestions"></a>
+### Use keyword suggestions
+
+Add a fitting keyword with one click.
+
+1. Select a photo, or several photos and choose **Keywords…**.
+2. Under **Suggested** in **Keywording**, click a word to add it. A count such
+   as **14/20** means the word fits 14 of 20 selected photos. Immage adds it to
+   those 14 only.
+3. Click **×** on a suggestion that is wrong. Immage does not suggest it for
+   that photo again.
+
+Immage never adds a suggestion by itself. For several photos, a line under
+**Suggested** shows how many Immage has checked. When it has nothing to offer,
+the line says why. For one photo, **Suggested** is hidden when there is nothing
+to offer, unless the photo is not analyzed yet.
+
+- Suggestions come from your own keywords, from other photos in the folder
+  taken within two hours, and from the picture itself.
+- Words from the picture need an analysis of the photo, from
+  [Smart search](preferences.md#set-up-smart-search) or from an
+  [Auto Cull](#auto-cull) with **Very accurate** grouping. A photo that is still
+  waiting gets them later.
+- Words from the picture are in the language of Immage. To use another language,
+  choose it in **Preferences › New Photos › Language of suggested keywords**. A
+  word that matches one of your keywords, in that language or in English, is
+  suggested as you wrote it. Words from the picture can be wrong.
+- Photos that Immich searches may get only keywords from nearby photos, unless
+  an Auto Cull with **Very accurate** grouping analyzed them.
+- With Immage Accelerator, a long selection takes longer to check.
+- Selections of more than 2,000 photos get only your keywords from nearby
+  photos.
 
 <a id="opening-a-photo-or-folder-from-another-program"></a>
 ## Open a photo or folder from another app
@@ -274,13 +347,26 @@ Check each set of look-alikes and confirm which photos to keep. Your photos do n
 3. Select **Confirm, next set**. The set moves to **Reviewed**, and the next set opens.
 4. At the end of **To review**, check the photos in **Blurry, not in a set** and **Closed eyes, not in a set**. Select **Mark reviewed** for each group.
 
-The grid has three sections. Select a heading to fold or open its section. In **Focus mode**, opening a section folds the other sections. To keep the other sections open, hold **Alt** (**⌥** on a Mac) and select the heading. The headings stay in view while you scroll.
+The grid has three sections. Select a heading to fold or open its section. The other sections do not change, so you can keep two or three open. To open one section and fold the others, hold **Alt** (**⌥** on a Mac) and select the heading. The headings stay in view while you scroll.
 
 - **To review:** sets you have not confirmed, and rejected photos that are not in a set.
 - **Reviewed:** sets and groups you have confirmed. To send a set back, select the green dot on its card.
 - **No look-alikes:** sharp photos with nothing similar to compare. Auto Cull keeps them all.
 
 **Reviewed** and **No look-alikes** start folded. When you choose **Keep**, **Reject** or another filter in the review bar, all sections open. After you apply the cull, the sets are in one list.
+
+#### Move a photo to a set in another section
+
+Add a photo that Auto Cull missed to the set it belongs to.
+
+1. In the review, arrange the photos **By set**. Open the section that holds the photo, such as **No look-alikes**.
+2. Drag the photo onto the heading of the folded section, such as **To review**. Hold the photo there until the section opens.
+3. Drag the photo onto a set card. The set that takes the drop is outlined.
+4. Release the photo. The photo joins the set. The section folds again, and the grid goes back to where you started.
+
+To scroll while you drag, hold the photo near the top or bottom of the grid. To cancel, press Esc. To take back the move, select **Undo** in the message.
+
+You can also select the photo and press **V**, then choose a set from the list.
 
 #### Merge look-alike sets
 
@@ -307,3 +393,36 @@ Right-click a set card, or select **…** on the open set. You can:
 - Undo your changes to the set's photos. This does not separate merged sets.
 
 To change several sets together, ⌘-click (Ctrl-click) each set card, then right-click one of them or drag one of them. A merge of three or more sets always asks first. Press Esc to clear the selection.
+
+<a id="keyword-keepers"></a>
+#### Keyword keepers
+
+Add keywords to the photos you keep, one set at a time.
+
+1. Open **More** in the review bar and select **Keyword keepers**. When you have
+   reviewed every set, you can also select the tag button in the bar.
+2. To give every kept photo the same keyword, type it under **Keywords for every
+   keeper**.
+3. Check each row. A word with a check mark is added. Select a word to turn it on
+   or off.
+4. To add your own words to one row, type them in the field of that row.
+5. Select **Apply**. To take back the keywords that **Apply** added, select
+   **Undo** in the message that appears. After the message closes, open **More**
+   and select **Undo keywords**. It stays there until you close the review or
+   apply keywords again.
+
+Each set has its own row, with the photos you keep and the highlights. Rejected
+photos are never included. Kept photos with no look-alikes are in rows by capture
+time. A new row starts after a pause of more than an hour.
+
+- A word is checked at first when it fits at least half of the analyzed photos in
+  the row. In a row with one photo, the picture has to suggest it clearly.
+- In a set, a checked word goes to all the photos of the row. In a row by capture
+  time, it goes only to the photos it fits. A count such as **3/6** shows how many.
+  Your typed words go to every photo of the row.
+- Keywords a photo already has are not added again.
+- Words appear while Immage checks the photos. **Apply** adds only the words you
+  can see checked.
+- **Cancel** while keywords are written stops before the next photos. The message
+  says how many were written.
+- Suggestions work as in [Keywording](#keyword-suggestions).

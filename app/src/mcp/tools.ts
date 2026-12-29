@@ -10,12 +10,14 @@
 // Frames from `s.preview` are RGBA and used as they are.
 import type { AiHost } from "../aiSelect";
 import { ready } from "../settings";
+import { IN_PLACE_REFUSED, inPlaceAllowed, turnsOnInPlace } from "../denoiseMode";
 import { presetHasHsl, presetValues } from "../Presets";
 import { all, findPreset } from "./presets";
 import { applyClip } from "../batchPaste";
 import type { Session } from "../session";
-import { TONE_MAPPER_ALL_OPS, agxRuns } from "../manifest";
+import { TM_AGX, TONE_MAPPER_ALL_OPS, agxRuns, isAgxProfile, profileSelection } from "../manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "../autoTone";
+import { lookCentered, lookHeld } from "../lookPadModel";
 import { DEFAULT_TRANSITION, parseZones } from "../zones";
 import type { ImageEntry } from "../library";
 import { commands } from "../commands";
@@ -99,8 +101,16 @@ export async function setAdjustments(ctx: Ctx, request: Request) {
   const { s } = ctx;
   const checked = check(s, request.values);
   if (checked.rejected.length) throw new Error(`nothing was changed; rejected: ${checked.rejected.join("; ")}`);
+  if (checked.entries.some(([id, v]) => id === "aidn_on" && v === 1) && s.values.aidn_on !== 1 && !inPlaceAllowed())
+    throw new Error(`nothing was changed; ${IN_PLACE_REFUSED}`);
   const before = { ...s.values }, shownBefore = new Set(listed(s).keys());
-  setValues(ctx, checked.entries);
+  const profile = checked.entries.find(([id]) => id === "profile")?.[1];
+  // as the Profile menu (App.tsx, change): an AgX profile, a user's own with its range, comes with AgX as the
+  // tone mapper; what the call sets itself stands
+  const agx = profile !== undefined && s.toneMappable && !checked.entries.some(([id]) => id === "tm_mode")
+    && (isAgxProfile(profile) || (profile === 0 && s.values.tm_mode !== TM_AGX));
+  if (agx) ctx.mutate(() => s.disableOtherToneMappers({ op: "agx", priority: 0 }));
+  setValues(ctx, agx ? Object.entries({ ...profileSelection(profile), tm_mode: TM_AGX, ...Object.fromEntries(checked.entries) }) : checked.entries);
   await ctx.step();
   if (Object.keys(s.values).some((id) => before[id] !== undefined && Math.abs(before[id] - s.values[id]) > 1e-9)) ctx.touched();
   const now = listed(s), given = new Set(checked.entries.map(([id]) => id));
@@ -124,9 +134,24 @@ const AUTOS: Record<string, string> = {
 };
 
 export async function runAutoTone(ctx: Ctx) {
-  const { s } = ctx;
   // AgX measures, and the sliders are judged, without the sliders' own work
-  setValues(ctx, AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]));
+  // or the Look pad's, which goes back on top at the end
+  const look = lookHeld(ctx.s.values);
+  setValues(ctx, [...AUTO_TONE_IDS.map((id) => [id, 0] as [string, number]), ...lookCentered(look)]);
+  let measured: [string, number][] = [];
+  try {
+    measured = await measureTone(ctx);
+  } catch (e) {
+    // a stopped call may change nothing more: its reply gives the values before
+    if (look.length) try { setValues(ctx, look); } catch { /* stopped */ }
+    throw e;
+  }
+  setValues(ctx, [...measured, ...look]);
+}
+
+// Exposure and AgX's range set, and the tone sliders' values for them
+async function measureTone(ctx: Ctx): Promise<[string, number][]> {
+  const { s } = ctx;
   await ctx.step();
   const z = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
   const { exposure, ...key } = autoExposure(s.values.exposure, z);
@@ -142,7 +167,7 @@ export async function runAutoTone(ctx: Ctx) {
   const frame = await s.preview(512, {});
   const v = autoTone(frame.pixels, frame.width, frame.height, key);
   if (!v) throw new Error("the photo has nothing to measure");
-  setValues(ctx, Object.entries(v));
+  return Object.entries(v);
 }
 
 export async function runToneequal(ctx: Ctx, action: "exposure" | "contrast") {
@@ -226,6 +251,11 @@ export async function applyPreset(ctx: Ctx, request: Request) {
         || (TONE_MAPPER_ALL_OPS.has(module.op) && !s.toneMappable))
       throw new Error(`${preset.name} needs the ${module.op} preset ${module.name}, which does not apply to this photo`);
   }
+  if (turnsOnInPlace({ values: preset.values }, preset.modulePresets) && !inPlaceAllowed())
+    throw new Error(`${preset.name} was not applied: ${IN_PLACE_REFUSED}`);
+  // the app asks the user before a film simulation replaces a conversion
+  if (preset.values.sf_on === 1 && s.values.neg_on === 1)
+    throw new Error(`this photo is a converted negative, which ${preset.name}'s film simulation would replace; ask the user to turn the conversion off first`);
   const before = { ...s.values };
   // a module preset is applied again whether or not it changes the photo
   if (preset.modulePresets?.length) ctx.touched();

@@ -13,7 +13,7 @@ last time this was run.
 
 ```bash
 cmake --build build                      # the engine under test
-python3 -I verify/run.py                 # about 10 minutes; exits 1 on a failure
+python3 -I verify/run.py                 # about 20 minutes; exits 1 on a failure
 python3 -I verify/run.py --accept        # after publishing a release: its edit becomes the reference
 python3 -I verify/run.py --cpu           # the checks with edits on the CPU
 python3 -I verify/run.py --extended      # and the stress run (CPU heavy)
@@ -22,8 +22,12 @@ python3 -I verify/run.py --skip-engine-scripts   # leave out the headless engine
 
 Between the harness and the timing check, `run.py` runs the headless engine
 scripts below: `export-output.py`, `paths.py`, `hostile-inputs.py --count 5`,
-`memory.py --compare`, `export-metadata.py`, `sidecar-safety.py` and
-`reject-stars.py`, and `new-photo-reopen.test.mjs` under Node, each with
+`memory.py --compare`, `base-memory.py`, `export-metadata.py`, `sidecar-safety.py` and
+`reject-stars.py`, and `new-photo-reopen.test.mjs`, `camera-bias.test.mjs`,
+`curved-gradient.test.mjs`, `turned-positions.test.mjs` and
+`negative-export.test.mjs` under Node, and `aidenoise-inplace.py` (AI Denoise,
+which the sliders check cannot move without a prepared result; about 4 minutes
+on a CPU, and it needs `build/ai-models` and libraw's `unprocessed_raw`), each with
 the same `--engine`, its output in `engine-<name>.log` beside the report and
 a row in the report's Engine scripts table. `--extended` adds `stress.py`.
 `--accept` also re-records `verify/memory-baseline.json` (`memory.py --record`).
@@ -60,6 +64,35 @@ path, and exported JPEG, TIFF and PDF files are compared by size only:
 ```bash
 python3 -I verify/engine-protocol.py --record /tmp/golden.json   # on the known-good engine
 python3 -I verify/engine-protocol.py --compare /tmp/golden.json  # exits 1 on any difference
+```
+
+What the page does when a save fails or overlaps another runs headless on a real
+engine:
+
+```bash
+node --test verify/session-save.test.mjs verify/session-switch.test.mjs
+```
+
+An edit not saved yet must survive the engine's end. This headless check sends
+each kind of edit, ends the engine by `quit`, by closing its input and as an
+app crash does, and reads the sidecar. Requests that only read must save nothing:
+
+```bash
+python3 verify/quit-save.py
+```
+
+A photo named `a_01.tif` in the same folder must keep its sidecar to itself: it
+is no virtual copy of `a.tif`, although darktable reads it as one:
+
+```bash
+python3 verify/numbered-neighbor.py
+```
+
+An AI upscaled export must hold the same picture as PNG, TIFF and JPEG XL at
+each bit depth. The check writes a small model of its own and runs it on the CPU:
+
+```bash
+python3 verify/upscale-depth.py
 ```
 
 The generative-removal Apply checks are headless and use disposable copies of
@@ -103,7 +136,9 @@ python3 -I verify/lama-apply-engine.py --raw /path/to/50mp.ORF --raw-only \
 preview/Apply sRGB consistency. `lama-apply-raw-geometry.py` checks identity,
 no-op and masked Apply on transformed real RAW files, including exact intended
 and committed rawprepare crop/black/white values, complete-grid or valid-domain
-CFA comparisons, and changes inside the unexpanded mask core. `--strict` makes every optional skip in `lama-apply-engine.py` a
+CFA comparisons, and changes inside the unexpanded mask core. Its identity step
+runs the pipeline with no model: samples no tile clipped, at that tile's own
+exposure, must come back within 1% of range. `--strict` makes every optional skip in `lama-apply-engine.py` a
 failure. `lama-apply-dtdata.py` checks editable raster inheritance and
 corrupt/merge failures after publication. All scripts return a nonzero status
 on failure and always shut down their engines.
@@ -164,7 +199,8 @@ The pixel AI mask check (headless, no GUI) runs the Select Object model on a
 synthetic photo and checks that the mask is stored as a darktable pixel form:
 one `.dtdata` entry beside the photo, applied inside the subject only, kept
 across a real engine quit and restart, refined (both entries present after a
-save, only the referenced one after `dtdata_sweep`), combined with a brush and
+save, only the referenced one after `dtdata_sweep` once the photo is left, and
+both while it is open or its sidecar is not the one Immage wrote), combined with a brush and
 a luminance range, read back as `{type: pixel, id}` when it has no Immage
 recipe, reported `missing` when the sidecar is gone, kept as paths for a
 backdrop request, refused on a held drive, its feather read back, and kept
@@ -185,6 +221,14 @@ was asked for, and the capture date always:
 
 ```bash
 python3 -I verify/export-metadata.py
+```
+
+The check of another photo's sidecar (headless, no GUI, needs ImageMagick) gives
+a photo the edit of another one's sidecar, as `immage process --xmp` does. That
+edit must be the one exported and saved, and the photo's rating and title stay:
+
+```bash
+python3 -I verify/xmp-read.py
 ```
 
 The sidecar safety check (headless, no GUI, needs exiv2 and a C compiler)
@@ -257,6 +301,15 @@ fails when RSS grows steadily (over 40 MB per edit or 8 MB per opened photo; the
 
 ```bash
 python3 -I verify/memory.py [--record] [--edits 24] [--opens 50] [--size 8000x6000]
+```
+
+`base-memory.py` checks the idle whole-image render alone, in under a minute: on
+a generated 24 MP photo with seven modules set, its peak must stay within six
+full-size buffers of the memory used before it (it took ten when every module's
+output was kept until the end), with the main pipe's pixels:
+
+```bash
+python3 -I verify/base-memory.py [--engine PATH]
 ```
 
 The stress check (headless, no GUI, CPU heavy) runs for `--duration` seconds
@@ -354,6 +407,14 @@ stale-reply, retry and merge-settings checks in headless Chromium.
 The negative-export check checks compressed DNG and TIFF color metadata, conversion and crop
 round-trips, export snapshots, further exposure edits and reopening after
 an engine restart. It creates its own small fixture and temporary workspace.
+
+The film pack check covers packs the user adds: which one new edits use, and
+that switching leaves edited photos alone. Its engine part needs darktable's
+film data, installed or given in `IMMAGE_FILM_PACK`:
+
+```bash
+node --test verify/film-packs.test.mjs
+```
 
 The film simulation check runs the app's Session against the engine:
 

@@ -104,6 +104,20 @@ export function buildStackView<T extends StackItem>(
   return { shown, collapsedPartners, badges };
 }
 
+// every stack taken apart from the grid's toolbar: the files of a stack with a
+// file that passes, its cover first, next to each other. a file that does not
+// pass by itself shows too when `keep` takes it, as in an expanded stack
+export function splitStacks<T extends StackItem>(
+  passing: readonly T[],
+  allPartners: ReadonlyMap<number, readonly T[]>,
+  keep: (item: T) => boolean,
+): T[] {
+  const shown = new Set(passing.map((i) => i.imgid));
+  const behind = new Set(passing.flatMap((i) => allPartners.get(i.imgid) ?? []).map((i) => i.imgid));
+  return passing.filter((i) => !behind.has(i.imgid))
+    .flatMap((i) => [i, ...(allPartners.get(i.imgid) ?? []).filter((c) => shown.has(c.imgid) || keep(c))]);
+}
+
 export function toggleStackKey(expanded: ReadonlySet<string>, key: string): Set<string> {
   const next = new Set(expanded);
   if (next.has(key)) {

@@ -30,6 +30,7 @@
 #include "common/datetime.h"
 #include "common/debug.h"
 #include "common/dtdata.h"
+#include "airemove/airemove_patch.h"
 #include "common/file_location.h"
 #include "common/film.h"
 #include "common/history.h"
@@ -135,6 +136,9 @@ typedef struct dt_engine_session_t
   dt_imgid_t imgid;
   dt_develop_t dev;
   dt_dev_pixelpipe_t pipe;
+  // changes deferred on the main pipe until it renders or is queried (drags
+  // render on `_s.drag` and do not need synchronous main-pipe commits)
+  dt_dev_pixelpipe_change_t pipe_pending;
   dt_mipmap_buffer_t buf;
   // a second, small pipe on the same develop for previews (`preview`), so
   // trying a setting never touches the edit or the main pipe's cache
@@ -153,6 +157,9 @@ typedef struct dt_engine_session_t
   dt_engine_follower_t check;
   // bumped whenever an instance is added, so each pipe rebuilds its nodes
   int iop_gen, ppipe_gen;
+  // true while session_preview() is creating temporary preview-only instances:
+  // keeps session_changed() from tearing down _s.pipe and the followers
+  gboolean in_preview;
   // edits made since the last save, which quitting saves
   gboolean unsaved;
   // the client is showing its Before view, whose settings the engine holds
@@ -275,8 +282,11 @@ typedef enum _stage_t
 //   3  hold            per-job photo snapshots
 //   4  dtdata          the open photo's .dtdata while a history compress
 //                      sweeps and restores it (session.c, _compress_history)
-//                      and while the AI thread writes an entry (ai.c,
-//                      _pixels_json): outer to darktable's own dtdata lock
+//                      and while the AI thread or a removal in place writes
+//                      an entry (ai.c, _pixels_json; removals.c, _store),
+//                      a paste copies them (session.c, _paste_put_edit) or
+//                      the unused go (library.c, library_dtdata_sweep): outer
+//                      to darktable's own dtdata lock and its lock of the image
 //   5  format_conf     darktable format conf keys around get_params
 //   6  ai_load         AI provider conf while a model loads (slow)
 //   7  ai_cache        segmentation and mask caches
@@ -369,6 +379,15 @@ void engine_trim_memory(void);
 
 // session.c
 void session_changed(const dt_dev_pixelpipe_change_t flags);
+void session_pipe_ready(void);
+// points through the open photo's `pipe` at full size, `back` toward the input,
+// for positions an edit stores or the page shows. flip mirrors about the last
+// pixel at the scale its piece last ran at (flip.c, _mirror), so darktable's own
+// calls give a turned photo's points up to a pixel of the last render off, and
+// others once the pipe's nodes are built anew. points meant as pixels of a
+// render just made want that scale, and call darktable's directly
+gboolean session_distort(dt_dev_pixelpipe_t *pipe, const gboolean back, const double iop_order,
+                         const dt_dev_transform_direction_t direction, float *pts, const size_t n);
 void session_follower_cleanup(dt_engine_follower_t *f);
 void session_close_session(void);
 extern GMutex session_hold_lock;
@@ -451,7 +470,8 @@ gboolean files_is_field(const dt_iop_module_t *mod, const char *name);
 gboolean files_read(dt_iop_module_t *mod, const char *name, const gboolean from_defaults, double *num,
                     char **err);
 gboolean files_write(dt_iop_module_t *mod, const char *name, const double num, char **err);
-void files_set_lut_folder(const char *folder);
+gboolean files_set_lut_folder(const char *folder);
+dt_hash_t files_frame_hash(dt_hash_t hash);
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err);
 gboolean files_watermarks(JsonBuilder *b, char **err);
 gboolean files_rasterfile_info(const int priority, JsonBuilder *b, char **err);
@@ -531,6 +551,9 @@ gboolean liquify_set(JsonObject *req, JsonBuilder *b, char **err);
 // Composite's photo: a write of overlay's `imgid` (see files.c)
 gboolean files_overlay_write(dt_iop_module_t *mod, const double num, char **err);
 void files_overlay_sync(const dt_imgid_t imgid);
+// a mask's refinements into an instance's blend parameters; a NULL `refine`
+// or a missing field is left
+void session_refine_into(dt_develop_blend_params_t *bp, JsonObject *refine);
 gboolean session_set(const char *op, const char *field, JsonNode *value,
                      JsonObject *params, const gboolean has_enabled,
                      const gboolean enabled, const char *after, const char *before,
@@ -571,6 +594,11 @@ void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_p
                             const gboolean enabled);
 gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);
 gboolean session_save(char **err);
+// from any thread: the open photo, from before its edit is read
+gboolean session_is_open(const dt_imgid_t imgid);
+gboolean session_plugin_unreadable(const dt_imgid_t imgid, char **err);
+// one of Immage's own darktable modules (engine/aidenoise, engine/airemove), loaded; NULL when it cannot be
+dt_iop_module_so_t *session_plugin_load(const char *op);
 // `force_sidecar`: write the sidecar and sweep the .dtdata for this save although
 // library_no_sidecars is on (the MCP server's save_edits)
 gboolean session_save_ex(char **err, const gboolean force_sidecar);
@@ -661,7 +689,7 @@ gboolean masks_channelmixerrgb_pick(dt_iop_module_t *target, const float area[4]
 gboolean masks_monochrome_pick(dt_iop_module_t *target, const float area[4], JsonBuilder *b, char **err);
 gboolean masks_upright(const char *mode, JsonArray *guides, const double aspect, JsonBuilder *b,
                        char **err);
-void masks_points(JsonArray *pts, const gboolean to_shown, JsonBuilder *b);
+void masks_points(JsonArray *pts, const gboolean to_shown, const gboolean oriented, JsonBuilder *b);
 gboolean masks_tone_key(JsonBuilder *b, char **err);
 gboolean masks_range_map(JsonArray *ranges, const int width, const int height, const _stage_t stage,
                          const char *mask, const char *out, char **err);
@@ -684,6 +712,9 @@ gboolean library_write_sidecar_forced(const dt_imgid_t imgid, const gboolean for
 // --no-sidecars: nothing beside a photo is written (the command line's `process`).
 // set before the first request, then only read
 extern gboolean library_no_sidecars;
+// the library's edit of a photo changed without its sidecar: its .dtdata is not swept
+void library_sidecar_behind(const dt_imgid_t imgid);
+void library_dtdata_sweep(const dt_imgid_t imgid);
 gboolean library_xmp_read(const dt_imgid_t imgid, const char *path, char **err);
 dt_imgid_t library_import(const char *path);
 // --- generative removal Apply (design rev 4), library side ---
@@ -717,6 +748,10 @@ gboolean library_inherit_generative_remove(const dt_imgid_t src, const dt_imgid_
 gboolean library_is_snapshot(const dt_imgid_t imgid);
 dt_imgid_t library_snapshot(const dt_imgid_t imgid);
 void library_snapshot_remove(const dt_imgid_t snap);
+// a snapshot with no edit, which darktable opens with the file's own defaults
+// and no automatic preset; and dropping a snapshot with its cached pixels
+dt_imgid_t library_snapshot_neutral(const dt_imgid_t imgid);
+void library_snapshot_drop(const dt_imgid_t snap);
 gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped);
 void library_harmony_copy(const dt_imgid_t from, const dt_imgid_t to);
 void library_reset_restore(const dt_imgid_t imgid, const dt_imgid_t before, const dt_imgid_t after,
@@ -796,6 +831,29 @@ gboolean enhance_check_run(JsonObject *req, JsonBuilder *b, char **err);
 gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
 // a shared DNG's recipe for the page; reads files only, for a thumbnail thread
 gboolean enhance_recipe_run(JsonObject *req, JsonBuilder *b, char **err);
+// for the denoise dialog's preview, on the main loop: the photo a shared DNG
+// was made from and its recipe, or NO_IMGID and NULL for any other photo
+gboolean enhance_preview_base(const dt_imgid_t imgid, dt_imgid_t *base, JsonObject **recipe, char **err);
+// where the recipe's removals are on the `w` x `h` sensor grid, nonzero in
+// each. NULL without *err for none. g_free() it
+uint8_t *enhance_preview_fills(JsonObject *recipe, const int w, const int h, char **err);
+// a box of a mask as an 8-bit gray PNG in base64, or NULL
+gchar *enhance_mask_png(const uint8_t *mask, const int stride, const int x, const int y, const int w, const int h);
+
+// removals.c: generative removals made in place (engine/airemove)
+void removals_init(void);
+// this thread's pipes see the photo with nothing removed
+void removals_hide(const gboolean hide);
+const dt_airemove_patch_t *removals_acquire(const dt_imgid_t imgid, const dt_airemove_params_t *p);
+void removals_release(const dt_airemove_patch_t *patch);
+const dt_airemove_params_t *removals_of_pipe(const dt_dev_pixelpipe_t *pipe);
+gboolean removals_of_open(dt_airemove_params_t *p);
+gboolean removals_of_image(const dt_imgid_t imgid, dt_airemove_params_t *p);
+gboolean removals_pin(const dt_imgid_t imgid, char **err);
+void removals_unpin(const dt_imgid_t imgid);
+gboolean removals_put(const dt_imgid_t imgid, const dt_airemove_params_t *p, float *raw, const int w, const int h);
+gboolean removals_run(JsonObject *req, JsonBuilder *b, char **err);
+gboolean removals_masks_run(JsonObject *req, JsonBuilder *b, char **err);
 // Headless known-pixel identity-inference probe; not a production edit path.
 gboolean lama_identity_check_run(JsonObject *req, JsonBuilder *b, char **err);
 gboolean lama_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
@@ -850,16 +908,27 @@ gboolean ai_denoise_held(const gint64 job);
 void ai_denoise_release(const gint64 job);
 // after the export thread has stopped: drop a claim whose job never ran
 void ai_denoise_release_jobs(void);
-// the Bayer raw `meta` denoised at `strength`, by the holder of the claim.
-// g_free() it; NULL with a message in `err`
-uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err);
+// the Bayer or X-Trans raw `meta` denoised at `strength`, with `detail` (0-1) of its texture, by the holder of the
+// claim, as a mosaic of its own. g_free() it; NULL with a message in `err`
+uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, const float detail, char **err);
 void ai_forget_image(const dt_imgid_t imgid);
-gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
+gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size,
+                            const gboolean inplace, JsonArray *edits, const char *mask, const char *path,
                             JsonBuilder *b, char **err);
 extern GThreadPool *ai_denoise_pool;
 void ai_denoise_run(gpointer data, gpointer user_data);
 void ai_denoise_wait(void);
-gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err);
+gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const float detail, const gint64 tag, JsonBuilder *b, char **err);
+void ai_planes_init(void);
+uint64_t ai_plane_generation(const dt_imgid_t imgid);
+gboolean ai_plane_prepare(const dt_imgid_t imgid, const gint64 tag, JsonBuilder *b, char **err);
+gboolean ai_plane_cancel(const gint64 tag, JsonBuilder *b, char **err);
+void ai_planes_opened(const dt_imgid_t imgid);
+void ai_planes_hide(const gboolean hide);
+void ai_inplace_off(const dt_imgid_t imgid);
+char *ai_denoise_busy_error(void);
+gboolean ai_plane_status(JsonArray *imgids, JsonBuilder *b, char **err);
+gboolean ai_plane_cache(const gboolean clear, const gint64 limit_mb, JsonBuilder *b, char **err);
 
 // facemask.c: face masks' detection and parsing, run by ai.c on its thread
 #define FACEMASK_SIZE 512
@@ -910,6 +979,8 @@ gboolean looks_look(const char *path, char **err);
 
 // film.c
 void film_spektra_stocks(JsonBuilder *b);
+gboolean film_use_pack(const char *id);
+gboolean film_spektra_packs(JsonObject *req, JsonBuilder *b, char **err);
 void film_spektra_stamp(dt_iop_module_t *mod);
 gboolean film_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err);
 

@@ -61,6 +61,11 @@ export async function foldersCard(t) {
   await until(() => t.driver.observe(s => !!document.querySelector(s), row(t.fixtureDir)), 'the fixture folder in Folders');
 }
 
+// the automatic Library Index adds its summary line above the tree once it has
+// read the folder (0.54); a point taken before that misses its row
+export const indexSummary = (t) =>
+  until(() => t.driver.observe(() => !!document.querySelector('.idx-summary')), 'the Library Index summary above the tree');
+
 // where to press a thumbnail: its photo, not the stars below it
 export async function grip(t, name) {
   await reveal(t, cell(name));
@@ -94,6 +99,7 @@ export async function movePhotos(t) {
   const original = await sha(join(fixtures, t.fixture.file));
   await until(() => t.driver.observe(s => !!document.querySelector(s), cell(a)), `${a} in the filmstrip`, 120000);
   await foldersCard(t);
+  await indexSummary(t);
 
   // three stars on move-a from its thumbnail, so it has a sidecar to carry
   const g = await grip(t, a);

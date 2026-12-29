@@ -30,7 +30,7 @@ const bundle = await rolldown({
 });
 const { output } = await bundle.generate({ format: 'esm' });
 await bundle.close();
-const { markEdits, markScope, markTargets, summarizeMarks, NO_FILTER, passes, NO_FIND, findCount, clearAll, clearCategory, chips, withSearchIn } =
+const { markEdits, stackEdits, markScope, markTargets, summarizeMarks, NO_FILTER, passes, NO_FIND, findCount, clearAll, clearCategory, chips, withSearchIn } =
   await import('data:text/javascript;base64,' + Buffer.from(output[0].code).toString('base64'));
 
 const photo = (imgid, filename = `photo-${imgid}.JPG`, fields = {}) => ({
@@ -53,6 +53,17 @@ test('collapsed marking scopes include companions, deduplicate targets, and skip
   assert.deepEqual(markTargets([raw], expanded.collapsedPartners), [raw]);
   assert.deepEqual(markTargets([jpg], expanded.collapsedPartners), [jpg]);
   assert.equal(summarizeMarks(markTargets([remote], partners)).disabled, true);
+});
+
+test('a mark on the shown file of a collapsed stack is written to all its files', () => {
+  const jpg = photo(2, 'pair.JPG', { labels: 1 }), raw = photo(1, 'pair.ORF', { labels: 4 });
+  const write = (fields) => stackEdits(jpg, [raw], fields).map((e) => [e.photo.imgid, e.fields]);
+  assert.deepEqual(write({ rating: 5, rejected: false }), [[2, { rating: 5, rejected: false }], [1, { rating: 5, rejected: false }]]);
+  assert.deepEqual(write({ rejected: true }), [[2, { rejected: true }], [1, { rejected: true }]]);
+  // a label takes only its own color along: the other file keeps the colors it has
+  assert.deepEqual(write({ labels: 1 | 2 }), [[2, { labels: 3 }], [1, { labels: 6 }]]);
+  assert.deepEqual(write({ labels: 0 }), [[2, { labels: 0 }], [1, { labels: 4 }]]);
+  assert.deepEqual(stackEdits(jpg, [], { rating: 1 }), [{ photo: jpg, fields: { rating: 1 } }]);
 });
 
 test('mixed ratings, labels, Pick and Reject have distinct pressed states', () => {

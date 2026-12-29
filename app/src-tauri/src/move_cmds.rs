@@ -34,6 +34,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 // that is not answering; the write that hangs is left to its thread
 const STALL: Duration = Duration::from_secs(30);
 const CHUNK: usize = 1 << 20;
+// a copy is flushed after this many bytes. a write only fills the computer's
+// memory, so flushing a long video at its end alone can take a slow drive
+// longer than STALL, with nothing to show that it is still writing
+const FLUSH_STEP: u64 = 32 << 20;
 const CANCELLED: &str = "cancelled";
 const WORKER_LIMIT: usize = 8;
 
@@ -275,6 +279,9 @@ struct Ctx {
     activity: AtomicU64,
     // tests corrupt the copy here, before it is read back
     before_verify: Option<fn(&Path)>,
+    flush_step: u64,
+    // tests see here how many bytes a flush is for
+    before_flush: Option<fn(u64)>,
 }
 
 impl Ctx {
@@ -290,8 +297,21 @@ impl Ctx {
             bytes: AtomicU64::new(0),
             activity: AtomicU64::new(0),
             before_verify: None,
+            flush_step: FLUSH_STEP,
+            before_flush: None,
         }
     }
+}
+
+/// Flushes the `pending` bytes written since the last flush, and says that the drive took them.
+fn flush(file: &File, path: &Path, pending: &mut u64, ctx: &Ctx) -> Result<(), String> {
+    if let Some(f) = ctx.before_flush {
+        f(*pending);
+    }
+    sync_transfer_file(file, path)?;
+    *pending = 0;
+    ctx.activity.fetch_add(1, Ordering::SeqCst);
+    Ok(())
 }
 
 fn text(p: &Path) -> String {
@@ -363,6 +383,47 @@ fn identical(a: &Path, b: &Path, ctx: Option<&Ctx>) -> bool {
         && matches!((sums(a, ctx), sums(b, ctx)), (Ok(x), Ok(y)) if x.sha256 == y.sha256)
 }
 
+// whether `name` is a sidecar that darktable reads as an edit or a version of
+// the photo `target`: IMG.CR3.xmp, IMG_01.CR3.xmp, IMG.CR3.dtdata, IMG_1.CR3.dtdata
+fn sidecar_of_name(target: &Path, name: &str) -> bool {
+    let Some(stem) = target.file_stem().and_then(|s| s.to_str()) else { return false };
+    let extension = target.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+    let (stem, name) = (stem.to_lowercase(), name.to_lowercase());
+    let xmp_end = format!("{extension}.xmp").to_lowercase();
+    let data_end = format!("{extension}.dtdata").to_lowercase();
+    let Some((version, minimum)) = name.strip_prefix(&stem).and_then(|suffix| {
+        suffix.strip_suffix(&xmp_end).map(|v| (v, 2))
+            .or_else(|| suffix.strip_suffix(&data_end).map(|v| (v, 1)))
+    }) else { return false };
+    version.is_empty() || version.strip_prefix('_')
+        .is_some_and(|digits| digits.len() >= minimum && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+// whether the photo `photo`, put into `dest`, would take over a sidecar that is
+// there already and is none of its own (`rel`): an edit left behind by another
+// photo of that name. a version that belongs to a photo which is there
+// (IMG_01.CR3 beside IMG_01.CR3.xmp) is that photo's
+fn adopts(dest: &Path, photo: &Path, rel: &[PathBuf]) -> bool {
+    // asked by name: listing the folder for every photo of a batch would take
+    // minutes on a share with thousands of files. versions are numbered from 1,
+    // so one left behind has a low number
+    let name = |suffix: &str, end: &str| {
+        let mut name = photo.file_stem().unwrap_or_default().to_os_string();
+        name.push(suffix);
+        if let Some(extension) = photo.extension() {
+            name.push(".");
+            name.push(extension);
+        }
+        name.push(end);
+        photo.with_file_name(name)
+    };
+    let edits = std::iter::once(String::new()).chain((1..10).map(|n| format!("_{n:02}")));
+    edits.map(|version| name(&version, ".xmp")).chain([name("", ".dtdata")])
+        .filter(|sidecar| !rel.contains(sidecar))
+        .any(|sidecar| dest.join(&sidecar).symlink_metadata().is_ok()
+            && dest.join(sidecar.with_extension("")).symlink_metadata().is_err())
+}
+
 // what is at the destination by a unit's names
 fn clash(u: &Unit, dest: &Path, rel: &[PathBuf], ctx: Option<&Ctx>) -> (Clash, Vec<bool>) {
     let mut there = Vec::new();
@@ -381,7 +442,9 @@ fn clash(u: &Unit, dest: &Path, rel: &[PathBuf], ctx: Option<&Ctx>) -> (Clash, V
         differs |= exists && !same;
         there.push(same);
     }
-    let c = if differs {
+    // the photo is not there, but an edit left behind by one of its name is
+    let orphan = !there.first().copied().unwrap_or(false) && rel.first().is_some_and(|photo| adopts(dest, photo, rel));
+    let c = if differs || orphan {
         Clash::Different
     } else if any && there.iter().all(|t| *t) {
         Clash::Same
@@ -728,7 +791,7 @@ pub(crate) async fn move_plan(app: AppHandle, state: State<'_, AppState>, req: M
         for u in &units {
             let rel: Vec<PathBuf> = u.files.iter().map(|f| f.rel.clone()).collect();
             let (c, there) = if u.here { (Clash::Same, vec![true; rel.len()]) } else { clash(u, &dest, &rel, None) };
-            let here = u.here || (c == Clash::Same && !u.keep_source && aliased(u, &dest, &rel, &there));
+            let here = u.here || (c != Clash::Different && !u.keep_source && aliased(u, &dest, &rel, &there));
             let size: u64 = u.files.iter().map(|f| f.size).sum();
             bytes += u.files.iter().zip(&there).filter(|(_, t)| !**t).map(|(f, _)| f.size).sum::<u64>();
             match &u.files[0].from {
@@ -763,6 +826,23 @@ pub(crate) async fn move_plan(app: AppHandle, state: State<'_, AppState>, req: M
 fn part_of(target: &Path) -> PathBuf {
     let name = target.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     target.with_file_name(format!(".{name}.immage-part"))
+}
+
+// the part file of a transfer, created by it. one already there is what a
+// crash or a lost share left, or belongs to another Immage on that share:
+// it is left alone, and this transfer takes the next name
+fn create_part(target: &Path) -> Result<(File, PathBuf), String> {
+    let first = part_of(target);
+    let mut part = first.clone();
+    for n in 2..=100 {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&part) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                part = first.with_extension(format!("{n}.immage-part"));
+            }
+            result => return result.map(|f| (f, part.clone())).map_err(|e| transfer_io_error("create temporary file", &part, e)),
+        }
+    }
+    Err(format!("{}: too many temporary files of earlier transfers", first.display()))
 }
 
 // written straight from the disk, not the page cache, so the read back
@@ -820,6 +900,7 @@ fn publish_by_exclusive_copy(part: &Path, target: &Path, expected: &str,
         .map_err(|e| transfer_io_error("create destination without replacement", target, e))?;
     let result = (|| {
         let mut buf = vec![0; CHUNK];
+        let mut pending = 0;
         loop {
             if ctx.cancelled() { return Err(CANCELLED.into()); }
             let n = match input.read(&mut buf) {
@@ -830,11 +911,13 @@ fn publish_by_exclusive_copy(part: &Path, target: &Path, expected: &str,
             output.write_all(&buf[..n]).map_err(|e| transfer_io_error("write destination", target, e))?;
             // These bytes were counted during the first copy.
             ctx.activity.fetch_add(1, Ordering::SeqCst);
+            pending += n as u64;
+            if pending >= ctx.flush_step { flush(&output, target, &mut pending, ctx)?; }
         }
         if let Some(t) = mtime {
             let _ = output.set_modified(t);
         }
-        sync_transfer_file(&output, target)?;
+        flush(&output, target, &mut pending, ctx)?;
         drop_cache(&output);
         drop(output);
         if sums(target, Some(ctx))?.sha256 != expected {
@@ -875,15 +958,14 @@ fn copy_verified_into(from: &mut dyn Read, target: &Path, expect: Option<&str>, 
 fn copy_verified_with(from: &mut dyn Read, target: &Path, expect: Option<&str>, mtime: Option<std::time::SystemTime>,
                       ctx: &Ctx, before_publish: impl FnOnce(&Path) -> Result<(), String>,
                       replace: bool) -> Result<String, String> {
-    let part = part_of(target);
+    let (mut out, part) = create_part(target)?;
     let fail = |e: String| {
         let _ = std::fs::remove_file(&part);
         e
     };
-    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&part)
-        .map_err(|e| transfer_io_error("create temporary file", &part, e))?;
     let (mut a, mut b) = (Sha256::new(), <sha1::Sha1 as sha1::Digest>::new());
     let mut buf = vec![0u8; CHUNK];
+    let mut pending = 0;
     loop {
         if ctx.cancelled() {
             drop(out);
@@ -908,8 +990,15 @@ fn copy_verified_with(from: &mut dyn Read, target: &Path, expect: Option<&str>, 
         }
         ctx.bytes.fetch_add(n as u64, Ordering::SeqCst);
         ctx.activity.fetch_add(1, Ordering::SeqCst);
+        pending += n as u64;
+        if pending >= ctx.flush_step {
+            if let Err(e) = flush(&out, &part, &mut pending, ctx) {
+                drop(out);
+                return Err(fail(e));
+            }
+        }
     }
-    if let Err(e) = sync_transfer_file(&out, &part) {
+    if let Err(e) = flush(&out, &part, &mut pending, ctx) {
         drop(out);
         return Err(fail(e));
     }
@@ -1089,9 +1178,21 @@ fn transfer_photo(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &Ctx, open
     transfer_photo_indexed(u, dest, copy, keep, ctx, open, None, None)
 }
 
-type SearchSnapshot = (crate::search_cache::Asset, Vec<crate::search_cache::Variant>);
+// People's names follow a photo whose file moved. `target` was just written, so
+// its stamp is one quick stat. On a worker thread, with no lock held.
+fn faces_moved(app: &AppHandle, from: &Path, target: &Path) {
+    let (Some(old), Some(new)) = (from.to_str(), target.to_str()) else { return };
+    let ai = app.state::<crate::pack_cmds::AiState>();
+    let told = ai.people.moved(|store| {
+        let stamp = std::fs::metadata(target).ok().map(|m| crate::cache::stamp(&m));
+        store.move_photos(&[crate::faces_store::PhotoMove { from: old.into(), to: new.into(), stamp }])
+    });
+    if told { let _ = app.emit("faces-changed", ()); }
+}
 
-fn search_snapshot(index: &crate::search_cache::SearchCache, source: &Path) -> Option<SearchSnapshot> {
+type SearchSnapshot = (crate::catalog_index::Asset, Vec<crate::catalog_index::Variant>);
+
+fn search_snapshot(index: &crate::catalog_index::CatalogIndex, source: &Path) -> Option<SearchSnapshot> {
     let variants = index.path_variants(source.to_str()?).ok()?;
     let asset = index.asset(variants.first()?.asset_id).ok()??;
     let listed = Mutex::new(crate::cache::Listed::default());
@@ -1111,7 +1212,7 @@ fn search_snapshot(index: &crate::search_cache::SearchCache, source: &Path) -> O
 }
 
 fn transfer_search_snapshot(
-    index: &crate::search_cache::SearchCache, (asset, variants): SearchSnapshot,
+    index: &crate::catalog_index::CatalogIndex, (asset, variants): SearchSnapshot,
     target: &Path, moved: bool,
 ) -> Result<bool, String> {
     let listed = Mutex::new(crate::cache::Listed::default());
@@ -1133,7 +1234,7 @@ type Placed2<'a> = &'a dyn Fn(&Path, &Path, bool);
 
 #[allow(clippy::too_many_arguments)]
 fn transfer_photo_indexed(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &Ctx, open: Opener,
-    index: Option<&crate::search_cache::SearchCache>, placed: Option<Placed2>) -> TransferResult {
+    index: Option<&crate::catalog_index::CatalogIndex>, placed: Option<Placed2>) -> TransferResult {
     let original = file_names(u);
     let mut reservation = DestinationReservation::try_new(dest, &original, u);
     let mut selected = original;
@@ -1144,9 +1245,11 @@ fn transfer_photo_indexed(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &C
         if ctx.cancelled() { return Err(CANCELLED.into()); }
         if c == Clash::Same && (copy || u.keep_source) { return Ok(None); }
         if c == Clash::Different && !keep { return Ok(None); }
-        // the sources would go with nothing placed: only if they are not
-        // the very files found there
-        if c == Clash::Same && aliased(u, dest, &selected, &same) { return Ok(None); }
+        // the sources of a move go: not if any file found there, all of
+        // them or only some, is a source under another name
+        if !copy && !u.keep_source && c != Clash::Different && aliased(u, dest, &selected, &same) {
+            return Ok(None);
+        }
         there = same;
         needs_number = c == Clash::Different;
     }
@@ -1155,7 +1258,7 @@ fn transfer_photo_indexed(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &C
         for n in 1..=10_000 {
             if ctx.cancelled() { return Err(CANCELLED.into()); }
             let candidate = renamed(u, n);
-            if candidate.iter().any(|p| dest.join(p).symlink_metadata().is_ok()) { continue; }
+            if candidate.iter().any(|p| dest.join(p).symlink_metadata().is_ok()) || adopts(dest, &candidate[0], &candidate) { continue; }
             if let Some(r) = DestinationReservation::try_new(dest, &candidate, u) {
                 // Recheck after claiming the names, including for another job
                 // that finished between the filesystem check and reservation.
@@ -1358,7 +1461,7 @@ pub(crate) async fn move_files(app: AppHandle, state: State<'_, AppState>, setti
         tauri::async_runtime::spawn_blocking(move || check_dest(&d)).await.map_err(|e| e.to_string())??;
     }
     let units = units(&app, &state, &req).await?;
-    let index = state.search_cache.clone();
+    let index = state.catalog_index.clone();
     let conn = tauri_plugin_immporter::immich_connection(&app).map(Arc::new);
     tauri::async_runtime::spawn_blocking(move || {
         let d = dest.clone();
@@ -1380,6 +1483,7 @@ pub(crate) async fn move_files(app: AppHandle, state: State<'_, AppState>, setti
                 if let Some(config) = &morf {
                     told.state::<AppState>().mirror.file_placed(config, from, to, gone);
                 }
+                if gone { faces_moved(&told, from, to); }
             };
             transfer_photo_indexed(unit, &d, copy, keep_both.contains(&unit.key), ctx, &open, index.as_deref(), Some(&tell))
         }, |p| {
@@ -1587,22 +1691,10 @@ fn verify_sidecar_ownership(unit: &Unit, dir: &Path, names: &[PathBuf]) -> Resul
 // An orphaned version at the destination would otherwise attach to the renamed photo.
 fn check_rename_sidecar_namespace(unit: &Unit, dir: &Path, names: &[PathBuf]) -> Result<(), String> {
     let target = &names[0];
-    let stem = target.file_stem().and_then(|s| s.to_str()).ok_or("Invalid target name")?;
-    let extension = target.extension().and_then(|s| s.to_str()).unwrap_or("");
-    let original_extension = if extension.is_empty() { String::new() } else { format!(".{extension}") };
-    let xmp_end = format!("{original_extension}.xmp").to_lowercase();
-    let data_end = format!("{original_extension}.dtdata").to_lowercase();
-    let stem = stem.to_lowercase();
+    target.file_stem().and_then(|s| s.to_str()).ok_or("Invalid target name")?;
     for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
-        let filename = entry.file_name().to_string_lossy().to_lowercase();
-        let Some((version, minimum)) = filename.strip_prefix(&stem).and_then(|suffix| {
-            suffix.strip_suffix(&xmp_end).map(|v| (v, 2))
-                .or_else(|| suffix.strip_suffix(&data_end).map(|v| (v, 1)))
-        }) else { continue; };
-        let belongs = version.is_empty() || version.strip_prefix('_')
-            .is_some_and(|digits| digits.len() >= minimum && digits.bytes().all(|b| b.is_ascii_digit()));
-        if belongs && !unit.files.iter().any(|file| file.from.as_deref() == Some(entry.path().as_path())) {
+        if sidecar_of_name(target, &entry.file_name().to_string_lossy()) && !unit.files.iter().any(|file| file.from.as_deref() == Some(entry.path().as_path())) {
             return Err(format!("A destination sidecar already exists: {}", entry.path().display()));
         }
     }
@@ -1755,7 +1847,7 @@ pub(crate) async fn rename_files(app: AppHandle, items: Vec<RenameItem>) -> Resu
                 stopped = true;
                 continue;
             };
-            let index = state.search_cache.as_deref();
+            let index = state.catalog_index.as_deref();
             let snapshot = index.and_then(|index| search_snapshot(index, source));
             if let Err(error) = rename_unit_files(unit, dir, &plan.names) {
                 plan.row.error = Some(error);
@@ -1766,6 +1858,7 @@ pub(crate) async fn rename_files(app: AppHandle, items: Vec<RenameItem>) -> Resu
             crate::mirror_notes::now(&state.mirror, &state.runtime, |mirror, config| {
                 mirror.file_placed(config, source, target, true);
             });
+            faces_moved(&app, source, target);
             if let Err(e) = state.request("rename_files", json!({ "cmd": "forget", "imgid": unit.imgids[0] })) {
                 eprintln!("could not forget renamed photo {}: {e}", source.display());
             }
@@ -1852,7 +1945,7 @@ mod rename_tests {
         std::fs::write(&source, b"raw").unwrap();
         let listed = Mutex::new(crate::cache::Listed::default());
         let (original, edited) = crate::cache::listed_metadata_fingerprints(&listed, &source, 0).unwrap();
-        let index = crate::search_cache::SearchCache::open(&dir.path().join("search.sqlite")).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
         let row = index.upsert_variant(&text(&source), "", &original, &edited, None, None, None).unwrap();
         index.store_metadata(row.id, &json!({"path": text(&source), "filename": "before.NEF"}).to_string()).unwrap();
         index.put_analysis(row.id, "original", &original, 1, "test-model", b"original").unwrap();
@@ -1962,7 +2055,7 @@ mod tests {
             std::fs::create_dir_all(&src).unwrap(); std::fs::create_dir_all(&dest).unwrap();
             let unit=photo(&src,"A.CR3");
             let path=src.join("A.CR3");
-            let index=crate::search_cache::SearchCache::open(&temp.path().join("cache.sqlite")).unwrap();
+            let index=crate::catalog_index::CatalogIndex::open(&temp.path().join("cache.sqlite")).unwrap();
             let listed=Mutex::new(crate::cache::Listed::default());
             let mut originals=Vec::new();
             for version in [0,1] {
@@ -2211,6 +2304,27 @@ mod tests {
     }
 
     #[test]
+    fn a_long_copy_is_flushed_in_steps_that_each_count_as_an_answer() {
+        static LARGEST: AtomicU64 = AtomicU64::new(0);
+        static FLUSHES: AtomicU64 = AtomicU64::new(0);
+        let d = test_dir("flush-steps");
+        let mut c = Ctx::new(Arc::new(AtomicBool::new(false)));
+        assert!(c.flush_step <= 64 << 20, "at 3 MB/s, 64 MB take 21 of the 30 seconds");
+        c.flush_step = 2 * CHUNK as u64;
+        c.before_flush = Some(|bytes| {
+            LARGEST.fetch_max(bytes, Ordering::SeqCst);
+            FLUSHES.fetch_add(1, Ordering::SeqCst);
+        });
+        let video = vec![7u8; 9 * CHUNK + 5];
+        copy_verified(&mut &video[..], &d.join("dest/clip.MOV"), None, None, &c).unwrap();
+        assert!(LARGEST.load(Ordering::SeqCst) <= 2 * CHUNK as u64);
+        assert_eq!(FLUSHES.load(Ordering::SeqCst), 5);
+        // the reads of the copy and of its check, and every flush
+        assert!(c.activity.load(Ordering::SeqCst) >= 10 + 10 + 5);
+        assert_eq!(std::fs::read(d.join("dest/clip.MOV")).unwrap(), video);
+    }
+
+    #[test]
     fn another_photos_activity_does_not_hide_a_stalled_transfer() {
         let _serial = ADMISSION_TEST.lock().unwrap();
         let d = test_dir("independent-stalls");
@@ -2281,15 +2395,15 @@ mod tests {
     }
 
     #[test]
-    fn existing_part_files_are_never_truncated_or_removed() {
+    fn a_leftover_part_file_does_not_stop_a_transfer_and_is_left_alone() {
         let d = test_dir("part-ownership");
         let target = d.join("dest/photo.ORF");
         let part = part_of(&target);
         std::fs::write(&part, b"another transfer owns these bytes").unwrap();
-        let error = copy_verified(&mut &b"new photo"[..], &target, None, None, &ctx()).unwrap_err();
-        assert!(error.contains("immage-part"));
+        copy_verified(&mut &b"new photo"[..], &target, None, None, &ctx()).unwrap();
         assert_eq!(std::fs::read(&part).unwrap(), b"another transfer owns these bytes");
-        assert!(!target.exists());
+        assert_eq!(std::fs::read(&target).unwrap(), b"new photo");
+        assert_eq!(std::fs::read_dir(target.parent().unwrap()).unwrap().count(), 2, "its own part file is gone");
     }
 
     #[cfg(target_os = "linux")]
@@ -2436,6 +2550,33 @@ mod tests {
         assert!(u.files.iter().all(|f| f.from.as_ref().unwrap().is_file()));
     }
 
+    // a link at the destination must keep its target even when other files
+    // of the unit are not there yet, which is no longer a "same" clash
+    #[cfg(unix)]
+    #[test]
+    fn a_move_beside_a_link_to_its_own_file_removes_nothing() {
+        for (name, linked) in [("photo-link", 0), ("sidecar-link", 1)] {
+            for keep in [false, true] {
+                let d = test_dir(&format!("{name}-{keep}"));
+                let u = photo(&d.join("src"), "S.CR3");
+                let dest = d.join("dest");
+                std::os::unix::fs::symlink(u.files[linked].from.as_ref().unwrap(), dest.join(&u.files[linked].rel)).unwrap();
+                let moved = transfer_photo(&u, &dest, false, keep, &ctx(), &no_open).unwrap();
+                assert!(u.files.iter().all(|f| f.from.as_ref().unwrap().is_file()), "{name}: a source was removed");
+                assert!(moved.is_none());
+                assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
+            }
+        }
+        // a copy removes nothing, so it still brings what is missing
+        let d = test_dir("photo-link-copy");
+        let u = photo(&d.join("src"), "S.CR3");
+        let dest = d.join("dest");
+        std::os::unix::fs::symlink(u.files[0].from.as_ref().unwrap(), dest.join(&u.files[0].rel)).unwrap();
+        let (gone, _, _) = transfer_photo(&u, &dest, true, false, &ctx(), &no_open).unwrap().unwrap();
+        assert!(!gone);
+        assert!(u.files.iter().all(|f| f.from.as_ref().unwrap().is_file() && dest.join(&f.rel).is_file()));
+    }
+
     #[test]
     fn a_real_copy_already_there_lets_a_move_finish() {
         let d = test_dir("alias-none");
@@ -2473,6 +2614,37 @@ mod tests {
         assert_eq!(e, CANCELLED);
         assert!(d.join("src/E.CR2").is_file());
         assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_photo_does_not_take_over_an_edit_left_at_the_destination() {
+        for left in ["A.CR3.xmp", "A_01.CR3.xmp", "A_02.CR3.xmp", "A.CR3.dtdata"] {
+            let d = test_dir("orphan");
+            let (src, dest) = (d.join("src"), d.join("dest"));
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::write(src.join("A.CR3"), "photo").unwrap();
+            std::fs::write(dest.join(left), "another photo's edit").unwrap();
+            let u = local_unit(&src.join("A.CR3"), vec![1], vec![], &dest, false);
+            assert_eq!(clash(&u, &dest, &names(&u), None).0, Clash::Different, "{left}");
+            // not moved without Keep Both, and numbered with it
+            assert!(transfer_photo(&u, &dest, false, false, &ctx(), &no_open).unwrap().is_none(), "{left}");
+            assert!(src.join("A.CR3").is_file() && !dest.join("A.CR3").exists(), "{left}");
+            std::fs::write(dest.join("A_1_01.CR3.xmp"), "left too").unwrap();
+            transfer_photo(&u, &dest, false, true, &ctx(), &no_open).unwrap().unwrap();
+            assert!(dest.join("A_2.CR3").is_file() && !dest.join("A_1.CR3").exists(), "{left}");
+        }
+        // a file named like a version keeps its own edit, and other names do not matter
+        let d = test_dir("orphan-none");
+        let (src, dest) = (d.join("src"), d.join("dest"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(src.join("A.CR3"), "photo").unwrap();
+        for there in ["A_01.CR3", "A_01.CR3.xmp", "AB.CR3.xmp", "A.JPG.xmp", "A_x.CR3.xmp"] {
+            std::fs::write(dest.join(there), "x").unwrap();
+        }
+        let u = local_unit(&src.join("A.CR3"), vec![1], vec![], &dest, false);
+        assert_eq!(clash(&u, &dest, &names(&u), None).0, Clash::None);
     }
 
     #[test]

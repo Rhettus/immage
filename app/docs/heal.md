@@ -11,6 +11,10 @@ Open it with **Heal** on the rail, or Q.
 ![Heal with one spot selected on a car's grille, its dashed source circle linked beside it](images/heal.png)
 <!-- screenshot: Heal mode, one spot selected showing its source outline and link line -->
 
+The panel has two sections. **Spots** holds the Heal, Clone, Fill and Blur tools
+and their settings. **Generative remove** fills an area with AI. Click a heading
+to fold or open its section. Immage remembers which sections are open.
+
 ## Removing a spot
 
 ### Remove dust or a blemish
@@ -55,6 +59,11 @@ missing, click **Set up in Preferences** beside **Generative remove** to open
 research/educational license before downloading. Immage never downloads the model
 automatically.
 
+A removal is saved in one of two ways. **DNG file**, the default, saves the
+result in a new file. **In place** edits the photo itself, without a new file.
+Choose the way with **AI Denoise and Generative remove** in
+**Preferences › General**.
+
 ### Remove something with AI
 
 ![The removal brush in the Heal panel, with a painted area tinted on the grille and Remove selection ready](images/heal-remove.png)
@@ -71,26 +80,88 @@ automatically.
 3. Click the bright button below the tools. The button says what it will remove,
    such as **Remove 3 objects** or **Remove selection**. The photo shows a
    preview, marked **Preview, not saved**.
+With **In place**, a RAW photo changes at once. See
+[Remove in place](#remove-in-place). With **DNG file**, continue:
+
 4. Click **Save enhanced copy** to save the full-resolution result in a new file.
    Your original does not change. The button is **Update enhanced copy** when the
    photo already has an enhanced DNG. Click **Back to selection** to change the
    selection instead.
 
 Undo takes back the last change to the selection while a removal tool is in use.
-The **Clear selection** button beside the **Generative remove** title starts
+The **Clear selection** button beside the **Generative remove** heading starts
 again. Click the tool again, or press Esc, to return to the normal Heal brush.
+Folding **Generative remove** also puts its tool away and keeps the selection.
 
 The removal brush does not make a Heal spot. Previews run up to 2048 px on the
 long edge and never modify your saved edit, sidecar, or original. Changing the
 photo's edit clears the preview.
 
+### Remove in place
+
+Remove something from a RAW photo as an edit, with no new file.
+
+**darktable and other apps cannot show this edit.** They show the objects you
+removed. If you save the photo in darktable, the removals are dropped from its
+edits. Use a DNG file for a photo you share with other apps.
+
+1. In **Preferences › General › Workspace**, find **AI Denoise and Generative
+   remove** and select **In place**. Read the message, then select **Turn on in
+   place**. This setting applies to AI Denoise too.
+2. Open a RAW photo. Open **Heal** and select what to remove, as above.
+3. Click **Remove selection** or **Remove objects**. The photo changes when the
+   fill is ready. There is no preview step. You can stop it while it runs.
+
+To take a removal out again, undo, or find it under **Applied removals** and
+click its **Undo removal** button. Hover over the row to see its mask. You can
+do this after you close and reopen the photo. If a later removal overlaps the
+one you undo, Immage fills the later one again, which needs the model.
+
+- The removed areas are kept in a `.dtdata` file beside the photo. **Keep that
+  file with the photo.** If it is lost, Immage says that the saved removal
+  pixels are missing, and does not export the photo.
+- Removals belong to one photo. **Copy Settings**, paste, presets and sync do
+  not carry them.
+- A RAW that already has removals in place gets the next ones in place too, even
+  after you select **DNG file**.
+- An **AI Denoise** DNG made from a photo with removals in place keeps the
+  original grain in the filled areas. Use
+  [AI Denoise in place](adjustments.md#denoise-in-place) for such a photo.
+- A photo can have up to 64 removals in place.
+- In-place removal needs a Bayer or Fujifilm X-Trans RAW. For a JPEG
+  or another photo, **Remove** shows a preview, and **Save enhanced copy** saves a new file.
+- If the photo's removals change, or you open another photo, while a removal
+  runs, Immage drops the result and tells you.
+
+### Export a photo with a removal
+
+A removal made in place is part of the photo, so an export includes it.
+
+With **DNG file** or a JPEG, an export does not include a preview. Save the removal first.
+
+1. Click **Save enhanced copy** or **Update enhanced copy**.
+2. Open the enhanced copy, if Immage does not open it for you.
+3. Export the enhanced copy.
+
+If you open **Export** while the preview shows, a note says that the export
+leaves the removal out. The button beside the note saves the removal and closes
+the **Export** dialog.
+
 ### Large areas
 
 The saved photo has the same fill as the preview. AI fills a large area at a
-lower resolution, so that it can follow the photo around the area. At 100% zoom,
-a large fill can look softer than the rest of the photo. A small spot or a thin
-line, such as a wire, keeps full detail. The saved detail of a long, thin line
-can differ slightly from its preview.
+lower resolution, so that it can follow the photo around the area. Immage then
+copies fine detail and grain from similar places in the photo around the area.
+Grass, stone and ground look sharp again at 100% zoom. A plain sky or wall stays
+smooth and keeps the grain of the photo.
+
+The result is best when the photo around the area shows what belongs in it.
+A large fill can still look soft or repeat itself when it does not. A small spot
+or a thin line, such as a wire, is filled at full resolution. The saved detail
+of a long, thin line can differ slightly from its preview.
+
+AI fills only the selected area. Select an object's shadow or reflection too, or
+it stays in the photo.
 
 If you select a large object and small objects together, all of them are filled
 at the lower resolution. Remove the small objects on their own to keep their
@@ -111,7 +182,7 @@ the filled area. This color clamp is confined to the masked fill.
 
 ### Find the saved removal
 
-For a Bayer RAW, Immage creates or updates
+For a Bayer or Fujifilm X-Trans RAW, Immage creates or updates
 `<name>-enhanced.dng` beside the original. It is the same file that
 [AI Denoise](adjustments.md#ai-denoise) uses. The first enhancement copies
 the RAW’s edits, masks and metadata. Later enhancements keep the DNG’s
@@ -122,7 +193,8 @@ For a JPEG, **Save enhanced copy** saves a new `<name>-removed.jpg`.
 Multiple selected objects are saved as one removal. If an unrelated file
 already has the output name, Immage adds a number to the name. Older
 `_raw-denoise.dng` and `-removed.dng` files stay as they are. Enhancing
-one starts a shared DNG based on that file.
+one starts a shared DNG based on that file. For an X-Trans photo, an older
+`_raw-denoise.dng` cannot be used this way. Open the original RAW instead.
 
 With stacking on, the enhanced DNG appears on top of the original’s
 [stack](library.md#rawjpeg-pairs). Expand the stack to reach the original.
@@ -138,7 +210,7 @@ With stacking on, the enhanced DNG appears on top of the original’s
 4. If this is the last enhancement, Immage offers to move the DNG and its
    edits to the Trash. Cancel to keep the DNG as it is.
 
-RAW output currently supports uint16 Bayer sensors. X-Trans, linear or
+RAW output supports 16-bit files from Bayer and X-Trans sensors. Linear or
 4-color sensors, monochrome photos, and non-JPEG formats such as TIFF and PNG
 are not supported. Immage also refuses RAW photos using **Flat field
 correction**, rather than risking an incorrect fill. Immage reports the
@@ -191,6 +263,8 @@ spot's shape.
   its average color. The pick sets the color for selected Fill spots and
   for new strokes. A new spot made without a pick takes the average color
   from where you paint it. Sampling works within the visible crop.
+  The pointer is an eyedropper until you pick. To stop without a pick,
+  right-click the photo, click outside the photo, or press Esc.
 - **Hue**: shifts the replacement color's hue up to 30° either way from
   the color you picked, so a skin tone can be nudged finely. It starts at 0
   after each pick or selection, and double-clicking it returns to the

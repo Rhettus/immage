@@ -5,7 +5,7 @@
 // section, kept between uses; Paste and Previous apply the same parts
 import { useEffect, useState } from "react";
 import { useDialogFocus } from "./useDialogFocus";
-import { NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, TM_SIGMOID, type Params, type Values } from "./manifest";
+import { mapsFor, NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, TM_SIGMOID, type Params, type Values } from "./manifest";
 import { isPixel, type Mask, type Shape } from "./masks";
 import type { CustomHslColor } from "./bindings";
 
@@ -17,7 +17,7 @@ const forPaste = (s: Shape): Shape => {
   return { ...rest, pixels: null };
 };
 import { settings } from "./settings";
-import type { AdvancedCopy } from "./advancedEdits";
+import type { AdvancedCopy, CopyModule } from "./advancedEdits";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
@@ -32,9 +32,12 @@ const controlsOf = (id: string) =>
 export const COPY_GROUPS: CopyGroup[] = [
   ...panels.filter((p) => !p.hidden).flatMap((p) => BY_SECTION.has(p.id)
     ? p.sections.filter((s) => s.controls.length)
-        .map((s) => ({ id: `${p.id}:${s.title}`, label: s.title,
+        // Basic's Look section is the pad, named so beside the applied look's row
+        .map((s) => ({ id: `${p.id}:${s.title}`, label: p.id === "basic" && s.title === "Look" ? "Look pad" : s.title,
                          // the vignette's center is dragged on the photo, not a slider
-                         ids: s.controls.flatMap((c) => c.id === "vig_amount" ? [c.id, "vig_cx", "vig_cy"] : [c.id]) }))
+                         ids: s.controls.flatMap((c) => c.id === "vig_amount" ? [c.id, "vig_cx", "vig_cy"]
+                           // and whether the camera's exposure bias is undone goes with Exposure
+                           : c.id === "exposure" ? [c.id, "exp_bias"] : [c.id]) }))
     : [{ id: p.id, label: p.title,
          ids: [...controlsOf(p.id), ...(p.id === "tonecurve" ? controlsOf("tonecurve-points") : [])] }]),
   { id: "crop", label: "Crop", ids: controlsOf("crop") },
@@ -53,6 +56,8 @@ export const COPY_GROUPS: CopyGroup[] = [
 // it, and a film simulation, which replaces the photo's tone mapper
 const OFF_BY_DEFAULT = ["crop", "masks", "negative", "film"];
 
+// AI Denoise in place: listed only once it is in use, as a DNG has nothing to copy
+const AI_DENOISE = "detail:AI Denoise";
 const PROFILE = "basic:Profile";
 const WHITE_BALANCE = "basic:White Balance";
 const AUTO_WB_ON_PASTE = "auto-wb-on-paste";
@@ -69,16 +74,86 @@ export type Clip = {
 };
 
 const KEY = "immage.copy.groups";
-export const loadCopyGroups = (): Set<string> => {
+// the groups a selection saved as a bare list, before it kept the groups the
+// dialog had: every one but those added since, which it never showed
+const ADDED_SINCE_LIST = new Set(["basic:Look", "detail:AI Denoise"]);
+const defaultOn = (id: string) => !OFF_BY_DEFAULT.includes(id);
+// the saved choice, with a group added to the dialog since it was saved
+// ticked as a new choice is, rather than left out of every copy unseen
+export const readCopyGroups = (saved: string | null): Set<string> => {
   try {
-    const v = JSON.parse(settings.get(KEY) ?? "null");
-    if (Array.isArray(v)) return new Set(v);
+    const v = JSON.parse(saved ?? "null");
+    const list = Array.isArray(v) ? v : Array.isArray(v?.on) ? v.on : null;
+    if (list) {
+      const known: Set<string> = Array.isArray(v?.known) ? new Set(v.known)
+        : new Set(COPY_GROUPS.map((g) => g.id).filter((id) => !ADDED_SINCE_LIST.has(id)));
+      const on = new Set<string>(list.filter((id: unknown) => typeof id === "string"));
+      for (const g of COPY_GROUPS) if (!known.has(g.id) && defaultOn(g.id)) on.add(g.id);
+      return on;
+    }
   } catch { /* the defaults */ }
-  return new Set(COPY_GROUPS.map((g) => g.id).filter((id) => !OFF_BY_DEFAULT.includes(id)));
+  return new Set(COPY_GROUPS.map((g) => g.id).filter(defaultOn));
 };
+export const writeCopyGroups = (on: Set<string>) =>
+  JSON.stringify({ on: [...on], known: COPY_GROUPS.map((g) => g.id) });
+export const loadCopyGroups = (): Set<string> => readCopyGroups(settings.get(KEY));
 const saveCopyGroups = (on: Set<string>) => {
-  try { settings.set(KEY, JSON.stringify([...on])); } catch { /* not remembered */ }
+  try { settings.set(KEY, writeCopyGroups(on)); } catch { /* not remembered */ }
 };
+
+// a kind of module under Advanced modules that is not to be copied: kept in
+// the same set as the groups, so it is remembered with them and Previous
+// follows it too. one not listed is copied, as a new kind has no choice yet
+const skipId = (op: string) => `skip:${op}`;
+const isSkip = (id: string) => id.startsWith("skip:");
+export const copiesModule = (on: Set<string>, op: string) => on.has("advanced") && !on.has(skipId(op));
+// a click on one module's row. with the group off, it turns on that one alone
+export function toggleCopyModule(on: Set<string>, op: string, listed: string[]): Set<string> {
+  const next = new Set(on);
+  if (!on.has("advanced")) {
+    next.add("advanced");
+    for (const other of listed) if (other !== op) next.add(skipId(other));
+    next.delete(skipId(op));
+  } else if (!next.delete(skipId(op))) next.add(skipId(op));
+  return next;
+}
+
+// a conversion's group holds Basic's sliders too, for the modules it moves
+// them to: those are its own only while the photo is converted
+const CONVERTED: Record<string, string> = { negative: "neg_on", film: "sf_on" };
+const groupsWith = (controls: string[], values: Values) => COPY_GROUPS.filter((g) =>
+  (!(g.id in CONVERTED) || values[CONVERTED[g.id]] === 1) && g.ids.some((id) => controls.includes(id))).map((g) => g.id);
+
+// what the ticked groups take of a module Basic drives (AdvancedCopy.fields).
+// a setting a slider maps goes with that slider's group. one no slider maps
+// goes with any group of the module's, as nothing says which it belongs to.
+// null when none of it goes
+function basicShare(c: AdvancedCopy, on: Set<string>, values: Values): AdvancedCopy | null {
+  const maps = mapsFor(c.priority === 0 && mapsFor(c.op).length ? c.op : `${c.op}#${c.name}`);
+  // Sigmoid is the photo's tone mapper: only with Profile, and only when in use
+  const own = c.op === "sigmoid" ? (values.tm_mode === TM_SIGMOID ? [PROFILE] : [])
+    : groupsWith(maps.flatMap((m) => m.controls), values);
+  // no group shows its sliders (exposure compensation, zone placement)
+  const groups = own.length || c.op === "sigmoid" ? own : ["basic:Tone"];
+  // color calibration's channel mixer is more than White Balance, which is
+  // often unticked: Advanced modules takes it too
+  if (c.op === "channelmixerrgb" && c.priority === 0) groups.push("advanced");
+  if (!groups.some((id) => on.has(id))) return null;
+  if (c.op === "sigmoid" || groups.every((id) => on.has(id))) return c;
+  // switched off in Advanced: that would take the unticked groups' sliders
+  // on the other photo with it
+  if (!c.state.enabled) return null;
+  const fields = Object.fromEntries(Object.entries(c.fields!).filter(([path]) => {
+    const mapped = maps.filter((m) => m.fields.includes(path));
+    return !mapped.length || groupsWith(mapped.flatMap((m) => m.controls), values).some((id) => on.has(id));
+  }));
+  return Object.keys(fields).length ? { ...c, fields } : null;
+}
+
+// whether any ticked group carries module settings, which the engine is
+// asked for (Session.copyAdvanced)
+const NO_MODULES = new Set(["crop", "look", "masks", AUTO_WB_ON_PASTE]);
+export const copiesModules = (on: Set<string>) => [...on].some((id) => !NO_MODULES.has(id) && !isSkip(id));
 
 // the chosen parts of an edit
 export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], masks: Mask[],
@@ -122,15 +197,23 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
   // and the paste traces it again for the photo it lands on (batchPaste.ts)
   if (on.has("masks")) clip.masks = structuredClone(masks).map((m) => ({ ...m, shapes: m.shapes.filter((s) => !isPixel(s)).map(forPaste) }))
     .filter((m, i) => m.shapes.length || !masks[i].shapes.length);
-  // Transform's settings frame one photo and Sigmoid is its tone mapper:
-  // they go only with their own group too
-  if (on.has("advanced") && advanced) clip.advanced = structuredClone(advanced.filter((c) => !c.fields
-    || (c.op === "ashift" ? on.has("transform") : c.op !== "sigmoid" || on.has(PROFILE) && values.tm_mode === TM_SIGMOID)));
+  // the modules Basic drives go with its groups, the others with their own rows
+  const modules = advanced?.flatMap((c) => c.fields ? basicShare(c, on, values) ?? [] : copiesModule(on, c.op) ? [c] : []);
+  if (modules?.length) clip.advanced = structuredClone(modules);
   return clip;
 };
 
-export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => void; onClose: () => void }) {
+// `readModules` lists the photo's Advanced modules. it may have to open the
+// photo, so the dialog shows first and can be used meanwhile
+export function CopyDialog({ onCopy, onClose, readModules, inPlace }: { onCopy: (on: Set<string>) => void; onClose: () => void; inPlace: boolean;
+                                                               readModules: (wanted: () => boolean) => Promise<CopyModule[]> }) {
   const [on, setOn] = useState(loadCopyGroups);
+  const [modules, setModules] = useState<CopyModule[] | null>(null);
+  useEffect(() => {
+    let open = true;
+    readModules(() => open).catch(() => []).then((list) => { if (open) setModules(list); });
+    return () => { open = false; };
+  }, []);
   const toggle = (id: string) => setOn((old) => {
     const next = new Set(old);
     if (next.has(id)) {
@@ -145,7 +228,8 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
     if (on.has(AUTO_WB_ON_PASTE)) next.add(AUTO_WB_ON_PASTE);
     setOn(next);
   };
-  const copy = () => { saveCopyGroups(on); onCopy(on); onClose(); };
+  const canCopy = [...on].some((id) => !isSkip(id));
+  const copy = () => { if (!canCopy) return; saveCopyGroups(on); onCopy(on); onClose(); };
   const dialogRef = useDialogFocus();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -176,7 +260,7 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
           />
         </div>
         <div className="modal-body copy-groups">
-          {COPY_GROUPS.map((g) => (
+          {COPY_GROUPS.filter((g) => g.id !== AI_DENOISE || inPlace || modules?.some((m) => m.op === "aidenoise")).map((g) => (
             <div key={g.id}>
               <label className="row check">
                 <input type="checkbox" data-copy-group={g.id} checked={on.has(g.id)} onChange={() => toggle(g.id)} />
@@ -188,12 +272,26 @@ export function CopyDialog({ onCopy, onClose }: { onCopy: (on: Set<string>) => v
                   {t("fields.copy.autoWhiteBalance")}
                 </label>
               )}
+              {g.id === "advanced" && (modules
+                ? modules.map((m) => {
+                  const name = [fieldText(m.title), m.labels.join(", ")].filter(Boolean).join(" ");
+                  return (
+                    <label key={`${m.op} ${m.blocked ?? ""}`} className={`row check copy-module${m.blocked ? " blocked" : ""}`}>
+                      <input type="checkbox" data-copy-module={m.op} disabled={!!m.blocked}
+                             checked={!m.blocked && copiesModule(on, m.op)}
+                             onChange={() => setOn((old) => toggleCopyModule(old, m.op, modules.filter((x) => !x.blocked).map((x) => x.op)))} />
+                      {m.blocked === "masked" ? t("fields.copy.moduleMasked", { name })
+                        : m.blocked ? t("fields.copy.moduleCamera", { name }) : name}
+                    </label>
+                  );
+                })
+                : <div className="row copy-module" role="status">{t("fields.copy.readingModules")}</div>)}
             </div>
           ))}
         </div>
         <div className="modal-foot">
           <button className="btn" onClick={onClose}>{t("fields.copy.cancel")}</button>
-          <button className="btn primary" disabled={!on.size} onClick={copy}>{t("fields.copy.copy")}</button>
+          <button className="btn primary" disabled={!canCopy} onClick={copy}>{t("fields.copy.copy")}</button>
         </div>
       </div>
     </div>

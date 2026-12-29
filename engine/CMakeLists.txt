@@ -8,7 +8,7 @@ find_package(JPEG REQUIRED)
 find_package(ZLIB REQUIRED)
 pkg_check_modules(JSON_GLIB REQUIRED json-glib-1.0)
 
-add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c ort_lama.c recipe.cc enhance.c)
+add_executable(darktable-engine main.c session.c masks.c liquify.c library.c export.c ai.c facemask.c clip.c faces.c subject.c device.c looks.c film.c upright.c hdrmerge.c print.c strip.cc dng.c lenses.cc wb.c files.c drives.c cmapping.c checker.c roundtrip_test.c lama_remove.c lama_baseline.c removal_finish.c removals.c ort_lama.c recipe.cc enhance.c)
 
 # Keep the compatibility repair buildable before moving the darktable pin.
 file(STRINGS "${CMAKE_SOURCE_DIR}/src/develop/blend.h" IMMAGE_STYLE_BLEND_READER
@@ -109,7 +109,8 @@ set_target_properties(immage-checkpoint-check PROPERTIES RUNTIME_OUTPUT_DIRECTOR
 # focused headless tests for the generative-remove native baseline slice
 add_executable(immage-lama-baseline-check EXCLUDE_FROM_ALL
   "${CMAKE_CURRENT_SOURCE_DIR}/../verify/lama-baseline.c"
-  "${CMAKE_CURRENT_SOURCE_DIR}/lama_baseline.c")
+  "${CMAKE_CURRENT_SOURCE_DIR}/lama_baseline.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/removal_finish.c")
 target_include_directories(immage-lama-baseline-check PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}"
   $<TARGET_PROPERTY:darktable-engine,INCLUDE_DIRECTORIES>)
@@ -121,6 +122,14 @@ target_link_libraries(immage-lama-baseline-check PRIVATE
 set_target_properties(immage-lama-baseline-check PROPERTIES
   LINKER_LANGUAGE CXX
   RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
+
+# writes a raw mosaic as a DNG and reopens it, for verify/xtrans-dng.py
+add_executable(immage-xtrans-dng-check EXCLUDE_FROM_ALL
+  "${CMAKE_CURRENT_SOURCE_DIR}/../verify/xtrans-dng.cc"
+  "${CMAKE_CURRENT_SOURCE_DIR}/strip.cc")
+target_include_directories(immage-xtrans-dng-check PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(immage-xtrans-dng-check lib_darktable ${Exiv2_LIBRARIES})
+set_target_properties(immage-xtrans-dng-check PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
 
 # reads and writes a DNG's recipe for verify/enhance-recipe.py
 add_executable(immage-recipe-check EXCLUDE_FROM_ALL
@@ -146,4 +155,53 @@ if(IMMAGE_STYLE_BLEND_READER)
   target_link_libraries(immage-look-check PRIVATE ${IMMAGE_LOOK_CHECK_LIBRARIES})
   set_target_properties(immage-look-check PROPERTIES LINKER_LANGUAGE CXX
                          RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
+endif()
+
+# Immage's own darktable modules, plugins rather than a change to darktable:
+# AI Denoise in place (aidenoise) and generative removals in place (airemove).
+# built as darktable builds its modules (src/iop/CMakeLists.txt, add_iop),
+# with darktable's introspection
+foreach(_plugin aidenoise airemove)
+  set(_src "${CMAKE_CURRENT_SOURCE_DIR}/${_plugin}/${_plugin}.c")
+  set(_intro "${CMAKE_CURRENT_BINARY_DIR}/introspection_${_plugin}.c")
+  add_custom_command(
+    DEPENDS ${_src} ${CMAKE_SOURCE_DIR}/src/common/introspection.h ${CMAKE_SOURCE_DIR}/tools/introspection/ast.pm
+    OUTPUT ${_intro}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tools/introspection/
+    COMMAND ${perl_BIN} ${CMAKE_SOURCE_DIR}/tools/introspection/parser.pl ${CMAKE_SOURCE_DIR}/src/ ${_src} ${_intro})
+  set_source_files_properties(${_src} PROPERTIES LANGUAGE "")
+  add_library(${_plugin} MODULE ${_intro} ${_src})
+  target_include_directories(${_plugin} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/${_plugin}" "${DARKTABLE_BINDIR}")
+  target_compile_options(${_plugin} PRIVATE "SHELL:-include common/module_api.h" "SHELL:-include iop/iop_api.h")
+  target_link_libraries(${_plugin} lib_darktable)
+  # in a folder of its own: darktable stops at startup on a module in its
+  # plugins folder that its order tables do not place, so the engine loads
+  # these itself once darktable runs (session.c, session_plugin_load)
+  set_target_properties(${_plugin} PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY $<TARGET_FILE_DIR:rawprepare>/immage
+    INSTALL_RPATH ${RPATH_ORIGIN}/../..)
+  install(TARGETS ${_plugin} DESTINATION ${CMAKE_INSTALL_LIBDIR}/darktable/plugins/immage COMPONENT DTApplication)
+  add_dependencies(darktable-engine ${_plugin})
+endforeach()
+
+# calls ai_denoise_cfa on a raw and writes the result as a DNG, for
+# verify/xtrans-denoise.py. the engine's own sources, with its main() renamed
+if(USE_AI)
+  get_target_property(IMMAGE_DENOISE_CHECK_SOURCES darktable-engine SOURCES)
+  list(REMOVE_ITEM IMMAGE_DENOISE_CHECK_SOURCES main.c)
+  add_library(immage-engine-nomain OBJECT EXCLUDE_FROM_ALL main.c)
+  target_compile_definitions(immage-engine-nomain PRIVATE main=immage_engine_main)
+  add_executable(immage-xtrans-denoise-check EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_SOURCE_DIR}/../verify/xtrans-denoise.c"
+    $<TARGET_OBJECTS:immage-engine-nomain> ${IMMAGE_DENOISE_CHECK_SOURCES})
+  get_target_property(IMMAGE_DENOISE_CHECK_LIBRARIES darktable-engine LINK_LIBRARIES)
+  foreach(target immage-engine-nomain immage-xtrans-denoise-check)
+    target_include_directories(${target} PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}" $<TARGET_PROPERTY:darktable-engine,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(${target} PRIVATE $<TARGET_PROPERTY:darktable-engine,COMPILE_DEFINITIONS>)
+    target_link_libraries(${target} PRIVATE ${IMMAGE_DENOISE_CHECK_LIBRARIES})
+  endforeach()
+  target_link_directories(immage-xtrans-denoise-check PRIVATE ${JSON_GLIB_LIBRARY_DIRS})
+  set_target_properties(immage-xtrans-denoise-check PROPERTIES LINKER_LANGUAGE CXX
+                        RUNTIME_OUTPUT_DIRECTORY ${DARKTABLE_BINDIR})
 endif()

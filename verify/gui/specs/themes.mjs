@@ -44,8 +44,8 @@ async function preferences(t) {
   assert(layout.hittable && layout.aligned && layout.separated && layout.contained && layout.actionsInline && layout.deleteDisabled,
     'theme swatches align right with aligned import/export/delete icon buttons below and delete disabled for built-in themes');
   assert.deepEqual(layout.labels.filter(label => label !== 'Scroll amount'), [
-    'Theme', 'Language', 'Canvas', 'Overlay color', 'Overlay opacity', 'Guide color',
-    'Focus mode', 'Auto-hide panels', 'Scroll adjusts sliders', 'Open generated photos',
+    'Theme', 'Filled sliders', 'Language', 'Canvas', 'Overlay color', 'Overlay opacity', 'Guide color',
+    'Focus mode', 'Auto-hide panels', 'Scroll adjusts sliders', 'Open generated photos', 'AI Denoise',
     'Generated positive format', 'Warn before converting a negative',
   ]);
   if (layout.labels.includes('Scroll amount')) assert.equal(layout.labels.indexOf('Scroll amount'), layout.labels.indexOf('Scroll adjusts sliders') + 1);

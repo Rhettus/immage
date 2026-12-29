@@ -59,3 +59,16 @@ export function loadLayout(): Layout {
 export function saveLayout(l: Layout) {
   try { settings.set("immage.layout", JSON.stringify(l)); } catch { /* not kept */ }
 }
+
+// the sections folded shut, "<panel id>/<section title>", kept between sessions
+export const CLOSED_SECTIONS_KEY = "immage.sections.closed";
+export function loadClosedSections(): Set<string> {
+  try { return new Set(JSON.parse(settings.get(CLOSED_SECTIONS_KEY) ?? "[]")); } catch { return new Set(); }
+}
+// read again before writing: every card keeps its own copy
+export function toggleClosedSection(key: string): Set<string> {
+  const closed = loadClosedSections();
+  if (!closed.delete(key)) closed.add(key);
+  try { settings.set(CLOSED_SECTIONS_KEY, JSON.stringify([...closed])); } catch { /* not kept */ }
+  return closed;
+}

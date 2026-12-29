@@ -420,6 +420,12 @@ function checkHistoryCarryOver(t, stem, srcHistory, dstHistory) {
     const d = dst.find(x => x.operation === e.operation && x.multiPriority === e.multiPriority);
     assert(d, `${stem}: ${key} carries over to the denoised DNG`);
     assert.equal(d.enabled, e.enabled, `${stem}: ${key} keeps its enabled state`);
+    // mask_manager is only the marker darktable keeps the drawn shapes under: it has
+    // no settings or blending, and the import fills its empty fields with defaults
+    if (e.operation === 'mask_manager') {
+      assert.match(e.params + d.params, /^0*$/, `${stem}: ${key} holds no settings`);
+      continue;
+    }
     assert.equal(d.params, e.params, `${stem}: ${key} params carry over verbatim`);
     assert.equal(d.blendopParams, e.blendopParams, `${stem}: ${key} blend/mask data carries over verbatim`);
   }
@@ -546,14 +552,20 @@ export async function batchDenoise(t) {
       assert(after && groupsKey(activeGroups(historyOf(after))) === groupsKey(srcActive),
         'the source sidecar is unchanged by the batch');
     } else {
-      // the unedited second RAW: no structural requirement beyond contiguity,
-      // and none of the first photo's edits may appear
-      const secondSource = await settledHistory(t, `${src.name}.xmp`, () => true, `${stem} source sidecar`);
-      checkHistoryCarryOver(t, stem, secondSource, dstHistory);
-      for (const e of dstHistory.entries)
-        assert(![...firstExpected.values()].some(x => x.operation === e.operation
-          && x.multiPriority === e.multiPriority && x.params === e.params),
-        `${stem}: no edit of the first photo leaked into the unedited second DNG (${e.operation})`);
+      // the unedited second RAW: it has no sidecar, before the batch or after it,
+      // so there is no structural requirement beyond contiguity, and none of the
+      // first photo's edits may appear
+      assert.equal(await sidecarText(t, `${src.name}.xmp`), null, `${stem}: the batch leaves an unedited source without a sidecar`);
+      assert.deepEqual(dstHistory.entries.map(e => e.num), dstHistory.entries.map((_, i) => i),
+        `${stem}: the denoised history is contiguous from 0`);
+      assert.equal(dstHistory.end, dstHistory.entries.length, `${stem}: history_end matches the stack`);
+      // the edits this case makes. both files are copies of one RAW, so the
+      // modules set up for the camera are the same in both
+      const edits = [...firstExpected.values()].filter(x => ['exposure', 'flip', 'mask_manager'].includes(x.operation));
+      assert(edits.length >= 3, `the first photo has its Exposure, flip and mask: ${edits.map(x => x.operation)}`);
+      for (const x of edits)
+        assert(!dstHistory.entries.some(e => x.operation === e.operation && x.multiPriority === e.multiPriority && x.params === e.params),
+          `${stem}: no edit of the first photo leaked into the unedited second DNG (${x.operation})`);
       t.measure({ name: `${stem}-history`, denoised: dstHistory.entries.map(e => `${e.operation}#${e.multiPriority}`),
         historyEnd: dstHistory.end });
     }
@@ -564,8 +576,8 @@ export async function batchDenoise(t) {
 // The runner stages the pinned RawNIND and LaMa models into this case's
 // isolated profile; all edits below are made through the actual app controls.
 export async function sharedEnhanceRaw(t) {
-  if (!t.fixture.raw || !/\.(orf|arw|cr2|nef|rw2|dng)$/i.test(t.fixture.file))
-    throw new Blocked('shared-enhance-raw requires a configured Bayer RAW fixture');
+  if (!t.fixture.raw || !/\.(orf|arw|cr2|nef|rw2|raf|dng)$/i.test(t.fixture.file))
+    throw new Blocked('shared-enhance-raw requires a configured Bayer or X-Trans RAW fixture');
   const source = t.fixture.file;
   const stem = source.replace(/\.[^.]+$/, '');
   const derivative = `${stem}-enhanced.dng`;
@@ -588,7 +600,18 @@ export async function sharedEnhanceRaw(t) {
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value, '.modal.denoise #denoise-amount') === '40',
     'AI Denoise Amount is 40');
   const denoiseLog = (await t.engineLog()).length;
+  // Color noise goes on the RAW's edit and with it into the DNG
+  const tint = await reveal(t, '.modal.denoise #denoise-color');
+  await t.driver.drag({ x: tint.bounds.x + 8, y: tint.y }, { x: tint.bounds.x + tint.bounds.width / 2, y: tint.y });
+  const tinted = Number(await until(() => t.driver.observe(() => {
+    const v = document.querySelector('.modal.denoise #denoise-color')?.value;
+    return v !== '0' && v;
+  }), 'Color noise moves in the dialog'));
   await click(t, '.modal.denoise button.primary');
+  const inDetail = () => t.driver.observe(() => ({
+    color: Number(document.querySelector('[data-control-id="cn_amount"] input[type="range"]')?.value ?? NaN),
+    action: [...document.querySelectorAll('.denoise-tools button')].some(b => b.textContent.trim() === 'Denoise…') }));
+  await until(async () => { const d = await inDetail(); return d.color === tinted && d.action; }, 'the RAW has Color noise in Detail, beside Denoise…');
   const creationRequest = await until(async () => requestAfter(await t.engineLog(), denoiseLog,
     request => request.cmd === 'enhance_apply'), 'the RAW enhance_apply denoise request', 60000);
   assert.equal(creationRequest.denoise, .4, 'the selected amount reaches enhance_apply as 40 percent');
@@ -615,9 +638,21 @@ export async function sharedEnhanceRaw(t) {
   assert.equal(sameDngIdentity.title, derivative, `the editor is on ${derivative}`);
 
   await panel(t, 'detail');
+  await until(async () => { const d = await inDetail(); return d.color === tinted && d.action; }, 'the DNG has the same Color noise in Detail');
   await textButton(t, '.denoise-tools', 'Denoise…');
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
     '.modal.denoise #denoise-amount') === '40', 'the enhanced DNG displays its saved Amount of 40');
+  // the same loupe as a RAW's, made from the RAW the DNG came from
+  if (!await t.driver.observe(() => document.querySelector('.modal.denoise .denoise-more-head')?.getAttribute('aria-expanded') === 'true'))
+    await click(t, '.modal.denoise .denoise-more-head');
+  await until(() => t.driver.observe(() => {
+    const error = document.querySelector('.modal.denoise .denoise-state.error');
+    if (error) throw new Error(error.textContent);
+    const canvas = document.querySelector('.modal.denoise .denoise-view canvas');
+    return !!canvas && canvas.width > 100 && !document.querySelector('.modal.denoise .denoise-state')
+      && !!document.querySelector('.modal.denoise .nav-rect') && !!document.querySelector('.denoise-sharpening');
+  }), 'the enhanced DNG has the loupe and Sharpening', 120000);
+  await t.evidence('shared-dng-dialog');
   const savedAmount = await reveal(t, '.modal.denoise #denoise-amount');
   const updateAt = value => ({
     x: savedAmount.bounds.x + 8 + (savedAmount.bounds.width - 16) * (value - savedAmount.min) / (savedAmount.max - savedAmount.min),

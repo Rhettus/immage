@@ -125,4 +125,25 @@ mod tests {
         assert!(data.join("models/faces/models/a.onnx").is_file());
         assert!(!data.join("models/darktable").exists());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_failure_reports_error_and_leaves_source_intact() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path();
+        put(&data.join("clip-models/model.onnx"));
+        let models = root(data);
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::set_permissions(&models, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let enforced = std::fs::File::create(models.join("probe")).is_err();
+        let res = migrate(data, &data.join("elsewhere"));
+        // restore permissions before asserting so tempdir cleanup always succeeds
+        std::fs::set_permissions(&models, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if enforced {
+            let err = res.expect_err("rename into read-only models/ must fail");
+            assert!(err.contains("clip-models"), "expected error to name clip-models, got: {err}");
+            assert!(data.join("clip-models/model.onnx").is_file());
+        }
+    }
 }

@@ -115,6 +115,11 @@ export function setLibraryLayout(mode: LibraryLayoutMode): void {
   settings.set(LIBRARY_LAYOUT_KEY, mode);
 }
 
+// whether the grid shows its timeline (GridTimeline.tsx)
+const GRID_TIMELINE_KEY = "immage.library.timeline";
+export const getGridTimeline = (): boolean => settings.get(GRID_TIMELINE_KEY) === "1";
+export const setGridTimeline = (on: boolean): void => settings.set(GRID_TIMELINE_KEY, on ? "1" : "0");
+
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   // best effort: the request may not finish as the page goes away
   window.addEventListener("pagehide", () => { void flush(); });

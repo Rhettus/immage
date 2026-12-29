@@ -2,7 +2,7 @@
 // Copyright (C) 2026 the Immage authors
 
 //! Bounded shared background work. No GUI, model downloads or engine startup.
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
@@ -15,7 +15,8 @@ struct Pending {
 #[derive(Default)]
 struct State {
     queue: VecDeque<Pending>,
-    keys: HashSet<(u64, String)>,
+    /// Queued and running jobs; the value says whether it is a foreground one.
+    keys: HashMap<(u64, String), bool>,
     active: usize,
     epoch: u64,
     paused: bool,
@@ -132,34 +133,40 @@ impl AnalysisQueue {
         Self { inner }
     }
     /// False means duplicate, full or stopping; callers retain their own retry
-    /// source (the cache). Capacity includes queued and running jobs.
+    /// source (the cache). Capacity includes queued and running jobs, counted apart
+    /// for background and foreground: paused background jobs must not refuse a search.
     pub fn submit(&self, key: String, work: impl FnOnce(Job) + Send + 'static) -> bool {
+        self.enqueue(key, false, work).is_ok()
+    }
+    /// `submit`, giving a job it does not take back to the caller, for work whose drop means something.
+    pub fn submit_or_return<W: FnOnce(Job) + Send + 'static>(&self, key: String, work: W) -> Result<(), W> {
         self.enqueue(key, false, work)
     }
     pub fn submit_foreground(&self, key: String, work: impl FnOnce(Job) + Send + 'static) -> bool {
-        self.enqueue(key, true, work)
+        self.enqueue(key, true, work).is_ok()
     }
-    fn enqueue(
+    fn enqueue<W: FnOnce(Job) + Send + 'static>(
         &self,
         key: String,
         foreground: bool,
-        work: impl FnOnce(Job) + Send + 'static,
-    ) -> bool {
+        work: W,
+    ) -> Result<(), W> {
         let mut state = self.inner.state.lock().unwrap();
         let epoch = state.epoch;
         if state.stopped
-            || state.keys.len() >= self.inner.capacity
-            || !state.keys.insert((epoch, key.clone()))
+            || state.keys.contains_key(&(epoch, key.clone()))
+            || state.keys.values().filter(|f| **f == foreground).count() >= self.inner.capacity
         {
-            return false;
+            return Err(work);
         }
+        state.keys.insert((epoch, key.clone()), foreground);
         state.queue.push_back(Pending {
             key,
             foreground,
             work: Box::new(work),
         });
         self.inner.changed.notify_all();
-        true
+        Ok(())
     }
     pub fn pause(&self, paused: bool) {
         self.inner.state.lock().unwrap().paused = paused;
@@ -383,5 +390,47 @@ mod tests {
         println!("cancelled() took {took:?}");
         assert!(v);
         assert!(took < Duration::from_secs(1));
+    }
+    #[test]
+    fn cancel_drops_queued_closures_and_clears_queued_count() {
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let queue = AnalysisQueue::new(1, 4);
+        queue.pause(true);
+        let d1 = Arc::new(AtomicBool::new(false));
+        let d2 = Arc::new(AtomicBool::new(false));
+        let g1 = DropFlag(d1.clone());
+        let g2 = DropFlag(d2.clone());
+        assert!(queue.submit("q1".into(), move |_| {
+            let _keep = g1;
+            panic!("cancelled queued closure must not run");
+        }));
+        assert!(queue.submit("q2".into(), move |_| {
+            let _keep = g2;
+            panic!("cancelled queued closure must not run");
+        }));
+        assert_eq!(queue.status().queued, 2);
+        assert!(!d1.load(Ordering::SeqCst) && !d2.load(Ordering::SeqCst));
+        queue.cancel();
+        assert_eq!(queue.status().queued, 0);
+        assert!(d1.load(Ordering::SeqCst) && d2.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn paused_background_jobs_leave_room_for_a_search() {
+        let queue = AnalysisQueue::new(1, 2);
+        queue.pause(true);
+        assert!(queue.submit("a".into(), |_| {}));
+        assert!(queue.submit("b".into(), |_| {}));
+        assert!(!queue.submit("c".into(), |_| {}));
+        let (tx, rx) = mpsc::channel();
+        assert!(queue.submit_foreground("search".into(), move |_| tx.send(1).unwrap()));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), 1);
+        assert!(!queue.submit_foreground("a".into(), |_| {}), "the key is queued already");
+        queue.cancel();
     }
 }

@@ -967,6 +967,8 @@ static const char *_upscale_provider(const char *asked)
     if(!g_strcmp0(asked, _gpu_providers[k].id) && device_gpu_usable(_gpu_providers[k].p)) return asked;
   for(size_t k = 0; k < G_N_ELEMENTS(_gpu_providers); k++)
     if(device_gpu_usable(_gpu_providers[k].p)) return _gpu_providers[k].id;
+  // test only (verify/upscale-depth.py): a small model is quick enough there
+  if(g_getenv("IMMAGE_TEST_UPSCALE_CPU")) return "CPU";
   return NULL;
 }
 
@@ -1022,8 +1024,8 @@ static int _up_levels(dt_imageio_module_data_t *data) { return IMAGEIO_RGB | IMA
 
 typedef struct _up_rows_t
 {
-  void *out;            // the real format's buffer: 8-bit or float RGBA
-  gboolean u8;
+  void *out;            // the real format's buffer, RGBA
+  int bpp;              // what its bpp() asks for: 8 or 16-bit integers, else 32, floats
   cmsHTRANSFORM xform;  // linear Rec.2020 to the export's space, NULL if the same
   float *row;           // one converted scanline
 } _up_rows_t;
@@ -1037,13 +1039,22 @@ static int _up_row(const float *scanline, const int out_w, const int y, void *us
     cmsDoTransform(r->xform, scanline, r->row, out_w);
     src = r->row;
   }
-  if(r->u8)
+  if(r->bpp == 8)
   {
     uint8_t *dst = (uint8_t *)r->out + (size_t)y * out_w * 4;
     for(int x = 0; x < out_w; x++)
     {
       for(int c = 0; c < 3; c++) dst[4 * x + c] = (uint8_t)roundf(CLAMP(src[3 * x + c], 0.0f, 1.0f) * 255.0f);
       dst[4 * x + 3] = 255;
+    }
+  }
+  else if(r->bpp == 16)
+  {
+    uint16_t *dst = (uint16_t *)r->out + (size_t)y * out_w * 4;
+    for(int x = 0; x < out_w; x++)
+    {
+      for(int c = 0; c < 3; c++) dst[4 * x + c] = (uint16_t)roundf(CLAMP(src[3 * x + c], 0.0f, 1.0f) * 65535.0f);
+      dst[4 * x + 3] = 65535;
     }
   }
   else
@@ -1065,8 +1076,8 @@ static int _up_write_image(dt_imageio_module_data_t *data, const char *filename,
 {
   const int w = data->width, h = data->height, S = _up.scale;
   const int ow = w * S, oh = h * S;
-  _up_rows_t r = { .u8 = _up.real->bpp(data) == 8 };
-  r.out = g_try_malloc((size_t)ow * oh * 4 * (r.u8 ? 1 : sizeof(float)));
+  _up_rows_t r = { .bpp = _up.real->bpp(data) };
+  r.out = g_try_malloc((size_t)ow * oh * 4 * (r.bpp == 8 ? 1 : r.bpp == 16 ? sizeof(uint16_t) : sizeof(float)));
   r.row = g_try_malloc((size_t)ow * 3 * sizeof(float));
   if(!r.out || !r.row)
   {
@@ -1423,7 +1434,8 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   strip_t strip = 0;
   if(!json_object_get_boolean_member_with_default(req, "serials", TRUE)) strip |= STRIP_SERIALS;
   if(!json_object_get_boolean_member_with_default(req, "camera", TRUE)) strip |= STRIP_CAMERA;
-  // the JPEG XL encoder embeds the whole sidecar XMP, history and GPS included
+  // the JPEG XL encoder embeds the whole sidecar XMP, history and GPS included;
+  // elsewhere darktable leaves out the coordinates but not the names of places
   if(!json_object_get_boolean_member_with_default(req, "location", TRUE)) strip |= STRIP_LOCATION;
   if(!json_object_get_boolean_member_with_default(req, "history", FALSE)) strip |= STRIP_HISTORY;
   if(!json_object_get_boolean_member_with_default(req, "description", TRUE))
@@ -1549,7 +1561,7 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
       // (imageio.c, md_flags_set), and exiv2 cannot open one: only the check
       // for a recipe is left
       const strip_t what = !g_strcmp0(format, "exr") ? (strip_t)0
-                                                     : (strip_t)(strip & ~(STRIP_HISTORY | STRIP_LOCATION));
+                                                     : (strip_t)(strip & ~STRIP_HISTORY);
       *err = strip_metadata(out, what,
                             jpeg_camera ? detected : NULL, jpeg_camera ? override : NULL,
                             detected_distance);
@@ -1563,7 +1575,7 @@ static gboolean _export_write(const dt_imgid_t imgid, JsonObject *req, const cha
   return TRUE;
 }
 
-gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err)
+static gboolean _export(const dt_imgid_t imgid, JsonObject *req, char **err)
 {
   const char *out = json_object_get_string_member_with_default(req, "out", NULL);
   if(!out || !dt_is_valid_imgid(imgid))
@@ -1579,6 +1591,7 @@ gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err)
     *err = g_strdup("no such image");
     return FALSE;
   }
+  if(session_plugin_unreadable(imgid, err)) return FALSE;
   // a transient preview goes to shared memory, not to `out`
   if(json_object_get_boolean_member_with_default(req, "transient", FALSE))
     return _export_write(imgid, req, out, out, err);
@@ -1611,6 +1624,14 @@ gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err)
   return ok;
 }
 
+gboolean export_export(const dt_imgid_t imgid, JsonObject *req, char **err)
+{
+  if(!removals_pin(imgid, err)) return FALSE;
+  const gboolean ok = _export(imgid, req, err);
+  removals_unpin(imgid);
+  return ok;
+}
+
 // a tagged `export` runs here rather than in the main loop, so the photo is
 // edited while a batch exports. darktable's export job does the same beside
 // its darkroom: export builds a develop and pipe of its own from the
@@ -1626,7 +1647,7 @@ static GMutex _export_pool_lock;
 // (hdrmerge.c), imported. replies { path, image }. it reads each bracket
 // through an export pipe of its own, as an export does, so a tagged one
 static gboolean _positive_import(const char *path, JsonBuilder *b, char **err);
-static void _neutral_history(const dt_imgid_t imgid);
+static void _neutral_history(const dt_imgid_t imgid, const gboolean settled);
 
 // a merge's embedded preview (strip.h, rendered_metadata). `write` puts a
 // small copy of the merge at the path it is given, by the merge's own writer
@@ -1695,7 +1716,7 @@ static uint8_t *_merge_preview(gboolean (*write)(const char *path, void *data), 
   const dt_imgid_t imgid = !g_mkdir_with_parents(dir, 0700) && write(dng, data) ? library_import(dng) : NO_IMGID;
   if(dt_is_valid_imgid(imgid))
   {
-    if(neutral) _neutral_history(imgid);
+    if(neutral) _neutral_history(imgid, FALSE);
     JsonObject *req = json_object_new();
     json_object_set_string_member(req, "out", jpeg);
     json_object_set_string_member(req, "format", "jpeg");
@@ -2131,7 +2152,7 @@ static gboolean _positive_import(const char *path, JsonBuilder *b, char **err)
     *err = g_strdup_printf("wrote '%s', but could not import it", path);
     return FALSE;
   }
-  _neutral_history(imgid);
+  _neutral_history(imgid, TRUE);
   if(library_write_sidecar(imgid))
   {
     *err = g_strdup_printf("wrote '%s', but could not save its starting history", path);
@@ -2145,8 +2166,12 @@ static gboolean _positive_import(const char *path, JsonBuilder *b, char **err)
   return TRUE;
 }
 
-// only the modules a baked conversion needs, as its persistent history
-static void _neutral_history(const dt_imgid_t imgid)
+// only the modules a baked conversion needs, as its persistent history.
+// `settled` also says so when all that is left is what darktable turns on by
+// itself: such a history reads as a new photo's (session.c, _automatic_history)
+// and would get the new-photo defaults, on top of the conversion. exposure,
+// saved as off, is an entry darktable never makes
+static void _neutral_history(const dt_imgid_t imgid, const gboolean settled)
 {
   dt_develop_t dev;
   dt_dev_init(&dev, FALSE);
@@ -2159,7 +2184,8 @@ static void _neutral_history(const dt_imgid_t imgid)
       || !g_strcmp0(m->op, "temperature") || !g_strcmp0(m->op, "colorin")
       || !g_strcmp0(m->op, "colorout") || !g_strcmp0(m->op, "gamma")
       || !g_strcmp0(m->op, "flip") || !g_strcmp0(m->op, "scalepixels");
-    if(m->enabled && !essential)
+    const gboolean marks = settled && !g_strcmp0(m->op, "exposure") && m->multi_priority == 0;
+    if((m->enabled && !essential) || marks)
     {
       m->enabled = FALSE;
       dt_dev_add_history_item_ext(&dev, m, FALSE, TRUE);
@@ -2184,11 +2210,18 @@ static dt_imgid_t _sheet_take(gpointer ctx, const dt_imgid_t imgid)
   // the snapshot is a new id, so its pixels are read afresh, but it copies
   // the photo's EXIF (size, orientation) from the library
   library_refresh_changed(imgid);
-  return session_hold_take(((_sheet_ctx_t *)ctx)->job, imgid);
+  const dt_imgid_t snap = session_hold_take(((_sheet_ctx_t *)ctx)->job, imgid);
+  // a sheet must not show what was removed; the sheet then stops
+  char *err = NULL;
+  if(!dt_is_valid_imgid(snap) || removals_pin(snap, &err)) return snap;
+  g_free(err);
+  library_snapshot_remove(snap);
+  return NO_IMGID;
 }
 
 static void _sheet_release(gpointer ctx, const dt_imgid_t snap)
 {
+  removals_unpin(snap);
   library_snapshot_remove(snap);
 }
 
@@ -2287,6 +2320,31 @@ void export_run(gpointer data, gpointer user_data)
     engine_trim_memory();
     lama_remove_activity();
   }
+  else if(!g_strcmp0(cmd, "remove_inplace"))
+  {
+    // the job's snapshot of the photo, as lama_apply
+    lama_remove_activity();
+    engine_background_yield();
+    const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
+    library_refresh_changed(imgid);
+    const dt_imgid_t snap = session_hold_take(job, imgid);
+    if(dt_is_valid_imgid(snap))
+    {
+      json_object_set_int_member(req, "source_imgid", imgid);
+      json_object_set_int_member(req, "imgid", snap);
+      ok = removals_run(req, b, &err);
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_FULL);
+      dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_F);
+      library_snapshot_remove(snap);
+    }
+    else
+    {
+      err = g_strdup("the removal was not asked for this photo");
+      ok = FALSE;
+    }
+    engine_trim_memory();
+    lama_remove_activity();
+  }
   else if(!g_strcmp0(cmd, "enhance_apply"))
   {
     lama_remove_activity();
@@ -2335,7 +2393,10 @@ void export_run(gpointer data, gpointer user_data)
     library_refresh_changed(json_object_get_int_member_with_default(req, "imgid", 0));
     const dt_imgid_t snap = session_hold_take(job, json_object_get_int_member_with_default(req, "imgid", 0));
     if(dt_is_valid_imgid(snap) && !g_strcmp0(cmd, "print"))
-      ok = print_image(snap, req, b, &err);
+    {
+      ok = removals_pin(snap, &err) && print_image(snap, req, b, &err);
+      removals_unpin(snap);
+    }
     else if(dt_is_valid_imgid(snap))
     {
       ok = export_export(snap, req, &err);

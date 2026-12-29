@@ -829,7 +829,7 @@ fn benchmark_300k() {
 
 // ---------------------------------------------------------------- the cache
 
-use crate::search_cache::{BatchItem, SearchCache};
+use crate::catalog_index::{BatchItem, CatalogIndex};
 
 fn meta_json(rating: i64, labels: u32, w: u32, h: u32, loc: Option<(f64, f64)>, exif: serde_json::Value) -> String {
     serde_json::json!({
@@ -844,7 +844,7 @@ fn meta_json(rating: i64, labels: u32, w: u32, h: u32, loc: Option<(f64, f64)>, 
 #[test]
 fn the_cache_reads_in_pages_and_counts_unanalysed_photos() {
     let dir = tempfile::tempdir().unwrap();
-    let cache = SearchCache::open(&dir.path().join("c.sqlite")).unwrap();
+    let cache = CatalogIndex::open(&dir.path().join("c.sqlite")).unwrap();
     let total = 5000; // more than two pages of 2,048
     let metas: Vec<(String, Option<String>)> = (0..total)
         .map(|i| {
@@ -881,7 +881,7 @@ fn the_cache_reads_in_pages_and_counts_unanalysed_photos() {
     let cov = scope_counts(&idx, &resolve_scope(&idx, &StatsScope::Library, &lib()).unwrap());
     assert_eq!((cov.0, cov.1), (4500, 5000));
     // the capture columns: an instant with its offset places a photo in local time
-    let c2 = SearchCache::open(&dir.path().join("c2.sqlite")).unwrap();
+    let c2 = CatalogIndex::open(&dir.path().join("c2.sqlite")).unwrap();
     c2.upsert_metadata_batch(&[BatchItem {
         path: "/lib/tz.jpg",
         copy_key: "",
@@ -913,7 +913,7 @@ fn full_meta(path: &str, rating: u8) -> String {
 fn grid_entries_turn_handles_into_library_rows_in_order() {
     use crate::library_ids::Photo;
     let dir = tempfile::tempdir().unwrap();
-    let cache = SearchCache::open(&dir.path().join("g.sqlite")).unwrap();
+    let cache = CatalogIndex::open(&dir.path().join("g.sqlite")).unwrap();
     let paths = ["/lib/a.jpg", "/lib/b.jpg", "/lib/c.jpg"];
     let metas: Vec<String> = paths.iter().enumerate().map(|(i, p)| full_meta(p, i as u8 + 1)).collect();
     let item = |i: usize, meta: Option<&'static str>| BatchItem {
@@ -959,7 +959,7 @@ fn grid_entries_turn_handles_into_library_rows_in_order() {
 fn grid_entries_mark_accelerator_photos_for_server_thumbnails() {
     use crate::library_ids::Photo;
     let dir = tempfile::tempdir().unwrap();
-    let cache = SearchCache::open(&dir.path().join("accel.sqlite")).unwrap();
+    let cache = CatalogIndex::open(&dir.path().join("accel.sqlite")).unwrap();
     let accel_cached = "/nas/photos/2024/a.jpg";
     let outside_cached = "/nas/photos2/b.jpg";
     let accel_indexed = "/nas/photos/2024/c.cr3";
@@ -1101,7 +1101,7 @@ fn aggregates_equal_the_generated_libraries_ground_truth() {
 
     // a temp cache built straight from the manifest, as the indexer would have stored it
     let tmp = tempfile::tempdir().unwrap();
-    let cache = SearchCache::open(&tmp.path().join("gt.sqlite")).unwrap();
+    let cache = CatalogIndex::open(&tmp.path().join("gt.sqlite")).unwrap();
     let keep = gt_rows(&manifest, &head, root);
     let items: Vec<BatchItem> = keep
         .iter()
@@ -1223,7 +1223,7 @@ fn aggregates_equal_the_generated_libraries_ground_truth() {
 #[ignore]
 fn benchmark_300k_load() {
     let dir = tempfile::tempdir().unwrap();
-    let cache = SearchCache::open(&dir.path().join("b.sqlite")).unwrap();
+    let cache = CatalogIndex::open(&dir.path().join("b.sqlite")).unwrap();
     let t = std::time::Instant::now();
     for chunk in synthetic(300_000).chunks(5000) {
         let metas: Vec<String> = chunk
@@ -1524,7 +1524,7 @@ fn dump_harness_fixtures() {
 }
 
 /// The index of a search cache alone: a runtime folder with no Catalog and no Accelerator.
-fn load_cache(cache: &SearchCache) -> Index {
+fn load_cache(cache: &CatalogIndex) -> Index {
     let runtime = tempfile::tempdir().unwrap();
     let inputs = crate::stats_sources::Inputs { runtime: runtime.path(), cache: Some(cache), overrides: Default::default() };
     crate::stats_cmds::load(&inputs).unwrap().0

@@ -157,6 +157,13 @@ static const char *_invalid(JsonObject *root)
     const double value = type == G_TYPE_DOUBLE || type == G_TYPE_INT64 ? json_node_get_double(strength) : -1.0;
     if(!denoise || !_string(denoise, "model") || !std::isfinite(value) || value < 0.0 || value > 1.0)
       return "the recipe's denoise is not a model and a strength from 0 to 1";
+    JsonNode *detail = _member(denoise, "detail");
+    if(detail)
+    {
+      const GType kind = JSON_NODE_HOLDS_VALUE(detail) ? json_node_get_value_type(detail) : G_TYPE_INVALID;
+      const double back = kind == G_TYPE_DOUBLE || kind == G_TYPE_INT64 ? json_node_get_double(detail) : -1.0;
+      if(!std::isfinite(back) || back < 0.0 || back > 1.0) return "the recipe's denoise detail is not from 0 to 1";
+    }
   }
 
   node = _member(root, "removals");

@@ -353,7 +353,78 @@ pub fn identity_of(e: &MountEntry, uuid_of: &dyn Fn(&str) -> Option<String>) -> 
     }
 }
 
+/// The raw `ATTR_VOL_UUID` of the volume mounted at `mount_point`.
+#[cfg(target_os = "macos")]
+fn raw_uuid_at_mount_point(mount_point: &str) -> Option<String> {
+    #[repr(C, packed(4))]
+    struct Reply {
+        length: u32,
+        uuid: [u8; 16],
+    }
+    let at = std::ffi::CString::new(mount_point).ok()?;
+    let mut ask: libc::attrlist = unsafe { std::mem::zeroed() };
+    ask.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
+    ask.volattr = libc::ATTR_VOL_INFO | libc::ATTR_VOL_UUID;
+    let mut reply = Reply { length: 0, uuid: [0; 16] };
+    let size = std::mem::size_of::<Reply>();
+    let done = unsafe { libc::getattrlist(at.as_ptr(), (&raw mut ask).cast(), (&raw mut reply).cast(), size, 0) };
+    let (length, uuid) = (reply.length, reply.uuid);
+    // a file system without UUIDs fails, or gives none
+    if done != 0 || (length as usize) < size || uuid == [0; 16] {
+        return None;
+    }
+    Some(uuid::Uuid::from_bytes(uuid).to_string())
+}
+
+/// The persistent UUID of the volume mounted at `mount_point`. On macOS Catalina+, `/` is a
+/// read-only APFS Sealed System Volume snapshot whose `ATTR_VOL_UUID` changes on every OS update,
+/// while user folders under `/` live on `/System/Volumes/Data` via firmlinks and keep its
+/// persistent volume UUID.
+#[cfg(target_os = "macos")]
+fn uuid_at_mount_point(mount_point: &str) -> Option<String> {
+    if mount_point == "/" {
+        if let Some(u) = raw_uuid_at_mount_point("/System/Volumes/Data") {
+            return Some(u);
+        }
+    }
+    raw_uuid_at_mount_point(mount_point)
+}
+
+/// The UUID of the volume mounted from `device`. macOS numbers its device nodes anew when a drive
+/// is plugged in, so the node alone can be another drive's next time.
+#[cfg(target_os = "macos")]
+pub fn system_uuid_of(device: &str) -> Option<String> {
+    let (_, at, _, _) = crate::volumes::mounts().into_iter().find(|(source, _, _, local)| *local && source == device)?;
+    uuid_at_mount_point(&at)
+}
+
+/// Per-table cached volume UUID resolver. Avoids repeating `getfsstat` (macOS) or
+/// `/dev/disk/by-uuid` directory scans (Linux) for every `(source, mount)` pair.
+pub fn cached_uuid_lookup(table: &MountTable) -> impl Fn(&str) -> Option<String> + '_ {
+    let cache = std::cell::RefCell::new(HashMap::<String, Option<String>>::new());
+    #[cfg(target_os = "macos")]
+    let mounts: HashMap<&str, &str> = table
+        .real_mounts()
+        .into_iter()
+        .map(|e| (e.source.as_str(), e.mount_point.as_str()))
+        .collect();
+    #[cfg(not(target_os = "macos"))]
+    let _ = table;
+    move |device: &str| {
+        if let Some(hit) = cache.borrow().get(device) {
+            return hit.clone();
+        }
+        #[cfg(target_os = "macos")]
+        let uuid = mounts.get(device).and_then(|at| uuid_at_mount_point(at));
+        #[cfg(not(target_os = "macos"))]
+        let uuid = system_uuid_of(device);
+        cache.borrow_mut().insert(device.to_string(), uuid.clone());
+        uuid
+    }
+}
+
 /// The device's file system UUID from `/dev/disk/by-uuid`.
+#[cfg(not(target_os = "macos"))]
 pub fn system_uuid_of(device: &str) -> Option<String> {
     let real = std::fs::canonicalize(device).ok()?;
     for entry in std::fs::read_dir("/dev/disk/by-uuid").ok()?.flatten() {
@@ -486,6 +557,15 @@ fn source_row(r: &rusqlite::Row) -> rusqlite::Result<Source> {
 }
 
 pub fn list_sources(c: &Connection) -> Result<Vec<Source>, String> {
+    let mut st = c
+        .prepare(&format!("SELECT {SOURCE_COLS} FROM sources s WHERE s.role != 'browsed' ORDER BY s.id"))
+        .map_err(|e| e.to_string())?;
+    let rows = st.query_map([], source_row).map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Lists all sources including internal `role = 'browsed'` cache containers.
+pub fn list_all_sources(c: &Connection) -> Result<Vec<Source>, String> {
     let mut st = c
         .prepare(&format!("SELECT {SOURCE_COLS} FROM sources s ORDER BY s.id"))
         .map_err(|e| e.to_string())?;
@@ -763,7 +843,8 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
         // the automount may just have mounted
         table = MountTable::current();
     }
-    let norm = if reachable { std::fs::canonicalize(&norm).unwrap_or(norm) } else { norm };
+    // plain: the mount table names Windows' drives without \\?\
+    let norm = if reachable { std::fs::canonicalize(&norm).map(crate::cli_process::plain_path).unwrap_or(norm) } else { norm };
     let conn = db.read().map_err(|e| AddError::Db(e.to_string()))?;
     let known = list_sources(&conn).map_err(AddError::Db)?;
     let planned = plan_add(&table, &norm, reachable, &known, opts, &system_uuid_of)?;
@@ -773,10 +854,12 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
     }
     let (opts, p) = (opts.clone(), planned);
     let replaced = p.replaces.clone();
+    let new_root = crate::catalog_settings::normalize_path(&norm);
     let id = db
         .exec(move |c| {
             // one transaction: re-verify no concurrent add created an overlap, then
-            // replace subsumed sources and insert the new one atomically
+            // replace subsumed sources (and any covered internal `browsed` rows)
+            // and insert the new one atomically
             let tx = c.transaction().map_err(|e| e.to_string())?;
             let current = list_sources(&tx)?;
             for s in &current {
@@ -787,9 +870,34 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
                     return Err(format!("Overlaps existing source '{}'.", s.name));
                 }
             }
-            for old in &p.replaces {
-                delete_source(&tx, *old)?;
-            }
+            // the folders it takes the place of, with where each is inside the new one: their photos
+            // move over, so the analyses, which can take days, are kept
+            let mut taken: Vec<(i64, String)> = current
+                .iter()
+                .filter(|s| p.replaces.contains(&s.id))
+                .map(|s| (s.id, rel_inside(&s.rel_root, &p.rel_root)))
+                .collect();
+            let browsed: Vec<(i64, String)> = {
+                let mut st = tx
+                    .prepare("SELECT id, mount_path FROM sources WHERE role='browsed' AND mount_path IS NOT NULL")
+                    .map_err(|e| e.to_string())?;
+                let rows = st
+                    .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                    .map_err(|e| e.to_string())?;
+                rows.filter_map(Result::ok)
+                    .filter_map(|(id, mp)| {
+                        let bp = crate::catalog_settings::normalize_path(Path::new(&mp));
+                        let covered = if opts.include_subfolders {
+                            crate::clip_providers::path_within(&bp, &new_root)
+                        } else {
+                            bp == new_root
+                        };
+                        let rel = bp.strip_prefix(&new_root).ok()?;
+                        covered.then(|| (id, rel.to_string_lossy().replace('\\', "/")))
+                    })
+                    .collect()
+            };
+            taken.extend(browsed);
             tx.execute(
                 "INSERT INTO sources(name,kind,volume_key,fs_type,host,host_hash,share,mount_path,rel_root,scan_policy,
                                      include_subfolders,treat_as_network,state,created_at)
@@ -812,6 +920,10 @@ pub fn add_source(db: &CatalogDb, path: &Path, opts: &AddOptions) -> Result<Sour
             )
             .map_err(|e| e.to_string())?;
             let id = tx.last_insert_rowid();
+            for (old, at) in taken {
+                adopt_photos(&tx, old, id, &at)?;
+                delete_source(&tx, old)?;
+            }
             tx.commit().map_err(|e| e.to_string())?;
             Ok(id)
         })
@@ -886,11 +998,56 @@ pub fn remove_preview(c: &Connection, id: i64) -> Result<RemovePreview, String> 
     })
 }
 
+/// `inner` under `outer`, both under one volume root; '' when they are the same folder.
+fn rel_inside(inner: &str, outer: &str) -> String {
+    inner.trim_matches('/').strip_prefix(outer.trim_matches('/')).unwrap_or_default().trim_matches('/').to_string()
+}
+
+/// Moves the photos of source `from`, whose root is the folder `at` of source `to`, to `to`, inside
+/// the caller's transaction. Each keeps its id, so its versions and analyses stay with it.
+fn adopt_photos(c: &Connection, from: i64, to: i64, at: &str) -> Result<(), String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let join = |rel: &str| match (at, rel) {
+        ("", rel) => rel.to_string(),
+        (at, "") => at.to_string(),
+        (at, rel) => format!("{at}/{rel}"),
+    };
+    let dirs: Vec<(i64, String)> = {
+        let mut q = c
+            .prepare("SELECT id,rel_path FROM dirs WHERE source_id=?1 AND id IN (SELECT dir_id FROM photos WHERE source_id=?1)")
+            .map_err(e)?;
+        let rows = q.query_map([from], |r| Ok((r.get(0)?, r.get(1)?))).map_err(e)?;
+        rows.collect::<Result<_, _>>().map_err(e)?
+    };
+    for (dir, rel) in dirs {
+        let rel = join(&rel);
+        let into = crate::catalog_index::ensure_dir_chain(c, to, &rel)?;
+        let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
+        // a photo both sources knew stays with the first; the other row goes with its source
+        c.execute(
+            "UPDATE OR IGNORE photos SET source_id=?2, dir_id=?3, rel_path=?4 || name WHERE dir_id=?1",
+            params![dir, to, into, prefix],
+        )
+        .map_err(e)?;
+    }
+    Ok(())
+}
+
 /// Deletes a source's rows, inside the caller's transaction.
-fn delete_source(c: &Connection, id: i64) -> Result<(), String> {
+/// In `meta`: the source's next scan has to read all of it, because it holds a folder that was
+/// excluded and is not any more, or because the exclusions changed under its last scan. Kept until a
+/// scan with it ends, or the source is removed; the value says who starts that scan (catalog_cmds.rs).
+pub(crate) fn rescan_key(id: i64) -> String {
+    format!("rescan:{id}")
+}
+
+/// Deletes the source's row and what no foreign key takes with it. In a transaction of the caller's.
+pub(crate) fn delete_source(c: &Connection, id: i64) -> Result<(), String> {
     // scan_gone and scan_notes carry no foreign key (they are run-scoped)
     c.execute("DELETE FROM scan_gone WHERE run_id IN (SELECT id FROM scan_runs WHERE source_id=?1)", [id]).map_err(|e| e.to_string())?;
     c.execute("DELETE FROM scan_notes WHERE source_id=?1", [id]).map_err(|e| e.to_string())?;
+    // ids are used again: the next source must not inherit the mark
+    c.execute("DELETE FROM meta WHERE key=?1", [rescan_key(id)]).map_err(|e| e.to_string())?;
     c.execute("DELETE FROM sources WHERE id=?1", [id]).map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -913,7 +1070,7 @@ pub struct SourceStatus {
 }
 
 /// Brings every source up to date with the mount table: a pending source whose
-/// volume has appeared learns its identity; a volume mounted somewhere else is
+/// volume has appeared learns its identity, as does one known by its device node; a volume mounted somewhere else is
 /// relinked with one UPDATE. Returns each source's availability.
 pub fn reconcile(db: &CatalogDb, table: &MountTable, uuid_of: &dyn Fn(&str) -> Option<String>) -> Result<Vec<SourceStatus>, String> {
     let sources = list_sources(&db.read().map_err(|e| e.to_string())?)?;
@@ -941,6 +1098,39 @@ pub fn reconcile(db: &CatalogDb, table: &MountTable, uuid_of: &dyn Fn(&str) -> O
                 s.host_hash = id.host_hash;
                 s.share = id.share;
                 s.rel_root = rel;
+            }
+        }
+        if let Some(device) = s.volume_key.strip_prefix("dev:") {
+            // from before its drive's UUID was read (macOS): taken while the drive is where it was,
+            // on the node it had
+            let here = s.mount_path.as_deref().and_then(|p| table.real_at_point(p)).filter(|e| e.source == device);
+            if let Some(id) = here.map(|e| identity_of(e, uuid_of)).filter(|id| id.key.starts_with("uuid:")) {
+                let (sid, key) = (s.id, id.key.clone());
+                db.exec(move |c| {
+                    c.execute("UPDATE sources SET volume_key=?2 WHERE id=?1", params![sid, key]).map(|_| ()).map_err(|e| e.to_string())
+                })?;
+                s.volume_key = id.key;
+            }
+        }
+        if s.mount_path.as_deref() == Some("/") && s.kind == "local" && s.fs_type == "apfs" {
+            // macOS Sealed System Volume: `/` is an APFS snapshot whose UUID and device node
+            // change on OS updates; adopt the persistent Data volume UUID when `/` is mounted
+            // alongside `/System/Volumes/Data`.
+            if table.real_at_point("/System/Volumes/Data").is_some() {
+                if let Some(id) = table
+                    .real_at_point("/")
+                    .filter(|e| e.fs_type == "apfs")
+                    .map(|e| identity_of(e, uuid_of))
+                    .filter(|id| id.key.starts_with("uuid:") && id.key != s.volume_key)
+                {
+                    let (sid, key) = (s.id, id.key.clone());
+                    db.exec(move |c| {
+                        c.execute("UPDATE sources SET volume_key=?2 WHERE id=?1", params![sid, key])
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    })?;
+                    s.volume_key = id.key;
+                }
             }
         }
         let a = availability(table, &s, uuid_of);
@@ -1379,6 +1569,41 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_takes_others_places_keeps_their_analyses() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap().join("Pictures");
+        for d in ["Birds/2026", "Loose"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let db = std::sync::Arc::new(CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap());
+        let cache = crate::catalog_index::CatalogIndex::from_catalog(db.clone(), Vec::new(), None);
+        add_source(&db, &root.join("Birds"), &AddOptions::default()).unwrap();
+        // two in the source, at its root and below, and one in a folder that was only opened
+        let paths = ["Birds/a.jpg", "Birds/2026/b.jpg", "Loose/c.jpg"].map(|f| root.join(f).to_str().unwrap().to_string());
+        let ids = paths.clone().map(|p| {
+            let v = cache.upsert_variant(&p, "", "o", "e", None, None, None).unwrap();
+            assert!(cache.put_analysis(v.id, "edited", "e", 1, "m", &[1, 2]).unwrap());
+            v.id
+        });
+        let all = add_source(&db, &root, &AddOptions { replace_inside: true, ..Default::default() }).unwrap();
+        for (p, id) in paths.iter().zip(ids) {
+            assert_eq!(cache.variant(p, "").unwrap().unwrap().id, id, "{p}");
+            assert_eq!(cache.analysis(id, "edited", 1, "m").unwrap(), Some(vec![1, 2]), "{p}");
+        }
+        let c = db.read().unwrap();
+        let rows: Vec<(i64, String, String)> = {
+            let mut q = c
+                .prepare("SELECT p.source_id,p.rel_path,d.rel_path FROM photos p JOIN dirs d ON d.id=p.dir_id AND d.source_id=p.source_id ORDER BY p.rel_path")
+                .unwrap();
+            let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+            rows.map(Result::unwrap).collect()
+        };
+        assert_eq!(rows, [("Birds/2026/b.jpg", "Birds/2026"), ("Birds/a.jpg", "Birds"), ("Loose/c.jpg", "Loose")]
+            .map(|(f, d)| (all.id, f.to_string(), d.to_string())));
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM sources", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    #[test]
     fn a_folder_inside_or_around_the_accelerator_folder_is_not_added() {
         let dir = tempfile::tempdir().unwrap();
         let nas = std::fs::canonicalize(dir.path()).unwrap().join("nas");
@@ -1419,5 +1644,85 @@ mod tests {
         assert_eq!(get_source(&db.read().unwrap(), 1).unwrap().unwrap().mount_path.as_deref(), Some("/mnt/old"));
         relink(&db, 1, Path::new("/mnt/new"), false, &table, &only_a).unwrap();
         assert_eq!(get_source(&db.read().unwrap(), 1).unwrap().unwrap().mount_path.as_deref(), Some("/mnt/new"));
+    }
+
+    /// A mount table as macOS gives it: device nodes, no `/dev/disk/by-uuid`.
+    fn mac(mounts: &[(&str, &str)]) -> MountTable {
+        let entries = mounts.iter().enumerate().map(|(i, (source, at))| MountEntry {
+            mount_id: i as u32 + 1,
+            parent_id: 0,
+            root: "/".into(),
+            mount_point: (*at).into(),
+            options: "local".into(),
+            fs_type: "apfs".into(),
+            source: (*source).into(),
+            super_options: String::new(),
+        }).collect();
+        MountTable { entries }
+    }
+
+    #[test]
+    fn a_mac_drive_known_by_its_device_node_takes_its_uuid_and_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+        db.exec(|c| {
+            c.execute(
+                "INSERT INTO sources(name,kind,volume_key,mount_path,rel_root,created_at) VALUES('T7','drive','dev:/dev/disk4s1','/Volumes/T7','Photos',1)",
+                [],
+            ).map(|_| ()).map_err(|e| e.to_string())
+        }).unwrap();
+        let uuid = |d: &str| match d { "/dev/disk4s1" => Some("T7".to_string()), _ => Some("OTHER".to_string()) };
+        let now = |t: &MountTable, u: &dyn Fn(&str) -> Option<String>| {
+            let s = reconcile(&db, t, u).unwrap().remove(0);
+            (s.source.volume_key, matches!(s.availability, Availability::Online { .. }))
+        };
+        // another drive has the node: not this source's
+        assert_eq!(now(&mac(&[("/dev/disk4s1", "/Volumes/Other")]), &|_| Some("OTHER".into())), ("dev:/dev/disk4s1".into(), false));
+        // where it was, on the node it had
+        assert_eq!(now(&mac(&[("/dev/disk4s1", "/Volumes/T7")]), &uuid), ("uuid:T7".into(), true));
+        // on another node and at another path it is still that drive, and the drive on its old node is not
+        let moved = mac(&[("/dev/disk4s1", "/Volumes/T7"), ("/dev/disk6s1", "/Volumes/T7 1")]);
+        let swapped = |d: &str| match d { "/dev/disk6s1" => Some("T7".to_string()), _ => Some("OTHER".to_string()) };
+        let s = reconcile(&db, &moved, &swapped).unwrap().remove(0);
+        assert!(matches!(&s.availability, Availability::Online { abs_root, .. } if abs_root == "/Volumes/T7 1/Photos"), "{:?}", s.availability);
+        assert_eq!(now(&mac(&[("/dev/disk4s1", "/Volumes/T7")]), &|_| Some("OTHER".into())).1, false);
+    }
+
+    #[test]
+    fn a_mac_root_source_migrates_from_stale_snapshot_uuid_to_data_volume_uuid() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+        db.exec(|c| {
+            c.execute(
+                "INSERT INTO sources(name,kind,volume_key,fs_type,mount_path,rel_root,created_at) VALUES('Pictures','local','uuid:OLD-SSV-SNAPSHOT','apfs','/','Users/rhett/Pictures',1)",
+                [],
+            ).map_err(|e| e.to_string())?;
+            c.execute(
+                "INSERT INTO sources(name,kind,volume_key,fs_type,mount_path,rel_root,created_at) VALUES('Downloads','local','dev:/dev/disk3s1s1','apfs','/','Users/rhett/Downloads',1)",
+                [],
+            ).map_err(|e| e.to_string())?;
+            // an external APFS drive with a different UUID must still stay offline
+            c.execute(
+                "INSERT INTO sources(name,kind,volume_key,fs_type,mount_path,rel_root,created_at) VALUES('T7','drive','uuid:MISSING-DRIVE','apfs','/Volumes/T7','Photos',1)",
+                [],
+            ).map_err(|e| e.to_string())?;
+            Ok(())
+        }).unwrap();
+        let table = mac(&[("/dev/disk2s1s1", "/"), ("/dev/disk2s5", "/System/Volumes/Data"), ("/dev/disk4s1", "/Volumes/T7")]);
+        // `/` resolves to the persistent Data volume UUID, same as `/System/Volumes/Data`
+        let uuid = |d: &str| match d {
+            "/dev/disk2s1s1" | "/dev/disk2s5" => Some("DATA-VOL-UUID".to_string()),
+            "/dev/disk4s1" => Some("OTHER-EXT-UUID".to_string()),
+            _ => None,
+        };
+        let statuses = reconcile(&db, &table, &uuid).unwrap();
+        assert_eq!(statuses[0].source.volume_key, "uuid:DATA-VOL-UUID");
+        assert!(matches!(&statuses[0].availability, Availability::Online { mount_point, abs_root }
+            if mount_point == "/" && abs_root == "/Users/rhett/Pictures"), "{:?}", statuses[0].availability);
+        assert_eq!(statuses[1].source.volume_key, "uuid:DATA-VOL-UUID");
+        assert!(matches!(&statuses[1].availability, Availability::Online { mount_point, abs_root }
+            if mount_point == "/" && abs_root == "/Users/rhett/Downloads"), "{:?}", statuses[1].availability);
+        assert_eq!(statuses[2].source.volume_key, "uuid:MISSING-DRIVE");
+        assert!(matches!(&statuses[2].availability, Availability::Offline { .. }), "{:?}", statuses[2].availability);
     }
 }

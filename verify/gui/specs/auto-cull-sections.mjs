@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Auto Cull's three folding sections arranged By set (To review, Reviewed, No look-alikes), in Focus mode, and the
+// Auto Cull's three folding sections arranged By set (To review, Reviewed, No look-alikes), each folding by itself with Focus mode on (#168), and the
 // review's keys after a press on the review bar: Ctrl+A then X or K decide the cull's proposal for the selection and
 // never set the library's reject mark. The selection bar, the toast and the headings never lie over one another. Uses the auto-cull-sets photos (run.mjs).
 import assert from 'node:assert/strict';
@@ -13,6 +13,12 @@ const RUN_MS = 300000;
 const SECTIONS = ['todo', 'done', 'singles'];
 const go = '.culling-card .cull-go';
 const heading = id => `.cg-section[data-section="${id}"] [data-band="sec:${id}"]`;
+// Alt+click: that section alone
+async function clickAlone(t, id) {
+  const h = await t.driver.observe(inspect, heading(id));
+  assert(h?.visible && h.hit, `the ${id} heading can be clicked ${JSON.stringify(h)}`);
+  await t.driver.modifiedPoint('\uE00A', h.x, h.y);
+}
 const card = id => `.cg-card[data-set-menu="${id}"]`;
 
 // read only
@@ -40,9 +46,9 @@ const library = list => list.map(x => ({ id: x.id, ...x.library }));
 const show = list => JSON.stringify(list.map(x => x && `${x.name}:${x.badge}${x.selected ? '*' : ''}`));
 
 async function expanded(t, want, label) {
-  const expect = Object.fromEntries(SECTIONS.map(s => [s, s === want]));
+  const expect = Object.fromEntries(SECTIONS.map(s => [s, want.includes(s)]));
   await until(async () => JSON.stringify(await t.driver.observe(readExpanded)) === JSON.stringify(expect),
-    `${label}: ${want ? `only ${want} is expanded` : 'all three sections are folded'}`, 10000)
+    `${label}: the open sections are ${want.join(', ') || 'none'}`, 10000)
     .catch(async e => { throw Error(`${e.message}; seen ${JSON.stringify(await t.driver.observe(readExpanded))}`); });
   // the grid scrolls to the header after the rows are laid out
   await pause(800);
@@ -140,8 +146,9 @@ export async function autoCullSections(t) {
   }, 'at least three look-alike sets', 30000);
   console.log('SETS', JSON.stringify(sets));
   const bySize = [...sets].sort((a, b) => a.n - b.n);
-  const marked = bySize[0].id, big = bySize.at(-1).id;
-  assert(bySize.at(-1).n >= 3, `a set of three photos to decide ${JSON.stringify(sets)}`);
+  // the last set, so another one stands before the open set when the keys select its photos
+  const marked = bySize[0].id, last = sets.filter(x => x.id !== marked).at(-1), big = last.id;
+  assert(last.n >= 3, `a set of three photos to decide ${JSON.stringify(sets)}`);
   await click(t, `${card(marked)} .cg-dot`);
   await until(async () => !await has(t, card(marked)), 'the reviewed set leaves To review', 10000);
   await until(async () => JSON.stringify(await t.driver.observe(readExpanded)) === JSON.stringify({ todo: true, done: false, singles: false }),
@@ -149,23 +156,29 @@ export async function autoCullSections(t) {
   await layout(t, 'a set reviewed');
   await t.evidence('sections-1-start');
 
-  // 2. Reviewed alone, with its card in view
+  // 2. Reviewed opens beside To review, with its card in view; then To review folds by itself
   await click(t, heading('done'));
-  await expanded(t, 'done', 'Reviewed');
+  await expanded(t, ['todo', 'done'], 'Reviewed');
   const c = await t.driver.observe(inspect, `${card(marked)} .cg-card-image`);
   assert(c?.visible && c.hit, `Reviewed: its set card is in view ${JSON.stringify(c)}`);
-  assert(!await has(t, card(big)), 'Reviewed: the To review cards are folded away');
   await layout(t, 'Reviewed');
   await t.evidence('sections-2-reviewed');
+  await click(t, heading('todo'));
+  await expanded(t, ['done'], 'To review folded');
+  assert(!await has(t, card(big)), 'To review folded: its cards are folded away');
 
-  // 3. No look-alikes alone, then everything folded
+  // 3. No look-alikes beside Reviewed, alone with Alt, then everything folded
   await click(t, heading('singles'));
-  await expanded(t, 'singles', 'No look-alikes');
+  await expanded(t, ['done', 'singles'], 'No look-alikes');
+  await clickAlone(t, 'done');
+  await expanded(t, ['done'], 'Alt+click on Reviewed');
+  await clickAlone(t, 'singles');
+  await expanded(t, ['singles'], 'Alt+click on No look-alikes');
   assert((await tiles(t)).length >= 1, 'No look-alikes shows its photo');
   assert(!await has(t, '.cg-card'), 'No look-alikes: no set card shows');
   await t.evidence('sections-3-singles');
   await click(t, heading('singles'));
-  await expanded(t, null, 'all folded');
+  await expanded(t, [], 'all folded');
   assert(!await has(t, '.grid-empty'), 'all folded: the grid does not say it is empty');
   await openCulling(t);
   const run = await t.driver.observe(inspect, go);
@@ -173,7 +186,7 @@ export async function autoCullSections(t) {
   await layout(t, 'all folded');
   await t.evidence('sections-3-all-folded');
   await click(t, heading('todo'));
-  await expanded(t, 'todo', 'To review again');
+  await expanded(t, ['todo'], 'To review again');
 
   // 4. keys after a press on the review bar. The open set's drawer gives the photos to select
   await click(t, `${card(big)} .cg-card-image`);
@@ -196,6 +209,8 @@ export async function autoCullSections(t) {
     return list.length >= 2 && list.every(x => x.badge === 'reject');
   }, 'the Rejected chip shows the rejects', 10000).catch(async e => { throw Error(`${e.message}; seen ${show(await tiles(t))}`); });
   const rejects = await selectAll(t, 'Rejected chip');
+  assert(await has(t, `.cg-drawer-head[data-set-menu="${big}"]`), 'Rejected chip: Ctrl+A leaves the same set open');
+  assert(rejects.every(x => all.some(y => y.id === x.id)), `Rejected chip: the selection is the open set's ${show(rejects)}`);
   assert(rejects.every(x => x.badge === 'reject'), `Rejected chip: the selection is all rejects ${show(rejects)}`);
   const rejectIds = rejects.map(x => x.id);
   await t.evidence('sections-4a-rejected-selected');

@@ -53,6 +53,8 @@ pub struct SearchArgs {
     pub country: Option<String>,
     pub city: Option<String>,
     pub person_ids: Vec<String>,
+    /// Photos with any of `person_ids`; without it, those with all of them.
+    pub person_any: bool,
     pub tag_ids: Vec<String>,
     pub album_ids: Vec<String>,
     // from the previous page's reply
@@ -115,9 +117,10 @@ pub fn filter(a: &SearchArgs) -> Value {
             f.insert(key.into(), json!({ "eq": v }));
         }
     }
-    for (key, ids) in [("personIds", &a.person_ids), ("tagIds", &a.tag_ids), ("albumIds", &a.album_ids)] {
+    let people = if a.person_any { "any" } else { "all" };
+    for (key, how, ids) in [("personIds", people, &a.person_ids), ("tagIds", "all", &a.tag_ids), ("albumIds", "all", &a.album_ids)] {
         if !ids.is_empty() {
-            f.insert(key.into(), json!({ "all": ids }));
+            f.insert(key.into(), json!({ how: ids }));
         }
     }
 
@@ -424,7 +427,12 @@ impl Immich {
         let name = Path::new(name).file_name().map(|n| n.to_string_lossy().into_owned())
             .filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string());
         let file = dir.join(&name);
+        // the cache keeps a folder that holds any other file (cache.rs)
+        let record = dir.join(crate::cache::ORIGINAL_RECORD);
         if file.is_file() {
+            if !record.exists() {
+                let _ = std::fs::write(&record, &name);
+            }
             return Ok((file, false));
         }
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -438,6 +446,7 @@ impl Immich {
         }
         drop(out);
         std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
+        let _ = std::fs::write(&record, &name);
         Ok((file, true))
     }
 
@@ -536,7 +545,7 @@ impl Immich {
         canonical_local: Option<&Path>,
         args: &crate::local_search::LocalSearchArgs,
         seed_asset: Option<&str>,
-        cache: &crate::search_cache::SearchCache,
+        cache: &crate::catalog_index::CatalogIndex,
         cancelled: impl Fn() -> bool,
     ) -> Result<crate::local_search::LocalPage, String> {
         use crate::local_search::{LocalHit, LocalPage};
@@ -788,7 +797,7 @@ fn asset_to_library_image(local_path: &str, a: &Asset) -> crate::typed_library::
 }
 
 fn enrich_immich_hit(
-    cache: &crate::search_cache::SearchCache,
+    cache: &crate::catalog_index::CatalogIndex,
     local_path: &str,
     a: &Asset,
 ) -> (
@@ -858,6 +867,9 @@ mod tests {
         assert_eq!(f["make"], json!({ "eq": "FUJIFILM" }));
         assert!(f.get("lensModel").is_none());
         assert_eq!(f["personIds"], json!({ "all": ["p"] }));
+        let f = filter(&SearchArgs { person_ids: vec!["p".into(), "q".into()], person_any: true, tag_ids: vec!["t".into()], ..Default::default() });
+        assert_eq!(f["personIds"], json!({ "any": ["p", "q"] }));
+        assert_eq!(f["tagIds"], json!({ "all": ["t"] }), "only the people can be any of them");
     }
 
     #[test]
@@ -1032,6 +1044,12 @@ mod tests {
         assert_eq!(f, dir.join("o/ab-12/A.RAF"));
         assert_eq!(c.original("ab-12", "A.RAF", &dir.join("o")).unwrap(), (f.clone(), false));
         assert_eq!(std::fs::read(&f).unwrap(), b"raw bytes");
+        // the download is named for the cache, also one made before it was
+        let record = f.with_file_name(crate::cache::ORIGINAL_RECORD);
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), "A.RAF");
+        std::fs::remove_file(&record).unwrap();
+        c.original("ab-12", "A.RAF", &dir.join("o")).unwrap();
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), "A.RAF");
         orig.assert();
         assert!(c.thumb("../x").is_err());
         let _ = std::fs::remove_dir_all(&dir);
@@ -1126,7 +1144,7 @@ mod tests {
         std::fs::write(dir.join("hidden/h.jpg"), b"h").unwrap();
         std::fs::write(dir.join("morf/m.jpg"), b"m").unwrap();
 
-        let cache = crate::search_cache::SearchCache::open(&dir.join("cache.sqlite")).unwrap();
+        let cache = crate::catalog_index::CatalogIndex::open(&dir.join("cache.sqlite")).unwrap();
         let map = PathMap {
             immich: "/mnt/photos".into(),
             local: dir.to_string_lossy().into(),
@@ -1270,7 +1288,7 @@ mod tests {
         std::fs::write(dir.join("a.jpg"), b"a").unwrap();
         std::fs::write(dir.join("b.jpg"), b"b").unwrap();
         std::fs::write(dir.join("c.jpg"), b"c").unwrap();
-        let cache = crate::search_cache::SearchCache::open(&dir.join("cache.sqlite")).unwrap();
+        let cache = crate::catalog_index::CatalogIndex::open(&dir.join("cache.sqlite")).unwrap();
         let map = PathMap { immich: "/mnt/photos".into(), local: dir.to_string_lossy().into() };
         let mut server = mockito::Server::new();
         let seed = "11111111-1111-1111-1111-111111111111";

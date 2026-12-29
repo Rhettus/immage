@@ -1,6 +1,6 @@
 [package]
 name = "immage"
-version = "0.53.0"
+version = "0.54.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 default-run = "immage"
@@ -72,7 +72,7 @@ tauri-specta = { version = "=2.0.0-rc.28", features = ["derive", "typescript"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive", "function", "serde_json"] }
 specta-typescript = "=0.0.15"
 serde_json = { version = "1", features = ["float_roundtrip"] }
-rusqlite = { version = "0.41.1", features = ["functions"] }
+rusqlite = { version = "0.41.1", features = ["backup", "functions"] }
 # unique names for partial downloads, staged files and the video transport (clip_models.rs, video_transport.rs)
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2"] }
@@ -131,6 +131,8 @@ opt-level = 3
 # drag 2.1.1, the newest release, needs gtk 0.18; Tauri 2.13 is on gtk 0.19
 # and only one gtk-sys may link gtk-3. vendor/drag is 2.1.1 with its Linux
 # gtk, gdk and gdkx11 requirements at 0.19 and glib's ObjectExt imported from
-# glib::object. Drop it once a drag release supports gtk 0.19.
+# glib::object. Its Windows side takes the paths as given (no canonicalize) and
+# returns an error where it panicked. Drop it once a drag release supports gtk
+# 0.19 and does the same.
 [patch.crates-io]
 drag = { path = "vendor/drag" }

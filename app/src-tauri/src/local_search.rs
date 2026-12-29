@@ -3,7 +3,7 @@
 //! Exact bounded-memory retrieval over disposable, model-versioned vectors.
 use crate::{
     immich_search::SearchArgs,
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     search_filters::{self, GridFilter},
     typed_library::LibraryImage,
 };
@@ -190,12 +190,34 @@ pub(crate) fn validate_vector(values: &[f32]) -> Result<(), String> {
     }
     Ok(())
 }
+fn score_embedding(query: &[f32], bytes: &[u8]) -> Option<f64> {
+    if bytes.len() != 512 * 4 || query.len() != 512 {
+        return None;
+    }
+    let mut norm = 0.0f64;
+    let mut dot = 0.0f64;
+    for (chunk, &q) in bytes.as_chunks::<4>().0.iter().zip(query.iter()) {
+        let v = f32::from_le_bytes(*chunk);
+        if !v.is_finite() {
+            return None;
+        }
+        let vf = f64::from(v);
+        norm += vf * vf;
+        dot += f64::from(q) * vf;
+    }
+    if (norm - 1.0).abs() > 1e-4 {
+        return None;
+    }
+    Some(dot.clamp(-1.0, 1.0))
+}
+
+/// `raw`, kept for the photo at `path`. The path inside it is where the photo was when it was
+/// read: its drive can be mounted somewhere else since, or its source relinked.
 pub(crate) fn cached_image(raw: &str, path: &str, version: u32) -> Option<LibraryImage> {
-    let mut value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    value.as_object_mut()?.insert("imgid".into(), serde_json::json!(0));
-    let image: LibraryImage = serde_json::from_value(value).ok()?;
-    (image.path == path
-        && image.version == version
+    let mut image = LibraryImage::from_cached_json(raw).ok()?;
+    image.imgid = 0;
+    image.path = path.into();
+    (image.version == version
         && Path::new(path).file_name().and_then(|p| p.to_str()) == Some(image.filename.as_str()))
         .then_some(image)
 }
@@ -285,7 +307,7 @@ impl ProviderMetadata {
 
 #[cfg(test)]
 pub(crate) fn retrieve(
-    cache: &SearchCache,
+    cache: &CatalogIndex,
     args: &LocalSearchArgs,
     roots: &[PathBuf],
     hidden: &[PathBuf],
@@ -296,7 +318,7 @@ pub(crate) fn retrieve(
 }
 
 pub fn retrieve_with_provider(
-    cache: &SearchCache,
+    cache: &CatalogIndex,
     args: &LocalSearchArgs,
     roots: &[PathBuf],
     hidden: &[PathBuf],
@@ -386,8 +408,11 @@ pub fn retrieve_with_provider(
             Some(c) => c.mirror.clone().map(Some),
         };
         if let Some(resume) = resume {
+            // the SQL knows nothing of faces, so who is in a photo is asked here: left to the
+            // page, a first page without the person would show nothing and never ask for more
             let accept = |image: &LibraryImage| {
-                in_scope(Path::new(&image.path), args, roots, hidden)
+                provider.people.as_ref().is_none_or(|p| p.passes(&image.path))
+                    && in_scope(Path::new(&image.path), args, roots, hidden)
                     && filename_query
                         .as_ref()
                         .is_none_or(|needle| image.filename.to_lowercase().contains(needle))
@@ -481,7 +506,8 @@ pub fn retrieve_with_provider(
             if cancelled() {
                 return Err("Search cancelled".into());
             }
-            if (vector.is_some() && crate::typed_library::video_candidate(Path::new(&row.path)))
+            if (vector.is_some()
+                && (row.embedding.is_none() || crate::typed_library::video_candidate(Path::new(&row.path))))
                 || exclude == Some(row.asset_id)
                 || args.seed_path.as_deref() == Some(row.path.as_str())
                 || !in_scope(Path::new(&row.path), args, roots, hidden)
@@ -489,6 +515,28 @@ pub fn retrieve_with_provider(
             {
                 continue;
             }
+            // Score and prune against the top-K heap before parsing metadata JSON.
+            let score = if let Some(q) = &vector {
+                let Some(bytes) = row.embedding.as_deref() else {
+                    continue;
+                };
+                let Some(score) = score_embedding(q, bytes) else {
+                    continue;
+                };
+                if !follows(score, row.variant_id) {
+                    continue;
+                }
+                if heap.len() == needed {
+                    if let Some(worst) = heap.peek() {
+                        if worst.score.total_cmp(&score).then(row.variant_id.cmp(&worst.id)) != Ordering::Less {
+                            continue;
+                        }
+                    }
+                }
+                score
+            } else {
+                0.0
+            };
             let row_version = if row.copy_key.is_empty() {
                 Some(0)
             } else {
@@ -514,22 +562,7 @@ pub fn retrieve_with_provider(
             if !matches(&image, capture) {
                 continue;
             }
-            let score = if let Some(q) = &vector {
-                let Some(bytes) = row.embedding.as_deref() else {
-                    continue;
-                };
-                let Ok(v) = decode(bytes) else {
-                    continue;
-                };
-                q.iter()
-                    .zip(v.iter())
-                    .map(|(a, b)| f64::from(*a) * f64::from(*b))
-                    .sum::<f64>()
-                    .clamp(-1.0, 1.0)
-            } else {
-                0.0
-            };
-            if !follows(score, row.variant_id) {
+            if vector.is_none() && !follows(score, row.variant_id) {
                 continue;
             }
             heap.push(Ranked {
@@ -643,7 +676,45 @@ pub fn retrieve_with_provider(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::search_cache::Variant;
+    use crate::catalog_index::Variant;
+
+    // the page asks for more only once something is shown: the people's photos must fill the
+    // first page however far into the catalog they are
+    #[test]
+    fn the_people_filter_reaches_the_local_copy_of_the_accelerator_catalog() {
+        let (source, dir) = crate::mirror_query::tests::fixture_without_reference(
+            crate::mirror_query::tests::photos(400, 7));
+        let roots = vec![PathBuf::from("/mnt/photos")];
+        let args = LocalSearchArgs { mode: "filename".into(), scope: "library".into(), size: 5, ..Default::default() };
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
+        let mut provider = ProviderMetadata::default();
+        provider.add_mirror(source);
+        let search = |provider: &ProviderMetadata, size: u32, next: Option<String>| {
+            let args = LocalSearchArgs { size, next, ..args.clone() };
+            retrieve_with_provider(&cache, &args, &roots, &[], None, provider, || false).unwrap()
+        };
+        let mut paths: Vec<String> = search(&provider, 250, None).items.into_iter().map(|h| h.image.path).collect();
+        paths.dedup();
+        let wanted: std::collections::HashSet<String> = paths[paths.len() - 3..].iter().cloned().collect();
+        let first = paths[0].clone();
+        let named = |allow, deny| Some(crate::faces_store::PathSets { allow, deny });
+
+        provider.people = named(Some(wanted.clone()), Default::default());
+        let (mut found, mut next) = (std::collections::HashSet::new(), None);
+        loop {
+            let page = search(&provider, 1, next);
+            assert_eq!(page.items.len(), 1, "a page is never empty while photos remain");
+            found.extend(page.items.into_iter().map(|h| h.image.path));
+            next = page.next;
+            if next.is_none() { break; }
+        }
+        assert_eq!(found, wanted);
+
+        provider.people = named(None, [first.clone()].into());
+        assert!(search(&provider, 250, None).items.iter().all(|h| h.image.path != first), "an excluded person's photo");
+        provider.people = named(Some(Default::default()), Default::default());
+        assert!(search(&provider, 250, None).items.is_empty());
+    }
 
     #[test]
     fn a_seed_is_a_smart_image_query_without_text() {
@@ -717,7 +788,7 @@ mod tests {
         v[1] = y;
         v
     }
-    fn seed(cache: &SearchCache, path: &Path, version: u32, vector: &[f32]) -> Variant {
+    fn seed(cache: &CatalogIndex, path: &Path, version: u32, vector: &[f32]) -> Variant {
         let edit = format!("edit-{version}");
         let variant = cache
             .upsert_variant(
@@ -768,7 +839,7 @@ mod tests {
     }
     struct Fixture {
         _dir: tempfile::TempDir,
-        cache: SearchCache,
+        cache: CatalogIndex,
         roots: Vec<PathBuf>,
         hidden: Vec<PathBuf>,
         a: Variant,
@@ -776,7 +847,7 @@ mod tests {
     }
     fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let cache = SearchCache::open(&dir.path().join("cache.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
         let root = dir.path().join("photos");
         let other = dir.path().join("other");
         let a = seed(&cache, &root.join("a.jpg"), 0, &unit(1.0, 0.0));
@@ -1104,10 +1175,10 @@ mod tests {
         assert!(result.is_err());
     }
     #[test]
-    fn crosses_candidate_batches_and_detects_other_connection_changes() {
+    fn crosses_candidate_batches_and_detects_a_change_between_pages() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cache.sqlite");
-        let cache = SearchCache::open(&path).unwrap();
+        let cache = CatalogIndex::open(&path).unwrap();
         let root = dir.path().join("photos");
         for n in 0..270 {
             seed(
@@ -1148,12 +1219,8 @@ mod tests {
             .items
             .iter()
             .all(|a| second.items.iter().all(|b| a.variant_id != b.variant_id)));
-        let db = rusqlite::Connection::open(path).unwrap();
-        db.execute(
-            "UPDATE variants SET capture_time_raw='2026-01-01T00:00:00Z' WHERE id=1",
-            [],
-        )
-        .unwrap();
+        // the catalog's lock makes this handle its only writer
+        seed(&cache, &root.join("later.jpg"), 0, &unit(1.0, 0.0));
         assert!(retrieve(
             &cache,
             &args,
@@ -1200,5 +1267,96 @@ mod tests {
         let page = retrieve(&f.cache, &args, &f.roots, &f.hidden, None, || false).unwrap();
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].variant_id, Some(f.a.id.to_string()));
+    }
+
+    #[test]
+    fn photos_of_a_drive_mounted_elsewhere_are_still_found() {
+        let f = fixture();
+        let old = f._dir.path().to_string_lossy().into_owned();
+        let new = "/media/elsewhere";
+        rusqlite::Connection::open(f._dir.path().join("cache.sqlite")).unwrap()
+            .execute("UPDATE sources SET mount_path=replace(mount_path,?1,?2)", [old.as_str(), new]).unwrap();
+        let roots: Vec<_> = f.roots.iter().map(|r| Path::new(new).join(r.strip_prefix(&old).unwrap())).collect();
+        let args = LocalSearchArgs { mode: "filename".into(), text: "a.jpg".into(), ..Default::default() };
+        let page = retrieve(&f.cache, &args, &roots, &[], None, || false).unwrap();
+        let paths: Vec<_> = page.items.iter().map(|i| i.image.path.as_str()).collect();
+        assert_eq!(paths, ["/media/elsewhere/photos/a.jpg", "/media/elsewhere/photos/a.jpg"]);
+    }
+
+    #[test]
+    fn a_cached_image_takes_the_path_of_its_row() {
+        let f = fixture();
+        let raw = f.cache.metadata(f.a.id).unwrap().unwrap();
+        assert_eq!(cached_image(&raw, "/new/a.jpg", 0).unwrap().path, "/new/a.jpg");
+        assert!(cached_image(&raw, "/new/b.jpg", 0).is_none());
+        assert!(cached_image(&raw, "/new/a.jpg", 1).is_none());
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_local_search_json_and_score() {
+        let f = fixture();
+        let raw = f.cache.metadata(f.a.id).unwrap().unwrap();
+
+        // 1. cached_image x5000: old Value+insert+from_value vs new direct from_cached_json
+        let t0 = std::time::Instant::now();
+        for _ in 0..5_000 {
+            let mut value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            value.as_object_mut().unwrap().insert("imgid".into(), serde_json::json!(0));
+            let img: LibraryImage = serde_json::from_value(value).unwrap();
+            std::hint::black_box(img);
+        }
+        let before_cached_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        for _ in 0..5_000 {
+            let img = cached_image(&raw, "/new/a.jpg", 0).unwrap();
+            std::hint::black_box(img);
+        }
+        let after_cached_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        // 2. validate_cached_folder_metadata JSON step x5000: old Value+clone+from_value vs new from_cached_json+to_value
+        let t0 = std::time::Instant::now();
+        for _ in 0..5_000 {
+            let image: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            let mut typed = image.clone();
+            typed["imgid"] = serde_json::json!(1);
+            let parsed: LibraryImage = serde_json::from_value(typed).unwrap();
+            std::hint::black_box((parsed.version, image));
+        }
+        let before_val_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        for _ in 0..5_000 {
+            let parsed = LibraryImage::from_cached_json(&raw).unwrap();
+            let image: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            std::hint::black_box((parsed.version, image));
+        }
+        let after_val_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        // 3. Vector scoring x20,000: old decode(Vec<f32>)+dot vs new zero-alloc score_embedding
+        let q = vec![1.0f32 / (512.0f32).sqrt(); 512];
+        let emb_bytes: Vec<u8> = q.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let t0 = std::time::Instant::now();
+        for _ in 0..20_000 {
+            let v = decode(&emb_bytes).unwrap();
+            let s: f64 = q.iter().zip(v.iter()).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum::<f64>().clamp(-1.0, 1.0);
+            std::hint::black_box(s);
+        }
+        let before_score_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t0 = std::time::Instant::now();
+        for _ in 0..20_000 {
+            let s = score_embedding(&q, &emb_bytes).unwrap();
+            std::hint::black_box(s);
+        }
+        let after_score_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        eprintln!(
+            "LocalSearch JSON & score bench:\n  cached_image x5000:    {before_cached_ms:.2} ms -> {after_cached_ms:.2} ms ({:.2}x)\n  folder_validate x5000: {before_val_ms:.2} ms -> {after_val_ms:.2} ms ({:.2}x)\n  score_embedding x20k:  {before_score_ms:.2} ms -> {after_score_ms:.2} ms ({:.2}x)",
+            before_cached_ms / after_cached_ms.max(0.001),
+            before_val_ms / after_val_ms.max(0.001),
+            before_score_ms / after_score_ms.max(0.001),
+        );
     }
 }

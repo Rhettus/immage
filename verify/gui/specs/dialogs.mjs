@@ -19,6 +19,16 @@ export async function preferencesMatrix(t) {
     for(const label of labels) {
       const row=`.prefs [data-pref-label=${JSON.stringify(label)}]`;
       if(unsafe.has(label)){t.measure({name:label,status:'blocked',reason:'hardware/restart/network prerequisite'});continue;}
+      if(label==='AI Denoise'){
+        // In place asks first, over the whole window: see the question, keep DNG files, and that stays chosen
+        await textButton(t,`${row} .segmented`,'In place');
+        await until(()=>t.driver.observe(()=>!!document.querySelector('.modal[role="alertdialog"][aria-labelledby="inplace-title"]')),'the In place warning');
+        await t.evidence(`${tab}-${labels.indexOf(label)}-inplace-warning`);
+        await textButton(t,'.modal[aria-labelledby="inplace-title"] .modal-foot','Keep DNG files');
+        await until(()=>t.driver.observe(()=>!document.querySelector('[aria-labelledby="inplace-title"]')),'the In place warning closes');
+        assert.equal(await t.driver.observe(s=>document.querySelector(`${s} .segmented button.active`)?.textContent.trim(),row),'DNG file','Keep DNG files leaves DNG file chosen');
+        continue;
+      }
       const checkbox=await t.driver.observe(s=>!!document.querySelector(`${s} input[type=checkbox]`),row);
       const select=await t.driver.observe(s=>!!document.querySelector(`${s} select`),row);
       if(checkbox){

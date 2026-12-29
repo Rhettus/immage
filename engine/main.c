@@ -157,6 +157,15 @@ static void _crash(int sig)
   signal(sig, SIG_DFL);
   raise(sig);
 }
+
+// Immage is gone (engine.rs, kill_with_parent) or the user is logging out. the
+// input closes with it, and the main loop then saves the open photo. SIGALRM
+// ends an engine that is stuck; a new Immage waits little longer than this for
+// the old engine's lock on its data
+static void _end_soon(int sig)
+{
+  alarm(5);
+}
 #endif
 
 double engine_ms_since(const gint64 t0)
@@ -534,7 +543,10 @@ static gboolean _cmd_print(JsonObject *req, JsonBuilder *b, char **err)
   }
   const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
   if(_s.open && _s.imgid == imgid && !_s.before) dt_dev_write_history_ext(&_s.dev, imgid);
-  if(!print_image(imgid, req, b, err)) return FALSE;
+  if(!removals_pin(imgid, err)) return FALSE;
+  const gboolean ok = print_image(imgid, req, b, err);
+  removals_unpin(imgid);
+  if(!ok) return FALSE;
   return TRUE;
 }
 
@@ -660,7 +672,7 @@ static gboolean _cmd_export_hold(JsonObject *req, JsonBuilder *b, char **err)
 #ifdef HAVE_AI
     if(!ai_denoise_claim(json_object_get_int_member_with_default(req, "job", 0)))
     {
-      *err = g_strdup("AI Denoise is still writing a DNG");
+      *err = ai_denoise_busy_error();
       return FALSE;
     }
 #else
@@ -691,6 +703,11 @@ static gboolean _cmd_spektra_stocks(JsonObject *req, JsonBuilder *b, char **err)
 {
   film_spektra_stocks(b);
   return TRUE;
+}
+
+static gboolean _cmd_spektra_packs(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return film_spektra_packs(req, b, err);
 }
 
 static gboolean _cmd_spektra_fetch(JsonObject *req, JsonBuilder *b, char **err)
@@ -789,6 +806,14 @@ static gboolean _cmd_lama_apply(JsonObject *req, JsonBuilder *b, char **err)
 {
   (void)req; (void)b;
   *err = g_strdup("lama_apply requires a tagged export request");
+  return FALSE;
+}
+
+// remove_inplace runs on the export thread only, removal_masks on a thumbnail
+// thread (removals.c)
+static gboolean _cmd_removal(JsonObject *req, JsonBuilder *b, char **err)
+{
+  *err = g_strdup("remove_inplace and removal_masks need a tag");
   return FALSE;
 }
 
@@ -899,7 +924,7 @@ static gboolean _cmd_colormapping_acquire(JsonObject *req, JsonBuilder *b, char 
 
 static gboolean _cmd_lut_folder(JsonObject *req, JsonBuilder *b, char **err)
 {
-  files_set_lut_folder(json_object_get_string_member_with_default(req, "folder", ""));
+  engine_add_bool(b, "changed", files_set_lut_folder(json_object_get_string_member_with_default(req, "folder", "")));
   return TRUE;
 }
 
@@ -1074,6 +1099,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_engine_follower_t *f = diagnostic || json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
     : json_object_get_boolean_member_with_default(req, "base", FALSE) ? &_s.base : NULL;
   if(f && !session_follower_ready(f, err)) return FALSE;
+  if(!f) session_pipe_ready();
   dt_dev_pixelpipe_t *pipe = f ? &f->pipe : &_s.pipe;
   dt_dev_pixelpipe_iop_t *wavelet_piece = NULL;
   void (*display_scale)(dt_dev_pixelpipe_iop_t *, int) = NULL;
@@ -1282,9 +1308,10 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   const gboolean saved_bypass = pipe->bypass_blendif;
   if(wavelet_piece)
   {
-    // A diagnostic changes display state as well as pixels. Process its
-    // follower afresh and keep its output off ordinary frame cachelines.
-    dt_dev_pixelpipe_cache_flush(pipe);
+    // A diagnostic changes display state as well as pixels. Invalidate only
+    // from this module onward so upstream modules (demosaic, lens, exposure)
+    // remain cached on _s.drag, and mix the mode into piece->hash.
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, wavelet_piece->module->iop_order, "diagnostic");
     wavelet_hash = wavelet_piece->hash;
     wavelet_piece->hash = dt_hash(dt_hash(wavelet_hash, "wavelet", 7),
                                   &wavelet_scale, sizeof(wavelet_scale));
@@ -1293,7 +1320,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t tone_hash = DT_INVALID_HASH;
   if(tone_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, tone_piece->module->iop_order, "diagnostic");
     tone_hash = tone_piece->hash;
     const char *tag = satcurve_mask ? "satcurvergb_mask" : filmic_mask ? "filmic_mask" : "tone_mask";
     tone_piece->hash = dt_hash(tone_hash, tag, strlen(tag));
@@ -1302,7 +1329,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t colorzones_hash = DT_INVALID_HASH;
   if(colorzones_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, colorzones_piece->module->iop_order, "diagnostic");
     colorzones_hash = colorzones_piece->hash;
     colorzones_piece->hash = dt_hash(dt_hash(colorzones_hash, "colorzones_mask", 15),
                                      &colorzones_channel, sizeof(colorzones_channel));
@@ -1311,7 +1338,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t contrast_hash = DT_INVALID_HASH;
   if(contrast_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, contrast_piece->module->iop_order, "diagnostic");
     contrast_hash = contrast_piece->hash;
     contrast_piece->hash = dt_hash(dt_hash(contrast_hash, "contrastntexture_mask", 21),
                                    &contrast_band, sizeof(contrast_band));
@@ -1320,7 +1347,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t color_hash = DT_INVALID_HASH;
   if(color_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, color_piece->module->iop_order, "diagnostic");
     color_hash = color_piece->hash;
     color_piece->hash = dt_hash(dt_hash(color_hash, "color_mask", 10), &color_mode, sizeof(color_mode));
     display_color_mask(color_piece, color_mode);
@@ -1328,7 +1355,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   dt_hash_t balance_hash = DT_INVALID_HASH;
   if(balance_piece)
   {
-    dt_dev_pixelpipe_cache_flush(pipe);
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, balance_piece->module->iop_order, "diagnostic");
     balance_hash = balance_piece->hash;
     dt_hash_t hash = dt_hash(balance_hash, "color_balance_mask", sizeof("color_balance_mask") - 1);
     hash = dt_hash(hash, &balance_mode, sizeof(balance_mode));
@@ -1772,8 +1799,8 @@ static gboolean _cmd_profilegamma_pick(JsonObject *req, JsonBuilder *b, char **e
 static gboolean _cmd_colorbalance_pick(JsonObject *req, JsonBuilder *b, char **err)
 {
   const char *field = json_object_get_string_member_with_default(req, "field", "");
-  if(strcmp(field, "global_H") && strcmp(field, "shadows_H") && strcmp(field, "midtones_H")
-     && strcmp(field, "highlights_H") && strcmp(field, "white_fulcrum") && strcmp(field, "grey_fulcrum"))
+  if(g_strcmp0(field, "global_H") && g_strcmp0(field, "shadows_H") && g_strcmp0(field, "midtones_H")
+     && g_strcmp0(field, "highlights_H") && g_strcmp0(field, "white_fulcrum") && g_strcmp0(field, "grey_fulcrum"))
   {
     *err = g_strdup("invalid color balance picker field");
     return FALSE;
@@ -1959,8 +1986,22 @@ static gboolean _cmd_upright(JsonObject *req, JsonBuilder *b, char **err)
 
 static gboolean _cmd_points(JsonObject *req, JsonBuilder *b, char **err)
 {
+  // `path`: the photo the points belong to; refused unless it is the one open, whose geometry they would take
+  const char *want = json_object_get_string_member_with_default(req, "path", NULL);
+  if(want)
+  {
+    char open[PATH_MAX] = { 0 };
+    gboolean from_cache = FALSE;
+    dt_image_full_path(_s.imgid, open, sizeof(open), &from_cache);
+    if(g_strcmp0(open, want))
+    {
+      *err = g_strdup("not the open photo");
+      return FALSE;
+    }
+  }
   masks_points(json_object_has_member(req, "points") ? json_object_get_array_member(req, "points") : NULL,
-          !g_strcmp0(json_object_get_string_member_with_default(req, "to", "shown"), "shown"), b);
+          !g_strcmp0(json_object_get_string_member_with_default(req, "to", "shown"), "shown"),
+          !g_strcmp0(json_object_get_string_member_with_default(req, "from", ""), "oriented"), b);
   return TRUE;
 }
 
@@ -1980,6 +2021,7 @@ static gboolean _cmd_ai_denoise(JsonObject *req, JsonBuilder *b, char **err)
 #ifdef HAVE_AI
   if(!ai_denoise(json_object_get_int_member_with_default(req, "imgid", 0),
                   json_object_get_double_member_with_default(req, "strength", 1.0),
+                  json_object_get_double_member_with_default(req, "detail", 0.0),
                   json_object_get_int_member_with_default(req, "tag", 0), b, err))
     return FALSE;
 #else
@@ -1989,6 +2031,62 @@ static gboolean _cmd_ai_denoise(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+// AI Denoise's module (darktable's aidenoise) and its planes (ai.c): prepare
+// one on the denoise thread (tagged; progress lines first), cancel it, ask
+// which photos have one, and keep the cache folder under a size
+static gboolean _cmd_aidenoise_prepare(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  return ai_plane_prepare(json_object_get_int_member_with_default(req, "imgid", 0),
+                          json_object_get_int_member_with_default(req, "tag", 0), b, err);
+#else
+  *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+  return FALSE;
+#endif
+}
+
+static gboolean _cmd_aidenoise_cancel(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  return ai_plane_cancel(json_object_get_int_member_with_default(req, "tag", 0), b, err);
+#else
+  *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+  return FALSE;
+#endif
+}
+
+// with `refresh`, the open photo's pipes drop what they cached from the
+// aidenoise module on, so a plane that has become ready replaces the
+// pass-through in the next render
+static gboolean _cmd_aidenoise_status(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  JsonArray *ids = json_object_has_member(req, "imgids") ? json_object_get_array_member(req, "imgids") : NULL;
+  if(!ai_plane_status(ids, b, err)) return FALSE;
+  if(json_object_get_boolean_member_with_default(req, "refresh", FALSE) && _s.open)
+  {
+    const dt_iop_module_t *m = dt_iop_get_module_by_op_priority(_s.dev.iop, "aidenoise", 0);
+    if(m && m->iop_order != INT_MAX) masks_invalidate_from(m->iop_order, "aidenoise plane ready");
+    session_changed(DT_DEV_PIPE_SYNCH);
+  }
+  return TRUE;
+#else
+  *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+  return FALSE;
+#endif
+}
+
+static gboolean _cmd_aidenoise_cache(JsonObject *req, JsonBuilder *b, char **err)
+{
+#ifdef HAVE_AI
+  return ai_plane_cache(json_object_get_boolean_member_with_default(req, "clear", FALSE),
+                        json_object_get_int_member_with_default(req, "limit_mb", 0), b, err);
+#else
+  *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
+  return FALSE;
+#endif
+}
+
 static gboolean _cmd_ai_denoise_preview(JsonObject *req, JsonBuilder *b, char **err)
 {
 #ifdef HAVE_AI
@@ -1996,6 +2094,9 @@ static gboolean _cmd_ai_denoise_preview(JsonObject *req, JsonBuilder *b, char **
                           json_object_get_double_member_with_default(req, "u", 0.5),
                           json_object_get_double_member_with_default(req, "v", 0.5),
                           json_object_get_int_member_with_default(req, "size", 512),
+                          json_object_get_boolean_member_with_default(req, "inplace", FALSE),
+                          json_object_has_member(req, "edits") ? json_object_get_array_member(req, "edits") : NULL,
+                          json_object_get_string_member_with_default(req, "mask", NULL),
                           json_object_get_string_member_with_default(req, "out", NULL), b, err))
     return FALSE;
 #else
@@ -2179,9 +2280,11 @@ static gboolean _cmd_save(JsonObject *req, JsonBuilder *b, char **err)
 // defaults goes into the baseline first, and later saves leave it be
 static gboolean _cmd_baseline_end(JsonObject *req, JsonBuilder *b, char **err)
 {
-  if(_s.open && _s.baseline && _s.unsaved && !_s.before && !session_save(err)) return FALSE;
+  const gboolean ok = !_s.open || !_s.baseline || !_s.unsaved || _s.before || session_save(err);
+  // over even when the sidecar cannot be written (a read-only folder): the
+  // library has the baseline by then, and the photo stays unsaved
   _s.baseline = FALSE;
-  return TRUE;
+  return ok;
 }
 
 static gboolean _cmd_before(JsonObject *req, JsonBuilder *b, char **err)
@@ -2247,6 +2350,7 @@ static const eng_cmd_t _commands[] =
   { "fonts", _cmd_fonts, 0 },
   { "export_formats", _cmd_export_formats, 0 },
   { "spektra_stocks", _cmd_spektra_stocks, 0 },
+  { "spektra_packs", _cmd_spektra_packs, 0 },
   { "spektra_fetch", _cmd_spektra_fetch, 0 },
   { "copy", _cmd_copy, 0 },
   { "remove_copy", _cmd_remove_copy, 0 },
@@ -2260,6 +2364,8 @@ static const eng_cmd_t _commands[] =
   { "lama_identity_check", _cmd_lama_identity_check, 0 },
   { "lama_apply", _cmd_lama_apply, 0 },
   { "lama_apply_check", _cmd_lama_apply_check, 0 },
+  { "remove_inplace", _cmd_removal, 0 },
+  { "removal_masks", _cmd_removal, 0 },
   { "enhance_check", _cmd_enhance, 0 },
   { "enhance_apply", _cmd_enhance, 0 },
   { "enhance_recipe", _cmd_enhance, 0 },
@@ -2341,6 +2447,10 @@ static const eng_cmd_t _commands[] =
   { "ai_object", _cmd_ai_object, _CMD_NEEDS_OPEN },
   { "ai_denoise", _cmd_ai_denoise, 0 },
   { "ai_denoise_preview", _cmd_ai_denoise_preview, 0 },
+  { "aidenoise_prepare", _cmd_aidenoise_prepare, 0 },
+  { "aidenoise_cancel", _cmd_aidenoise_cancel, 0 },
+  { "aidenoise_status", _cmd_aidenoise_status, 0 },
+  { "aidenoise_cache", _cmd_aidenoise_cache, 0 },
   { "dtdata_sweep", _cmd_dtdata_sweep, 0 },
   { "ai_depth", _cmd_ai_depth, _CMD_NEEDS_OPEN },
   { "ai_mask", _cmd_ai_mask, _CMD_NEEDS_OPEN },
@@ -2634,7 +2744,8 @@ static gpointer _read_requests(gpointer data)
           faces_queue(parser); parser = NULL; taken = TRUE;
         }
         else if((!g_strcmp0(cmd, "thumb") || !g_strcmp0(cmd, "analysis_preview")
-                 || !g_strcmp0(cmd, "meta") || !g_strcmp0(cmd, "enhance_recipe"))
+                 || !g_strcmp0(cmd, "meta") || !g_strcmp0(cmd, "enhance_recipe")
+                 || !g_strcmp0(cmd, "removal_masks"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] %s %.*s\n", cmd, (int)strcspn(line->str, "\r\n"), line->str);
@@ -2651,14 +2762,15 @@ static gpointer _read_requests(gpointer data)
                  || !g_strcmp0(cmd, "pano_preview") || !g_strcmp0(cmd, "roundtrip_test")
                  || !g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_identity_check")
                  || !g_strcmp0(cmd, "lama_apply") || !g_strcmp0(cmd, "lama_apply_check")
-                 || !g_strcmp0(cmd, "enhance_check") || !g_strcmp0(cmd, "enhance_apply"))
+                 || !g_strcmp0(cmd, "enhance_check") || !g_strcmp0(cmd, "enhance_apply")
+                 || !g_strcmp0(cmd, "remove_inplace"))
                 && json_object_has_member(req, "tag"))
         {
           fprintf(stderr, "[engine] export %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
           if(export_queue(parser))
           {
             if(!g_strcmp0(cmd, "lama_remove") || !g_strcmp0(cmd, "lama_apply")
-               || !g_strcmp0(cmd, "enhance_apply"))
+               || !g_strcmp0(cmd, "enhance_apply") || !g_strcmp0(cmd, "remove_inplace"))
               lama_remove_activity();
             parser = NULL;
           }
@@ -2706,6 +2818,7 @@ int main(int argc, char **argv)
   g_ptr_array_add(m, (gpointer)"--library");
   g_ptr_array_add(m, (gpointer)":memory:");
   int i = 1, thumb_threads = _THUMB_THREADS;
+  const char *film_pack = NULL, *lut_folder = NULL;
   while(i < argc && g_strcmp0(argv[i], "--core"))
   {
     // read the count before CLAMP: the macro evaluates its argument more
@@ -2715,6 +2828,10 @@ int main(int argc, char **argv)
       const int n = atoi(argv[++i]);
       thumb_threads = CLAMP(n, 1, _THUMB_THREADS_MAX);
     }
+    // the film pack new edits use; none given leaves darktable's setting
+    if(!g_strcmp0(argv[i], "--film-pack") && i + 1 < argc) film_pack = argv[++i];
+    // the 3D LUT folder: as a --conf it would win over every later change
+    if(!g_strcmp0(argv[i], "--lut-folder") && i + 1 < argc) lut_folder = argv[++i];
     if(!g_strcmp0(argv[i], "--no-sidecars")) library_no_sidecars = TRUE;
 #ifdef HAVE_AI
     // where the AI models are; given, AI features are on
@@ -2753,11 +2870,19 @@ int main(int argc, char **argv)
 #ifndef _WIN32
   const int fatal[] = { SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL };
   for(size_t k = 0; k < G_N_ELEMENTS(fatal); k++) signal(fatal[k], _crash);
+  // not signal(): its handler can be for one signal only, and Linux sends one
+  // for each of Immage's threads that is given this process as the others end
+  struct sigaction ending = { .sa_handler = _end_soon, .sa_flags = SA_RESTART };
+  sigemptyset(&ending.sa_mask);
+  sigaction(SIGTERM, &ending, NULL);
+  sigaction(SIGHUP, &ending, NULL);
 #endif
 
   // edits persist only through the sidecar, which the engine writes itself
   // (library_write_sidecar)
   dt_conf_set_string("write_sidecar_files", "never");
+  if(film_pack) film_use_pack(film_pack);
+  if(lut_folder) files_set_lut_folder(lut_folder);
 #ifdef HAVE_AI
 #ifdef __linux__
   // darktable's "auto" tries CUDA, MIGraphX and OpenVINO in turn for each
@@ -2799,6 +2924,11 @@ int main(int argc, char **argv)
   g_thread_pool_set_sort_function(library_import_pool, library_import_order, NULL);
 #ifdef HAVE_AI
   ai_denoise_pool = g_thread_pool_new(ai_denoise_run, out, 1, TRUE, NULL);
+  ai_planes_init();
+#endif
+  // after aidenoise, to be placed before it
+  removals_init();
+#ifdef HAVE_AI
   ai_pool = g_thread_pool_new(ai_run, out, 1, FALSE, NULL);
   g_thread_unref(g_thread_new("ai idle", ai_idle_watch, NULL));
   g_thread_unref(g_thread_new("lama idle", export_lama_idle_watch, NULL));

@@ -8,7 +8,7 @@ use super::{
 use std::io;
 use std::time::{Duration, Instant};
 
-const ITEM_READY_CODE: u16 = 0xc104;
+pub(super) const ITEM_READY_CODE: u16 = 0xc104;
 const ITEM_INFO: u16 = 0x9495;
 const READ_ITEM: u16 = 0x9493;
 const CHUNK_SIZE: u32 = 4 * 1024 * 1024;
@@ -25,10 +25,12 @@ impl DirectItem {
         if data.len() != 22 {
             return None;
         }
-        let file = match (le32(data, 0).ok()?, &data[4..8]) {
-            (2 | 3, b"FRO.") => CaptureFile::Raw,
-            (4, b"IRO.") => CaptureFile::Reference,
-            (5, b"GPJ.") => CaptureFile::Preview,
+        // the type alone: the number before it says how the shot was made
+        // (2 single, 3 High Res), which for the body's own shutter is not known
+        let file = match &data[4..8] {
+            b"FRO." => CaptureFile::Raw,
+            b"IRO." => CaptureFile::Reference,
+            b"GPJ." => CaptureFile::Preview,
             _ => return None,
         };
         // The next word is separate metadata. Handheld captures set it to 1.
@@ -62,25 +64,77 @@ fn read_item<W: io::Write>(
     output: Option<&mut W>,
     report: ReportProgress<'_>,
 ) -> Result<u32, &'static str> {
+    let kept = output.is_some();
     let mut transfer = CaptureTransfer::new(item.file, item.size, output, report)?;
     let mut offset = 0;
     while offset < item.size {
         let size = CHUNK_SIZE.min(item.size - offset);
         let clear = u32::from(offset + size == item.size);
-        let status = camera
-            .operation(
-                READ_ITEM,
-                &[item.handle, offset, size, clear],
-                &mut transfer,
-                u64::from(size),
-            )
-            .map_err(|_| "uncertain")?;
-        if status != OK || transfer.received != offset + size {
+        let status = camera.operation(
+            READ_ITEM,
+            &[item.handle, offset, size, clear],
+            &mut transfer,
+            u64::from(size),
+        );
+        // Once every byte of a kept file is here the camera may have dropped its
+        // copy, so a lost or failed reply does not discard the file.
+        let complete = kept && transfer.received == item.size;
+        if !complete && (!matches!(status, Ok(OK)) || transfer.received != offset + size) {
             return Err("uncertain");
         }
         offset += size;
     }
     transfer.finish()
+}
+
+/// Whether the camera holds a shot for the computer to read.
+pub(super) fn waiting(camera: &mut Camera) -> io::Result<bool> {
+    let mut info = Vec::new();
+    Ok(camera.operation(ITEM_INFO, &[], &mut info, 256)? == OK && !info.is_empty())
+}
+
+// The item the camera holds, looked for until `wait` has passed.
+fn next_item(camera: &mut Camera, wait: Duration) -> Result<Option<DirectItem>, &'static str> {
+    let until = Instant::now() + wait;
+    loop {
+        let mut info = Vec::new();
+        let status = camera.operation(ITEM_INFO, &[], &mut info, 256).map_err(|_| "uncertain")?;
+        if status == OK && !info.is_empty() {
+            return DirectItem::parse(&info).ok_or("uncertain").map(Some);
+        }
+        if Instant::now() >= until {
+            return Ok(None);
+        }
+        // its announcement is not waited for: it may have come already
+        while camera.try_event().map_err(|_| "uncertain")?.is_some() {}
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Reads the shot made with the camera's own shutter, which with the capture
+/// target in memory waits there and holds the camera up. Never fires. The RAW
+/// goes to `output`, or the JPEG when the camera makes no RAW.
+pub(super) fn collect<W: io::Write>(
+    camera: &mut Camera,
+    output: &mut W,
+    report: ReportProgress<'_>,
+) -> Result<(u32, CaptureFile), &'static str> {
+    camera.set_deadline(Instant::now() + Duration::from_secs(120));
+    let raw = camera.data(0x1015, &[0xD00D], 2).map_or(true, |format| super::records_raw(&format));
+    let high_res = camera.data(0x1015, &[0xD009], 2).is_ok_and(|drive| drive == [0x21, 0]);
+    let mut found = false;
+    // as in capture(): a preview and a reference can come before the RAW
+    for _ in 0..3 {
+        let wait = Duration::from_secs(if found && high_res { 45 } else { 3 });
+        let Some(item) = next_item(camera, wait)? else { break };
+        found = true;
+        let wanted = matches!(item.file, CaptureFile::Raw) || (!raw && matches!(item.file, CaptureFile::Preview));
+        let written = read_item(camera, &item, wanted.then_some(&mut *output), report)?;
+        if wanted {
+            return Ok((written, item.file));
+        }
+    }
+    Err("nothing")
 }
 
 pub(super) fn capture<W: io::Write>(
@@ -168,7 +222,18 @@ mod tests {
         check_transfer(false);
     }
 
+    // the last chunk tells the camera to clear the item, so a reply lost
+    // after every byte arrived must not lose the file
+    #[test]
+    fn a_lost_reply_after_the_last_byte_keeps_the_raw() {
+        check_transfer_reply(false, false);
+    }
+
     fn check_transfer(high_res: bool) {
+        check_transfer_reply(high_res, true);
+    }
+
+    fn check_transfer_reply(high_res: bool, last_reply: bool) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let deadline = Instant::now() + IO_TIMEOUT;
@@ -183,7 +248,7 @@ mod tests {
                 deadline,
                 idle_timeout: IO_TIMEOUT,
             };
-            let mut expect = |opcode: u16, args: &[u32], payload: &[u8]| {
+            let mut expect = |opcode: u16, args: &[u32], payload: &[u8], reply: bool| {
                 let request = commands.expect(6).unwrap();
                 assert_eq!(request[4..6], opcode.to_le_bytes());
                 assert_eq!(
@@ -203,13 +268,15 @@ mod tests {
                         .unwrap();
                     commands.send(12, &[id, payload].concat()).unwrap();
                 }
-                commands
-                    .send(7, &[&OK.to_le_bytes()[..], id].concat())
-                    .unwrap();
+                if reply {
+                    commands
+                        .send(7, &[&OK.to_le_bytes()[..], id].concat())
+                        .unwrap();
+                }
             };
-            expect(ITEM_INFO, &[], &[]);
-            expect(SHUTTER, &[3], &[]);
-            expect(SHUTTER, &[6], &[]);
+            expect(ITEM_INFO, &[], &[], true);
+            expect(SHUTTER, &[3], &[], true);
+            expect(SHUTTER, &[6], &[], true);
             let items = [
                 (5u32, b"GPJ.", &b"jpeg"[..]),
                 (4u32, b"IRO.", &b"reference"[..]),
@@ -228,8 +295,9 @@ mod tests {
                     &[0; 2],
                 ]
                 .concat();
-                expect(ITEM_INFO, &[], &info);
-                expect(READ_ITEM, &[0x7f02, 0, payload.len() as u32, 1], payload);
+                expect(ITEM_INFO, &[], &info, true);
+                let reply = last_reply || kind != 3;
+                expect(READ_ITEM, &[0x7f02, 0, payload.len() as u32, 1], payload, reply);
             }
         });
         let mut camera = Camera::from_wifi_channels(

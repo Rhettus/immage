@@ -9,7 +9,7 @@
 //!
 //! Threads and locks. Everything here opens its own read-only connection
 //! (`morf_mirror::open_reader`) and holds no lock: no `Mirror.state`, no
-//! `Mirror.overrides`, no `SearchCache` lock, nothing shared. The overrides
+//! `Mirror.overrides`, no `CatalogIndex` lock, nothing shared. The overrides
 //! (what Immage changed itself and the server has not indexed yet) are a copy
 //! the caller took first (`Mirror::snapshot`) and hands over in `Source`.
 //! Callers run it on a blocking thread (never the event loop) and give a
@@ -23,6 +23,7 @@
 //! server path and version order; the facets count it the same way.
 
 use crate::{
+    faces_store::PathSets,
     find_facets::{List, Tallies},
     immich_search::SearchArgs,
     mirror_overrides::Overrides,
@@ -54,6 +55,58 @@ pub(crate) struct Source {
 /// A page's resume point: the last row returned, by server path and version.
 pub(crate) type After = (String, u32);
 
+/// Marks the search results the server's thumbnail shows as they are: unedited
+/// originals in the catalog's local copy that another source found (Immich, or
+/// the photo cache), which do not say so themselves. The page then takes the
+/// synced thumbnail instead of rendering the original. A photo the copy does
+/// not have, or has as edited, stays as it was.
+pub(crate) fn mark_served<'a>(
+    runtime: &Path,
+    config: &Config,
+    overrides: &Overrides,
+    images: impl Iterator<Item = &'a mut LibraryImage>,
+) {
+    let unmarked: Vec<&mut LibraryImage> = images
+        .filter(|i| i.morfphoto_preview.is_none() && !i.edited && !i.copy && i.version == 0)
+        .collect();
+    let served = served(runtime, config, overrides, &unmarked.iter().map(|i| Path::new(&i.path)).collect::<Vec<_>>());
+    for (image, served) in unmarked.into_iter().zip(served) {
+        if served {
+            image.morfphoto_preview = Some(true);
+        }
+    }
+}
+
+/// For each original, whether the server's thumbnail shows it as it is: the
+/// catalog's local copy has it, unedited there and here.
+pub(crate) fn served(runtime: &Path, config: &Config, overrides: &Overrides, paths: &[&Path]) -> Vec<bool> {
+    let mut out = vec![false; paths.len()];
+    if config.configured_root().is_none() {
+        return out;
+    }
+    let mapped: Vec<(usize, String)> = paths
+        .iter()
+        .enumerate()
+        .filter_map(|(n, path)| config.server_folder(path).ok().map(|server| (n, server)))
+        .collect();
+    if mapped.is_empty() {
+        return out;
+    }
+    let Some(mut conn) = mm::open_reader(runtime) else { return out };
+    let Ok(tx) = conn.transaction() else { return out };
+    if !mm::read_identity(&tx, config).is_some_and(|identity| identity.complete) {
+        return out;
+    }
+    for (n, server) in mapped {
+        let Ok(row) = mm::read_photo(&tx, &server) else { break };
+        out[n] = overrides
+            .effective(&server, row)
+            .and_then(|photo| photo.versions.into_iter().find(|v| v.version == 0))
+            .is_some_and(|v| !v.copy && v.edited != Some(true));
+    }
+    out
+}
+
 // ---- the WHERE clause ----
 
 pub(crate) struct Where {
@@ -79,6 +132,9 @@ impl Where {
     // the photos with an override are read on their own
     fn exclude_paths(&mut self, json: &str) {
         self.and("p.server_path NOT IN (SELECT value FROM json_each(?))", [Value::Text(json.into())]);
+    }
+    fn only_paths(&mut self, json: &str) {
+        self.and("p.server_path IN (SELECT value FROM json_each(?))", [Value::Text(json.into())]);
     }
     fn one_of(&mut self, column: &str, values: &[String], recorded: bool) {
         if values.is_empty() {
@@ -571,12 +627,14 @@ impl Source {
     /// `tallies`, each list over the photos every filter but its own admits. The
     /// lists are counted on up to `THREADS` threads, each with a read connection
     /// of its own (readers share no lock), polling `cancelled` as they go.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn facets(
         &self,
         filter: &GridFilter,
         remote: &SearchArgs,
         hidden: &[PathBuf],
         lists: &[List],
+        people: Option<&PathSets>,
         tallies: &mut Tallies,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
@@ -584,6 +642,13 @@ impl Source {
         let hidden_dirs = self.hidden_dirs(hidden);
         let root = self.config.server_root();
         let exclude = self.overrides.json_paths();
+        // the SQL knows nothing of faces: who is in a photo comes as the paths to keep and to leave out
+        let server_paths = |set: &std::collections::HashSet<String>| -> String {
+            let paths: Vec<String> = set.iter().filter_map(|p| self.config.server_folder(Path::new(p)).ok()).collect();
+            serde_json::to_string(&paths).unwrap_or_else(|_| "[]".into())
+        };
+        let only = people.and_then(|p| p.allow.as_ref()).map(server_paths);
+        let without = people.filter(|p| !p.deny.is_empty()).map(|p| server_paths(&p.deny));
         // keywords are the slow list: give them a thread of their own
         let mut groups: Vec<Vec<List>> = vec![Vec::new(); THREADS.min(lists.len().max(1))];
         let mut ordered: Vec<List> = lists.to_vec();
@@ -599,6 +664,7 @@ impl Source {
                 .filter(|g| !g.is_empty())
                 .map(|group| {
                     let (scopes, hidden, root, exclude) = (&scopes, &hidden_dirs, &root, &exclude);
+                    let (only, without) = (&only, &without);
                     scope.spawn(move || -> Result<Tallies, String> {
                         let mut conn = self.open()?;
                         let tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -609,8 +675,11 @@ impl Source {
                             }
                             let (f, r) = crate::find_facets::without(list, filter, remote);
                             let Some(mut w) = compile(root, scopes, hidden, &f, &r, mm::FOLD_CASE) else { continue };
-                            if let Some(json) = exclude {
+                            for json in [exclude, without].into_iter().flatten() {
                                 w.exclude_paths(json);
+                            }
+                            if let Some(json) = only {
+                                w.only_paths(json);
                             }
                             tally(&tx, list, &w, &mut mine, cancelled)?;
                         }
@@ -637,7 +706,7 @@ impl Source {
                     continue;
                 }
                 for (_, image) in &images {
-                    if sf::passes(image, None, &f, &r) {
+                    if sf::passes(image, None, &f, &r) && people.is_none_or(|p| p.passes(&image.path)) {
                         crate::find_facets::tally_image(tallies, list, image, None);
                     }
                 }
@@ -926,6 +995,55 @@ pub(crate) mod tests {
         other.server_path = "/elsewhere".into();
         assert!(crate::morf_mirror::folder_counts(dir.path(), &other).is_none());
         assert_eq!(crate::morf_mirror::folder_counts(dir.path(), &config()).unwrap().0, stamp);
+    }
+
+    #[test]
+    fn results_of_another_source_are_marked_only_when_the_copy_has_them_unedited() {
+        let f = fixture(photos(40, 11));
+        let originals: Vec<LibraryImage> = f.all.iter().filter(|i| i.version == 0).cloned().collect();
+        let edited = originals.iter().find(|i| i.edited).unwrap();
+        let mut plain = originals.iter().filter(|i| !i.edited);
+        let (unedited, changed) = (plain.next().unwrap(), plain.next().unwrap());
+        // as Immich's results come: no mark, and no word of an edit
+        let unmarked = |image: &LibraryImage| {
+            let mut image = image.clone();
+            (image.morfphoto_preview, image.edited) = (None, false);
+            image
+        };
+        let mut unknown = unmarked(unedited);
+        unknown.path = "/mnt/photos/not-indexed.jpg".into();
+        let mut outside = unmarked(unedited);
+        outside.path = "/elsewhere/a.jpg".into();
+        let mut copy = unmarked(unedited);
+        (copy.version, copy.copy) = (1, true);
+        let mut known_edit = unmarked(unedited);
+        known_edit.edited = true;
+        let mut images = [
+            unmarked(unedited), unmarked(edited), unmarked(changed), unknown, outside, copy, known_edit,
+        ];
+        // edited here, which the server has not indexed yet
+        let mut overrides = Overrides::default();
+        overrides.note_fields(
+            &config().server_folder(Path::new(&changed.path)).unwrap(),
+            0,
+            FieldOverride { edited: Some(true), ..Default::default() },
+            std::time::Instant::now(),
+        );
+        mark_served(f.dir.path(), &config(), &overrides, images.iter_mut());
+        let marks: Vec<_> = images.iter().map(|i| i.morfphoto_preview).collect();
+        assert_eq!(marks, [Some(true), None, None, None, None, None, None]);
+
+        // the same answer for photos known by path alone (a person's page), whatever is edited being left to Immage
+        let paths = [unedited, edited, changed].map(|i| Path::new(&i.path));
+        assert_eq!(served(f.dir.path(), &config(), &overrides, &paths), [true, false, false]);
+        assert_eq!(served(f.dir.path(), &config(), &overrides, &[Path::new("/elsewhere/a.jpg"), paths[0]]), [false, true]);
+
+        // another server's copy says nothing about these
+        let mut other = config();
+        other.url = "http://other.example:8080".into();
+        let mut images = [unmarked(unedited)];
+        mark_served(f.dir.path(), &other, &Overrides::default(), images.iter_mut());
+        assert_eq!(images[0].morfphoto_preview, None);
     }
 
     pub(crate) struct Fixture {
@@ -1281,7 +1399,7 @@ pub(crate) mod tests {
         let mut checked = 0;
         for (n, (filter, remote)) in cases.iter().enumerate().step_by(7) {
             let mut sql = Tallies::new();
-            f.source.facets(&filter.canonical(), remote, &[], &lists, &mut sql, &|| false).unwrap();
+            f.source.facets(&filter.canonical(), remote, &[], &lists, None, &mut sql, &|| false).unwrap();
             let reference = counted_by_passes(&f, filter, remote, &lists);
             for list in lists {
                 assert_eq!(sql.snapshot(list), reference.snapshot(list), "vector {n} list {list:?}");
@@ -1289,6 +1407,29 @@ pub(crate) mod tests {
             checked += 1;
         }
         assert!(checked > 70);
+    }
+
+    #[test]
+    fn facet_counts_follow_who_is_in_the_photos() {
+        use crate::find_facets::List::*;
+        let f = fixture(photos(200, 0xface));
+        let some: std::collections::HashSet<String> = f.all.iter().step_by(3).map(|i| i.path.clone()).collect();
+        let none = Default::default();
+        for people in [
+            PathSets { allow: Some(some.clone()), deny: Default::default() },
+            PathSets { allow: None, deny: some.clone() },
+            PathSets { allow: Some(none), deny: Default::default() },
+        ] {
+            for list in [Cameras, Lenses, Keywords, Kinds] {
+                let mut sql = Tallies::new();
+                f.source.facets(&GridFilter::default(), &SearchArgs::default(), &[], &[list], Some(&people), &mut sql, &|| false).unwrap();
+                let mut expect = Tallies::new();
+                for image in f.all.iter().filter(|i| people.passes(&i.path)) {
+                    tally_image(&mut expect, list, image, None);
+                }
+                assert_eq!(sql.snapshot(list), expect.snapshot(list), "{list:?}");
+            }
+        }
     }
 
     // ---- overrides ----
@@ -1520,7 +1661,7 @@ pub(crate) mod tests {
         let mut checked = 0;
         for (n, (filter, remote)) in vectors(&f).iter().enumerate().step_by(7) {
             let mut sql = Tallies::new();
-            f.source.facets(&filter.canonical(), remote, &[], &lists, &mut sql, &|| false).unwrap();
+            f.source.facets(&filter.canonical(), remote, &[], &lists, None, &mut sql, &|| false).unwrap();
             let mut expect = Tallies::new();
             let canonical = filter.canonical();
             for &list in &lists {
@@ -1570,12 +1711,12 @@ pub(crate) mod tests {
         for (name, filter) in [("no filter", GridFilter::default()), ("narrowed by camera and rating", narrow.clone())] {
             let t = Instant::now();
             let mut tallies = Tallies::new();
-            f.facets(&filter.canonical(), &remote, &[], &all, &mut tallies, &|| false).unwrap();
+            f.facets(&filter.canonical(), &remote, &[], &all, None, &mut tallies, &|| false).unwrap();
             eprintln!("(c) every list, {name}: {:?}", t.elapsed());
             for list in all {
                 let t = Instant::now();
                 let mut tallies = Tallies::new();
-                f.facets(&filter.canonical(), &remote, &[], &[list], &mut tallies, &|| false).unwrap();
+                f.facets(&filter.canonical(), &remote, &[], &[list], None, &mut tallies, &|| false).unwrap();
                 eprintln!("      {list:?}: {:?}", t.elapsed());
             }
         }

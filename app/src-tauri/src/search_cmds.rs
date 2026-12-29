@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 use crate::{
-    analysis_queue, clip_models, clip_providers, search_cache, search_reconcile, settings, AppState,
+    analysis_queue, clip_models, clip_providers, catalog_index, settings, AppState,
 };
 use tauri::{AppHandle, Manager, State};
 pub const PAUSED: &str = "immage.analysisPaused";
 #[derive(serde::Serialize, specta::Type)]
 pub struct SearchStatus {
-    pub counts: Option<search_cache::Counts>,
-    pub roots: Vec<search_cache::RootStatus>,
+    pub counts: Option<catalog_index::Counts>,
+    pub roots: Vec<catalog_index::RootStatus>,
     pub queue: analysis_queue::Status,
     pub model: clip_models::ModelStatus,
     /// The CLIP package is on disk (checked off the event loop): photo-content
@@ -25,7 +25,7 @@ pub struct SearchStatus {
 #[tauri::command]
 #[specta::specta]
 pub async fn search_status(app: AppHandle, state: State<'_, AppState>) -> Result<SearchStatus, String> {
-    let cache = state.search_cache.clone();
+    let cache = state.catalog_index.clone();
     let queue = state.analysis_queue.status();
     let model = state.clip_models.status();
     let models = state.clip_models.clone();
@@ -66,42 +66,53 @@ pub fn search_analysis_status(state: State<'_, AppState>) -> crate::search_analy
 }
 #[tauri::command]
 #[specta::specta]
-pub async fn search_pause(
-    state: State<'_, AppState>,
-    preferences: State<'_, settings::Settings>,
-    paused: bool,
-) -> Result<(), String> {
-    let _control = state
-        .search_clear_lock
-        .lock()
-        .map_err(|_| "Cache control lock poisoned")?;
-    preferences.set(PAUSED, if paused { "1" } else { "0" })?;
-    state.analysis_queue.pause(paused);
-    Ok(())
+pub async fn search_pause(app: AppHandle, paused: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let preferences = app.state::<settings::Settings>();
+        let _control = state
+            .search_clear_lock
+            .lock()
+            .map_err(|_| "Cache control lock poisoned")?;
+        preferences.set(PAUSED, if paused { "1" } else { "0" })?;
+        state.analysis_queue.pause(paused);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 #[specta::specta]
 pub async fn search_cache_clear(app: AppHandle, rebuild: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let _control = state
-            .search_clear_lock
-            .lock()
-            .map_err(|_| "Cache control lock poisoned")?;
-        let cache = state
-            .search_cache
-            .as_ref()
-            .ok_or("Metadata cache is unavailable")?;
-        state.analysis_queue.cancel();
-        cache.clear()?;
-        if rebuild {
-            search_reconcile::startup(
-                state.search_cache.clone(),
-                &state.runtime,
-                &state.analysis_queue,
-                &app,
-            );
+        {
+            let _control = state
+                .search_clear_lock
+                .lock()
+                .map_err(|_| "Cache control lock poisoned")?;
+            let cache = state
+                .catalog_index
+                .as_ref()
+                .ok_or("Metadata cache is unavailable")?;
+            state.analysis_queue.cancel();
+            if rebuild {
+                cache.clear()?;
+            } else {
+                cache.clear_embeddings()?;
+            }
         }
+        if rebuild {
+            let s = app.state::<settings::Settings>();
+            let accel = crate::catalog_container::accelerator_root(&state.runtime);
+            if let Some(cat) = crate::catalog_cmds::db_if_open() {
+                if let Ok(added) = crate::catalog_cmds::sync_auto_sources(&cat, &s, accel.as_deref()) {
+                    crate::catalog_cmds::start_auto_scans(&app, added);
+                }
+            }
+        }
+        // cancel() dropped it, and a rebuild cleared what it found
+        crate::search_discovery::submit_for(&app, None);
         Ok(())
     })
     .await

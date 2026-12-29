@@ -162,7 +162,7 @@ export function HistoryPanel({ base, steps, at, onGo, onCompress, onTruncate, on
             return (
             <li key={num}>
               <button className={`${n === at ? "current" : ""}${n !== null && n > at ? " undone" : ""}`
-                                 + `${n === null ? " fixed" : ""}`}
+                                 + `${n === null ? " opened" : ""}`}
                       disabled={disabled || n === null} onClick={() => n !== null && onGo(n)}
                       title={off ? t("fields.history.off") : undefined}>
                 <span className="num">{num}</span>

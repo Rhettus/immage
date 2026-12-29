@@ -164,7 +164,8 @@ export const runSettings = (v: CullDefaults, clipReady = false): CullSettings =>
 // the photos a run would look at, as the card shows and sends them
 export type CullAsk = {
   items: CullScopeItem[]; selected: boolean; pairs: number; label: string; key: string;
-  carryFrom: number | null;    // the folder's last cull, when it has changes of the user's to keep
+  earlier: number | null;      // the folder's last cull, which a run replaces
+  carryFrom: number | null;    // the same, when it has changes of the user's to keep: the card says so
 };
 
 // what a run sends: the planner's settings
@@ -537,6 +538,12 @@ export function planIsOf(plan: CullPlan, folder: string): boolean {
   return plan.decisions.length > 0 && plan.decisions.every((d) => inside(d.path));
 }
 
+// what the grid shows: a folder, an Immich album, or the photos of a statistic. A finished cull opens its
+// review only over the place it was started from; elsewhere it waits in the card's Unfinished culls
+export type CullPlace = { folder: string | null; immich: unknown; stats: unknown };
+export const samePlace = (a: CullPlace, b: CullPlace): boolean =>
+  a.folder === b.folder && a.immich === b.immich && a.stats === b.stats;
+
 // ---------------------------------------------------------------------------
 // Review by set. The same photos in a second arrangement: every set of look-alikes is a section
 // (its best frame first, then the other keepers, then its rejects folded to one summary line),
@@ -698,11 +705,11 @@ export const REVIEW_NONE: ReviewArg = { open: null, sets: new Map() };
 // the sections a review starts with folded: the user's work is in To review
 export const SECTIONS_FOLDED: readonly string[] = ["sec:done", "sec:singles"];
 export const SECTIONS: readonly string[] = ["sec:todo", ...SECTIONS_FOLDED];
-// a click on a section's header, by the panels' rule (App.tsx togglePanel): in Focus mode opening one folds the others and
-// Alt leaves them; without it Alt opens one alone
-export function toggleSection(collapsed: ReadonlySet<string>, key: string, focus: boolean, alt: boolean): Set<string> {
+// a click on a section's header folds or opens that section only, in Focus mode too: a photo is compared with, and dragged to,
+// the sets of another section (#168). Alt opens one alone, or folds it when it is alone already
+export function toggleSection(collapsed: ReadonlySet<string>, key: string, alt: boolean): Set<string> {
+  if (!alt) return toggleCollapsed(collapsed, key);
   const isOpen = !collapsed.has(key);
-  if (!(focus ? !alt && !isOpen : alt)) return toggleCollapsed(collapsed, key);
   const others = SECTIONS.filter((s) => s !== key), alone = isOpen && others.every((s) => collapsed.has(s));
   const next = new Set([...collapsed, ...others]);
   if (alone) next.add(key); else next.delete(key);
@@ -925,21 +932,18 @@ export const dockedRows = (rows: readonly Row[]): number[] =>
 // its own below the grid, and the messages lie above it and above the headings docked at the bottom
 export const underGrid = (rows: readonly Row[], bar: boolean) => ({
   "--cg-bar-space": bar ? "72px" : "0px", "--cg-docks": `${Math.max(0, dockedRows(rows).length - 1) * BAND_HEIGHT.header}px` });
-// how much of the grid's top and bottom those headers cover for a row: one at the top (the row's own section's, or an earlier
-// one), and every later section's at the bottom
+// how much of the grid's top and bottom those headers cover for a row: the row's own section's and every earlier one's, stacked
+// at the top, and every later section's at the bottom
 export function dockInsets(rows: readonly Row[], row: number): { top: number; bottom: number } {
   const docks = dockedRows(rows);
-  return { top: docks.some((n) => n < row) ? BAND_HEIGHT.header : 0, bottom: docks.filter((n) => n > row).length * BAND_HEIGHT.header };
+  return { top: docks.filter((n) => n < row).length * BAND_HEIGHT.header, bottom: docks.filter((n) => n > row).length * BAND_HEIGHT.header };
 }
 
 // the scroll after the user folded or opened the section whose header is row `n`, both in content pixels: a header docked at an
-// edge, away from its own place, is put at the top of the grid, so an opened section shows its photos and a folded one does not
-// leave the grid inside a later section. Folded headers right above it stay in view with it. null: the header is already in the upper half of the grid, or folded below it
+// edge, away from its own place, is put at the top of the grid under the headers before it, so an opened section shows its photos and a folded one does not
+// leave the grid inside a later section. null: the header is already in the upper half of the grid, or folded below it
 export function sectionScroll(g: Pick<GroupedGeometry, "rows" | "rowTops">, n: number, scrollTop: number, view: number): number | null {
-  const r = g.rows[n], docks = dockedRows(g.rows);
-  let lead = n;
-  while (lead > 0 && docks.includes(lead - 1)) lead--;
-  const top = g.rowTops[lead];
+  const r = g.rows[n], top = g.rowTops[n] - dockInsets(g.rows, n).top;
   if (top < scrollTop) return top;
   return r.kind === "header" && !r.collapsed && top > scrollTop + view / 2 ? top : null;
 }
@@ -1372,10 +1376,11 @@ export function labelVars(l: Label): Record<string, string | number> {
 // the display numbers in a label are the backend's (R11, "as they were when the edit ran")
 
 // the selection is one place only (rule R9): the frames of one set, or the singles. Given a selection and
-// the place of each photo, what stays is the part in the anchor's place
-export function oneSelectionPlace(ids: readonly number[], placeOf: (id: number) => string | null, anchor: number | null): number[] {
+// the place of each photo, what stays is the part in the anchor's place. A filter that hides the anchor's photo
+// clears the anchor (App.tsx followSelection): then it is the part in the open set, else in the first photo's place
+export function oneSelectionPlace(ids: readonly number[], placeOf: (id: number) => string | null, anchor: number | null, open: string | null = null): number[] {
   const a = anchor !== null ? placeOf(anchor) : null;
-  const first = a ?? (ids.length ? placeOf(ids[0]) : null);
+  const first = a ?? (open !== null && ids.some((id) => placeOf(id) === open) ? open : ids.length ? placeOf(ids[0]) : null);
   return ids.filter((id) => placeOf(id) === first);
 }
 // where the cursor goes when its frame leaves the list it was in: it stays on the frame, else the nearest
@@ -1421,3 +1426,7 @@ export function arrangeProvisional<T extends Item>(items: readonly T[], time: (i
   });
   return out;
 }
+
+// whether a cull that is measuring has photos in the list on show: another folder's grid is not its timeline
+export const runCovers = (ids: ReadonlySet<number> | undefined, list: readonly { imgid: number }[]): boolean =>
+  !!ids && list.some((i) => ids.has(i.imgid));

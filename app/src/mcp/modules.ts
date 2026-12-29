@@ -8,14 +8,16 @@
 // settings afterwards. Fields come from the engine's schema: an unknown path,
 // a value past its limits or a name the enum lacks refuses the whole call.
 import { LAYOUTS, editOf, shows } from "../advancedLayout";
-import { TONE_MAPPER_OPS } from "../manifest";
+import { TONE_MAPPER_OPS, REMOVAL_OP } from "../manifest";
+import { IN_PLACE_REFUSED, inPlaceAllowed } from "../denoiseMode";
 import { commands, type Instance, type ModuleSchema, type SchemaField } from "../commands";
 import type { Session } from "../session";
 import type { Ctx } from "./tools";
 
 // the cards that edit more than numbers in a module's fields: spots and warps
-// are shapes, and a raster file is one the photo's own sidecar holds
-const DENIED = new Set(["liquify", "retouch", "rasterfile"]);
+// are shapes, a raster file is one the photo's own sidecar holds, and removals
+// made in place are pixels only the Heal panel makes
+const DENIED = new Set(["liquify", "retouch", "rasterfile", REMOVAL_OP]);
 const WHOLE = new Set(["bool", "char", "int8", "uint8", "short", "ushort", "int", "uint", "long", "ulong", "enum"]);
 const NUMBER = new Set([...WHOLE, "float", "double"]);
 // arrays past this many elements (curves, tables) are left to the module's own tools
@@ -114,7 +116,10 @@ async function read(ctx: Ctx, inst: Instance, leaves: Leaf[], reload: boolean) {
   const { s } = ctx;
   await ctx.step();
   if (reload) await s.reloadAdvanced(inst.op, inst.priority);
-  else await s.loadAdvanced(inst.op, inst.priority, leaves.map((l) => l.path));
+  // loadAdvanced keeps only what it is asked for, so also ask for what an
+  // open card loaded: its curve has more elements than the leaves do
+  else await s.loadAdvanced(inst.op, inst.priority,
+    [...new Set([...(s["advancedFields"].get(keyOf(inst)) ?? []), ...leaves.map((l) => l.path)])]);
   const card = s.advanced.get(keyOf(inst));
   if (!card) throw new Error(`${inst.op} could not be read`);
   return card;
@@ -173,6 +178,7 @@ export async function setModule(ctx: Ctx, request: { op?: unknown; instance?: un
   // a change to a field switches the module on, as in darktable and the cards
   const turnsOn = enable === true || (enable === undefined && entries.length > 0 && !inst.enabled);
   if (turnsOn && inst.switchable === false) rejected.push(`${inst.op} cannot be applied to this photo`);
+  if (turnsOn && inst.op === "aidenoise" && !inst.enabled && !inPlaceAllowed()) rejected.push(IN_PLACE_REFUSED);
   if (turnsOn && !toneMapperOk(s, inst.op)) rejected.push(`${inst.op} is a tone mapper, and this photo has none to give (not a RAW)`);
   if (turnsOn && TONE_MAPPER_OPS.has(inst.op) && toneMapperOk(s, inst.op)) {
     await s.loadInstances();

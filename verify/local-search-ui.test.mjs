@@ -16,8 +16,10 @@ const mocks={
  './tunerWorkload':'export const timeTunerWork=(_,f)=>f();',
  '@immporter/api':'export const api={};',
  // FindPanel's hooks run as plain calls: state is its initial value, effects are collected for the test to run
- react:'export const useState=v=>[typeof v==="function"?v():v,()=>{}];export const useEffect=f=>globalThis.__searchUI.effects.push(f);export const useLayoutEffect=useEffect;export const useRef=v=>({current:v});export const useMemo=f=>f();export const useCallback=f=>f;export const useId=()=>"id";',
+ react:'export const useState=v=>[typeof v==="function"?v():v,()=>{}];export const useEffect=f=>globalThis.__searchUI.effects.push(f);export const useLayoutEffect=useEffect;export const useRef=v=>({current:v});export const useMemo=f=>f();export const useCallback=f=>f;export const useSyncExternalStore=(_s,get)=>get();export const useId=()=>"id";',
  'react-dom':'export const createPortal=c=>c;',
+ './peopleStore':'export const useFacesOn=()=>false;export const usePeople=()=>({data:{people:[]}});export const peopleState=()=>({data:{people:[]}});',
+ './FindFaces':'export const PeopleEditor=()=>null;',
  '@tauri-apps/plugin-dialog':'export const open=()=>Promise.resolve(null);',
  './AnalysisStatus':'export const AnalysisStatus=()=>null;',
  './library':'export const PICK_KEYWORD="Pick";export const LABEL_COLORS=["#f00","#ff0","#0f0","#00f","#a0f"];export const fileKind=()=>"";export const isVideo=()=>false;export const fileExt=()=>"";export const kindsInclude=()=>true;export const takenAt=()=>0;',
@@ -75,6 +77,10 @@ test('local adapter carries filters, scope and cache identities',async()=>{
  assert.equal(calls[0][0].folder,'/photos');assert.equal(calls[0][0].recursive,true);assert.deepEqual(calls[0][0].filters,{minRating:3});assert.equal(calls[0][0].immichSearched,false);
  await localSearch({...NO_SEARCH,source:'both',scope:'library'}, {},'/photos',true,null,signal);
  assert.equal(calls[1][0].immichSearched,true);
+ // an Immich person beside a local one: this computer is asked through the filter's people, not Immich's ids, which match no local photo
+ const people={include:[{source:'local',id:'u1'},{source:'immich',id:'p1'}],exclude:[],together:false,none:false,unnamed:false};
+ await localSearch({...NO_SEARCH,source:'both',scope:'library',personIds:['p1','p2'],personAny:true},{people},'/photos',true,null,signal);
+ assert.deepEqual(calls[2][0].remote.personIds,[]);assert.equal(calls[2][0].remote.personAny,false);assert.deepEqual(calls[2][0].filters.people,people);
  assert.deepEqual(result.items[0].localIndex,{assetId:'12',variantId:'23',subject:'original'});
  assert.equal(result.items[1].localIndex,undefined);
  assert.equal(result.items[1].path,'/photos/b.jpg');

@@ -44,6 +44,19 @@ fn selection(root: &Path, mode: &str) -> Option<(&'static str, PathBuf)> {
     }
 }
 
+/// WebKit 2.52 paints page tiles with Skia on the GPU. On NVIDIA's driver every GPU-painted
+/// picture waits on a fence through eglWaitSync, which leaks the fence's sync_file descriptor:
+/// a book spread or a page of thumbnails left about 25 open each, until the process ran out
+/// and the window hung. Painting tiles on the CPU keeps GPU compositing (3D transforms, WebGL)
+/// and leaks none (measured 2026-12-28, GTX 1080, driver 580, X11).
+const SKIA_CPU: &str = "WEBKIT_SKIA_ENABLE_CPU_RENDERING";
+
+/// Whether to paint tiles on the CPU: the NVIDIA driver is loaded, the webview was not
+/// pointed at Mesa, and the user set nothing themselves.
+fn cpu_painting(nvidia: bool, active: &str, already_set: bool) -> bool {
+    nvidia && active != "mesa" && !already_set
+}
+
 fn external(value: Option<&OsStr>, marker: Option<&OsStr>) -> bool {
     value.is_some() && value != marker
 }
@@ -68,6 +81,9 @@ pub fn init(identifier: &str) -> Result<(), String> {
     }
     if !crate::app_cmds::WEBVIEW_EGL_OVERRIDE.load(Ordering::Relaxed) {
         std::env::remove_var(MARKER);
+    }
+    if cpu_painting(Path::new("/proc/driver/nvidia").exists(), active, std::env::var_os(SKIA_CPU).is_some()) {
+        std::env::set_var(SKIA_CPU, "1");
     }
     START.set(Started { runtime, mode, active, external }).map_err(|_| "renderer initialized twice".to_string())
 }
@@ -129,6 +145,15 @@ mod tests {
         settings.set(crate::settings::RENDERER, "invalid").unwrap();
         assert_eq!(load(&root), "auto");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn nvidia_paints_tiles_on_the_cpu_unless_told_otherwise() {
+        assert!(cpu_painting(true, "system", false));
+        assert!(cpu_painting(true, "nvidia", false));
+        assert!(!cpu_painting(true, "mesa", false));
+        assert!(!cpu_painting(true, "system", true));
+        assert!(!cpu_painting(false, "system", false));
     }
 
     #[test]

@@ -20,14 +20,39 @@ crop frame on top.
 1. Drag a corner or edge to resize the crop. Drag inside the frame to move it.
 2. Choose an **Aspect** if you need a fixed print or screen ratio. Choose
    **Free** to frame without a fixed ratio.
-3. Choose a **Grid** to help place the frame. **Thirds** shows
-   rule-of-thirds guides. **Fine** shows a 6×6 grid for precise placement.
-   Immage remembers your choice.
+3. Choose a **Grid** to help place the frame, or press O for the next one.
+   For the golden spiral and the triangles, press ⇧O to turn the guide.
+   Immage remembers your choice. See [Guides](#guides).
 4. Check the **Cropped** dimensions in the panel, then select **Done**.
 
 Zoom in with the scroll wheel, pinch, `+`/`-`, Navigator or zoom bar. Hold
 Space and drag (or use the middle mouse button) to pan while you place the
 frame.
+
+### Guides
+
+| **Grid** | What it shows |
+| --- | --- |
+| **Thirds** | Rule-of-thirds lines. This is the default. |
+| **Fine** | A 6×6 grid for precise placement |
+| **Golden ratio** | Lines that divide each side by the golden ratio |
+| **Golden spiral** | A spiral that you can turn four ways |
+| **Diagonals** | A 45° line from each corner |
+| **Triangles** | One diagonal, with a line at right angles to it from each of the other corners. You can turn it two ways. |
+
+### Rotate by dragging
+
+Turn the photo directly, without the **Rotate** slider.
+
+1. Open **Crop & Geometry**.
+2. Point outside the crop frame, on the dimmed area or beside the photo. The
+   pointer changes to a curved arrow.
+3. Drag around the frame. The photo turns in the same direction, and the angle
+   shows beside the pointer. Press and hold ⇧ during the drag for fine steps.
+4. Release. Press Esc before you release to put the angle back.
+
+One Undo takes back the whole drag. If you hold ⇧ before you start to drag,
+you draw a straighten line instead.
 
 ### Straighten a horizon
 
@@ -110,6 +135,9 @@ crop. To turn it off, see [New Photos](preferences.md#new-photos).
 | Flip vertical | |
 
 The crop turns with the photo.
+
+In Library Grid view, ⌘[ and ⌘] rotate the selected photos. A photo you opened
+before, and did not select, stays as it is.
 
 ## Leaving the crop tool
 

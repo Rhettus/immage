@@ -141,7 +141,7 @@ export async function aiModelsPage(t) {
   const installed = cards.lama.state === 'installed';
   await until(() => t.driver.observe(expected => document.querySelector('.heal-generative')?.getAttribute('data-model-installed') === expected,
     String(installed)), `Heal reports LaMa ${installed ? 'installed' : 'missing'}`, 10000);
-  const setup = '.heal-generative .heal-generative-head button';
+  const setup = '.heal-generative .heal-generative-head > .btn';
   assert.equal(await has(t, setup), !installed,
     `Heal ${installed ? 'hides' : 'shows'} Set up in Preferences for the ${cards.lama.state} model`);
   if (!installed) {

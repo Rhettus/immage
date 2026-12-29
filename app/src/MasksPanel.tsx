@@ -17,7 +17,7 @@ import { BANDS, choiceShows, HSL_TABS, localControlById, MASK_MODULE_CHOICES, pr
 import { LOCAL_GROUPS, maskHasAdjustments, maskSliderIds, MONO_GROUPS } from "./maskSliders";
 import { ModuleSwitch } from "./ModuleSwitch";
 import { GradingWheels, type WheelMode } from "./ColorWheel";
-import { isPixel, isRange, maskThumb, NO_REFINE, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
+import { isPixel, isRange, maskThumb, minChromaControl, NO_REFINE, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
          type Range, type RangeMap, type Refine, type Shape } from "./masks";
 import { DROPPER, ParametricEditor, type Picked } from "./ParametricEditor";
 import { useEffect, useRef, useState } from "react";
@@ -150,10 +150,11 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   onBrush: (b: BrushSettings) => void;
   onOverlay: (on: boolean) => void;
   onLocal: (id: string, v: number) => void;
-  onLocalMany: (entries: [string, number][], gesture: number) => void;
+  // several values as one undo step; without a gesture, changes close in time join
+  onLocalMany: (entries: [string, number][], what: string, gesture?: number) => void;
   onRange: (k: number, patch: Partial<Range>) => void;
   onDepth: (k: number, depth: [number, number], feather: number) => void;
-  onFeather: (k: number, patch: Partial<Shape>) => void;   // the selected component's soft edge, or its fit to the background
+  onFeather: (k: number, patch: Partial<Shape>) => void;   // the selected component's soft edge, its fit to the background, or a gradient's bend
   onAi: (kind: AiKind, target: ToolTarget) => void;  // one click, no tool
   face: FaceCard;                            // shown while the face tool is in hand
   aiBusy: boolean;
@@ -268,6 +269,10 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
   const foldSettings = useRef(false);
   const local = (id: string, v: number) => {
     onLocal(id, v);
+    if (focusMode) foldSettings.current = true;
+  };
+  const localMany = (entries: [string, number][], what: string, gesture?: number) => {
+    onLocalMany(entries, what, gesture);
     if (focusMode) foldSettings.current = true;
   };
   useEffect(() => {
@@ -402,8 +407,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
       return <>
         <GradingWheels prefix="l_cg" mode={wheels} onMode={setWheels} values={m!.values} disabled={disabled}
                        onChange={(entries, gesture) => {
-                         onLocalMany(entries, gesture);
-                         if (focusMode) foldSettings.current = true;
+                         localMany(entries, t("fields.maskModule.colorGrading"), gesture);
                        }} lum={slider} />
         {wheels === "sliders" && RANGES.map(([r, label]) => (
           <div className="subcard" key={r}>
@@ -508,6 +512,13 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                     return feather(r.feather * 100, 50, (v) => onFeather(shape, { feather: Math.min(0.95, v / 100) }));
                   if (r?.type === "brush")
                     return feather((1 - r.hardness) * 100, 50, (v) => onFeather(shape, { hardness: 1 - v / 100 }));
+                  if (r?.type === "gradient") {
+                    // a crop can take a bend past the slider's own ends
+                    const v = Math.round((r.curvature ?? 0) * 50), max = Math.max(100, Math.abs(v));
+                    return renderSlider({ id: "s_curvature", label: "Curvature", min: -max, max, step: 1, neutral: 0,
+                                          format: (n) => `${Math.round(n)}` },
+                                        v, (n) => onFeather(shape, { curvature: n ? n / 50 : undefined }));
+                  }
                   if (r?.type === "object" && !r.depth)
                     return (
                       <>
@@ -566,9 +577,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                       {renderSlider({ id: "r_cw", label: "Hue Range", min: 0, max: 100, step: 1, neutral: (0.04 - 0.005) / 0.00445,
                                       format: (v) => `${Math.round(v)}` },
                                     (r.width - 0.005) / 0.00445, (v) => onRange(shape, { width: 0.005 + v * 0.00445 }))}
-                      {renderSlider({ id: "r_cc", label: "Minimum Chroma", min: 0, max: Math.max(100, Math.ceil(r.chroma * 1000)), step: 0.1, neutral: 2,
-                                      format: (v) => v.toFixed(1) },
-                                    r.chroma * 1000, (v) => onRange(shape, { chroma: v / 1000 }))}
+                      {renderSlider(minChromaControl("r_cc", r.chroma), r.chroma * 1000, (v) => onRange(shape, { chroma: v / 1000 }))}
                       {renderSlider({ id: "r_cf", label: "Smoothness", min: 0, max: 100, step: 1, neutral: 19,
                                       format: (v) => `${Math.round(v)}` },
                                     (r.feather - 0.002) / 0.002, (v) => onRange(shape, { feather: 0.002 + v * 0.002 }))}
@@ -656,7 +665,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                   ? <>{groupBody(title, ids.filter((id) => id !== "l_contrast"))}
                       <ContrastEqualizer values={m.values} disabled={disabled}
                         module={MASK_MODULE_CHOICES.filter((c) => c.id === "contrast" && c.options.length > 1).map(moduleOf)[0]}
-                        onChange={(entries) => entries.forEach(([id, v]) => local(id, v))} /></>
+                        onChange={(entries) => localMany(entries, t("fields.equalizer.title"))} /></>
                   : <>{title === "Presence" && presenceLoupe}
                       {groupBody(title, ids.filter((id) => choiceShows(id, { ...photo, ...m.values })
                         && !(id === "l_saturation" && m.values.mod_saturation === 2)))}
@@ -664,7 +673,7 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                       {title === "Presence" && !mono && m.values.mod_saturation === 2 && (
                         <SaturationCurve values={m.values} disabled={disabled}
                           module={MASK_MODULE_CHOICES.filter((c) => c.id === "saturation" && c.options.length > 1).map(moduleOf)[0]}
-                          onChange={(entries) => entries.forEach(([id, v]) => local(id, v))} />)}</>}
+                          onChange={(entries) => localMany(entries, t("fields.saturationCurve.title"))} />)}</>}
               </Collapse>
             </section>
           ))}

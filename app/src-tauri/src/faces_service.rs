@@ -7,7 +7,7 @@
 //! unnamed faces (faces_cluster.rs). It runs only while the pack is installed AND the Faces switch
 //! is on (Preferences > AI models; off by default, since embeddings are biometric), on the shared
 //! analysis queue so the one Pause and the user's own work take precedence, never more than two
-//! photos ahead of the worker. A folder can also be scanned once on request (`scan_folder`).
+//! photos ahead of the worker (faces_feed.rs: each photo that finishes starts the next). A folder can also be scanned once on request (`scan_folder`).
 //!
 //! Resumable by construction: a photo's `photos` row is its scan state (current file and model
 //! means done), so a restart picks up where it stopped. A photo that cannot be read is retried a few
@@ -19,17 +19,19 @@ use crate::{
     engine::Tagged,
     faces_cluster::{self, Params},
     faces_detect as det,
+    faces_doubt as doubt,
+    faces_feed::{Enlisted, Feed, Item},
     faces_models::{self as fm, Model, Models},
-    faces_store::{FaceStore, NewFace, Unnamed},
+    faces_store::{Doubtable, FaceStore, NewFace, Unnamed},
     volumes::MountSnapshot,
     frame_output::FrameOutput,
     search_analysis::{library_selection, now_ms, selected, AnalysisProgress, SHARE_QUIET},
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     tags_health::{Gate, Health, Kind, Ledger, Reason, MAX_PHOTO_TRIES},
 };
 use serde_json::json;
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering},
@@ -43,12 +45,16 @@ const COUNT_EVERY: Duration = Duration::from_secs(5);
 const WANTED_FOR_MS: u64 = 10_000;
 const ACTIVE_FOR_MS: u64 = 15_000;
 const PAGE: u32 = 256;
-const AHEAD: usize = 2;
+/// While the user opened, rendered or browsed photos this recently, photos start only on the regular pass (`SCAN_EVERY`).
+const BUSY_FOR: Duration = Duration::from_secs(2);
+/// How often a scan in progress renews names and groups, at the most; and never sooner than this many times what it took.
+const REGROUP_EVERY: Duration = Duration::from_secs(60);
+const REGROUP_SHARE: u32 = 10;
 const UNLOAD_AFTER: Duration = Duration::from_secs(20);
 const FOLDER_LIMIT: usize = 100_000;
 
 /// What the page is told, as events `faces-progress` and `faces-changed` (main.rs sends them).
-#[derive(Clone, Debug, serde::Serialize, specta::Type)]
+#[derive(Clone, Debug, Default, serde::Serialize, specta::Type)]
 pub struct FacesProgress {
     pub scanned: u64,
     pub pending: Option<u32>,
@@ -128,7 +134,23 @@ pub struct Control {
     folders: Arc<Mutex<VecDeque<Requested>>>,
     store: Arc<FaceStore>,
     wake: Arc<AtomicBool>,
+    feed: Arc<Feed>,
+    accel: Arc<crate::morf_faces::State>,
 }
+/// Whether People may scan: the pack is installed, People is on and not stopped, and this computer's settings record
+/// the consent.
+/// The one test for every scan, whichever way it was asked for (the library, a folder, a reprocess, a restart).
+/// It reads the settings file: a loop over many files asks it once and `Models::scanning` for each file.
+pub fn may_scan(models: &Models, runtime: &Path) -> bool {
+    !models.paused() && may_ask(models, runtime)
+}
+/// Whether a folder may be put in the scan's queue: as `may_scan`, but also while People is stopped. The folder then
+/// waits for Resume, rather than being forgotten.
+pub fn may_ask(models: &Models, runtime: &Path) -> bool {
+    use crate::analysis_settings::{analysis_consent_key, AnalysisId};
+    models.installed() && models.enabled() && crate::settings::read_key(runtime, analysis_consent_key(AnalysisId::Faces)).is_some()
+}
+
 /// A folder asked for once: (folder, with subfolders, a network folder is allowed).
 pub type Requested = (PathBuf, bool, bool);
 const FOLDERS_KEY: &str = "folders";
@@ -170,16 +192,23 @@ pub fn skipped_network_sources(runtime: &Path, snapshot: MountSnapshot) -> u32 {
     library_selection(runtime)["folders"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).filter(|f| policy.blocked(Path::new(f))).count() as u32
 }
 
-fn persist_folders(store: &FaceStore, queue: &VecDeque<Requested>) {
-    persist_list(store, FOLDERS_KEY, queue);
+/// `Control::forget_folders` for a service that is not running: the saved queue only.
+pub fn forget_saved_folders(store: &FaceStore) {
+    let e = store.epoch();
+    persist_folders(store, &VecDeque::new(), e);
+    persist_list(store, KNOWN_KEY, &VecDeque::new(), e);
+}
+
+fn persist_folders(store: &FaceStore, queue: &VecDeque<Requested>, epoch: u64) {
+    persist_list(store, FOLDERS_KEY, queue, epoch);
 }
 /// Folders ever asked for (kept after their scan finished): a change of model or detection size scans them again.
 const KNOWN_KEY: &str = "folders_known";
-fn remember_folder(store: &FaceStore, entry: &Requested) {
+fn remember_folder(store: &FaceStore, entry: &Requested, epoch: u64) {
     let mut known = known_folders(store);
     if !known.contains(entry) {
         known.push_back(entry.clone());
-        persist_list(store, KNOWN_KEY, &known);
+        persist_list(store, KNOWN_KEY, &known, epoch);
     }
 }
 fn known_folders(store: &FaceStore) -> VecDeque<Requested> {
@@ -189,8 +218,9 @@ fn known_folders(store: &FaceStore) -> VecDeque<Requested> {
 pub fn requeue_known(store: &FaceStore, queue: &mut VecDeque<Requested>) -> usize {
     let before = queue.len();
     let mut known = known_folders(store);
-    if known.is_empty() {
-        // folders scanned before they were recorded: where the scanned photos are (never a network share, as asked before)
+    if store.meta_get(KNOWN_KEY).ok().flatten().is_none() {
+        // folders scanned before they were recorded (the key was never written; forgetting writes an empty list): where
+        // the scanned photos are (never a network share, as asked before)
         known = store.scanned_roots().unwrap_or_default().into_iter().map(|p| (PathBuf::from(p), true, false)).filter(|(p, _, _)| p.is_absolute()).collect();
     }
     for k in known {
@@ -198,12 +228,13 @@ pub fn requeue_known(store: &FaceStore, queue: &mut VecDeque<Requested>) -> usiz
             queue.push_back(k);
         }
     }
-    persist_folders(store, queue);
+    persist_folders(store, queue, store.epoch());
     queue.len() - before
 }
-fn persist_list(store: &FaceStore, key: &str, queue: &VecDeque<Requested>) {
+// (refused when the face data was deleted or replaced since `epoch`: a folder asked for before is not written back)
+fn persist_list(store: &FaceStore, key: &str, queue: &VecDeque<Requested>, epoch: u64) {
     let list: Vec<(&str, bool, bool)> = queue.iter().filter_map(|(p, s, n)| p.to_str().map(|p| (p, *s, *n))).collect();
-    let _ = store.meta_set(key, &serde_json::to_string(&list).unwrap_or_default());
+    let _ = store.meta_set_at(epoch, key, &serde_json::to_string(&list).unwrap_or_default());
 }
 fn load_folders(store: &FaceStore) -> VecDeque<Requested> {
     load_list(store, FOLDERS_KEY)
@@ -283,31 +314,62 @@ impl Control {
     pub fn health(&self) -> crate::tags_health::Report {
         self.health.report(now_ms())
     }
+    /// Status of Immage Accelerator face syncing, when configured and enabled.
+    pub fn accelerator(&self) -> Option<crate::morf_faces::AcceleratorFacesStatus> {
+        self.accel.status()
+    }
     pub fn retry(&self) {
         self.health.retry();
         self.ledger.reset();
+        self.accel.reset_schedule();
     }
     /// The model or the detection size changed (or the user asked to reprocess): look for photos to scan now instead of
     /// at the next pass. The folders asked for earlier go back in the queue, the library scan starts from its beginning,
     /// and the pending count and progress are refreshed at once. Nothing is wiped.
     pub fn wake(&self) {
         requeue_known(&self.store, &mut self.folders.lock().unwrap());
+        self.accel.reset_schedule();
         self.wake.store(true, Ordering::Release);
+        self.feed.ring();
     }
     /// The names and groups are out of date (a review decision, a merge): recompute them soon.
     pub fn request_analysis(&self) {
         self.urgent.store(true, Ordering::Release);
         self.dirty.store(true, Ordering::Release);
+        self.feed.ring();
+    }
+    /// No folder is waiting to be scanned any more, here or after a restart: People was turned off or its data
+    /// deleted. A scan in progress stops at its next photo (`may_scan`).
+    pub fn forget_folders(&self) {
+        // saved under the queue's lock (lock order: `folders`, then the store's connection; nothing takes them the
+        // other way), so a folder queued at the same moment cannot be saved after this
+        let mut q = self.folders.lock().unwrap();
+        q.clear();
+        // the folders asked for before are not asked for again either (`wake` puts the known ones back)
+        forget_saved_folders(&self.store);
+        drop(q);
+        self.feed.clear();
     }
     /// Scans one folder once (with its subfolders when asked), in addition to the library, or instead of
     /// it when `faces.scope` is "folder". The request survives a restart.
-    pub fn scan_folder(&self, folder: PathBuf, subfolders: bool, allow_network: bool) {
+    /// `allowed` is asked under the queue's lock: turning People off clears the queue after the switch (pack_cmds.rs
+    /// `analysis_set`), so a folder is either queued before that clear or refused. Returns whether it was queued.
+    pub fn scan_folder(&self, folder: PathBuf, subfolders: bool, allow_network: bool, allowed: impl Fn() -> bool) -> bool {
+        let epoch = self.store.epoch();
         let mut q = self.folders.lock().unwrap();
-        remember_folder(&self.store, &(folder.clone(), subfolders, allow_network));
-        if !q.iter().any(|(p, s, n)| *p == folder && *s == subfolders && *n == allow_network) {
-            q.push_back((folder, subfolders, allow_network));
-            persist_folders(&self.store, &q);
+        if !allowed() {
+            return false;
         }
+        if !q.iter().any(|(p, s, n)| *p == folder && *s == subfolders && *n == allow_network) {
+            q.push_back((folder.clone(), subfolders, allow_network));
+        }
+        remember_folder(&self.store, &(folder, subfolders, allow_network), epoch);
+        persist_folders(&self.store, &q, epoch);
+        drop(q);
+        // the folder comes before the library photos listed so far, which a later pass finds again
+        self.feed.clear();
+        self.feed.ring();
+        true
     }
 }
 impl Drop for Control {
@@ -317,7 +379,7 @@ impl Drop for Control {
 }
 
 struct Service {
-    cache: Option<Arc<SearchCache>>,
+    cache: Option<Arc<CatalogIndex>>,
     models: Arc<Models>,
     store: Arc<FaceStore>,
     queue: Arc<AnalysisQueue>,
@@ -343,7 +405,10 @@ struct Service {
     rot_cursor: Mutex<String>,
     rot_turned: (AtomicU64, AtomicU64),
     folders: Arc<Mutex<VecDeque<Requested>>>,
-    inflight: Mutex<HashSet<String>>,
+    feed: Arc<Feed>,
+    accel: Arc<crate::morf_faces::State>,
+    /// How long the last grouping took (ms).
+    regroup_ms: AtomicU64,
     idle_since: Mutex<Option<Instant>>,
     loaded: AtomicBool,
     emit: Emit,
@@ -351,7 +416,7 @@ struct Service {
 
 #[allow(clippy::too_many_arguments)]
 pub fn start(
-    cache: Option<Arc<SearchCache>>,
+    cache: Option<Arc<CatalogIndex>>,
     models: Arc<Models>,
     store: Arc<FaceStore>,
     queue: Arc<AnalysisQueue>,
@@ -370,6 +435,8 @@ pub fn start(
     let stale_pass = Arc::new(AtomicBool::new(true));
     let defer_to_cli = Arc::new(AtomicBool::new(true));
     let folders = Arc::new(Mutex::new(load_folders(&store)));
+    let feed = Arc::new(Feed::default());
+    let accel = Arc::new(crate::morf_faces::State::default());
     let service = Arc::new(Service {
         cache,
         models,
@@ -393,13 +460,15 @@ pub fn start(
         rot_cursor: Mutex::new(String::new()),
         rot_turned: (AtomicU64::new(0), AtomicU64::new(0)),
         folders: folders.clone(),
-        inflight: Mutex::default(),
+        feed: feed.clone(),
+        accel: accel.clone(),
+        regroup_ms: AtomicU64::new(0),
         idle_since: Mutex::new(None),
         loaded: AtomicBool::new(false),
         emit,
     });
     std::thread::spawn(move || service.run());
-    Control { stop, progress, health, ledger, dirty, urgent, folders, store, wake }
+    Control { stop, progress, health, ledger, dirty, urgent, folders, store, wake, feed, accel }
 }
 
 /// Maps the face worker's own words to what the worker does about them.
@@ -471,7 +540,7 @@ impl Service {
         fm::version_for(&self.runtime, self.models.recognizer(&self.runtime))
     }
 
-    fn failed(&self, path: &str, version: &str, generation: u64, f: Failure) {
+    fn failed(&self, path: &str, version: &str, generation: u64, epoch: u64, f: Failure) {
         match f.kind {
             Kind::Transient => {}
             Kind::Systemic(reason) => {
@@ -485,7 +554,7 @@ impl Service {
                 let tries = self.ledger.fail(path, version, now_ms());
                 if tries >= MAX_PHOTO_TRIES {
                     // remembered, so the photo is not offered again until its file or the model changes
-                    let _ = self.store.put_failure(path, version, &self.model_version(), "failed", &f.msg);
+                    let _ = self.store.put_failure_at(epoch, path, version, &self.model_version(), "failed", &f.msg);
                     eprintln!("faces {path}: given up: {}", f.msg);
                 }
             }
@@ -494,15 +563,19 @@ impl Service {
 
     fn run(self: Arc<Self>) {
         let mut last_scan: Option<Instant> = None;
+        // apart from `last_scan`, which a ring clears: the busy user's pace does not speed up with the passes
+        let mut last_paced: Option<Instant> = None;
         let mut last_count: Option<Instant> = None;
         let mut last_emit = Instant::now();
+        let mut last_group: Option<Instant> = None;
         while !self.stop.load(Ordering::Acquire) {
             let p = &self.progress;
             let installed = self.models.installed();
             let enabled = self.models.enabled();
-            let explicit = !self.folders.lock().unwrap().is_empty();
+            let allowed = may_scan(&self.models, &self.runtime);
             let woken = self.wake.swap(false, Ordering::AcqRel);
             if woken {
+                self.feed.clear();
                 self.cursor.store(0, Ordering::Release);
                 self.stale_cursor.lock().unwrap().clear();
                 last_scan = None;
@@ -510,15 +583,66 @@ impl Service {
             }
             p.installed.store(installed, Ordering::Release);
             p.enabled.store(enabled, Ordering::Release);
-            if installed && (enabled || explicit) {
+            if allowed && self.feed.waiting() && self.defer_to_cli.load(Ordering::Acquire) && cli_scanning(&self.runtime) {
+                self.feed.clear();
+            }
+            if allowed {
+                // at the least this many photos every few seconds, also while the user is busy
+                let paced = last_paced.is_none_or(|t| t.elapsed() >= SCAN_EVERY);
+                if paced {
+                    last_paced = Some(Instant::now());
+                }
+                self.feed_queue(paced);
                 if matches!(self.health.gate(now_ms()), Gate::Go) && last_scan.is_none_or(|t| t.elapsed() >= SCAN_EVERY) {
                     last_scan = Some(Instant::now());
                     let next = self.clone();
-                    self.queue.submit("faces:scan".into(), move |job| {
+                    let taken = self.queue.submit("faces:scan".into(), move |job| {
                         if !job.cancelled() && !next.stop.load(Ordering::Acquire) {
                             if let Err(e) = next.scan(&job) {
                                 eprintln!("faces: {e}");
                             }
+                            // the photos may have been scanned faster than they were found
+                            if next.feed.wants_pass() {
+                                next.feed.ring();
+                            }
+                        }
+                    });
+                    if !taken {
+                        // the last pass is still ending: try again at the next turn
+                        last_scan = None;
+                    }
+                }
+                if self.accel.due() {
+                    let next = self.clone();
+                    let _ = self.queue.submit("faces:accelerator".into(), move |job| {
+                        if job.cancelled() || next.stop.load(Ordering::Acquire) || !may_scan(&next.models, &next.runtime) {
+                            return;
+                        }
+                        let r = next.models.recognizer(&next.runtime);
+                        let model = fm::version_for(&next.runtime, r);
+                        match crate::morf_faces::sync_once(
+                            &next.accel,
+                            &next.runtime,
+                            &next.store,
+                            r,
+                            &model,
+                            &|| job.cancelled() || next.stop.load(Ordering::Acquire) || !next.models.scanning(),
+                        ) {
+                            crate::morf_faces::SyncOutcome::Synced { applied, faces_synced, has_more } => {
+                                if applied > 0 {
+                                    next.progress.scanned.fetch_add(applied, Ordering::AcqRel);
+                                    next.progress.faces_found.fetch_add(faces_synced, Ordering::AcqRel);
+                                    next.dirty.store(true, Ordering::Release);
+                                    (next.emit)(FacesEvent::Changed);
+                                }
+                                if has_more {
+                                    next.feed.ring();
+                                }
+                            }
+                            crate::morf_faces::SyncOutcome::Error(e) => {
+                                eprintln!("faces accelerator sync: {e}");
+                            }
+                            _ => {}
                         }
                     });
                 }
@@ -530,24 +654,34 @@ impl Service {
                 }
             } else {
                 p.pending.store(-1, Ordering::Release);
+                self.feed.clear();
+                self.accel.clear();
                 last_scan = None;
                 last_count = None;
             }
-            // names and groups follow the faces once nothing is being scanned, and after a review decision
-            let idle = self.inflight.lock().unwrap().is_empty() && p.running.load(Ordering::Acquire) == 0;
-            if self.dirty.load(Ordering::Acquire) && (idle || self.urgent.load(Ordering::Acquire)) {
+            // names and groups follow the faces once nothing is being scanned, after a review decision, and now and then
+            // during a long scan
+            let idle = self.feed.idle() && p.running.load(Ordering::Acquire) == 0;
+            let due = last_group.is_none_or(|t| t.elapsed() >= regroup_gap(Duration::from_millis(self.regroup_ms.load(Ordering::Acquire))));
+            if self.dirty.load(Ordering::Acquire) && (idle || due || self.urgent.load(Ordering::Acquire)) {
                 self.dirty.store(false, Ordering::Release);
-                self.urgent.store(false, Ordering::Release);
+                let urgent = self.urgent.swap(false, Ordering::AcqRel);
                 let next = self.clone();
                 if !self.queue.submit("faces:analyze".into(), move |job| {
                     if !job.cancelled() {
+                        let t0 = Instant::now();
                         match next.reanalyze() {
                             Ok(()) => (next.emit)(FacesEvent::Changed),
                             Err(e) => eprintln!("faces: {e}"),
                         }
+                        next.regroup_ms.store(t0.elapsed().as_millis() as u64, Ordering::Release);
                     }
                 }) {
+                    // a grouping still runs, and may have read the answers before this one: again when it ends
                     self.dirty.store(true, Ordering::Release);
+                    self.urgent.fetch_or(urgent, Ordering::AcqRel);
+                } else {
+                    last_group = Some(Instant::now());
                 }
             }
             if self.rot_turned.0.load(Ordering::Acquire) > 0 && idle && self.store.stale_total(&self.model_version()).unwrap_or(1) == 0 {
@@ -555,7 +689,7 @@ impl Service {
                 eprintln!("faces: orientation fix finished: {} faces turned, named faces found again {kept}, not found again {lost}", self.rot_turned.1.load(Ordering::Acquire));
                 self.rot_turned.0.store(0, Ordering::Release);
             }
-            self.maybe_unload(installed && (enabled || explicit));
+            self.maybe_unload(allowed);
             if woken || (last_emit.elapsed() >= Duration::from_secs(2) && (p.running.load(Ordering::Acquire) > 0 || p.count_requested())) {
                 last_emit = Instant::now();
                 (self.emit)(FacesEvent::Progress(FacesProgress {
@@ -566,7 +700,9 @@ impl Service {
                     folder_pending: self.folders.lock().unwrap().len() as u32,
                 }));
             }
-            std::thread::sleep(Duration::from_secs(1));
+            if self.feed.wait(Duration::from_secs(1)) {
+                last_scan = None;
+            }
         }
     }
 
@@ -575,7 +711,7 @@ impl Service {
         if !self.loaded.load(Ordering::Acquire) {
             return;
         }
-        let busy = !self.inflight.lock().unwrap().is_empty();
+        let busy = self.feed.in_flight() > 0;
         let mut idle = self.idle_since.lock().unwrap();
         if busy {
             *idle = None;
@@ -599,6 +735,7 @@ impl Service {
         let now = now_ms();
         let (mut after, mut total) = (0i64, 0u32);
         let policy = NetPolicy::take(&self.runtime, &[]);
+        let accel_root = self.accel.active_root();
         if let Some(cache) = self.cache.as_ref().filter(|_| !scope_is_folder(&self.runtime)) {
             loop {
                 if self.stop.load(Ordering::Acquire) {
@@ -611,6 +748,7 @@ impl Service {
                     if self.models.enabled()
                         && selected(Path::new(&row.path), &selection)
                         && !policy.blocked(Path::new(&row.path))
+                        && !accel_root.as_deref().is_some_and(|r| Path::new(&row.path).starts_with(r))
                         && !self.store.is_current(&row.path, &row.original_fingerprint, &self.model_version()).ok()?
                         && !self.store.knows(&row.path).ok()?
                         && !self.ledger.skipped(&row.path, &row.original_fingerprint, now)
@@ -625,43 +763,79 @@ impl Service {
         }
         let version = self.model_version();
         // stored photos to scan again are counted from the store (the library loop above leaves out the ones it knows)
-        total = total.saturating_add(self.store.stale_total(&version).ok()?);
+        // the Accelerator's count while it is still sending them; after that no scan here will ever read what is left
+        let stale = match self.accel.settled_root() {
+            Some(root) => self.store.stale_total_outside(&version, &root),
+            None => self.store.stale_total(&version),
+        };
+        total = total.saturating_add(stale.ok()?);
         // a folder still to be looked at counts one: its new photos are only found by walking it (its stale ones are counted above)
         total = total.saturating_add(self.folders.lock().unwrap().len() as u32);
         Some(total)
     }
 
-    fn offer(self: &Arc<Self>, path: String, fingerprint: String) -> bool {
+    /// Puts a photo a pass found in the list and starts it when there is room. False ends the pass: the list is full or
+    /// was emptied. `pass` is the list's generation and the face data's epoch when the pass began.
+    fn offer(self: &Arc<Self>, pass: (u64, u64), path: String, fingerprint: String) -> bool {
         if self.ledger.skipped(&path, &fingerprint, now_ms()) || !matches!(self.health.gate(now_ms()), Gate::Go) {
             return true;
         }
+        if self.feed.enlist(pass.0, Item { path, fingerprint, epoch: pass.1 }) == Enlisted::Stop {
+            return false;
+        }
+        self.feed_queue(false);
+        true
+    }
+
+    /// Hands listed photos to the analysis queue, at most `faces_feed::AHEAD` at a time. While the user works on photos
+    /// only `paced` calls do (the regular pass), so the scan slows down and does not stop.
+    fn feed_queue(self: &Arc<Self>, paced: bool) {
+        while !self.stop.load(Ordering::Acquire)
+            && self.models.scanning()
+            && matches!(self.health.gate(now_ms()), Gate::Go)
+            && (paced || self.engine.quiet_for() >= BUSY_FOR)
         {
-            let mut inflight = self.inflight.lock().unwrap();
-            if inflight.len() >= AHEAD || !inflight.insert(path.clone()) {
-                return false;
+            let generation = self.feed.generation();
+            let Some((item, slot)) = self.feed.next() else { return };
+            let next = self.clone();
+            let photo = item.clone();
+            let queued = self.queue.submit(format!("faces:photo:{}", item.path), move |job| {
+                let health = next.health.generation();
+                // the face data was deleted or replaced since the photo was listed: nothing of it is written
+                if next.store.epoch() == photo.epoch {
+                    if let Err(f) = next.analyze(&photo.path, &photo.fingerprint, &job, photo.epoch) {
+                        next.failed(&photo.path, &photo.fingerprint, health, photo.epoch, f);
+                    }
+                }
+                drop(slot);
+                if !job.cancelled() {
+                    next.feed_queue(false);
+                }
+                if next.feed.wants_pass() {
+                    next.feed.ring();
+                }
+            });
+            if !queued {
+                // the queue is full: the loop tries again within a second
+                self.feed.put_back(generation, item);
+                return;
             }
         }
-        let next = self.clone();
-        let copy = path.clone();
-        let queued = self.queue.submit(format!("faces:photo:{path}"), move |job| {
-            let generation = next.health.generation();
-            if let Err(f) = next.analyze(&path, &fingerprint, &job) {
-                next.failed(&path, &fingerprint, generation, f);
-            }
-            next.inflight.lock().unwrap().remove(&path);
-        });
-        if !queued {
-            self.inflight.lock().unwrap().remove(&copy);
-        }
-        queued
     }
 
     fn scan(self: &Arc<Self>, job: &Job) -> Result<(), String> {
+        // what the face data was when this pass began: its folder bookkeeping is not written into data deleted since
+        let epoch = self.store.epoch();
+        if !may_scan(&self.models, &self.runtime) {
+            return Ok(());
+        }
         if self.defer_to_cli.load(Ordering::Acquire) && cli_scanning(&self.runtime) {
             return Ok(());
         }
+        let pass = (self.feed.begin_pass(), epoch);
         let selection = library_selection(&self.runtime);
         let quiet = self.engine.quiet_for();
+        let accel_root = self.accel.active_root();
         {
             let requested: Vec<Requested> = self.folders.lock().unwrap().iter().cloned().collect();
             self.migrate_rotation(job, &NetPolicy::take(&self.runtime, &requested));
@@ -678,18 +852,18 @@ impl Service {
                 after.clear();
             }
             for path in &batch {
-                if job.cancelled() || self.stop.load(Ordering::Acquire) {
+                if job.cancelled() || self.stop.load(Ordering::Acquire) || !self.models.scanning() {
                     return Ok(());
                 }
-                after = path.clone();
-                if policy.blocked(Path::new(path)) {
+                let before = std::mem::replace(&mut after, path.clone());
+                if policy.blocked(Path::new(path)) || accel_root.as_deref().is_some_and(|r| Path::new(path).starts_with(r)) {
                     continue;
                 }
                 // a file that is gone is skipped (and stays stale), the rest is offered
                 let Some(fp) = self.fingerprint_now(path) else { continue };
-                if !self.offer(path.clone(), fp) {
-                    // the worker is full: come back to this one
-                    *self.stale_cursor.lock().unwrap() = after.clone();
+                if !self.offer(pass, path.clone(), fp) {
+                    // the list is full: come back to this one
+                    *self.stale_cursor.lock().unwrap() = before;
                     return Ok(());
                 }
             }
@@ -703,12 +877,12 @@ impl Service {
             if policy.blocked(&folder) {
                 let mut q = self.folders.lock().unwrap();
                 q.retain(|f| *f != (folder.clone(), recursive, network));
-                persist_folders(&self.store, &q);
+                persist_folders(&self.store, &q, epoch);
                 return Ok(());
             }
             let mut offered = false;
             for p in photos_under(&folder, FOLDER_LIMIT, recursive, &|d| policy.blocked(d)) {
-                if job.cancelled() || self.stop.load(Ordering::Acquire) {
+                if job.cancelled() || self.stop.load(Ordering::Acquire) || !self.models.scanning() {
                     return Ok(());
                 }
                 let Some(path) = p.to_str().map(str::to_string) else { continue };
@@ -720,16 +894,19 @@ impl Service {
                     continue;
                 }
                 offered = true;
-                if !self.offer(path, fp) {
+                if !self.offer(pass, path, fp) {
                     return Ok(());
                 }
             }
             // done once nothing is left to offer and the photos handed to the worker are stored
-            if !offered && self.inflight.lock().unwrap().is_empty() {
+            if !offered && self.feed.idle() && self.models.scanning() {
                 let mut q = self.folders.lock().unwrap();
-                remember_folder(&self.store, &(folder.clone(), recursive, network));
                 q.retain(|f| *f != (folder.clone(), recursive, network));
-                persist_folders(&self.store, &q);
+                remember_folder(&self.store, &(folder.clone(), recursive, network), epoch);
+                persist_folders(&self.store, &q, epoch);
+                drop(q);
+                // on to the next folder, or the library
+                self.feed.ring();
             }
             return Ok(());
         }
@@ -752,8 +929,11 @@ impl Service {
             for a in rows {
                 after = a.id;
                 let path = Path::new(&a.path);
-                // a network source nobody allowed is skipped on the path alone: nothing is stat'ed
-                let current = !selected(path, &selection) || policy.blocked(path) || self.store.is_current(&a.path, &a.original_fingerprint, &self.model_version())?;
+                // a network source nobody allowed (or covered by Accelerator faces) is skipped on the path alone: nothing is stat'ed
+                let current = !selected(path, &selection)
+                    || policy.blocked(path)
+                    || accel_root.as_deref().is_some_and(|r| path.starts_with(r))
+                    || self.store.is_current(&a.path, &a.original_fingerprint, &self.model_version())?;
                 if current || (quiet < SHARE_QUIET && crate::volumes::on_network(path)) {
                     if leading {
                         lead = a.id;
@@ -761,7 +941,7 @@ impl Service {
                     continue;
                 }
                 leading = false;
-                if job.cancelled() || !self.offer(a.path, a.original_fingerprint) {
+                if job.cancelled() || !self.offer(pass, a.path, a.original_fingerprint) {
                     self.cursor.store(lead, Ordering::Release);
                     return Ok(());
                 }
@@ -777,6 +957,7 @@ impl Service {
     /// displayed frame (boxes and landmarks) and marks the photo stale, so the scan finds them again there and its overlap
     /// matching keeps names, states, covers and answers. A few photos per pass, never a network path that is not allowed.
     fn migrate_rotation(&self, job: &Job, policy: &NetPolicy) {
+        let epoch = self.store.epoch();
         let after = self.rot_cursor.lock().unwrap().clone();
         let Ok(batch) = self.store.rotation_pending(&after, 8) else { return };
         if batch.is_empty() {
@@ -791,13 +972,14 @@ impl Service {
             *self.rot_cursor.lock().unwrap() = path.clone();
             let p = Path::new(path);
             if !is_raw_file(p) {
-                let _ = self.store.mark_rotated(path);
+                let _ = self.store.mark_rotated_at(epoch, path);
                 continue;
             }
             if policy.blocked(p) || !crate::volumes::answering(p) {
                 continue;
             }
-            match migrate_photo(&self.store, p, &self.runtime.join("faces-crops")) {
+            let crops = crate::faces_cmds::crop_dir(&self.runtime.join("faces-crops"), &self.store.instance().unwrap_or_default());
+            match migrate_photo(&self.store, p, &crops, epoch) {
                 Ok(Migrated::Turned(n)) => {
                     self.rot_turned.0.fetch_add(1, Ordering::AcqRel);
                     self.rot_turned.1.fetch_add(n as u64, Ordering::AcqRel);
@@ -865,9 +1047,9 @@ impl Service {
         Ok(faces)
     }
 
-    fn analyze(&self, path: &str, fingerprint: &str, job: &Job) -> Result<(), Failure> {
+    fn analyze(&self, path: &str, fingerprint: &str, job: &Job, epoch: u64) -> Result<(), Failure> {
         let explicit = !self.folders.lock().unwrap().is_empty();
-        if job.cancelled() || self.stop.load(Ordering::Acquire) || !(self.models.enabled() || explicit) {
+        if job.cancelled() || self.stop.load(Ordering::Acquire) || !may_scan(&self.models, &self.runtime) {
             return Ok(());
         }
         // before anything touches the file: a network share nobody allowed is never read
@@ -879,6 +1061,10 @@ impl Service {
             return Ok(());
         }
         if self.fingerprint_now(path).as_deref() != Some(fingerprint) || !matches!(self.health.gate(now_ms()), Gate::Go) {
+            return Ok(());
+        }
+        // stored since the pass that found it looked
+        if self.store.is_current(path, fingerprint, &self.model_version())? {
             return Ok(());
         }
         let root = self.models.package().map_err(|e| Failure::from(format!("not installed: {e}")))?;
@@ -903,13 +1089,14 @@ impl Service {
             return Ok(());
         }
         let n = faces.len() as u64;
-        match job.commit(|| self.store.put_scan(path, fingerprint, &self.model_version(), rgb.width(), rgb.height(), &faces, companion.as_deref())) {
+        match job.commit(|| self.store.put_scan_at(epoch, path, fingerprint, &self.model_version(), rgb.width(), rgb.height(), &faces, companion.as_deref())) {
             Some(r) => r.map(|_| ())?,
             None => return Ok(()),
         }
         running.stored();
         self.ledger.clear(path);
         self.progress.scanned.fetch_add(1, Ordering::AcqRel);
+        self.feed.stored();
         self.progress.faces_found.fetch_add(n, Ordering::AcqRel);
         self.dirty.store(true, Ordering::Release);
         if n > 0 {
@@ -920,11 +1107,13 @@ impl Service {
 
     /// Suggests a person for each unnamed face that resembles one, then groups the rest.
     fn reanalyze(&self) -> Result<(), String> {
+        let epoch = self.store.epoch();
         let r = self.models.recognizer(&self.runtime);
         let model = fm::version_for(&self.runtime, r);
         let decisions = Decisions { joined: self.store.face_links()?, apart: self.store.groups_not_same()? };
-        let (suggestions, groups) = analysis(&self.store.exemplars(&model)?, &self.store.unnamed(&model)?, &fm::thresholds_for(r, fm::wanted_strictness(&self.runtime)), &Params::default(), &decisions);
-        self.store.set_analysis(&suggestions, &groups)
+        let weak = doubtful_photos(self.cache.as_deref(), &self.store.doubtable(&model, doubt::SCORE_BELOW)?);
+        let (suggestions, groups, aside) = analysis(&self.store.exemplars(&model)?, &self.store.unnamed(&model)?, &fm::thresholds_for(r, fm::wanted_strictness(&self.runtime)), &Params::default(), &decisions, &weak);
+        self.store.set_analysis_at(epoch, &suggestions, &groups, &aside)
     }
 }
 
@@ -966,6 +1155,8 @@ pub fn detect_and_embed_with(engine: &Tagged, runtime: &Path, root: &Path, arcfa
         };
         total_ms += ms;
         let mut emb = outputs.first().map(|t| t.data.clone()).filter(|d| d.len() == dims).ok_or("The recognizer returned the wrong size of embedding")?;
+        // the length says how much of a face the recognizer saw; ArcFace's is on another scale
+        let strength = arcface.is_none().then(|| emb.iter().map(|x| x * x).sum::<f32>().sqrt());
         if !det::l2_normalise(&mut emb) {
             return Err("invalid face embedding".into());
         }
@@ -985,6 +1176,7 @@ pub fn detect_and_embed_with(engine: &Tagged, runtime: &Path, root: &Path, arcfa
             roll: det::roll_degrees(&f, img.width(), img.height()),
             aligned,
             emb,
+            strength,
         });
     }
     Ok((out, total_ms))
@@ -1006,16 +1198,16 @@ pub enum Migrated {
 
 /// One RAW photo of the orientation migration: its stored faces are turned by what its old scan of the preview lacked, the cached
 /// pictures of those faces are dropped (they show the old frame) and the photo is marked stale for the re-scan.
-pub fn migrate_photo(store: &FaceStore, path: &Path, crops: &Path) -> Result<Migrated, String> {
+pub fn migrate_photo(store: &FaceStore, path: &Path, crops: &Path, epoch: u64) -> Result<Migrated, String> {
     let name = path.to_str().ok_or("not a text path")?;
     match analysis_image::missing_turn(path) {
         None => Ok(Migrated::Later),
         Some(1) => {
-            store.mark_rotated(name)?;
+            store.mark_rotated_at(epoch, name)?;
             Ok(Migrated::Unchanged)
         }
         Some(turn) => {
-            let ids = store.rotate_photo(name, turn)?;
+            let ids = store.rotate_photo_at(epoch, name, turn)?;
             if let Ok(read) = std::fs::read_dir(crops) {
                 for e in read.flatten() {
                     let file = e.file_name().to_string_lossy().into_owned();
@@ -1029,13 +1221,38 @@ pub fn migrate_photo(store: &FaceStore, path: &Path, crops: &Path) -> Result<Mig
     }
 }
 
-/// A face may start a group when it is big enough to be told apart, sharp enough for the detector to be sure
-/// and turned enough toward the camera. Others only join a group that exists (faces_cluster::group_faces).
+/// A face may start a group when it is big enough to be told apart, sharp enough for the detector to be sure,
+/// turned enough toward the camera and, where its strength is known, clearly a face to the recognizer. Others only join a group that exists (faces_cluster::group_faces).
 pub const SEED_MIN_PX: f32 = 48.0;
 pub const SEED_MIN_SCORE: f32 = 0.75;
 pub const SEED_MIN_FRONTAL: f32 = 0.35;
 pub fn is_seed(f: &Unnamed) -> bool {
-    f.px >= SEED_MIN_PX && f.score >= SEED_MIN_SCORE && f.frontal >= SEED_MIN_FRONTAL
+    f.px >= SEED_MIN_PX && f.score >= SEED_MIN_SCORE && f.frontal >= SEED_MIN_FRONTAL && f.strength.is_none_or(|s| s >= doubt::STRENGTH_MIN)
+}
+
+/// Which of the candidates sit in a photo that does not read as one of people. Uses the precomputed
+/// Accelerator `person_share` when present, falling back to Smart search's stored CLIP vector.
+/// Reads the search cache only, once per file; the face store is not held.
+fn doubtful_photos(cache: Option<&CatalogIndex>, candidates: &[Doubtable]) -> HashSet<i64> {
+    let mut shares: HashMap<&(String, String), Option<f32>> = HashMap::new();
+    let mut weak = HashSet::new();
+    for c in candidates {
+        let share = c.person_share.or_else(|| {
+            let cache = cache?;
+            c.files.iter().find_map(|file| {
+                *shares.entry(file).or_insert_with(|| cache.photo_embedding(&file.0, &file.1).ok().flatten().map(|v| doubt::person_share(&v)))
+            })
+        });
+        if share.is_some_and(|s| s < doubt::SHARE_BELOW) {
+            weak.insert(c.id);
+        }
+    }
+    weak
+}
+
+/// How long a scan in progress leaves names and groups alone after the last grouping, which took `cost`.
+fn regroup_gap(cost: Duration) -> Duration {
+    REGROUP_EVERY.max(cost * REGROUP_SHARE)
 }
 
 /// What the user decided about pairs of faces: `joined` pairs end up in one group, `apart` pairs never do.
@@ -1045,18 +1262,22 @@ pub struct Decisions {
     pub apart: Vec<(i64, i64)>,
 }
 
-/// Suggestions (face, person, cosine) and groups (cluster id, member face ids).
-pub type Analysis = (Vec<(i64, i64, f32)>, Vec<(i64, Vec<i64>)>);
+/// Suggestions (face, person, cosine), groups (cluster id, member face ids) and the faces set aside as doubtful.
+pub type Analysis = (Vec<(i64, i64, f32)>, Vec<(i64, Vec<i64>)>, Vec<i64>);
 
-/// The pure part of `reanalyze`: (suggestions, groups) for the unnamed faces given every confirmed face.
+/// The pure part of `reanalyze`: (suggestions, groups, set aside) for the unnamed faces given every confirmed face.
 /// A suggestion is never a decision: the page shows it for the user to confirm or reject.
-pub fn analysis(exemplars: &[(i64, i64, Vec<f32>)], unnamed: &[Unnamed], th: &fm::Thresholds, params: &Params, decisions: &Decisions) -> Analysis {
+/// `weak` are the faces the detector and the photo's CLIP vector both doubt: one that resembles nobody, that the
+/// user neither restored nor joined to another, is set aside and grouped with nothing.
+pub fn analysis(exemplars: &[(i64, i64, Vec<f32>)], unnamed: &[Unnamed], th: &fm::Thresholds, params: &Params, decisions: &Decisions, weak: &HashSet<i64>) -> Analysis {
     let ex: Vec<(i64, &[f32])> = exemplars.iter().map(|(p, _, e)| (*p, e.as_slice())).collect();
     let mut suggestions = Vec::new();
     let mut rest: Vec<usize> = Vec::new();
+    let mut aside = Vec::new();
     for (i, f) in unnamed.iter().enumerate() {
         match faces_cluster::suggest(&f.emb, &ex, th.suggest, &f.skip) {
             Some((person, sim)) => suggestions.push((f.id, person, sim)),
+            None if weak.contains(&f.id) && !f.vouched && !decisions.joined.iter().any(|&(a, b)| a == f.id || b == f.id) => aside.push(f.id),
             None => rest.push(i),
         }
     }
@@ -1114,11 +1335,55 @@ pub fn analysis(exemplars: &[(i64, i64, Vec<f32>)], unnamed: &[Unnamed], th: &fm
         let rep = rest[faces_cluster::medoid(&embs, &c)];
         groups.push((unnamed[rep].id, c.iter().map(|&k| unnamed[rest[k]].id).collect()));
     }
-    (suggestions, groups)
+    (suggestions, groups, aside)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_long_grouping_is_repeated_less_often() {
+        assert_eq!(regroup_gap(Duration::ZERO), REGROUP_EVERY);
+        assert_eq!(regroup_gap(Duration::from_secs(30)), Duration::from_secs(300));
+    }
+
+    #[test]
+    fn a_stopped_scan_still_takes_folders_and_one_turned_off_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, runtime) = (dir.path().join("faces"), dir.path());
+        let models = Models::new(root.clone(), dir.path().join("eyes"));
+        std::fs::create_dir_all(crate::packs::PackStore::new(&fm::SPEC, root).final_dir()).unwrap();
+        assert!(models.installed());
+        models.enabled_flag().store(true, Ordering::Release);
+        assert!(!may_ask(&models, runtime) && !may_scan(&models, runtime), "no consent recorded here");
+        crate::settings::Settings::load(runtime).set("ai.faces.analysis_consent", "1700000000").unwrap();
+        assert!(may_ask(&models, runtime) && may_scan(&models, runtime) && models.scanning());
+        models.set_paused(true);
+        assert!(may_ask(&models, runtime), "a folder asked for while stopped waits for Resume");
+        assert!(!may_scan(&models, runtime) && !models.scanning());
+        models.enabled_flag().store(false, Ordering::Release);
+        models.set_paused(false);
+        assert!(!may_ask(&models, runtime) && !may_scan(&models, runtime) && !models.scanning());
+    }
+
+    #[test]
+    fn forgetting_the_folders_also_forgets_those_asked_for_before() {
+        let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
+        let mut q: VecDeque<Requested> = VecDeque::new();
+        q.push_back((PathBuf::from("/photos/a"), true, false));
+        remember_folder(&store, &q[0].clone(), store.epoch());
+        persist_folders(&store, &q, store.epoch());
+        assert_eq!(load_folders(&store).len(), 1);
+        assert_eq!(known_folders(&store).len(), 1);
+        forget_saved_folders(&store);
+        assert!(load_folders(&store).is_empty());
+        assert!(known_folders(&store).is_empty(), "a later wake would put them back otherwise");
+        // photos scanned there before are not taken for folders asked for once the list was forgotten
+        store.put_scan("/photos/a/1.jpg", "fp", "m", 100, 100, &[], None).unwrap();
+        let mut queue = VecDeque::new();
+        requeue_known(&store, &mut queue);
+        assert!(queue.is_empty());
+    }
+
     use super::*;
 
     fn unit(v: Vec<f32>) -> Vec<f32> {
@@ -1135,7 +1400,7 @@ mod tests {
     #[test]
     fn analysis_names_faces_like_a_person_and_groups_the_rest() {
         let exemplars = vec![(7, 100, at(0.0)), (8, 101, at(1.6))];
-        let u = |id: i64, emb: Vec<f32>, skip: Vec<i64>| Unnamed { id, emb, skip, px: 120.0, score: 0.9, frontal: 0.9 };
+        let u = |id: i64, emb: Vec<f32>, skip: Vec<i64>| Unnamed { id, emb, skip, px: 120.0, score: 0.9, frontal: 0.9, strength: None, vouched: false };
         let unnamed = vec![
             u(1, at(0.1), vec![]),   // like person 7
             u(2, at(1.5), vec![]),   // like person 8
@@ -1145,7 +1410,7 @@ mod tests {
             u(6, at(3.04), vec![]),
             u(9, at(4.5), vec![]), // alone
         ];
-        let (sug, groups) = analysis(&exemplars, &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default());
+        let (sug, groups, _) = analysis(&exemplars, &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default(), &HashSet::new());
         let by: std::collections::HashMap<i64, i64> = sug.iter().map(|s| (s.0, s.1)).collect();
         assert_eq!((by[&1], by[&2]), (7, 8));
         assert!(!by.contains_key(&3) || by[&3] != 7);
@@ -1157,11 +1422,68 @@ mod tests {
     }
 
     #[test]
+    fn a_doubted_face_is_set_aside_unless_something_speaks_for_it() {
+        let u = |id: i64, a: f32| Unnamed { id, emb: at(a), skip: vec![], px: 120.0, score: 0.6, frontal: 0.9, strength: None, vouched: false };
+        let th = fm::thresholds(fm::Recognizer::Sface);
+        let unnamed = [u(1, 0.0), u(2, 0.02), u(3, 1.5), u(4, 3.0)];
+        let weak: HashSet<i64> = [1, 2, 3, 4].into();
+        let run = |ex: &[(i64, i64, Vec<f32>)], un: &[Unnamed], d: &Decisions| analysis(ex, un, &th, &Params::default(), d, &weak);
+        let (_, groups, aside) = run(&[], &unnamed, &Decisions::default());
+        assert_eq!((groups.len(), aside), (0, vec![1, 2, 3, 4]));
+        // like a named person: suggested, not set aside
+        let (sug, _, aside) = run(&[(7, 100, at(3.0))], &unnamed, &Decisions::default());
+        assert_eq!((sug.len(), sug[0].0, aside), (1, 4, vec![1, 2, 3]));
+        let joined = Decisions { joined: vec![(1, 2)], apart: vec![] };
+        assert_eq!(run(&[], &unnamed, &joined).2, [3, 4]);
+        let mut restored = unnamed.clone();
+        restored[2].vouched = true;
+        assert_eq!(run(&[], &restored, &Decisions::default()).2, [1, 2, 4]);
+    }
+
+    #[test]
+    fn a_weak_embedding_joins_a_group_but_starts_none() {
+        let u = |id: i64, a: f32, strength: Option<f32>| Unnamed { id, emb: at(a), skip: vec![], px: 120.0, score: 0.9, frontal: 0.9, strength, vouched: false };
+        let th = fm::thresholds(fm::Recognizer::Sface);
+        let run = |un: &[Unnamed]| analysis(&[], un, &th, &Params::default(), &Decisions::default(), &HashSet::new()).1;
+        assert!(run(&[u(1, 0.0, Some(5.0)), u(2, 0.02, Some(5.0))]).is_empty());
+        assert_eq!(run(&[u(1, 0.0, None), u(2, 0.02, None)])[0].1.len(), 2, "unknown strength behaves as before");
+        let joined = run(&[u(1, 0.0, Some(6.0)), u(2, 0.02, Some(6.0)), u(3, 0.04, Some(5.0))]);
+        assert_eq!(joined[0].1.len(), 3);
+    }
+
+    #[test]
+    fn only_a_stored_vector_that_reads_as_no_people_casts_doubt() {
+        use crate::local_search::{ANALYSIS_VERSION as A, MODEL_VERSION as M};
+        let dir = tempfile::tempdir().unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
+        // the food prompt's own vector, and the person one's
+        let prompts = include_bytes!("../data/face_prompts.f32");
+        for (path, row) in [("/p/food.jpg", 10), ("/p/person.jpg", 0)] {
+            let v = cache.upsert_variant(path, "", "fp", "edit", None, None, None).unwrap();
+            cache.put_analysis(v.id, "original", "fp", A, M, &prompts[row * 2048..(row + 1) * 2048]).unwrap();
+        }
+        let file = |p: &str| (p.to_string(), "fp".to_string());
+        let c = |id: i64, files: &[&str]| Doubtable { id, files: files.iter().map(|p| file(p)).collect(), person_share: None };
+        let weak = doubtful_photos(Some(&cache), &[c(1, &["/p/food.jpg"]), c(2, &["/p/person.jpg"]), c(3, &["/p/none.jpg"]), c(4, &["/p/none.jpg", "/p/food.jpg"])]);
+        assert_eq!(weak, HashSet::from([1, 4]));
+        // Accelerator-synced person_share works even without a local CatalogIndex
+        let synced = doubtful_photos(
+            None,
+            &[
+                Doubtable { id: 10, files: vec![file("/nas/a.jpg")], person_share: Some(0.05) },
+                Doubtable { id: 11, files: vec![file("/nas/b.jpg")], person_share: Some(0.85) },
+                Doubtable { id: 12, files: vec![file("/nas/c.jpg")], person_share: None },
+            ],
+        );
+        assert_eq!(synced, HashSet::from([10]));
+    }
+
+    #[test]
     fn requested_folders_survive_a_restart_and_the_scope_setting_is_read() {
         let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
         assert!(load_folders(&store).is_empty());
         let q: VecDeque<Requested> = [(PathBuf::from("/a"), true, false), (PathBuf::from("/b c"), false, true)].into();
-        persist_folders(&store, &q);
+        persist_folders(&store, &q, store.epoch());
         assert_eq!(load_folders(&store), q);
         store.meta_set(FOLDERS_KEY, "not json").unwrap();
         assert!(load_folders(&store).is_empty());
@@ -1231,7 +1553,7 @@ mod tests {
 
     #[test]
     fn only_big_sharp_frontal_faces_seed_a_group() {
-        let f = |px: f32, score: f32, frontal: f32| Unnamed { id: 1, emb: vec![], skip: vec![], px, score, frontal };
+        let f = |px: f32, score: f32, frontal: f32| Unnamed { id: 1, emb: vec![], skip: vec![], px, score, frontal, strength: None, vouched: false };
         assert!(is_seed(&f(95.0, 0.93, 0.88)));
         assert!(!is_seed(&f(30.0, 0.93, 0.88)), "too small");
         assert!(!is_seed(&f(95.0, 0.6, 0.88)), "the detector is unsure");
@@ -1242,9 +1564,9 @@ mod tests {
     fn naming_a_face_names_the_alike_faces_and_leaves_poor_unknown_faces_loose() {
         // person 7 was just confirmed on one face: the faces that look like them are suggested at once
         let exemplars = vec![(7, 100, at(0.0))];
-        let u = |id: i64, a: f32, px: f32| Unnamed { id, emb: at(a), skip: vec![], px, score: 0.9, frontal: 0.9 };
+        let u = |id: i64, a: f32, px: f32| Unnamed { id, emb: at(a), skip: vec![], px, score: 0.9, frontal: 0.9, strength: None, vouched: false };
         let unnamed = vec![u(1, 0.2, 100.0), u(2, 0.25, 30.0), u(3, 2.0, 100.0), u(4, 2.05, 100.0), u(5, 2.1, 20.0), u(6, 4.0, 20.0)];
-        let (sug, groups) = analysis(&exemplars, &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default());
+        let (sug, groups, _) = analysis(&exemplars, &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default(), &HashSet::new());
         let named: Vec<i64> = sug.iter().map(|s| s.0).collect();
         assert_eq!(named, [1, 2], "alike faces are suggested whatever their size");
         assert_eq!(groups.len(), 1);
@@ -1255,18 +1577,18 @@ mod tests {
 
     #[test]
     fn joined_groups_stay_joined_and_apart_groups_stay_apart() {
-        let u = |id: i64, a: f32| Unnamed { id, emb: at(a), skip: vec![], px: 120.0, score: 0.9, frontal: 0.9 };
+        let u = |id: i64, a: f32| Unnamed { id, emb: at(a), skip: vec![], px: 120.0, score: 0.9, frontal: 0.9, strength: None, vouched: false };
         let th = fm::thresholds(fm::Recognizer::Sface);
         // two groups far apart (angle 0 and 1.5), and two alike groups (3.0 and 3.05)
         let unnamed = vec![u(1, 0.0), u(2, 0.01), u(3, 1.5), u(4, 1.51), u(5, 3.0), u(6, 3.01), u(7, 3.05), u(8, 3.06)];
-        let none = analysis(&[], &unnamed, &th, &Params::default(), &Decisions::default()).1;
+        let none = analysis(&[], &unnamed, &th, &Params::default(), &Decisions::default(), &HashSet::new()).1;
         let sizes = |g: &Vec<(i64, Vec<i64>)>| { let mut s: Vec<usize> = g.iter().map(|x| x.1.len()).collect(); s.sort(); s };
         assert_eq!(sizes(&none), [2, 2, 4], "alike faces group on their own");
         // the user joined the far-apart groups: they stay one group
-        let joined = analysis(&[], &unnamed, &th, &Params::default(), &Decisions { joined: vec![(1, 3)], apart: vec![] }).1;
+        let joined = analysis(&[], &unnamed, &th, &Params::default(), &Decisions { joined: vec![(1, 3)], apart: vec![] }, &HashSet::new()).1;
         assert_eq!(sizes(&joined), [4, 4]);
         // the user said the alike groups (5,6) and (7,8) are not the same person: not merged by the merge pass
-        let apart = analysis(&[], &unnamed, &th, &Params::default(), &Decisions { joined: vec![], apart: vec![(5, 7)] }).1;
+        let apart = analysis(&[], &unnamed, &th, &Params::default(), &Decisions { joined: vec![], apart: vec![(5, 7)] }, &HashSet::new()).1;
         assert!(apart.iter().all(|g| !(g.1.contains(&5) && g.1.contains(&7))), "{apart:?}");
         assert_eq!(sizes(&apart), [2, 2, 2, 2], "the four alike faces fall into the two pairs");
     }
@@ -1274,7 +1596,7 @@ mod tests {
     #[test]
     fn a_switch_puts_the_known_folders_back_and_counts_the_stale_photos() {
         let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
-        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.1, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4] };
+        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.1, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4], strength: None };
         let old = fm::version_for(Path::new("/nonexistent"), fm::Recognizer::Sface);
         for p in ["/pics/a/1.jpg", "/pics/a/2.jpg", "/pics/a/sub/3.jpg", "/pics/b/4.jpg", "/other/5.jpg"] {
             store.put_scan(p, "fp", &old, 100, 100, &[face(0.1)], None).unwrap();
@@ -1296,8 +1618,8 @@ mod tests {
         // folders asked for are remembered once their scan is done
         let mut q2 = VecDeque::new();
         let store2 = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
-        remember_folder(&store2, &(PathBuf::from("/x"), false, true));
-        remember_folder(&store2, &(PathBuf::from("/x"), false, true));
+        remember_folder(&store2, &(PathBuf::from("/x"), false, true), store2.epoch());
+        remember_folder(&store2, &(PathBuf::from("/x"), false, true), store2.epoch());
         assert_eq!(requeue_known(&store2, &mut q2), 1);
         assert_eq!(q2[0], (PathBuf::from("/x"), false, true));
         assert_eq!(load_folders(&store2).len(), 1, "and the queue is kept across a restart");
@@ -1306,7 +1628,7 @@ mod tests {
     #[test]
     fn stale_stored_photos_are_queued_from_their_rows_whatever_the_folders() {
         let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
-        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.1, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4] };
+        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.1, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4], strength: None };
         let rt = Path::new("/nonexistent");
         let sface = fm::version_for(rt, fm::Recognizer::Sface);
         let arc = fm::model_version(fm::Recognizer::Arcface);
@@ -1341,7 +1663,7 @@ mod tests {
         let crops = dir.path().join("faces-crops");
         std::fs::create_dir_all(&crops).unwrap();
         let store = FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
-        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.2, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4] };
+        let face = |x: f32| crate::faces_store::NewFace { x, y: 0.1, w: 0.1, h: 0.2, score: 0.9, lm: [0.0; 10], frontal: 0.9, roll: 0.0, aligned: true, emb: vec![1.0; 4], strength: None };
         let preview = {
             let img = image::RgbImage::from_pixel(1600, 1067, image::Rgb([9, 9, 9]));
             let mut out = Vec::new();
@@ -1362,16 +1684,16 @@ mod tests {
         }
         store.db().unwrap().execute("DELETE FROM rot_done", []).unwrap();
         std::fs::write(crops.join(format!("{}-96.jpg", ids[0])), b"old picture").unwrap();
-        assert_eq!(migrate_photo(&store, &sideways, &crops).unwrap(), Migrated::Turned(1));
+        assert_eq!(migrate_photo(&store, &sideways, &crops, store.epoch()).unwrap(), Migrated::Turned(1));
         assert!(!crops.join(format!("{}-96.jpg", ids[0])).exists(), "the old picture of a turned face is dropped");
-        assert_eq!(migrate_photo(&store, &upright, &crops).unwrap(), Migrated::Unchanged);
+        assert_eq!(migrate_photo(&store, &upright, &crops, store.epoch()).unwrap(), Migrated::Unchanged);
         assert!(!store.is_current(sideways.to_str().unwrap(), "fp", "m1").unwrap() && store.is_current(upright.to_str().unwrap(), "fp", "m1").unwrap(), "only the turned photo is scanned again");
         assert_eq!(store.rotation_pending("", 10).unwrap().len(), 0);
         // a file that is not there now is tried again later, and stays pending
         let gone = dir.path().join("c.arw");
         store.put_scan(gone.to_str().unwrap(), "fp", "m1", 1024, 683, &[face(0.2)], None).unwrap();
         store.db().unwrap().execute("DELETE FROM rot_done WHERE path LIKE '%c.arw'", []).unwrap();
-        assert_eq!(migrate_photo(&store, &gone, &crops).unwrap(), Migrated::Later);
+        assert_eq!(migrate_photo(&store, &gone, &crops, store.epoch()).unwrap(), Migrated::Later);
         assert_eq!(store.rotation_pending("", 10).unwrap().len(), 1);
         assert!(is_raw_file(&sideways) && !is_raw_file(Path::new("/x/a.jpg")));
     }
@@ -1451,7 +1773,7 @@ mod tests {
             store.put_scan(&format!("/synthetic/{i}.jpg"), "fp", fm::MODEL_VERSION, pic.rgb.width(), pic.rgb.height(), &faces, None).unwrap();
         }
         let recognizer = if arcface.is_some() { fm::Recognizer::Arcface } else { fm::Recognizer::Sface };
-        let (sug, groups) = analysis(&[], &store.unnamed(fm::MODEL_VERSION).unwrap(), &fm::thresholds(recognizer), &Params::default(), &Decisions::default());
+        let (sug, groups, _) = analysis(&[], &store.unnamed(fm::MODEL_VERSION).unwrap(), &fm::thresholds(recognizer), &Params::default(), &Decisions::default(), &HashSet::new());
         let sizes: Vec<usize> = { let mut s: Vec<usize> = groups.iter().map(|g| g.1.len()).collect(); s.sort_unstable_by(|a, b| b.cmp(a)); s };
         let grouped: usize = sizes.iter().sum();
         per_photo_wall.sort_by(|a, b| a.total_cmp(b));
@@ -1475,7 +1797,7 @@ mod tests {
             .unwrap();
         let rows: Vec<(Unnamed, bool)> = q
             .query_map([], |r| {
-                Ok((Unnamed { id: r.get(0)?, emb: crate::faces_store::emb_from(&r.get::<_, Vec<u8>>(1)?), skip: vec![], px: r.get::<_, f64>(2)? as f32, score: r.get::<_, f64>(3)? as f32, frontal: r.get::<_, f64>(4)? as f32 }, r.get::<_, Option<i64>>(5)?.is_some()))
+                Ok((Unnamed { id: r.get(0)?, emb: crate::faces_store::emb_from(&r.get::<_, Vec<u8>>(1)?), skip: vec![], px: r.get::<_, f64>(2)? as f32, score: r.get::<_, f64>(3)? as f32, frontal: r.get::<_, f64>(4)? as f32, strength: None, vouched: false }, r.get::<_, Option<i64>>(5)?.is_some()))
             })
             .unwrap()
             .map(Result::unwrap)
@@ -1483,7 +1805,7 @@ mod tests {
         let named: std::collections::HashSet<i64> = rows.iter().filter(|r| r.1).map(|r| r.0.id).collect();
         let unnamed: Vec<Unnamed> = rows.into_iter().map(|r| r.0).collect();
         let started = Instant::now();
-        let (_, groups) = analysis(&[], &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default());
+        let (_, groups, _) = analysis(&[], &unnamed, &fm::thresholds(fm::Recognizer::Sface), &Params::default(), &Decisions::default(), &HashSet::new());
         let sizes: Vec<usize> = { let mut s: Vec<usize> = groups.iter().map(|g| g.1.len()).collect(); s.sort_unstable_by(|a, b| b.cmp(a)); s };
         let grouped: usize = sizes.iter().sum();
         println!("regroup: faces {}, groups {} {:?}, loose {}, took {} ms", unnamed.len(), groups.len(), sizes, unnamed.len() - grouped, started.elapsed().as_millis());
@@ -1594,14 +1916,14 @@ mod tests {
             sface.push(e);
             sizes.push((r.w * img.width() as f32).max(r.h * img.height() as f32));
             // a 112 px crop around the face for the picture
-            let fr = crate::faces_store::FaceRow { id: r.id, path: r.path.clone(), x: r.x, y: r.y, w: r.w, h: r.h, score: r.score, frontal: r.frontal, person_id: None, state: String::new(), suggested_person: None, suggested_sim: None, cluster_id: None };
+            let fr = crate::faces_store::FaceRow { id: r.id, path: r.path.clone(), x: r.x, y: r.y, w: r.w, h: r.h, score: r.score, frontal: r.frontal, person_id: None, state: String::new(), suggested_person: None, suggested_sim: None, cluster_id: None, doubtful: false };
             let (cx, cy, side) = crate::faces_cmds::crop_rect(&fr, img.width(), img.height(), 1.6);
             let crop = image::imageops::crop_imm(img, cx, cy, side, side).to_image();
             image::imageops::resize(&crop, 112, 112, image::imageops::FilterType::Lanczos3).save(out.join("crops").join(format!("{}.jpg", r.id))).unwrap();
         }
         let group = |embs: &[Vec<f32>], rec: fm::Recognizer| -> Vec<i64> {
-            let unnamed: Vec<Unnamed> = rows.iter().zip(embs).enumerate().map(|(i, (r, e))| Unnamed { id: r.id, emb: e.clone(), skip: vec![], px: sizes[i], score: r.score, frontal: r.frontal }).collect();
-            let (_, groups) = analysis(&[], &unnamed, &fm::thresholds(rec), &Params::default(), &Decisions::default());
+            let unnamed: Vec<Unnamed> = rows.iter().zip(embs).enumerate().map(|(i, (r, e))| Unnamed { id: r.id, emb: e.clone(), skip: vec![], px: sizes[i], score: r.score, frontal: r.frontal, strength: None, vouched: false }).collect();
+            let (_, groups, _) = analysis(&[], &unnamed, &fm::thresholds(rec), &Params::default(), &Decisions::default(), &HashSet::new());
             let mut label = vec![-1i64; rows.len()];
             for (g, (_, members)) in groups.iter().enumerate() {
                 for m in members {
@@ -1618,5 +1940,55 @@ mod tests {
         std::fs::write(out.join("arc.bin"), bin(&arc)).unwrap();
         std::fs::write(out.join("sface.bin"), bin(&sface)).unwrap();
         println!("model compare: faces {}, arcface groups {}, sface groups {}", rows.len(), g_arc.iter().max().map_or(0, |m| m + 1), g_sf.iter().max().map_or(0, |m| m + 1));
+    }
+
+    /// How many photos a minute the whole service scans in a folder asked for, with the real engine and models:
+    /// IMMAGE_FACES_ROOT (a folder holding the pack's `models`), IMMAGE_TEST_ENGINE, IMMAGE_TEST_ORT, IMMAGE_TEST_PHOTOS, [IMMAGE_FACES_LIMIT, default 40]
+    ///   cargo test opt_in_scan_pace -- --ignored --nocapture
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs the Faces models, the built engine, ONNX Runtime and photos"]
+    fn opt_in_scan_pace() {
+        let var = |k: &str| PathBuf::from(std::env::var_os(k).unwrap_or_else(|| panic!("set {k}")));
+        let (root, engine_path, ort, photos) = (var("IMMAGE_FACES_ROOT"), var("IMMAGE_TEST_ENGINE"), var("IMMAGE_TEST_ORT"), var("IMMAGE_TEST_PHOTOS"));
+        let limit: usize = std::env::var("IMMAGE_FACES_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
+        let temp = tempfile::tempdir().unwrap();
+        let runtime = temp.path().join("runtime");
+        let folder = temp.path().join("photos");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        for (i, p) in photos_under(&photos, limit, true, &|_| false).iter().enumerate() {
+            std::fs::copy(p, folder.join(format!("{i:05}.{}", p.extension().unwrap().to_str().unwrap()))).unwrap();
+        }
+        let models = Models::new(temp.path().join("faces"), temp.path().join("eyes"));
+        let pack = models.store().final_dir();
+        for f in [fm::DETECTOR_FILE, fm::RECOGNIZER_FILE] {
+            let to = pack.join("models").join(f);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::copy(root.join("models").join(f), to).unwrap();
+        }
+        models.enabled_flag().store(true, Ordering::Release);
+        let settings = crate::settings::Settings::load(&runtime);
+        settings.set("ai.faces.analysis_consent", "1700000000").unwrap();
+        settings.set("faces.scope", "folder").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        let wrapper = runtime.join("engine-with-test-ort");
+        std::fs::write(&wrapper, format!("#!/bin/sh\nexec '{}' \"$@\" --conf 'plugins/ai/ort_library_path={}'\n", engine_path.display(), ort.display())).unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let engine = crate::engine::Engine::spawn(&wrapper, &runtime, &runtime).expect("start the isolated engine");
+        let store = Arc::new(FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap());
+        let changes = Arc::new(AtomicUsize::new(0));
+        let seen = changes.clone();
+        let emit: Emit = Arc::new(move |e| { if matches!(e, FacesEvent::Changed) { seen.fetch_add(1, Ordering::AcqRel); } });
+        let control = start(None, Arc::new(models), store.clone(), Arc::new(AnalysisQueue::new(4, 256)), engine.tagged(), Arc::new(FrameOutput::new(&runtime)), runtime.clone(), emit);
+        assert!(control.scan_folder(folder, true, false, || true));
+        let t0 = Instant::now();
+        while (control.progress().scanned as usize) < limit && t0.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (n, took) = (control.progress().scanned, t0.elapsed().as_secs_f64());
+        println!("scan pace: {n} of {limit} photos in {took:.1} s, {:.0} a minute; faces {}, last inference {:?} ms, change events {}, health {:?}",
+            n as f64 / took * 60.0, control.progress().faces_found, control.speed().0, changes.load(Ordering::Acquire), control.health().state);
+        assert!(n > 0, "nothing was scanned");
     }
 }

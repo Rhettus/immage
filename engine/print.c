@@ -50,6 +50,7 @@
 #endif
 #endif
 
+#include <errno.h>
 #include <glib/gstdio.h>
 #include <lcms2.h>
 #include <pango/pangocairo.h>
@@ -607,6 +608,7 @@ static guint8 *_icc_data(const char *profile, size_t *len)
 typedef struct _pdf_out_t
 {
   dt_pdf_t *pdf;
+  gchar *path;
   int icc_id, dpi;
   GPtrArray *pages;
 } _pdf_out_t;
@@ -618,6 +620,7 @@ static gboolean _pdf_open(_pdf_out_t *o, const char *path, const float page_w, c
   o->pdf = dt_pdf_start(path, dt_pdf_mm_to_point(page_w), dt_pdf_mm_to_point(page_h), dpi,
                         DT_PDF_STREAM_ENCODER_FLATE);
   if(!o->pdf) return FALSE;
+  o->path = g_strdup(path);
   o->dpi = dpi;
   o->pages = g_ptr_array_new_with_free_func(free);
   if(embed)
@@ -649,12 +652,70 @@ static gboolean _pdf_page(_pdf_out_t *o, const dt_image_box *box)
   return TRUE;
 }
 
+// whether all of a finished PDF is on disk. dt_pdf_* ignore a failed write (a
+// full disk), but any byte lost moves the cross reference table away from the
+// place the file's last lines give for it, or loses those lines
+static gboolean _pdf_whole(const char *path)
+{
+  GMappedFile *map = g_mapped_file_new(path, FALSE, NULL);
+  if(!map) return FALSE;
+  const char *data = g_mapped_file_get_contents(map);
+  const gsize len = g_mapped_file_get_length(map);
+  gboolean ok = FALSE;
+  if(data && len > 64)
+  {
+    gchar *tail = g_strndup(data + len - 64, 64);
+    // the last 64 bytes may hold a NUL only in a damaged file
+    const char *start = strstr(tail, "startxref\n");
+    if(start && g_str_has_suffix(tail, "%%EOF\n"))
+    {
+      const guint64 xref = g_ascii_strtoull(start + strlen("startxref\n"), NULL, 10);
+      ok = xref > 0 && xref < len - 5 && !memcmp(data + xref, "xref\n", 5);
+    }
+    g_free(tail);
+  }
+  g_mapped_file_unref(map);
+  return ok;
+}
+
 // the file, with the pages added; it is finished whatever came before
 static gboolean _pdf_close(_pdf_out_t *o)
 {
-  const gboolean ok = o->pages->len > 0;
+  const gboolean pages = o->pages->len > 0;
   dt_pdf_finish(o->pdf, (dt_pdf_page_t **)o->pages->pdata, o->pages->len);
   g_ptr_array_free(o->pages, TRUE);
+  const gboolean ok = pages && _pdf_whole(o->path);
+  g_free(o->path);
+  return ok;
+}
+
+// a PDF the user saves is written beside its place and renamed over it once
+// whole, as an export is (export.c, export_export): a print that is stopped or
+// fails must not cost the file that was there. the name to write to; free it
+static gchar *_pdf_part(const char *path)
+{
+  gchar *dir = g_path_get_dirname(path);
+  g_mkdir_with_parents(dir, 0755);
+  gchar *name = g_strdup_printf(".immage-%08x.part", g_str_hash(path));
+  gchar *part = g_build_filename(dir, name, NULL);
+  g_free(name);
+  g_free(dir);
+  g_unlink(part);
+  return part;
+}
+
+// `part` to its place when `ok`, else deleted. frees `part`
+static gboolean _pdf_publish(gchar *part, const char *path, gboolean ok, char **err)
+{
+  GStatBuf st;
+  if(ok && g_stat(path, &st) == 0) g_chmod(part, st.st_mode & 07777);
+  if(ok && g_rename(part, path) != 0)
+  {
+    *err = g_strdup_printf("could not replace '%s': %s", path, g_strerror(errno));
+    ok = FALSE;
+  }
+  if(!ok) g_unlink(part);
+  g_free(part);
   return ok;
 }
 
@@ -931,11 +992,10 @@ gboolean print_image(const dt_imgid_t imgid, JsonObject *req, JsonBuilder *b, ch
   gboolean ok = TRUE;
   if(pdf_path)
   {
-    gchar *dir = g_path_get_dirname(pdf_path);
-    g_mkdir_with_parents(dir, 0755);
-    g_free(dir);
-    ok = _write_pdf(pdf_path, imgs, page_w, page_h, dpi, profile, TRUE);
+    gchar *part = _pdf_part(pdf_path);
+    ok = _write_pdf(part, imgs, page_w, page_h, dpi, profile, TRUE);
     if(!ok) *err = g_strdup_printf("could not write '%s'", pdf_path);
+    ok = _pdf_publish(part, pdf_path, ok, err);
   }
 #ifndef _WIN32
   else
@@ -1118,14 +1178,12 @@ gboolean print_sheet(JsonObject *req, print_take_f take, print_release_f release
   // then prints; or, on Windows, a job to the spooler for each
   _pdf_out_t pdf = { 0 };
   gboolean pdf_open = FALSE;
-  gchar *file = NULL;
+  gchar *file = NULL, *part = NULL;
   gboolean ok = TRUE;
   if(job.pdf_path)
   {
-    gchar *dir = g_path_get_dirname(job.pdf_path);
-    g_mkdir_with_parents(dir, 0755);
-    g_free(dir);
-    pdf_open = _pdf_open(&pdf, job.pdf_path, job.page_w, job.page_h, dpi, job.profile, TRUE);
+    part = _pdf_part(job.pdf_path);
+    pdf_open = _pdf_open(&pdf, part, job.page_w, job.page_h, dpi, job.profile, TRUE);
     if(!pdf_open)
     {
       *err = g_strdup_printf("could not write '%s'", job.pdf_path);
@@ -1307,6 +1365,7 @@ gboolean print_sheet(JsonObject *req, print_take_f take, print_release_f release
       ok = FALSE;
     }
   }
+  if(part) ok = _pdf_publish(part, job.pdf_path, ok, err);
 #ifndef _WIN32
   if(ok && file)
   {

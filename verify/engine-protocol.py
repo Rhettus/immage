@@ -55,15 +55,15 @@ ROOT = background.ROOT
 
 # every command the engine answers; keep in step with engine/main.c
 COMMANDS = sorted('''
-agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask
-ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles enhance_apply enhance_check
+agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask aidenoise_cache aidenoise_cancel aidenoise_prepare aidenoise_status
+ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles enhance_apply enhance_check enhance_recipe
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
-remove_copy render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
-spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets xmp_read
+removal_masks remove_copy remove_inplace render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
+spektra_packs spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets xmp_read
 unpack upright version zones
 '''.split())
 
@@ -140,6 +140,9 @@ def anywhere(img):
         R('data_backup', label='data_backup no path'),
         R('data_backup', path='{tmp}/no-such-folder/data.db', label='data_backup unwritable'),
         R('spektra_stocks'),
+        R('spektra_packs'), R('spektra_packs', use='', label='spektra_packs darktable'),
+        R('spektra_packs', use='89d780cd', label='spektra_packs not installed'),
+        R('spektra_packs', use='../x', label='spektra_packs bad id'),
         R('spektra_fetch', label='spektra_fetch status'),
         R('spektra_fetch', action='cancel', label='spektra_fetch cancel'),
         R('spektra_fetch', action='bogus', label='spektra_fetch bogus'),
@@ -179,6 +182,11 @@ def anywhere(img):
         R('prefetch', imgid=0),
         R('prefetch', imgids=[0, 0], label='prefetch list'),
         R('meta', imgid=0, label='meta unknown'),
+        R('aidenoise_status', imgids=[0], label='aidenoise_status unknown'),
+        # not 0, which is the open photo: that one is prepared, and answers later
+        R('aidenoise_prepare', imgid=987654, tag=1, label='aidenoise_prepare unknown'),
+        R('aidenoise_cache', label='aidenoise_cache'),
+        R('aidenoise_cancel', label='aidenoise_cancel idle'),
         R('keywords_set', imgid=0, add=['x'], label='keywords_set unknown'),
         R('meta_set', imgid=0, label='meta_set unknown'),
         R('capture_times', label='capture_times none'),
@@ -216,6 +224,8 @@ def anywhere(img):
         R('lama_apply', imgid=0, rects=[], label='lama_apply untagged rejected'),
         R('lama_apply_check', label='lama_apply_check untagged rejected'),
         R('enhance_apply', label='enhance_apply untagged rejected'),
+        R('remove_inplace', label='remove_inplace untagged rejected'),
+        R('removal_masks', label='removal_masks untagged rejected'),
         R('roundtrip_test', label='roundtrip_test no path'),
     ]
 
@@ -450,7 +460,11 @@ def tagged(img):
         T('lama_apply', job=9, imgid=img, rects=[], label='lama_apply tagged no hold'),
         T('lama_apply_check', label='lama_apply_check tagged no target'),
         T('enhance_check', imgid=0, label='enhance_check tagged no photo'),
+        T('enhance_recipe', label='enhance_recipe tagged no path'),
+        T('enhance_recipe', path='{tmp}/no-photo.tif', label='enhance_recipe tagged not an enhanced DNG'),
         T('enhance_apply', job=9, imgid=img, label='enhance_apply tagged no hold'),
+        T('remove_inplace', job=9, imgid=img, rects=[], label='remove_inplace tagged no hold'),
+        T('removal_masks', imgid=img, params='', label='removal_masks tagged none'),
         T('roundtrip_test', label='roundtrip_test tagged no path'),
         T('print', imgid=0, page=PAGE, label='print tagged no target'),
         T('hdr_merge', imgids=[], label='hdr_merge tagged none'),
@@ -686,6 +700,49 @@ class Run:
     def state(self, name, reqs):
         for req in reqs:
             self.run_one(name, req)
+
+    def rating_toggle_cases(self):
+        """Setting the rating or reject flag a photo already has keeps it:
+        darktable toggles one star and reject, `meta_set` is absolute."""
+        def ask(cmd, **fields):
+            reply = self.run_one('7 ratings', R(cmd, **fields))[0]
+            assert reply['ok'], reply
+            return reply
+
+        photo = Path(self.tmp) / 'ratings.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        imgid = ask('import', files=[str(photo)])['images'][0]['imgid']
+
+        def marks():
+            image = ask('meta', imgid=imgid)['image']
+            return image['rating'], image['rejected'], image['labels']
+
+        def put(want, **fields):
+            ask('meta_set', imgid=imgid, **fields)
+            got = marks()
+            assert got[:len(want)] == want, f'meta_set {fields}: {got}, wanted {want}'
+
+        put((1, False), rating=1)
+        put((1, False), rating=1)
+        # an Auto Cull apply and its undo send all three of a photo's marks
+        put((1, False, 2), rating=1, rejected=False, labels=2)
+        put((1, False, 0), rating=1, rejected=False, labels=0)
+        put((1, False), rejected=False)
+        ask('meta_set', imgid=imgid, rejected=True)
+        rejected = marks()
+        assert rejected[1], rejected
+        put(rejected, rejected=True)
+        put(rejected, rejected=True, labels=0)
+        put((1, False), rating=1, rejected=False)
+        ask('meta_set', imgid=imgid, rejected=True)
+        # undoing a metadata paste restores the stars beside the reject flag
+        token = ask('paste_batch', action='begin-metadata-only', imgids=[imgid])['token']
+        put((1, False), rating=1, rejected=False)
+        ask('paste_batch', action='commit', token=token)
+        ask('paste_batch', action='undo', token=token)
+        assert marks() == rejected, f'undo: {marks()}, wanted {rejected}'
+        put((1, False), rating=1, rejected=False)
+        ask('paste_batch', action='release', token=token)
 
     def exposure_area_cases(self):
         def ask(cmd, **fields):
@@ -1746,6 +1803,11 @@ class Run:
         assert not untagged['ok'] and untagged['error'] == 'lama_remove requires a tagged export request', untagged
         no_hold = self.results['3 open / lama_remove tagged no hold']['replies'][0]
         assert not no_hold['ok'] and no_hold['error'] == 'the removal was not asked for this photo', no_hold
+        for name in ('remove_inplace', 'removal_masks'):
+            untagged = self.results[f'3 open / {name} untagged rejected']['replies'][0]
+            assert not untagged['ok'] and untagged['error'].endswith('need a tag'), untagged
+        no_hold = self.results['3 open / remove_inplace tagged no hold']['replies'][0]
+        assert not no_hold['ok'] and no_hold['error'] == 'the removal was not asked for this photo', no_hold
         untagged_identity = self.results['3 open / lama_identity_check untagged rejected']['replies'][0]
         assert not untagged_identity['ok'] and untagged_identity['error'] == 'lama_identity_check requires a tagged export request', untagged_identity
         no_hold_identity = self.results['3 open / lama_identity_check tagged no hold']['replies'][0]
@@ -1819,6 +1881,7 @@ class Run:
         original = next(image for image in reloaded if image['version'] == 0)
         assert {key: copy['metadata'][key] for key in metadata} == metadata, copy
         assert original['metadata']['title'] == '', original
+        self.rating_toggle_cases()
         self.exposure_area_cases()
         self.agx_auto_cases()
         self.agx_own_presets_cases()

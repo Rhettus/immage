@@ -2,8 +2,8 @@
 // Copyright (C) 2026 the Immage authors
 import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
-import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn } from "./manifest";
-import { filterValuesForPhoto } from "./pasteDefaults";
+import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn, type Values } from "./manifest";
+import { filterValuesForPhoto, withModuleChoices } from "./pasteDefaults";
 import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
 import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type ResetOptions, type Value } from "./commands";
@@ -93,6 +93,15 @@ export function replaceMasks(s: Session, target: Mask[]) {
   }
 }
 
+// A film simulation and a negative's conversion replace each other: values that turn one on turn off the
+// other the photo has, with the modules it chose, as the panels do. Values that name the other are left as they are.
+export function oneConversion(s: Pick<Session, "values" | "neutral">, values: Values): Values {
+  const on = CONVERSIONS.find((v) => values[v.flag] === 1 && s.values[v.flag] !== 1);
+  const old = on && CONVERSIONS.find((v) => v !== on && s.values[v.flag] === 1 && !(v.flag in values));
+  if (!on || !old) return values;
+  return { ...values, [old.flag]: 0, ...Object.fromEntries(Object.keys(old.choices).map((id) => [id, s.neutral[id]])), ...on.choices };
+}
+
 // Both single-image paste and batches use the same mappings and special cases.
 export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   if (c.look?.name && !c.look.path && (reapplyLook || c.look.name !== s.look))
@@ -100,7 +109,8 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   s.endBaseline();
   // a negative's conversion or a film simulation, pasted onto a photo
   // without it, turns off the modules it replaces that no slider covers
-  const values = routeForNegative(filterValuesForPhoto(c.values, s.toneMappable, s.lensEmbedded), s.values.neg_on === 1);
+  const values = routeForNegative(oneConversion(s, withModuleChoices(filterValuesForPhoto(c.values, s.toneMappable, s.lensEmbedded), s.values)),
+                                  s.values.neg_on === 1);
   const converts = CONVERSIONS.filter((v) => values[v.flag] === 1 && s.values[v.flag] !== 1);
   if (values.tm_mode === TM_AGX || values.tm_mode === TM_SIGMOID) {
     s.disableOtherToneMappers({ op: values.tm_mode === TM_AGX ? "agx" : "sigmoid", priority: 0 });
@@ -243,10 +253,12 @@ export async function rollbackBatch(token: number, e: unknown, saved: (update: P
 // nothing the decode provides, which the library's record alone serves.
 // verify/batch-paste.test.mjs compares the saved edits of both opens.
 const RAW_RECORD = new Set(["temperature", "channelmixerrgb", "channelmixerrgb#bw", "channelmixerrgb#negative", "colorin", "demosaic",
-  "hotpixels", "cacorrectrgb", "denoiseprofile", "highlights", "rawprepare", "vignette", "negadoctor",
+  "hotpixels", "cacorrectrgb", "denoiseprofile", "denoiseprofile#color", "aidenoise", "highlights", "rawprepare", "vignette", "negadoctor",
   "crop", "ashift", "lens", "flip"]);
 // a control a raw-record map shares (B&W's bw_mode, with HSL's colorequal)
 const RAW_RECORD_CONTROLS = new Set(modules.filter(m => RAW_RECORD.has(m.op)).flatMap(m => m.controls));
+// the photo's custom colors, by the name of their instances (masks.c, _HSL_PREFIX): for a session without the pipe
+const hasCustomColors = (s: Session) => s.history.some((h) => (h.label ?? "").startsWith("immage hsl "));
 export function editOnlyMode(c: Clip): "decoded" | "any" | null {
   // auto white balance measures each photo through a preview (estimatePasteWB)
   if (c.masks || c.customHsl?.length || c.advanced?.length || c.agx || c.autoWB) return null;
@@ -268,7 +280,7 @@ export function editOnlyMode(c: Clip): "decoded" | "any" | null {
 export async function runPaste(targets: PasteTarget[], clip: Clip,
                                progress: (done: number, total: number) => void,
                                saved: (update: PasteUpdate) => void,
-                               prepare?: (s: Session) => Promise<void>,
+                               prepare?: (s: Session, path: string) => Promise<void>,
                                options: PasteOptions = {}) {
   const c = structuredClone(clip);
   validateAiPaste(c);
@@ -293,8 +305,14 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
         saved({ imgid: image.imgid, edited: image.edited, error: null, ...(metadataChanged ? { metadata_changed: true, metadataImage: image } : {}) });
         continue;
       }
-      const s = await Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }),
-        () => {}, e => { failure ??= e; }, true, editOnly);
+      const openTarget = (mode: typeof editOnly) => Session.open(target.path, target.imgid, () => ({ width: 1, height: 1 }),
+        () => {}, e => { failure ??= e; }, true, mode);
+      let s = await openTarget(editOnly);
+      // clearing custom colors needs them read, which only the pipe does (session.ts)
+      if (s.pipeless && c.customHsl !== undefined && hasCustomColors(s)) {
+        await s.close();
+        s = await openTarget(null);
+      }
       try {
         if (options.rawOnly && !s.raw) {
           await s.close();
@@ -304,7 +322,7 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
           continue;
         }
         if (prepare && !s.wasEdited) {
-          await prepare(s);
+          await prepare(s, target.path);
           if (failure) throw Error(failure);
           await commands.pasteBatch("rebase", token, [s.imgid]);
         }
@@ -403,7 +421,7 @@ export async function runTransform(
   how: Turn,
   progress: (done: number, total: number) => void,
   saved: (update: PasteUpdate) => void,
-  prepare?: (s: Session) => Promise<void>,
+  prepare?: (s: Session, path: string) => Promise<void>,
 ) {
   const { token } = await commands.pasteBatch("begin", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
@@ -415,7 +433,7 @@ export async function runTransform(
         () => {}, e => { failure ??= e; }, true, "decoded");
       try {
         if (prepare && !s.wasEdited) {
-          await prepare(s);
+          await prepare(s, target.path);
           if (failure) throw Error(failure);
           await commands.pasteBatch("rebase", token, [s.imgid]);
         }

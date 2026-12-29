@@ -27,7 +27,8 @@
 // the tag's bytes are RECIPE_MAGIC, its NUL included, then UTF-8 JSON:
 //   { "version": 1,
 //     "base": { "name": string, "size": bytes, "sha256": 64 hex digits },
-//     "denoise": null | { "model": string, "strength": 0..1 },
+//     "denoise": null | { "model": string, "strength": 0..1,
+//                          "detail": 0..1, left out when 0 },
 //     "removals": [ { "id": string, "model": string,
 //                     "box": [ x, y, width, height ],
 //                     "mask": base64 of an 8-bit gray PNG of the box } ] }

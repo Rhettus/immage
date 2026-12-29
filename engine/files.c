@@ -222,6 +222,16 @@ static void _file_entry(JsonBuilder *b, const char *path, const char *label)
   json_builder_end_object(b);
 }
 
+static gboolean _names_lut(dt_iop_module_t *mod)
+{
+  if(!files_is_field(mod, FILES_LUT)) return FALSE;
+  size_t size = 0;
+  char *err = NULL;
+  const char *text = _name_param(mod, mod->params, FILES_LUT, &size, &err);
+  g_free(err);
+  return text && *text;
+}
+
 // lut3d.c: _update_filepath_combobox, _button_clicked and gui_update. With
 // `folder` the LUT folder preference is set first (the app's, which lut3d's
 // process reads with dt_conf too). The reply is the folder (empty when none
@@ -229,12 +239,47 @@ static void _file_entry(JsonBuilder *b, const char *path, const char *label)
 // (or the one `pick`, an absolute path from the file dialog, names) with its
 // hash and whether it exists, and the files next to it, as darktable lists
 // them: the current file's folder, nothing while no file is chosen
-void files_set_lut_folder(const char *folder)
+// TRUE when the open photo names a LUT file, so what it renders may differ.
+// lut3d's commit reads the file only when its name changes (lut3d.c,
+// commit_params), so the pipes' nodes are made again and what they kept from
+// the module on is dropped
+gboolean files_set_lut_folder(const char *folder)
 {
   // none given is darktable's default for the preference, the home folder
-  gchar *home = folder && *folder ? NULL : dt_loc_get_home_dir(NULL);
-  dt_conf_set_string(LUT_DEF_PATH, home ? home : folder);
-  g_free(home);
+  gchar *next = folder && *folder ? g_strdup(folder) : dt_loc_get_home_dir(NULL);
+  gchar *was = dt_conf_get_string(LUT_DEF_PATH);
+  const gboolean same = !g_strcmp0(next, was);
+  if(!same) dt_conf_set_string(LUT_DEF_PATH, next);
+  g_free(next);
+  g_free(was);
+  if(same || !_s.open) return FALSE;
+  int order = INT_MAX;
+  for(GList *l = _s.dev.iop; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *mod = l->data;
+    if(_names_lut(mod)) order = MIN(order, mod->iop_order);
+  }
+  if(order == INT_MAX) return FALSE;
+  masks_invalidate_from(order, "lut folder ");
+  _s.iop_gen++;
+  session_changed(DT_DEV_PIPE_REMOVE);
+  return TRUE;
+}
+
+// the LUT folder is in no params: a frame that uses a LUT takes it into its
+// identity (session_frame_hash)
+dt_hash_t files_frame_hash(dt_hash_t hash)
+{
+  for(GList *l = _s.dev.iop; l; l = g_list_next(l))
+  {
+    dt_iop_module_t *mod = l->data;
+    if(!mod->enabled || !_names_lut(mod)) continue;
+    gchar *folder = dt_conf_get_string(LUT_DEF_PATH);
+    hash = dt_hash(hash, folder, strlen(folder));
+    g_free(folder);
+    break;
+  }
+  return hash;
 }
 
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err)

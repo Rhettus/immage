@@ -93,7 +93,12 @@ export const NEUTRAL_SAT = 0.15;
 // null for a near-gray color, which the bands barely move
 export function bandWeights([r, g, b]: RGB): number[] | null {
   const [h, s] = hsl(r / 255, g / 255, b / 255);
-  if (s < NEUTRAL_SAT) return null;
+  return s < NEUTRAL_SAT ? null : hueBandWeights(h);
+}
+
+// the same split for a hue, 0-360 (the Colors squares' hue)
+export function hueBandWeights(h: number): number[] {
+  h = ((h % 360) + 360) % 360;
   const n = BANDS.length, w = new Array(n).fill(0);
   for (let k = 0; k < n; k++) {
     const c0 = BANDS[k][2], c1 = BANDS[(k + 1) % n][2] + (k + 1 === n ? 360 : 0);

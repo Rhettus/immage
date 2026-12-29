@@ -10,7 +10,7 @@ const reactPath=require.resolve('react');
 const {transformSync}=await import(require.resolve('rolldown/experimental'));
 registerHooks({
   resolve(spec,ctx,next){
-    if(spec==='@tauri-apps/api/core')return {url:'data:text/javascript,export async function invoke(){return {};}',shortCircuit:true};
+    if(spec==='@tauri-apps/api/core')return {url:'data:text/javascript,export async function invoke(c){return globalThis.__replies?.[c]??{};}',shortCircuit:true};
     if(spec==='react')return next(reactPath,ctx);
     if(spec.startsWith('./')||spec.startsWith('../'))for(const ext of ['.ts','.tsx']){
       const url=new URL(spec+ext,ctx.parentURL);if(existsSync(url))return next(url.href,ctx);
@@ -27,8 +27,8 @@ registerHooks({
 });
 
 const { settings } = await import('../app/src/settings.ts');
-const { expand, expandText, folderPath, EMPTY_META } = await import('../app/src/exportTokens.ts');
-const { availableFormats, withSupport, depthOf, bitDepths, exportOptionsFor, colorOptionsFor, colorSpaces, canHdr, withHdrMode, hasQuality, loadSettings, DEFAULTS, EXPORT_FORMATS } = await import('../app/src/exportSettings.ts');
+const { customStem, expand, expandText, folderPath, EMPTY_META } = await import('../app/src/exportTokens.ts');
+const { availableFormats, withSupport, depthOf, bitDepths, exportOptionsFor, colorOptionsFor, colorSpaces, canHdr, withHdrMode, hasQuality, loadSettings, loadPresets, readShared, frameFor, newText, DEFAULTS, EXPORT_FORMATS } = await import('../app/src/exportSettings.ts');
 
 test('JPEG XL sends quality and its own bit depth', () => {
   assert.deepEqual(bitDepths('jxl'), [8, 10, 12, 16]);
@@ -179,4 +179,49 @@ test('HDR color spaces: AVIF, HEIF, JPEG XL and PNG at 10 bits or more, not upsc
   assert.equal(withHdrMode('hlg_rec2020', 'off'), 'srgb');
   assert.equal(withHdrMode('prophoto', 'off'), 'prophoto');
   assert.equal(DEFAULTS.pqPeak, 1000);
+});
+
+test('a custom name never leads to another folder', () => {
+  assert.equal(customStem(' Paris ', 7), 'Paris-007');
+  for (const name of ['../x', '/some/path/x', 'Smith/Jones', '..\\x', 'C:\\x'])
+    assert.doesNotMatch(customStem(name, 1), /[/\\:]/, name);
+  assert.equal(customStem('Smith/Jones', 1), 'Smith_Jones-001');
+});
+
+// what the dialog reads on every open: it must work on whatever a file held
+const opens = (s) => {
+  s = { ...DEFAULTS, ...s };
+  s.customName.trim(); s.template.trim(); s.keywords.map((k) => k.trim());
+  frameFor(s, { filename: 'a.jpg', exif: {} }, EMPTY_META);
+};
+const BROKEN = {
+  naming: 'custom', customName: null, template: 5, quality: '90', longEdge: null, upscale: 3, conflict: 'burn',
+  keywords: ['sea', 4, null], borders: 'none', inner: [{ inset: 4, size: { top: 'x', left: 2 } }, null],
+  texts: [{}, 'x', { text: 'Hi', size: '3' }], fromTheFuture: { a: 1 },
+};
+
+test('a shared preset with wrong value types keeps only what it can mean', () => {
+  const [p] = readShared({ immage: 'export-presets', version: 1, presets: [{ name: 'Odd', settings: BROKEN }] }, []);
+  const s = p.settings;
+  assert.equal(s.naming, 'custom');
+  for (const k of ['customName', 'template', 'quality', 'longEdge', 'upscale', 'conflict', 'borders']) assert.ok(!(k in s), k);
+  assert.deepEqual(s.keywords, ['sea']);
+  assert.deepEqual(s.fromTheFuture, { a: 1 });
+  assert.equal(s.texts.length, 2);
+  assert.deepEqual({ ...s.texts[1], id: 0 }, { ...newText(), text: 'Hi', id: 0 });
+  assert.equal(s.inner.length, 1);
+  assert.equal(s.inner[0].size.left, 2);
+  assert.equal(typeof s.inner[0].size.top, 'number');
+  opens(s);
+});
+
+test('Export opens again after such a preset was kept', async () => {
+  settings.set('immage.export', JSON.stringify({ ...BROKEN, askMigrated: true }));
+  opens(loadSettings());
+  settings.set('immage.export', 'null');
+  opens(loadSettings());
+  globalThis.__replies = { export_presets_load: { version: 1, presets: [{ id: 'a', name: 'Odd', settings: BROKEN }, null, { id: 'b', name: 'None' }] } };
+  const list = await loadPresets();
+  assert.deepEqual(list.map((p) => p.id), ['a', 'b']);
+  list.forEach((p) => opens(p.settings));
 });

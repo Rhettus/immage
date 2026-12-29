@@ -2,12 +2,13 @@
 // Copyright (C) 2026 the Immage authors
 
 use serde_json::{json, Number, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use crate::typed_export::{EnhanceApplyReply, EnhanceChange, EnhanceRecipe, ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime};
+use crate::typed_session::RemoveInplaceReply;
+use crate::typed_export::{EnhanceApplyReply, EnhanceChange, EnhanceRecipe, ExportFormatsReply, ExportFailure, ExportItem, ExportOptions, ExportReply, ExistingFile, GeneratedReply, HdrReply, LamaApplyReply, LamaRemoveMask, LamaRemoveReply, RemovalMasksReply, PanoPreview, PanoReply, PresetsDoc, PresetsFile, SharedImport};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use crate::AppState;
@@ -34,11 +35,20 @@ pub(crate) async fn export_formats(state: State<'_, AppState>) -> Result<ExportF
 // overwrite.
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn positive_export(state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
+pub(crate) async fn positive_export(app: AppHandle, state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
                          imgid: i64, original: String, format: String, kind: String) -> Result<GeneratedReply, String> {
     if format != "dng" && format != "tiff" {
         return Err("choose DNG or TIFF for generated positives".into());
     }
+    // AI Denoise on but not prepared: prepared first, as for an export;
+    // positive-denoise shows it on the job's line (App.tsx, exportPositive)
+    let emitter = app.clone();
+    let progress: crate::ai_cmds::ProgressFn = Box::new(move |p: &Value| {
+        let _ = emitter.emit("positive-denoise", json!({ "imgid": imgid, "done": p["done"] }));
+    });
+    let prepared = crate::ai_cmds::aidenoise_for_export(&app, &state, imgid, Some(&original), Default::default(), progress).await;
+    let _ = app.emit("positive-denoise", json!({ "imgid": imgid, "done": 1 }));
+    prepared.map_err(|e| format!("AI Denoise could not be prepared: {e}"))?;
     let (name, plugin) = match kind.as_str() {
         "negative" => ("positive", "negative-positive"),
         "film" => ("film", "film-positive"),
@@ -244,6 +254,64 @@ pub(crate) async fn lama_remove(app: AppHandle, state: State<'_, AppState>, job:
     }).await;
     let reply = result?;
     serde_json::from_value(reply).map_err(|e| format!("lama_remove: unexpected reply: {e}"))
+}
+
+// Generative removal in place: the engine fills the open photo on its export
+// thread from a held snapshot, as lama_remove does, and writes the pixels to
+// the photo's .dtdata. `mask` adds a removal, `undo` takes out that number.
+// The reply's `state` is restored by the page with module_state: the engine
+// never writes the history
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn remove_inplace(app: AppHandle, state: State<'_, AppState>, job: u64, imgid: i64,
+                                   path: String, mask: Option<LamaRemoveMask>, undo: Option<u32>)
+                                   -> Result<RemoveInplaceReply, String> {
+    let mut req = json!({ "cmd": "remove_inplace", "imgid": imgid });
+    match (mask, undo) {
+        (Some(mask), None) => req["mask"] = json!(mask),
+        (None, Some(undo)) => req["undo"] = json!(undo),
+        _ => return Err("remove_inplace takes a mask or a removal to undo".into()),
+    }
+    let dir = Path::new(&path).parent().map(Path::to_path_buf)
+        .ok_or_else(|| "the photo has no folder".to_string())?;
+    // the .dtdata is beside the photo: behind the volume deadline, before
+    // export_hold flushes and snapshots
+    tauri::async_runtime::spawn_blocking(move || {
+        if crate::volumes::answering(&dir) { Ok(()) }
+        else { Err(format!("not-answering:{}", dir.display())) }
+    }).await.map_err(|e| e.to_string())??;
+
+    // not tagged: the engine's main loop answers it, without the tag
+    state.request("remove_inplace", json!({
+        "cmd": "export_hold", "job": job, "imgids": [imgid],
+    }))?;
+    let t = state.tagged.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || merge(app, t, job, req))
+        .await.map_err(|e| e.to_string()).and_then(|r| r);
+    let t = state.tagged.clone();
+    let tag = t.tag();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        t.request(tag, json!({ "cmd": "export_release", "job": job }))
+    }).await;
+    serde_json::from_value(result?).map_err(|e| format!("remove_inplace: unexpected reply: {e}"))
+}
+
+// the boxes and masks of the removals `params` (an airemove instance's, base64)
+// holds, read on a thumbnail thread
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn removal_masks(state: State<'_, AppState>, imgid: i64, path: String, params: String)
+                                  -> Result<RemovalMasksReply, String> {
+    let t = state.tagged.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !crate::volumes::answering(Path::new(&path)) {
+            return Err(engine::not_answering(&path));
+        }
+        let tag = t.tag();
+        let reply = t.request(tag, json!({ "cmd": "removal_masks", "imgid": imgid, "params": params,
+                                           "foreground": true }))?;
+        serde_json::from_value(reply).map_err(|e| format!("removal_masks: unexpected reply: {e}"))
+    }).await.map_err(|e| e.to_string())?
 }
 
 // the most a file name may hold on the filesystems Immage writes to; a
@@ -615,16 +683,16 @@ async fn enhance_new_target(tagged: &crate::engine::Tagged, dir: &Path, stem: &s
     }
 }
 
-// what the engine is told of an EnhanceChange: (denoise, denoise_off, undo, mask)
-type EnhanceParts = (Option<Number>, bool, Option<String>, Option<LamaRemoveMask>);
+// what the engine is told of an EnhanceChange: (denoise, detail, denoise_off, undo, mask)
+type EnhanceParts = (Option<Number>, Option<Number>, bool, Option<String>, Option<LamaRemoveMask>);
 
 fn enhance_parts(change: EnhanceChange) -> Result<EnhanceParts, String> {
     match change {
-        EnhanceChange::Add { denoise: None, mask: None } =>
+        EnhanceChange::Add { denoise: None, mask: None, .. } =>
             Err("nothing to do: no denoise and no removal asked for".into()),
-        EnhanceChange::Add { denoise, mask } => Ok((denoise, false, None, mask)),
-        EnhanceChange::UndoRemoval { id } => Ok((None, false, Some(id), None)),
-        EnhanceChange::DenoiseOff => Ok((None, true, None, None)),
+        EnhanceChange::Add { denoise, detail, mask } => Ok((denoise, detail, false, None, mask)),
+        EnhanceChange::UndoRemoval { id } => Ok((None, None, false, Some(id), None)),
+        EnhanceChange::DenoiseOff => Ok((None, None, true, None, None)),
     }
 }
 
@@ -645,7 +713,7 @@ pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, pl
                                   caches: State<'_, crate::cache::Caches>, job: u64, imgid: i64, path: String,
                                   change: EnhanceChange, request: u64)
                                   -> Result<EnhanceApplyReply, String> {
-    let (denoise, denoise_off, undo, mask) = enhance_parts(change)?;
+    let (denoise, detail, denoise_off, undo, mask) = enhance_parts(change)?;
     let source = Path::new(&path);
     let dir = source.parent().map(Path::to_path_buf)
         .ok_or_else(|| "the photo has no folder".to_string())?;
@@ -715,7 +783,8 @@ pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, pl
         tauri::async_runtime::spawn_blocking(move || {
             let tag = t.tag();
             t.request_with_progress(tag, json!({
-                "cmd": "enhance_apply", "job": job, "imgid": imgid, "denoise": denoise, "denoise_off": denoise_off,
+                "cmd": "enhance_apply", "job": job, "imgid": imgid, "denoise": denoise,
+                "detail": detail.and_then(|d| d.as_f64()).unwrap_or(0.0), "denoise_off": denoise_off,
                 "undo": undo, "mask": mask,
                 "out": temp, "target": target, "reservation": reservation, "request": request,
             }), move |p| {
@@ -827,6 +896,12 @@ fn export_stem(item: &ExportItem) -> String {
     }
 }
 
+// the page sends names without separators; one that has them would write
+// outside the folder the user chose
+fn one_name(stem: &str) -> Result<(), String> {
+    if Path::new(stem).file_name() == Some(std::ffi::OsStr::new(stem)) { Ok(()) } else { Err(format!("not a file name: {stem}")) }
+}
+
 // each image's file in a folder export, and whether it is already there,
 // so that the dialog can ask what to do before exporting
 #[tauri::command]
@@ -847,35 +922,173 @@ pub(crate) async fn export_existing(items: Vec<ExportItem>, dir: String, subfold
             // a subfolder refused here is refused again by the export, which reports it
             let dir = item_dir(&dir, item).unwrap_or_else(|_| root.to_path_buf());
             let path = dir.join(format!("{}.{ext}", export_stem(item)));
-            files.push(ExistingFile { exists: path.exists(), path: path.to_string_lossy().into_owned() });
+            // a name refused here is refused by the export too
+            let exists = one_name(&export_stem(item)).is_ok() && path.exists();
+            files.push(ExistingFile { exists, path: path.to_string_lossy().into_owned() });
         }
         files
     }).await.unwrap_or_default()
 }
 
-// a target's key among this export's, without case: macOS and Windows names ignore it
+// a target's key among the exports', without case: macOS and Windows names ignore it.
+// by its parts, so that Windows' two separators give one key
 pub(crate) fn target_key(p: &Path) -> String {
-    p.to_string_lossy().to_lowercase()
+    p.components().collect::<PathBuf>().to_string_lossy().to_lowercase()
+}
+
+// the targets each running export has given out, by its `held` tag. a photo
+// is written under its name only once it is complete, so until then the disk
+// does not show that the name is in use.
+// lock order: none. the lock is a leaf, held for one lookup and insert, and
+// never together with another lock (export_cancels included), a look at the
+// disk or an engine request
+pub(crate) type ExportClaims = Arc<Mutex<HashMap<u64, HashSet<String>>>>;
+
+// one export's targets among them, let go when the export ends, however it ends
+struct ClaimEntry {
+    map: ExportClaims,
+    held: u64,
+}
+
+impl ClaimEntry {
+    // whether `p` is now this export's: false when this export or another one
+    // has it. `replace` takes it all the same
+    fn claim(&self, p: &Path, replace: bool) -> bool {
+        let key = target_key(p);
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        if !replace && map.values().any(|keys| keys.contains(&key)) {
+            return false;
+        }
+        map.entry(self.held).or_default().insert(key);
+        true
+    }
+
+    // whether a running export has `p`, this one included
+    fn held(&self, p: &Path) -> bool {
+        let key = target_key(p);
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).values().any(|keys| keys.contains(&key))
+    }
+
+    fn release(&self, p: &Path) {
+        if let Some(keys) = self.map.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&self.held) {
+            keys.remove(&target_key(p));
+        }
+    }
+}
+
+impl Drop for ClaimEntry {
+    fn drop(&mut self) {
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.held);
+    }
 }
 
 // the target for one image, or None when an existing file is to be left alone.
-// `taken` holds the targets this export has already given out: overwrite and
-// skip are for files that were there before, so a second photo with the same
-// name (a raw and its JPEG, a virtual copy) gets a number instead of
-// replacing the first or being dropped. `asked` is a choice the dialog asked
-// the user for that photo, which stands
+// `claim` takes a name, and is false for one a running export has already given
+// out: overwrite and skip are for files that were there before, so a second
+// photo with the same name (a raw and its JPEG, a virtual copy, the same photo
+// in another export) gets a number instead of replacing the first or being
+// dropped. `asked` is a choice the dialog asked the user for that photo: its
+// overwrite takes the name from whoever has it, and its skip stands for any
+// file that is there. a file seen there is not claimed, only asked for with
+// `held`: a claim would make another export number a file nobody is writing. a
+// name that looks free is claimed and looked at again, and let go with
+// `release` when a file has it by then: without the second look, an export
+// that finishes in between would lose its new file.
+// looks at the disk, so it is not for an async thread
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn export_target(dir: &Path, stem: &str, ext: &str, conflict: &str, asked: bool,
-                 taken: &std::collections::HashSet<String>) -> Option<PathBuf> {
+                 claim: &dyn Fn(&Path, bool) -> bool, held: &dyn Fn(&Path) -> bool,
+                 release: &dyn Fn(&Path)) -> Option<PathBuf> {
     let first = dir.join(format!("{stem}.{ext}"));
-    let repeat = !asked && taken.contains(&target_key(&first));
-    if !repeat && (!first.exists() || conflict == "overwrite") {
-        return Some(first);
-    }
-    if !repeat && conflict == "skip" {
+    let (replace, skip) = (conflict == "overwrite", conflict == "skip");
+    if !replace && first.exists() {
+        if skip && (asked || !held(&first)) {
+            return None;
+        }
+    } else if claim(&first, asked && replace) {
+        if replace || !first.exists() {
+            return Some(first);
+        }
+        release(&first);
+        if skip {
+            return None;
+        }
+    } else if skip && asked && first.exists() {
         return None;
     }
-    (1..).map(|n| dir.join(format!("{stem}-{n}.{ext}")))
-        .find(|p| !p.exists() && !taken.contains(&target_key(p)))
+    (1..).map(|n| dir.join(format!("{stem}-{n}.{ext}"))).find(|p| {
+        if p.exists() || !claim(p, false) {
+            return false;
+        }
+        let free = !p.exists();
+        if !free {
+            release(p);
+        }
+        free
+    })
+}
+
+// whether writing `target` would replace one of the exported photos' own files,
+// however the folder was reached (a link, another case).
+// looks at the disk, so it is not for an async thread
+fn is_original(target: &Path, originals: &[PathBuf]) -> bool {
+    let key = target_key(target);
+    if originals.iter().any(|path| target_key(path) == key) {
+        return true;
+    }
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    let Ok(real) = target.canonicalize() else { return false };
+    originals.iter()
+        .filter(|path| name(path) == name(target) || name(path) == name(&real))
+        // a photo on a drive that does not answer is not waited on: its file
+        // cannot be the target, which was just read
+        .any(|path| crate::volumes::answering(path)
+            && path.canonicalize().is_ok_and(|p| target_key(&p) == target_key(&real)))
+}
+
+// when this run of the app first exported to Immich
+fn first_immich_export() -> SystemTime {
+    static FIRST: OnceLock<SystemTime> = OnceLock::new();
+    *FIRST.get_or_init(SystemTime::now)
+}
+
+// a new folder for one export to Immich in `root`, the cache's immich-export.
+// each export has its own, so that one ending never deletes a file or the
+// folder of another. first deletes what an app that was killed left there
+// over a day before `first`, this run's first such export: later things may
+// belong to an export that is still running, however long the computer slept
+fn immich_folder(root: &Path, first: SystemTime, now: SystemTime) -> std::io::Result<tempfile::TempDir> {
+    std::fs::create_dir_all(root)?;
+    // a clock set back since then must not make a running export's folder look old
+    if let Some(before) = first.min(now).checked_sub(Duration::from_secs(24 * 60 * 60)) {
+        sweep_older(root, before);
+    }
+    tempfile::Builder::new().prefix("export-").tempdir_in(root)
+}
+
+// deletes the direct children of `root` last changed before `before`. links
+// are left alone, `root` itself being one included. what cannot be deleted
+// stays for the next time
+fn sweep_older(root: &Path, before: SystemTime) {
+    if !std::fs::symlink_metadata(root).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if !meta.modified().is_ok_and(|t| t < before) {
+            continue;
+        }
+        // neither is true of a link; remove_dir_all does not follow those inside
+        let _ = if meta.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else if meta.is_file() {
+            std::fs::remove_file(&path)
+        } else {
+            continue;
+        };
+    }
 }
 
 // export images one at a time on the engine's export thread (main.c,
@@ -909,8 +1122,8 @@ pub(crate) async fn export_images(
         if config.kind != "macro-studio" { return Err("macro-export-context".into()); }
         Some((source, id.clone()))
     } else { None };
-    // to Immich: rendered into a folder of the cache, each file uploaded and
-    // deleted, then the lot added to the album
+    // to Immich: rendered into a folder of its own in the cache, each file
+    // uploaded and deleted, then the lot added to the album
     let immich = match &options.immich_album {
         Some(_) => {
             let conn = tauri_plugin_immporter::immich_connection(&app)
@@ -921,13 +1134,19 @@ pub(crate) async fn export_images(
         }
         None => None,
     };
-    let dir = match &immich {
-        Some(_) => app.path().app_cache_dir().map_err(|e| e.to_string())?.join("immich-export"),
+    // deleted with what is in it when dropped, so on every way out
+    let staging = match &immich {
+        Some(_) => {
+            let root = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("immich-export");
+            Some(tauri::async_runtime::spawn_blocking(move || immich_folder(&root, first_immich_export(), SystemTime::now()))
+                .await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?)
+        }
+        None => None,
+    };
+    let dir = match &staging {
+        Some(folder) => folder.path().to_path_buf(),
         None => export_dir(&options.dir, options.subfolder.as_deref()),
     };
-    if immich.is_some() {
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    }
     let conflict = if immich.is_some() { "unique" } else { options.conflict.as_str() };
     let ext = extension(&options.format);
     let path_text = |p: &Path| p.to_string_lossy().into_owned();
@@ -945,11 +1164,11 @@ pub(crate) async fn export_images(
     // removed on every exit, including an early return, a panic or a dropped future
     let _registered = CancelEntry { map: &state.export_cancels, job };
     let mut cancelled = false;
-    let mut taken = std::collections::HashSet::<String>::new();
-    let originals: std::collections::HashSet<_> = items.iter()
-        .filter_map(|item| item.source_path.as_deref())
-        .map(|path| target_key(Path::new(path)))
-        .collect();
+    let claims = Arc::new(ClaimEntry { map: state.export_claims.clone(), held });
+    // the photos' own files, which no export replaces, whatever folder it writes to
+    let originals: Arc<Vec<PathBuf>> = Arc::new(items.iter()
+        .flat_map(|item| [item.source_path.clone(), tagged.known_photo(item.imgid).map(|photo| photo.path)])
+        .flatten().map(PathBuf::from).collect());
     for (n, item) in items.iter().enumerate() {
         if cancel.load(Ordering::SeqCst) {
             cancelled = true;
@@ -960,36 +1179,56 @@ pub(crate) async fn export_images(
             (None, Some(c)) => c,
             _ => conflict,
         };
-        // to Immich every image renders into the one cache folder
-        let item_dir = match &immich {
+        // to Immich every image renders into the export's cache folder
+        let item_dir = one_name(&stem).and_then(|()| match &immich {
             Some(_) => Ok(dir.clone()),
-            None => item_dir(&dir, item).and_then(|folder| {
-                if item.source_path.is_some() && !crate::volumes::answering(&folder) {
-                    Err(format!("the export folder is not answering: {}", folder.display()))
-                } else {
-                    Ok(folder)
-                }
-            }),
-        };
-        let item_dir = match item_dir {
-            Ok(d) => d,
-            Err(error) => {
-                failed.push(ExportFailure { file: path_text(&dir.join(format!("{stem}.{ext}"))), error });
-                let _ = app.emit("export-progress", json!({ "job": job, "done": n + 1, "total": total }));
-                continue;
-            }
-        };
+            None => item_dir(&dir, item),
+        });
         let asked = immich.is_none() && item.conflict.is_some();
-        let first = item_dir.join(format!("{stem}.{ext}"));
-        let conflict = if conflict == "overwrite" && originals.contains(&target_key(&first)) {
-            "unique"
-        } else {
-            conflict
+        // the folder may be on a share, so it is looked at on a blocking thread
+        let chosen = match item_dir {
+            Ok(folder) => {
+                let first = folder.join(format!("{stem}.{ext}"));
+                let (stem, ext, beside, claims) = (stem.clone(), ext.to_string(), item.source_path.is_some(), claims.clone());
+                let (conflict, originals) = (conflict.to_string(), originals.clone());
+                tauri::async_runtime::spawn_blocking(move || {
+                    if beside && !crate::volumes::answering(&folder) {
+                        return Err(format!("the export folder is not answering: {}", folder.display()));
+                    }
+                    let conflict = if conflict == "overwrite" && is_original(&first, &originals) { "unique" } else { &conflict };
+                    Ok((first, export_target(&folder, &stem, &ext, conflict, asked,
+                        &|p, replace| claims.claim(p, replace), &|p| claims.held(p), &|p| claims.release(p))))
+                }).await.map_err(|e| e.to_string()).and_then(|r| r)
+            }
+            Err(e) => Err(e),
         };
-        match export_target(&item_dir, &stem, ext, conflict, asked, &taken) {
-            None => skipped.push(path_text(&item_dir.join(format!("{stem}.{ext}")))),
-            Some(target) => {
-                taken.insert(target_key(&target));
+        match chosen {
+            Err(error) => failed.push(ExportFailure { file: path_text(&dir.join(format!("{stem}.{ext}"))), error }),
+            Ok((first, None)) => skipped.push(path_text(&first)),
+            Ok((_, Some(target))) => {
+                // AI Denoise on but not yet prepared: prepared now, its share
+                // shown as the job's stage (background.ts), so the photo does
+                // not export without it
+                let progress: crate::ai_cmds::ProgressFn = {
+                    let app = app.clone();
+                    Box::new(move |p: &Value| {
+                        let _ = app.emit("export-progress", json!({ "job": job, "done": n, "total": total, "denoise": p["done"] }));
+                    })
+                };
+                let prepared = crate::ai_cmds::aidenoise_for_export(&app, &state, item.imgid, item.source_path.as_deref(),
+                                                                    cancel.clone(), progress).await;
+                if prepared.as_ref().is_ok_and(|p| *p) {
+                    let _ = app.emit("export-progress", json!({ "job": job, "done": n, "total": total }));
+                }
+                if let Err(e) = prepared {
+                    if cancel.load(Ordering::SeqCst) {
+                        cancelled = true;
+                        break;
+                    }
+                    failed.push(ExportFailure { file: path_text(&target), error: format!("AI Denoise could not be prepared: {e}") });
+                    let _ = app.emit("export-progress", json!({ "job": job, "done": n + 1, "total": total }));
+                    continue;
+                }
                 let mut req = json!({
                     "cmd": "export", "job": held, "imgid": item.imgid, "out": target, "format": options.format,
                     "color_space": options.color_space,
@@ -1040,9 +1279,11 @@ pub(crate) async fn export_images(
                     (Ok(_), Some(c)) => {
                         let (c, file) = (c.clone(), target.clone());
                         let created = immich_upload::iso_time(item.created.as_deref());
-                        let up = tauri::async_runtime::spawn_blocking(move || c.upload(&file, &created))
-                            .await.map_err(|e| e.to_string()).and_then(|r| r);
-                        let _ = std::fs::remove_file(&target);
+                        let up = tauri::async_runtime::spawn_blocking(move || {
+                            let up = c.upload(&file, &created);
+                            let _ = std::fs::remove_file(&file);
+                            up
+                        }).await.map_err(|e| e.to_string()).and_then(|r| r);
                         match up {
                             Ok((id, dup)) => {
                                 if dup { duplicates += 1 } else { uploaded += 1 }
@@ -1057,6 +1298,8 @@ pub(crate) async fn export_images(
         }
         let _ = app.emit("export-progress", json!({ "job": job, "done": n + 1, "total": total }));
     }
+    // every file is written or failed, so the names are free for other exports
+    drop(claims);
     // the photos not reached, and their snapshots; after the last export,
     // on the same thread
     drop(_registered);
@@ -1065,16 +1308,17 @@ pub(crate) async fn export_images(
     let _ = tauri::async_runtime::spawn_blocking(move || t.request(tag, json!({ "cmd": "export_release", "job": held })))
         .await;
     if let (Some(c), Some(album)) = (immich, options.immich_album.clone()) {
-        let _ = std::fs::remove_dir(&dir);
-        let added = tauri::async_runtime::spawn_blocking(move || c.add_to_album(&album, &ids))
-            .await.map_err(|e| e.to_string()).and_then(|r| r);
+        let added = tauri::async_runtime::spawn_blocking(move || {
+            drop(staging);
+            c.add_to_album(&album, &ids)
+        }).await.map_err(|e| e.to_string()).and_then(|r| r);
         if let Err(e) = added {
             failed.push(ExportFailure { file: String::new(), error: e });
         }
         return Ok(ExportReply { written: vec![], skipped, failed, dir: None, cancelled, uploaded: Some(uploaded),
                                 duplicates: Some(duplicates), album: options.immich_album, });
     }
-    Ok(ExportReply { written, skipped, failed, dir: originals.is_empty().then(|| path_text(&dir)), cancelled, uploaded: None, duplicates: None,
+    Ok(ExportReply { written, skipped, failed, dir: items.iter().all(|item| item.source_path.is_none()).then(|| path_text(&dir)), cancelled, uploaded: None, duplicates: None,
                      album: None })
 }
 
@@ -1310,8 +1554,10 @@ mod tests {
         let parts = |v: serde_json::Value| enhance_parts(serde_json::from_value(v).unwrap());
         assert!(parts(json!({ "kind": "add", "denoise": null, "mask": null })).is_err());
         assert_eq!(parts(json!({ "kind": "add", "denoise": 0.5 })).unwrap().0.and_then(|n| n.as_f64()), Some(0.5));
-        assert_eq!(parts(json!({ "kind": "undoRemoval", "id": "a" })).unwrap().2.as_deref(), Some("a"));
-        assert!(parts(json!({ "kind": "denoiseOff" })).unwrap().1);
+        let detailed = parts(json!({ "kind": "add", "denoise": 0.5, "detail": 0.25 })).unwrap();
+        assert_eq!(detailed.1.and_then(|n| n.as_f64()), Some(0.25));
+        assert_eq!(parts(json!({ "kind": "undoRemoval", "id": "a" })).unwrap().3.as_deref(), Some("a"));
+        assert!(parts(json!({ "kind": "denoiseOff" })).unwrap().2);
         assert!(enhance_recipe_reply(json!({ "ok": true, "shared": false })).unwrap().is_none());
         let recipe = enhance_recipe_reply(json!({ "ok": true, "tag": 1, "shared": true, "denoise": null,
             "removals": [{ "id": "a", "box": [1, 2, 3, 4], "mask": "m" }], "base_available": true })).unwrap().unwrap();
@@ -1378,31 +1624,236 @@ mod tests {
         assert!(!files[1].exists);
     }
 
+    // one export's choice of a name, as export_images makes it
+    fn choose(claims: &ClaimEntry, dir: &Path, stem: &str, conflict: &str, asked: bool) -> Option<String> {
+        export_target(dir, stem, "jpg", conflict, asked, &|p, replace| claims.claim(p, replace), &|p| claims.held(p), &|p| claims.release(p))
+            .map(|t| t.file_name().unwrap().to_string_lossy().into_owned())
+    }
+
+    fn chosen(claims: &ClaimEntry, dir: &Path, stem: &str, conflict: &str, asked: bool) -> String {
+        choose(claims, dir, stem, conflict, asked).unwrap()
+    }
+
+    // another export that looks at the same name while this one does
+    #[test]
+    fn a_name_only_looked_at_is_not_taken() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("IMG.jpg"), "last week's").unwrap();
+        let map = ExportClaims::default();
+        let (a, b) = (ClaimEntry { map: map.clone(), held: 1 }, ClaimEntry { map, held: 2 });
+        // B chooses at every step A takes
+        for conflict in ["skip", "overwrite"] {
+            let seen = std::cell::RefCell::new(Vec::new());
+            let look = || {
+                let name = choose(&b, dir, "IMG", conflict, false);
+                if let Some(n) = &name { b.release(&dir.join(n)); }
+                seen.borrow_mut().push(name);
+            };
+            let got = export_target(dir, "IMG", "jpg", "skip", false,
+                &|p, replace| { let c = a.claim(p, replace); look(); c }, &|p| { look(); a.held(p) }, &|p| { look(); a.release(p) });
+            assert_eq!(got, None);
+            let want = (conflict == "overwrite").then(|| "IMG.jpg".to_string());
+            assert!(!seen.borrow().is_empty() && seen.borrow().iter().all(|n| *n == want), "{conflict}: {:?}", seen.borrow());
+        }
+        // a file a running export has written is not skipped: the photo gets a number
+        assert!(a.claim(&dir.join("IMG.jpg"), false));
+        assert_eq!(choose(&b, dir, "IMG", "skip", false).as_deref(), Some("IMG-1.jpg"));
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_sweep_a_running_export() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ahead = SystemTime::now() + Duration::from_secs(3 * 24 * 60 * 60);
+        let a = immich_folder(tmp.path(), ahead, SystemTime::now()).unwrap();
+        let _b = immich_folder(tmp.path(), ahead, SystemTime::now()).unwrap();
+        assert!(a.path().is_dir());
+    }
+
     #[test]
     fn photos_named_alike_in_one_export_all_get_a_file() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         std::fs::write(dir.join("old.jpg"), b"x").unwrap();
         for conflict in ["overwrite", "skip", "unique"] {
-            let mut taken = std::collections::HashSet::new();
-            let mut got = vec![];
+            let one = ClaimEntry { map: ExportClaims::default(), held: 1 };
             // a raw and its JPEG, and a virtual copy: three photos, one name
-            for _ in 0..3 {
-                let t = export_target(dir, "IMG_1", "jpg", conflict, false, &taken).unwrap();
-                taken.insert(target_key(&t));
-                got.push(t.file_name().unwrap().to_string_lossy().into_owned());
-            }
+            let got: Vec<_> = (0..3).map(|_| chosen(&one, dir, "IMG_1", conflict, false)).collect();
             assert_eq!(got, ["IMG_1.jpg", "IMG_1-1.jpg", "IMG_1-2.jpg"], "{conflict}");
         }
-        // a file there before the export still follows the choice
-        let none = std::collections::HashSet::new();
-        assert_eq!(export_target(dir, "old", "jpg", "overwrite", false, &none).unwrap(), dir.join("old.jpg"));
-        assert!(export_target(dir, "old", "jpg", "skip", false, &none).is_none());
+        let one = ClaimEntry { map: ExportClaims::default(), held: 1 };
+        // a file there before the export still follows the choice, and a skip
+        // does not keep the name for the next photo
+        assert_eq!(choose(&one, dir, "old", "skip", false), None);
+        assert_eq!(choose(&one, dir, "old", "skip", false), None);
+        assert_eq!(chosen(&one, dir, "old", "overwrite", false), "old.jpg");
         // and an answer the dialog asked for stands, even for a repeat
-        let taken = std::collections::HashSet::from([target_key(&dir.join("IMG_1.jpg"))]);
-        assert_eq!(export_target(dir, "IMG_1", "jpg", "overwrite", true, &taken).unwrap(), dir.join("IMG_1.jpg"));
+        assert_eq!(chosen(&one, dir, "IMG_1", "overwrite", false), "IMG_1.jpg");
+        assert_eq!(chosen(&one, dir, "IMG_1", "overwrite", true), "IMG_1.jpg");
+        assert_eq!(choose(&one, dir, "old", "skip", true), None);
         // names differing only in case are one name
-        assert_eq!(export_target(dir, "img_1", "jpg", "overwrite", false, &taken).unwrap(), dir.join("img_1-1.jpg"));
+        assert_eq!(chosen(&one, dir, "img_1", "overwrite", false), "img_1-1.jpg");
+    }
+
+    #[test]
+    fn an_export_name_never_leads_to_another_folder() {
+        for good in ["IMG_1", "Paris-001", "a.b", "..-001", ".hidden"] {
+            assert!(one_name(good).is_ok(), "{good}");
+        }
+        for bad in ["", ".", "..", "../x", "Smith/Jones", "/etc/x", "x/", "a/../b"] {
+            assert!(one_name(bad).is_err(), "{bad}");
+        }
+        #[cfg(windows)]
+        for bad in [r"..\x", r"C:\x", "C:x", r"\x"] {
+            assert!(one_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_exported_photo_is_never_the_file_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("photos");
+        std::fs::create_dir(&dir).unwrap();
+        let photo = dir.join("IMG.jpg");
+        std::fs::write(&photo, "original").unwrap();
+        std::fs::write(dir.join("other.jpg"), "an earlier export").unwrap();
+        let originals = [photo];
+        assert!(is_original(&dir.join("IMG.jpg"), &originals));
+        assert!(is_original(&dir.join("img.JPG"), &originals));
+        assert!(!is_original(&dir.join("other.jpg"), &originals));
+        assert!(!is_original(&dir.join("new.jpg"), &originals));
+        // the same folder under another name
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("link");
+            std::os::unix::fs::symlink(&dir, &link).unwrap();
+            assert!(is_original(&link.join("IMG.jpg"), &originals));
+            assert!(!is_original(&link.join("other.jpg"), &originals));
+        }
+    }
+
+    #[test]
+    fn exports_running_at_once_never_share_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        // `asked` too: with "Ask me", the dialog sends every photo a choice
+        for (conflict, asked) in [("overwrite", false), ("skip", false), ("unique", false), ("unique", true), ("skip", true)] {
+            let map = ExportClaims::default();
+            let (a, b) = (ClaimEntry { map: map.clone(), held: 1 }, ClaimEntry { map: map.clone(), held: 2 });
+            // a is still rendering, so there is no file yet
+            assert_eq!(chosen(&a, dir, "IMG_1", conflict, asked), "IMG_1.jpg");
+            assert_eq!(chosen(&b, dir, "IMG_1", conflict, asked), "IMG_1-1.jpg", "{conflict} {asked}");
+            assert_eq!(chosen(&a, dir, "IMG_1", conflict, asked), "IMG_1-2.jpg", "{conflict} {asked}");
+        }
+        // Replace it, answered for this photo, takes the name
+        let map = ExportClaims::default();
+        let (a, b) = (ClaimEntry { map: map.clone(), held: 1 }, ClaimEntry { map: map.clone(), held: 2 });
+        assert_eq!(chosen(&a, dir, "IMG_1", "unique", false), "IMG_1.jpg");
+        assert_eq!(chosen(&b, dir, "IMG_1", "overwrite", true), "IMG_1.jpg");
+        // and it stays taken for the others when the first export ends
+        drop(a);
+        let c = ClaimEntry { map: map.clone(), held: 3 };
+        assert_eq!(chosen(&c, dir, "IMG_1", "overwrite", false), "IMG_1-1.jpg");
+    }
+
+    #[test]
+    fn a_name_let_go_after_its_file_is_written_is_not_given_out_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let map = ExportClaims::default();
+        let (a, b) = (ClaimEntry { map: map.clone(), held: 1 }, ClaimEntry { map: map.clone(), held: 2 });
+        assert_eq!(chosen(&a, dir, "IMG_1", "unique", false), "IMG_1.jpg");
+        // a writes its file and ends just before b asks for the name. had b looked
+        // at the disk before that, it would have seen no file
+        let a = std::cell::RefCell::new(Some(a));
+        let target = export_target(dir, "IMG_1", "jpg", "unique", false, &|p, replace| {
+            if a.borrow().is_some() {
+                std::fs::write(dir.join("IMG_1.jpg"), b"a").unwrap();
+                a.borrow_mut().take();
+            }
+            b.claim(p, replace)
+        }, &|p| b.held(p), &|p| b.release(p));
+        assert_eq!(target.unwrap(), dir.join("IMG_1-1.jpg"));
+        let c = ClaimEntry { map, held: 3 };
+        assert_eq!(chosen(&c, dir, "IMG_1", "unique", false), "IMG_1-2.jpg");
+        // c let go of the name it found on disk
+        assert_eq!(chosen(&c, dir, "IMG_1", "overwrite", false), "IMG_1.jpg");
+    }
+
+    #[test]
+    fn claims_are_let_go_on_drop_and_unwind() {
+        let map = ExportClaims::default();
+        let other = ClaimEntry { map: map.clone(), held: 1 };
+        assert!(other.claim(Path::new("/x/other.jpg"), false));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mine = ClaimEntry { map: map.clone(), held: 2 };
+            assert!(mine.claim(Path::new("/x/mine.jpg"), false));
+            panic!("boom");
+        }));
+        assert!(r.is_err());
+        assert_eq!(map.lock().unwrap().keys().copied().collect::<Vec<_>>(), [1]);
+        drop(other);
+        assert!(map.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn each_immich_export_has_its_own_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("cache/immich-export");
+        let now = SystemTime::now();
+        let (a, b) = (immich_folder(&root, now, now).unwrap(), immich_folder(&root, now, now).unwrap());
+        assert_ne!(a.path(), b.path());
+        assert!(a.path().parent() == Some(&root) && b.path().parent() == Some(&root));
+        std::fs::write(a.path().join("IMG_1.jpg"), b"a").unwrap();
+        std::fs::write(b.path().join("IMG_1.jpg"), b"b").unwrap();
+        // one ends, with a file still in its folder; the other goes on
+        let gone = a.path().to_path_buf();
+        drop(a);
+        assert!(!gone.exists());
+        assert_eq!(std::fs::read(b.path().join("IMG_1.jpg")).unwrap(), b"b");
+        std::fs::write(b.path().join("IMG_2.jpg"), b"b").unwrap();
+        // and an export between two photos keeps its empty folder
+        std::fs::remove_file(b.path().join("IMG_1.jpg")).unwrap();
+        std::fs::remove_file(b.path().join("IMG_2.jpg")).unwrap();
+        drop(immich_folder(&root, now, now).unwrap());
+        assert!(b.path().is_dir());
+    }
+
+    #[test]
+    fn a_new_immich_export_deletes_only_day_old_leftovers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("immich-export");
+        let beside = tmp.path().join("beside");
+        std::fs::create_dir_all(root.join("export-killed/deeper")).unwrap();
+        std::fs::create_dir_all(&beside).unwrap();
+        std::fs::write(root.join("export-killed/deeper/IMG_1.jpg"), b"x").unwrap();
+        // as 0.53.0 and before left them
+        std::fs::write(root.join("IMG_1.jpg"), b"x").unwrap();
+        std::fs::write(beside.join("keep.jpg"), b"x").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&beside, root.join("link")).unwrap();
+            std::os::unix::fs::symlink(beside.join("keep.jpg"), root.join("link.jpg")).unwrap();
+            std::os::unix::fs::symlink(&beside, root.join("export-killed/link")).unwrap();
+        }
+        let made = SystemTime::now();
+        let hours = |n: u64| made + Duration::from_secs(n * 60 * 60);
+        drop(immich_folder(&root, hours(23), hours(23)).unwrap());
+        assert!(root.join("IMG_1.jpg").exists() && root.join("export-killed/deeper/IMG_1.jpg").exists());
+        let new = immich_folder(&root, hours(25), hours(25)).unwrap();
+        assert!(!root.join("IMG_1.jpg").exists() && !root.join("export-killed").exists());
+        assert!(new.path().is_dir());
+        // nothing outside the folder, and nothing through a link
+        assert!(beside.join("keep.jpg").exists());
+        #[cfg(unix)]
+        {
+            assert!(std::fs::symlink_metadata(root.join("link")).is_ok());
+            // the folder being a link itself: exported to, but not swept
+            let linked = tmp.path().join("linked");
+            std::os::unix::fs::symlink(&beside, &linked).unwrap();
+            drop(immich_folder(&linked, hours(25), hours(25)).unwrap());
+            assert!(beside.join("keep.jpg").exists());
+        }
     }
 
     #[test]

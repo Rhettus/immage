@@ -72,6 +72,16 @@ pub struct ModuleState {
     pub blend: Option<String>,
 }
 
+// a removal made or undone in place: the module's raw state after it, and the
+// parameters the job started from (`was`, "" when the photo had none), so the
+// page restores `state` only on a photo that still has them
+#[derive(Serialize, Deserialize, Type)]
+pub struct RemoveInplaceReply {
+    pub was: String,
+    pub state: ModuleState,
+    pub count: u32,
+}
+
 // a state to put an instance back to: one an earlier reply gave, or the
 // string "opened" for the state it had when the photo opened
 #[derive(Serialize, Deserialize, Type)]
@@ -499,4 +509,99 @@ pub struct RawOverexposedReply {
     pub colorscheme: i64,
     pub threshold: f64,
     pub changed: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_edit() -> ModuleEdit {
+        let mut params = BTreeMap::new();
+        params.insert("exposure".into(), Number::from_f64(1.25).unwrap());
+        ModuleEdit {
+            op: "exposure".into(),
+            params,
+            enabled: true,
+            after: Some("colorin".into()),
+            before: Some("filmicrgb".into()),
+            anchored: Some(true),
+            instance: Some("sky".into()),
+            priority: Some(3),
+            mask: Some("mask-1".into()),
+            invert: Some(true),
+            opacity: Some(Number::from(80)),
+            refine: Some(Refine {
+                feather: Number::from(10),
+                blur: Number::from(4),
+                detail: Number::from_f64(0.5).unwrap(),
+                contrast: Number::from_f64(-0.25).unwrap(),
+            }),
+        }
+    }
+
+    #[test]
+    fn module_edit_request_includes_mask_and_placement_keys() {
+        let req = sample_edit().request(false);
+        assert_eq!(req["cmd"], "set");
+        assert_eq!(req["op"], "exposure");
+        assert_eq!(req["enabled"], true);
+        assert_eq!(req["params"]["exposure"], 1.25);
+        assert_eq!(req["after"], "colorin");
+        assert_eq!(req["before"], "filmicrgb");
+        assert_eq!(req["anchored"], true);
+        assert_eq!(req["instance"], "sky");
+        assert_eq!(req["priority"], 3);
+        assert_eq!(req["mask"], "mask-1");
+        assert_eq!(req["invert"], true);
+        assert_eq!(req["opacity"], 80);
+        assert_eq!(req["refine"]["feather"], 10);
+        assert_eq!(req["refine"]["blur"], 4);
+        assert_eq!(req["refine"]["detail"], 0.5);
+        assert_eq!(req["refine"]["contrast"], -0.25);
+    }
+
+    #[test]
+    fn module_edit_request_drops_mask_fields_under_module_only() {
+        let req = sample_edit().request(true);
+        assert_eq!(req["after"], "colorin");
+        assert_eq!(req["before"], "filmicrgb");
+        assert_eq!(req["anchored"], true);
+        assert_eq!(req["instance"], "sky");
+        assert_eq!(req["priority"], 3);
+        assert!(req.get("mask").is_none());
+        assert!(req.get("invert").is_none());
+        assert!(req.get("opacity").is_none());
+        assert!(req.get("refine").is_none());
+    }
+
+    #[test]
+    fn module_edit_request_drops_mask_adjustments_without_mask_and_defaults_invert() {
+        let mut without_mask = sample_edit();
+        without_mask.mask = None;
+        let req = without_mask.request(false);
+        assert!(req.get("mask").is_none());
+        assert!(req.get("invert").is_none());
+        assert!(req.get("opacity").is_none());
+        assert!(req.get("refine").is_none());
+
+        let mut default_invert = sample_edit();
+        default_invert.after = None;
+        default_invert.before = None;
+        default_invert.anchored = None;
+        default_invert.instance = None;
+        default_invert.priority = None;
+        default_invert.invert = None;
+        default_invert.opacity = None;
+        default_invert.refine = None;
+        let req = default_invert.request(false);
+        assert!(req.get("after").is_none());
+        assert!(req.get("before").is_none());
+        assert!(req.get("anchored").is_none());
+        assert!(req.get("instance").is_none());
+        assert!(req.get("priority").is_none());
+        assert_eq!(req["mask"], "mask-1");
+        assert_eq!(req["invert"], false);
+        assert!(req.get("opacity").is_none());
+        assert!(req.get("refine").is_none());
+    }
 }

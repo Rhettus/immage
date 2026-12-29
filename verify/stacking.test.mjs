@@ -195,3 +195,17 @@ test('movedCompanions: the raw and its DNGs always travel, only JPEG, HEIF and O
   assert.deepEqual(got.companions.map((c) => c.imgid), [2, 4]);
   assert.equal(got.include, false);
 });
+
+test('unstacking a filtered grid shows every file of a matching stack side by side', () => {
+  const raw = file(1, 'A.ORF'), jpg = file(2, 'A.jpg'), other = file(3, 'B.jpg');
+  const ids = (list) => list.map((i) => i.imgid);
+  const partners = new Map([[1, [jpg]]]);
+  // only the RAW has the person's face: the JPEG shows beside it
+  assert.deepEqual(ids(stacking.splitStacks([raw, other], partners, () => true)), [1, 2, 3]);
+  // both match but a search ranked them apart
+  assert.deepEqual(ids(stacking.splitStacks([jpg, other, raw], partners, () => false)), [3, 1, 2]);
+  // the file-type filter leaves the JPEG out
+  assert.deepEqual(ids(stacking.splitStacks([raw, other], partners, (i) => /ORF$/.test(i.filename))), [1, 3]);
+  // the RAW does not match: no cover, so the JPEG shows alone
+  assert.deepEqual(ids(stacking.splitStacks([jpg, other], new Map(), () => true)), [2, 3]);
+});

@@ -7,5 +7,16 @@
    "pack": null,
    "stocks": []
   }
+ },
+ {
+  "label": "3 open / spektra_stocks",
+  "reply": {
+   "default_pack": null,
+   "ms": 0.0,
+   "ok": true,
+   "pack": null,
+   "shipped_presets": false,
+   "stocks": []
+  }
  }
 ]

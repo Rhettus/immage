@@ -51,11 +51,11 @@ export async function cullingPairFormat(t) {
 
   // Stack RAW+JPEG pairs in the grid view if not already stacked
   const stackBtn = await t.driver.observe(() => {
-    const b = document.querySelector('button[aria-label="stack RAW+JPEG pairs in this view"]');
+    const b = document.querySelector('button[aria-label="stack RAW, JPEG and DNG versions in this view"]');
     return b ? b.getAttribute('aria-pressed') : null;
   });
   if (stackBtn === 'false') {
-    await clickIn('button[aria-label="stack RAW+JPEG pairs in this view"]');
+    await clickIn('button[aria-label="stack RAW, JPEG and DNG versions in this view"]');
     await until(() => t.driver.observe(() => {
       const titles = [...document.querySelectorAll('.filmstrip.grid .thumb[data-imgid]')].map(e => e.title);
       return titles.some(n => /^pair-01\./i.test(n)) && !titles.some(n => /^pair-01\.jpg$/i.test(n));

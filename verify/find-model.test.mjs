@@ -86,7 +86,7 @@ test('needsSearch', () => {
 });
 
 test('visibleCategories', () => {
-  const hidden = ['place', 'people', 'albums', 'favorites'];
+  const hidden = ['place', 'albums', 'favorites'];
   const local = keys(visibleCategories({ ...NO_SEARCH, source: 'local' }, true));
   for (const k of hidden) assert.ok(!local.includes(k));
   assert.equal(local.length, 13);
@@ -99,9 +99,15 @@ test('visibleCategories', () => {
     assert.ok(!im.includes(k));
   }
   for (const k of hidden) assert.ok(im.includes(k));
-  const both = visibleCategories({ ...NO_SEARCH, source: 'both' }, true);
+  const both = visibleCategories({ ...NO_SEARCH, source: 'both' }, true, true);
   assert.equal(both.length, 17);
   assert.deepEqual(both, CATEGORIES);
+  // one People row, after Keywords: this computer's people while People is on, Immich's once Immich is searched
+  const withFaces = keys(visibleCategories({ ...NO_SEARCH, source: 'local' }, true, true));
+  assert.equal(withFaces[withFaces.indexOf('keywords') + 1], 'people');
+  assert.ok(keys(visibleCategories({ ...NO_SEARCH, source: 'immich' }, true, true)).includes('people'));
+  assert.ok(keys(visibleCategories({ ...NO_SEARCH, source: 'both' }, true)).includes('people'), "Immich's people, People off");
+  assert.ok(!keys(visibleCategories({ ...NO_SEARCH, source: 'local' }, true)).includes('people'), 'neither source has people');
 });
 
 test('local metadata filters keep saved values while Immich uses only capture days', () => {
@@ -223,9 +229,17 @@ test('active filters count categories, not values', () => {
 });
 
 test('chips excludes', () => {
+  const immichBob = { source: 'immich', id: 'p' }, localAnn = { source: 'local', id: 'u1' };
+  const people = (p) => ({ include: [], exclude: [], together: false, none: false, unnamed: false, ...p });
   const s = st({ source: 'both', personIds: ['p'], tagIds: ['t'], minRating: 2, takenFrom: '2020-01-01' },
-    { keywords: ['k'], minRating: 2, takenFrom: '2020-01-01' });
+    { keywords: ['k'], minRating: 2, takenFrom: '2020-01-01', people: people({ include: [immichBob] }) });
   const by = (cs) => Object.fromEntries(cs.map(c => [c.key, c.excludes]));
+  // people only Immich knows leave this computer's photos out; ours only, Immich's; both, neither
+  const pe = (p) => by(chips(st({ source: 'both' }, { people: people(p) }), true, true)).people;
+  assert.equal(pe({ include: [localAnn] }), 'immich');
+  assert.equal(pe({ include: [localAnn, immichBob] }), null);
+  assert.equal(pe({ include: [localAnn, immichBob], together: true }), 'immich');
+  assert.equal(pe({ include: [immichBob], unnamed: true }), 'immich', 'Immich is not asked about unnamed faces');
   let e = by(chips(s, true));
   assert.equal(e.people, 'local'); assert.equal(e.keywords, 'immich'); assert.equal(e.rating, null); assert.equal(e.taken, null);
   const ed = chips(st({ source: 'both' }, { edited: 'edited' }), true);
@@ -342,3 +356,94 @@ test('missing information filters use known local metadata and round-trip as Fin
   assert.deepEqual(effectiveFilter(immich, true), NO_FILTER);
   assert.equal(normalizeFind({ filter: {} }).filter.noMetadataText, false);
 });
+
+test('a People filter on the photos of each source: local by its paths, Immich by its own search', async () => {
+  const F = await import('../app/src/facesFilter.ts');
+  const { passesSearch } = await import('../app/src/filter.ts');
+  const bobHere = { source: 'local', id: 'u1' }, bobThere = { source: 'immich', id: 'p1' }, annThere = { source: 'immich', id: 'p2' };
+  const who = (p) => ({ ...F.NO_PEOPLE, ...p });
+  // what faces_filter_paths answers: /here.jpg has the local Bob, and another source's person is in no local photo
+  F.setFaceSource(() => ({ filterPaths: async (f) => {
+    const ours = f.include.filter((r) => r.source === 'local');
+    const all = !f.together || ours.length === f.include.length;
+    return { allow: f.include.length ? (ours.length && all ? ['/here.jpg'] : []) : null, deny: f.exclude.some((r) => r.source === 'local') ? ['/here.jpg'] : [] };
+  } }));
+  const img = (path, more) => ({ imgid: 1, path, filename: 'a.jpg', rating: 0, rejected: false, labels: 0, edited: false, width: 1, height: 1, exif: { datetime: '' }, ...more });
+  const list = [img('/here.jpg'), img('/other.jpg'), img('immich:/srv/there.jpg', { imgid: -1, remote: { assetId: 'a', originalPath: '/srv/there.jpg', localPath: null } })];
+  const shown = async (people, source = 'both') => {
+    const f = effectiveFilter(st({ source }, { people }), true);
+    F.wantFaceSets(f.people);
+    await new Promise((r) => setTimeout(r));
+    return list.filter((i) => passesSearch(i, f)).map((i) => i.path);
+  };
+  const here = '/here.jpg', there = 'immich:/srv/there.jpg';
+  assert.deepEqual(await shown(who({ include: [bobHere] })), [here], 'a local person');
+  assert.deepEqual(await shown(who({ include: [bobThere] })), [there], 'an Immich person');
+  assert.deepEqual(await shown(who({ include: [bobHere, bobThere] })), [here, there], 'one of each: both sources');
+  assert.deepEqual(await shown(who({ include: [bobHere, bobThere], together: true })), [], 'no source can vouch for both');
+  assert.deepEqual(await shown(who({ exclude: [bobHere] })), ['/other.jpg'], 'Immich cannot leave him out');
+  // Immich alone: what it cannot answer shows nothing, not everything
+  assert.deepEqual((await shown(who({ include: [bobThere] }), 'immich')).filter((p) => p === there), [there]);
+  for (const p of [{ include: [bobHere] }, { exclude: [bobThere] }, { unnamed: true }]) {
+    const f = effectiveFilter(st({ source: 'immich' }, { people: who(p) }), true);
+    assert.equal(F.immichAnswers(f.people), false);
+    assert.equal(passesSearch(list[2], f), false);
+    assert.equal(chips(st({ source: 'immich' }, { people: who(p) }), true, true)[0].excludes, 'immich', 'and the row says so');
+  }
+  // any of several Immich people, or all of them
+  const sent = (people) => { const { personIds, personAny } = M.setPeople(NO_FIND, people).search; return { personIds, personAny }; };
+  assert.deepEqual(sent(who({ include: [bobThere, annThere] })), { personIds: ['p1', 'p2'], personAny: true });
+  assert.deepEqual(sent(who({ include: [bobThere, annThere], together: true })), { personIds: ['p1', 'p2'], personAny: false });
+  assert.deepEqual(sent(who({ include: [bobThere] })), { personIds: ['p1'], personAny: false });
+});
+
+test("a People filter's photos and Find's lists follow a change to the faces", async () => {
+  const F = await import('../app/src/facesFilter.ts');
+  const { facetWithin, passes } = await import('../app/src/filter.ts');
+  const people = { ...F.NO_PEOPLE, include: [{ source: 'local', id: 'follows' }] };
+  const f = { ...NO_FILTER, people };
+  const asked = [];
+  F.setFaceSource(() => ({ filterPaths: () => new Promise((answer) => asked.push((allow) => answer({ allow, deny: [] }))) }));
+  const img = (path, lens) => ({ imgid: 1, path, filename: 'a.jpg', rating: 0, rejected: false, labels: 0, edited: false, width: 1, height: 1, exif: { datetime: '', lens } });
+  const list = [img('/a.jpg', 'Lens A'), img('/b.jpg', 'Lens B')];
+  const lenses = () => facetWithin(list, f, {}, 'lenses');
+  const settle = () => new Promise((r) => setTimeout(r));
+
+  F.wantFaceSets(people);
+  assert.deepEqual(lenses(), [], 'no paths yet');
+  // someone is named while the paths are on their way: these are from before that
+  F.dropFaceSets();
+  asked[0](['/a.jpg']);
+  await settle();
+  assert.deepEqual(lenses(), [['Lens A', 1]], 'the lists are counted again when the paths arrive');
+  F.wantFaceSets(people);
+  assert.equal(asked.length, 2, 'and the paths are asked for again');
+  asked[1](['/a.jpg', '/b.jpg']);
+  await settle();
+  assert.ok(list.every((i) => passes(i, f)));
+  assert.deepEqual(lenses(), [['Lens A', 1], ['Lens B', 1]]);
+  F.wantFaceSets(people);
+  assert.equal(asked.length, 2, 'up to date: not asked for again');
+});
+
+test("Immich's people in the last search and in older saved filters come back as the People filter", () => {
+  const refs = (...ids) => ids.map((id) => ({ source: 'immich', id }));
+  for (const together of [true, false]) {
+    const set = M.setPeople(NO_FIND, { ...NO_FILTER.people, include: refs('p', 'q'), together });
+    const back = { search: set.search, filter: localFilterFromSearch(set.search) };
+    assert.deepEqual(back.filter.people, set.filter.people, 'after a restart');
+    assert.deepEqual(chips(withSearchInBoth(back), true, false).map((c) => c.key), ['people'], 'its row is on, so it can be cleared');
+    // nor is it hidden where no source can answer it (this computer only, People off): it leaves out every photo there
+    assert.deepEqual(chips(back, false, false).map((c) => c.key), ['people']);
+    assert.deepEqual(chips({ ...back, search: withSearchIn(back.search, 'folder') }, true, false).map((c) => c.key), ['people']);
+    const cleared = withFilter(back, NO_FILTER);
+    assert.ok(sameFind(cleared, NO_FIND));
+    assert.deepEqual(cleared.search.personIds, []);
+  }
+  // before People had the row, several people were all wanted
+  const old = normalizeFind({ search: { source: 'immich', personIds: ['p', 'q'] } });
+  assert.deepEqual(old.filter.people.include, refs('p', 'q'));
+  assert.equal(old.filter.people.together, true);
+  assert.equal(old.search.personAny, false);
+});
+function withSearchInBoth(s) { return { ...s, search: withSearchIn(s.search, 'both') }; }

@@ -537,11 +537,13 @@ impl Config {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn catalog_available(&self, path: &Path) -> Result<(), String> {
         let mut api = self.client(None)?;
         self.catalog_available_with_api(path, &mut api)
     }
 
+    #[cfg(test)]
     fn catalog_available_with_api(&self, path: &Path, api: &mut Api) -> Result<(), String> {
         let server_folder = self.server_folder(path)?;
         let folder = (server_folder != "/").then_some(server_folder.as_str());
@@ -563,6 +565,42 @@ impl Config {
         }
         let mut api = self.client(None).ok()?;
         self.thumbnail_cached_at_size(path, cache, &mut api, Some(edge))
+    }
+
+    // the copy fetched before, without asking the server
+    pub(crate) fn thumbnail_saved(&self, path: &Path, cache: &DiskCache, edge: Option<u32>) -> Option<Vec<u8>> {
+        if !(self.covers(path) || (edge.is_some() && self.covers_local_copy(path))) {
+            return None;
+        }
+        self.saved_copy(path, cache, edge)
+    }
+
+    fn saved_copy(&self, path: &Path, cache: &DiskCache, edge: Option<u32>) -> Option<Vec<u8>> {
+        cache.read(&format!("{}.jpg", self.thumbnail_stem(path, edge)?))
+    }
+
+    // the server's thumbnail where it is not the copy fetched before, which it replaces
+    pub(crate) fn thumbnail_changed(&self, path: &Path, cache: &DiskCache, edge: Option<u32>) -> Option<Vec<u8>> {
+        if !(self.covers(path) || (edge.is_some() && self.covers_local_copy(path))) {
+            return None;
+        }
+        let mut api = self.client(None).ok()?;
+        self.changed_copy(path, cache, &mut api, edge)
+    }
+
+    fn changed_copy(&self, path: &Path, cache: &DiskCache, api: &mut Api, edge: Option<u32>) -> Option<Vec<u8>> {
+        let saved = self.saved_copy(path, cache, edge);
+        self.thumbnail_cached_at_size(path, cache, api, edge)
+            .filter(|jpeg| saved.as_ref() != Some(jpeg))
+    }
+
+    fn thumbnail_stem(&self, path: &Path, edge: Option<u32>) -> Option<String> {
+        let server_path = self.server_folder(path).ok()?;
+        let origin = self.origin().ok()?;
+        Some(match edge {
+            Some(edge) => sha256_hex(&format!("{origin}\0{server_path}\0{edge}")),
+            None => sha256_hex(&format!("{origin}\0{server_path}")),
+        })
     }
 
     pub(crate) fn offline_thumbnail_scope(&self) -> Option<String> {
@@ -605,11 +643,7 @@ impl Config {
         edge: Option<u32>,
     ) -> Option<Vec<u8>> {
         let server_path = self.server_folder(path).ok()?;
-        let origin = self.origin().ok()?;
-        let stem = match edge {
-            Some(edge) => sha256_hex(&format!("{origin}\0{server_path}\0{edge}")),
-            None => sha256_hex(&format!("{origin}\0{server_path}")),
-        };
+        let stem = self.thumbnail_stem(path, edge)?;
         let jpg_name = format!("{stem}.jpg");
         let etag_name = format!("{stem}.etag");
         let cached_jpg = cache.read(&jpg_name);
@@ -666,7 +700,7 @@ impl Config {
             if !seen.insert(item.path.clone()) {
                 return Err("Duplicate Immage Accelerator path in listing".into());
             }
-            let mapped = self.local_file(&item.path)?;
+            let Some(mapped) = self.mapped_file(&item.path)? else { continue };
             if !mapped.starts_with(path) || (!recursive && mapped.parent() != Some(path)) {
                 if folder.is_none() {
                     continue;
@@ -1079,12 +1113,15 @@ impl Config {
         let items: Vec<(PathBuf, bool)> = reply
             .items
             .into_iter()
-            .map(|folder| {
-                let mapped = self.local_file(&folder.path)?;
+            .filter_map(|folder| {
+                self.mapped_file(&folder.path).transpose().map(|mapped| (mapped, folder.has_children))
+            })
+            .map(|(mapped, has_children)| {
+                let mapped = mapped?;
                 if mapped.parent() != Some(path) {
                     return Err("Immage Accelerator returned a folder outside the requested parent".into());
                 }
-                Ok((mapped, folder.has_children))
+                Ok((mapped, has_children))
             })
             .collect::<Result<Vec<_>, String>>()?;
 
@@ -1120,6 +1157,164 @@ impl Config {
     pub(crate) fn metrics(&self) -> Result<Value, String> {
         let mut api = self.client(None)?;
         self.metrics_with_api(&mut api)
+    }
+
+    pub(crate) fn faces_changes_with_api(
+        &self,
+        since: i64,
+        limit: usize,
+        api: &mut Api,
+    ) -> Result<FacesChangesPage, String> {
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
+            .pop()
+            .extend(["faces", "changes"]);
+        url.query_pairs_mut()
+            .append_pair("since", &since.to_string())
+            .append_pair("limit", &limit.clamp(1, PAGE_SIZE).to_string());
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .get(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .header(ACCEPT_ENCODING, "gzip")
+                    .timeout(Duration::from_secs(15))
+            })
+            .map_err(|error| {
+                if error.is_timeout() {
+                    "Immage Accelerator faces request timed out"
+                } else {
+                    "Could not reach Immage Accelerator faces endpoint"
+                }
+            })?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "Immage Accelerator faces changes failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+        let body = read_response_body(response, MAX_PAGE_BYTES)?;
+        serde_json::from_slice(&body)
+            .map_err(|e| format!("Invalid Immage Accelerator faces changes: {e}"))
+    }
+
+    pub(crate) fn faces_photo(&self, server_path: &str) -> Result<Option<AccelPhotoFaces>, String> {
+        let mut api = self.client(None)?;
+        self.faces_photo_with_api(server_path, &mut api)
+    }
+
+    pub(crate) fn faces_photo_with_api(
+        &self,
+        server_path: &str,
+        api: &mut Api,
+    ) -> Result<Option<AccelPhotoFaces>, String> {
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
+            .pop()
+            .extend(["faces", "photo"]);
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .post(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .header(ACCEPT_ENCODING, "gzip")
+                    .timeout(Duration::from_secs(10))
+                    .json(&json!({ "path": server_path }))
+            })
+            .map_err(|error| {
+                if error.is_timeout() {
+                    "Immage Accelerator faces lookup timed out"
+                } else {
+                    "Could not reach Immage Accelerator faces endpoint"
+                }
+            })?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(format!(
+                "Immage Accelerator faces lookup failed (HTTP {})",
+                response.status().as_u16()
+            ));
+        }
+        let body = read_response_body(response, MAX_PAGE_BYTES)?;
+        let parsed: AccelPhotoFaces = serde_json::from_slice(&body)
+            .map_err(|e| format!("Invalid Immage Accelerator faces photo: {e}"))?;
+        Ok(Some(parsed))
+    }
+
+    pub(crate) fn faces_crop(
+        &self,
+        server_path: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: u32,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let mut api = self.client(None)?;
+        self.faces_crop_with_api(server_path, x, y, w, h, size, &mut api)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn faces_crop_with_api(
+        &self,
+        server_path: &str,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: u32,
+        api: &mut Api,
+    ) -> Result<Option<Vec<u8>>, String> {
+        let mut url = api.endpoint.clone();
+        url.path_segments_mut()
+            .map_err(|_| "Invalid Immage Accelerator endpoint")?
+            .pop()
+            .extend(["faces", "crop"]);
+        url.query_pairs_mut()
+            .append_pair("path", server_path)
+            .append_pair("x", &format!("{x:.6}"))
+            .append_pair("y", &format!("{y:.6}"))
+            .append_pair("w", &format!("{w:.6}"))
+            .append_pair("h", &format!("{h:.6}"))
+            .append_pair("size", &size.clamp(32, 512).to_string());
+        encode_plus_query(&mut url);
+        let response = api
+            .send_authed(|api| {
+                api.client
+                    .get(url.clone())
+                    .header(AUTHORIZATION, api.auth.clone())
+                    .timeout(REQUEST_TIMEOUT)
+            })
+            .map_err(|_| "Could not reach Immage Accelerator face crop endpoint")?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Ok(None);
+        }
+        let content_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(';').next())
+            .map(str::trim);
+        if content_type != Some("image/jpeg") {
+            return Ok(None);
+        }
+        let mut bytes = Vec::new();
+        response
+            .take(MAX_THUMBNAIL_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "Could not read Immage Accelerator face crop")?;
+        if bytes.len() as u64 <= MAX_THUMBNAIL_BYTES && bytes.starts_with(&[0xff, 0xd8]) {
+            Ok(Some(bytes))
+        } else {
+            Ok(None)
+        }
     }
 
     pub(crate) fn rescan(&self) -> Result<bool, String> {
@@ -1161,7 +1356,7 @@ impl Config {
         Ok(true)
     }
 
-    fn metrics_with_api(&self, api: &mut Api) -> Result<Value, String> {
+    pub(crate) fn metrics_with_api(&self, api: &mut Api) -> Result<Value, String> {
         let mut url = api.endpoint.clone();
         url.path_segments_mut()
             .map_err(|_| "Invalid Immage Accelerator endpoint")?
@@ -1345,7 +1540,7 @@ impl Config {
         let reply: Reply = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
         let mut items = Vec::new();
         for hit in reply.items {
-            let mapped = self.local_file(&hit.photo.path)?;
+            let Some(mapped) = self.mapped_file(&hit.photo.path)? else { continue };
             if !mapped.starts_with(folder)
                 || (!args.recursive && mapped.parent() != Some(folder))
             {
@@ -1396,7 +1591,13 @@ impl Config {
     }
 
     pub(crate) fn local_file(&self, path: &str) -> Result<PathBuf, String> {
-        if !clean_server(path) {
+        self.mapped_file(path)?.ok_or_else(|| "Invalid Immage Accelerator filename".into())
+    }
+
+    /// Where a server path is on this computer. None for a name that cannot exist here, so one such
+    /// photo or folder is left out of a reply; an error for a path outside the mapped folder.
+    pub(crate) fn mapped_file(&self, path: &str) -> Result<Option<PathBuf>, String> {
+        if !clean_server(&path.replace('\\', "/")) {
             return Err("Invalid Immage Accelerator photo path".into());
         }
         let root = self.server_path.trim().trim_end_matches('/');
@@ -1406,17 +1607,129 @@ impl Config {
             .ok_or("Immage Accelerator photo is outside its mapped root")?;
         let mut mapped = PathBuf::from(self.local_path.trim());
         for segment in relative.split('/') {
+            if segment.is_empty() {
+                return Err("Invalid Immage Accelerator filename".into());
+            }
             let mut components = Path::new(segment).components();
-            if !matches!(components.next(), Some(Component::Normal(_)))
+            if segment.contains('\\')
+                || !matches!(components.next(), Some(Component::Normal(_)))
                 || components.next().is_some()
                 || (cfg!(windows) && (segment.contains(':') || segment.ends_with(['.', ' '])))
             {
-                return Err("Invalid Immage Accelerator filename".into());
+                eprintln!("[accelerator] left out {path:?}: this computer cannot have a file of that name");
+                return Ok(None);
             }
             mapped.push(segment);
         }
-        Ok(mapped)
+        Ok(Some(mapped))
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct FacesCapability {
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub phase: Option<String>,
+    #[serde(default)]
+    pub model_version: String,
+    #[serde(default)]
+    pub recognizer: String,
+    #[serde(default)]
+    pub detect_size: u32,
+    #[serde(default)]
+    pub indexed: u64,
+    #[serde(default)]
+    pub eligible: u64,
+    #[serde(default)]
+    pub failed: u64,
+    #[serde(default)]
+    pub faces_found: u64,
+    #[serde(default)]
+    pub high_water: i64,
+    #[serde(default)]
+    pub catalog_id: String,
+    #[serde(default)]
+    pub has_person_share: bool,
+    #[serde(default)]
+    pub has_eyes: bool,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+impl FacesCapability {
+    pub(crate) fn from_metrics(metrics: &Value) -> Option<Self> {
+        let faces = metrics.get("faces")?;
+        serde_json::from_value(faces.clone()).ok()
+    }
+
+    pub(crate) fn serving(&self) -> bool {
+        if !self.enabled || self.state == "disabled" || self.state.is_empty() {
+            return false;
+        }
+        if self.state == "error" && self.indexed == 0 {
+            return false;
+        }
+        true
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct AccelFaceItem {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub score: f32,
+    #[serde(default)]
+    pub lm: Vec<f32>,
+    #[serde(default)]
+    pub frontal: f32,
+    #[serde(default)]
+    pub roll: f32,
+    #[serde(default)]
+    pub aligned: bool,
+    #[serde(default)]
+    pub strength: Option<f32>,
+    #[serde(default)]
+    pub emb_b64: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct AccelPhotoFaces {
+    pub path: String,
+    #[serde(default)]
+    pub mtime: i64,
+    #[serde(default)]
+    pub size: i64,
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+    #[serde(default)]
+    pub person_share: Option<f32>,
+    #[serde(default)]
+    pub companion_of: Option<String>,
+    #[serde(default)]
+    pub seq: i64,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub faces: Vec<AccelFaceItem>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct FacesChangesPage {
+    #[serde(default)]
+    pub catalog_id: String,
+    #[serde(default)]
+    pub high_water: i64,
+    #[serde(default)]
+    pub has_more: bool,
+    #[serde(default)]
+    pub items: Vec<AccelPhotoFaces>,
 }
 
 pub(crate) struct Api {
@@ -1783,6 +2096,10 @@ pub(crate) struct ExifFields {
     pub(crate) size: Option<i64>,
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) exposure_program: String,
+    pub(crate) metering_mode: String,
+    pub(crate) sensor_width: u32,
+    pub(crate) sensor_height: u32,
 }
 
 impl ExifFields {
@@ -1808,6 +2125,10 @@ impl ExifFields {
             size: exif.get("size").and_then(Value::as_i64),
             width: Self::dimension(exif, "original_width"),
             height: Self::dimension(exif, "original_height"),
+            exposure_program: text("exposure_program"),
+            metering_mode: text("metering_mode"),
+            sensor_width: Self::dimension(exif, "sensor_width"),
+            sensor_height: Self::dimension(exif, "sensor_height"),
         }
     }
 }
@@ -1991,7 +2312,9 @@ pub(crate) fn library_image(
             "aperture": exif.aperture, "iso": exif.iso, "focal_length": exif.focal, "crop_factor": crop,
             "exposure_bias": exif.bias, "focus_distance": 0,
             "datetime": datetime, "capture_time_raw": capture, "file_datetime": file_datetime,
-            "file_width": exif.width, "file_height": exif.height
+            "exposure_program": exif.exposure_program, "metering_mode": exif.metering_mode,
+            "file_width": exif.width, "file_height": exif.height,
+            "sensor_width": exif.sensor_width, "sensor_height": exif.sensor_height
         }
     }))
     .map_err(|_| "Invalid Immage Accelerator metadata".into())
@@ -2213,6 +2536,35 @@ mod tests {
             assert!(lower.contains("content-type: application/json"), "{request}");
             assert!(lower.contains(&format!("content-length: {}", r#"{"mode":"full"}"#.len())), "{request}");
         }
+    }
+
+    #[test]
+    fn a_name_this_computer_cannot_have_leaves_out_that_item_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut names = vec!["/srv/photos/a\\b.jpg", "/srv/photos/good.jpg"];
+        if cfg!(windows) {
+            names.extend(["/srv/photos/shoot 12:30.jpg", "/srv/photos/N.Y./a.jpg"]);
+        }
+        let folders = json!({"items": [
+            {"path": "/srv/photos/x\\y", "has_children": false}, {"path": "/srv/photos/sub", "has_children": true}]});
+        let (url, server) = mock_api(vec![
+            (200, json!({"page": 1, "page_size": PAGE_SIZE, "total": names.len(),
+                "items": names.iter().map(|n| photo((*n).into())).collect::<Vec<_>>()})),
+            (200, folders),
+            // a photo outside the mapped folder still fails the listing
+            (200, json!({"page": 1, "page_size": PAGE_SIZE, "total": 1, "items": [photo("/srv/other/a.jpg".into())]})),
+        ]);
+        let config = Config {
+            url, server_path: "/srv/photos".into(), local_path: temp.path().to_str().unwrap().into(),
+            enabled: true, sync_thumbnails: false,
+        };
+        let images = config.list_with_api(temp.path(), false, || false, config.client(Some("k")).unwrap()).unwrap();
+        assert!(images.iter().all(|i| i.path == temp.path().join("good.jpg").to_str().unwrap()));
+        assert!(!images.is_empty());
+        let subs = config.subfolders_with_api(temp.path(), &mut config.client(Some("k")).unwrap()).unwrap();
+        assert_eq!(subs, [(temp.path().join("sub"), true)]);
+        assert!(config.list_with_api(temp.path(), false, || false, config.client(Some("k")).unwrap()).is_err());
+        server.join().unwrap();
     }
 
     #[test]
@@ -3147,6 +3499,46 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_thumbnail_needs_no_server_and_only_a_changed_one_comes_back() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = Caches::new(&temp.path().join("cache")).morfphoto_thumbs;
+        let mount = temp.path().join("mount");
+        let photo = mount.join("pano.jpg");
+        let old = vec![0xff, 0xd8, 1];
+        let new = vec![0xff, 0xd8, 2];
+        let (url, server) = mock_raw(vec![
+            (200, vec![("Content-Type", "image/jpeg".into()), ("ETag", "\"one\"".into())], old.clone()),
+            (304, vec![], vec![]),
+            (200, vec![("Content-Type", "image/jpeg".into()), ("ETag", "\"two\"".into())], new.clone()),
+        ]);
+        let config = Config {
+            url,
+            local_path: mount.to_string_lossy().into_owned(),
+            server_path: "/photos".into(),
+            enabled: true,
+            ..Config::default()
+        };
+        let mut api = config.client(Some("k")).unwrap();
+        let edge = Some(800);
+        assert_eq!(config.saved_copy(&photo, &cache, edge), None);
+        assert_eq!(config.changed_copy(&photo, &cache, &mut api, edge), Some(old.clone()));
+        assert_eq!(config.saved_copy(&photo, &cache, edge), Some(old.clone()));
+        // each size has a copy of its own
+        assert_eq!(config.saved_copy(&photo, &cache, None), None);
+        // not modified, then another picture
+        assert_eq!(config.changed_copy(&photo, &cache, &mut api, edge), None);
+        assert_eq!(config.saved_copy(&photo, &cache, edge), Some(old));
+        assert_eq!(config.changed_copy(&photo, &cache, &mut api, edge), Some(new.clone()));
+        // three requests in all: the saved copy needed none
+        assert_eq!(server.join().unwrap().len(), 3);
+        assert_eq!(config.saved_copy(&photo, &cache, edge), Some(new));
+        // the server gone, nothing has changed
+        assert_eq!(config.changed_copy(&photo, &cache, &mut api, edge), None);
+        // nothing is served for a folder that is not on the mapped share
+        assert_eq!(config.thumbnail_saved(&photo, &cache, edge), None);
+    }
+
+    #[test]
     fn thumbnail_variant_keeps_the_standard_cache_and_etag_separate() {
         let temp = tempfile::tempdir().unwrap();
         let cache = Caches::new(&temp.path().join("cache")).morfphoto_thumbs;
@@ -3220,5 +3612,52 @@ mod tests {
         assert!(requests[0].to_ascii_lowercase().contains("accept-encoding: gzip"));
         assert!(requests[1].starts_with("GET /api/v1/index/status "));
         assert!(requests[1].to_ascii_lowercase().contains("accept-encoding: gzip"));
+    }
+
+    #[test]
+    fn endpoint_validate_mapping_and_local_file_rejections() {
+        for bad_url in [
+            "ftp://accel.local",
+            "https://user:pass@accel.local",
+            "https://accel.local?x=1",
+            "https://accel.local#frag",
+            "not a url",
+        ] {
+            let cfg = Config { url: bad_url.into(), ..Config::default() };
+            assert!(cfg.endpoint().is_err(), "expected endpoint error for {bad_url}");
+        }
+        let ok = Config { url: "https://accel.local/".into(), ..Config::default() };
+        assert_eq!(ok.endpoint().unwrap().as_str(), "https://accel.local/api/v1/library");
+
+        for (srv, loc) in [
+            ("relative/srv", "/mnt/photos"),
+            ("/srv/../escape", "/mnt/photos"),
+            ("/srv/photos", "relative/local"),
+            ("/srv/photos", "/mnt/../escape"),
+        ] {
+            let cfg = Config {
+                server_path: srv.into(),
+                local_path: loc.into(),
+                ..Config::default()
+            };
+            assert!(cfg.validate_mapping().is_err(), "expected mapping error for ({srv}, {loc})");
+        }
+
+        let cfg = Config {
+            server_path: "/srv/photos".into(),
+            local_path: "/mnt/photos".into(),
+            ..Config::default()
+        };
+        assert!(cfg.validate_mapping().is_ok());
+        assert_eq!(cfg.local_file("/srv/photos/2026/a.arw").unwrap(), PathBuf::from("/mnt/photos/2026/a.arw"));
+        for bad in [
+            "srv/photos/a.arw",
+            "/srv/photos/../other/a.arw",
+            "/srv/photos-other/a.arw",
+            "/other/a.arw",
+            "/srv/photos//a.arw",
+        ] {
+            assert!(cfg.local_file(bad).is_err(), "expected local_file error for {bad}");
+        }
     }
 }

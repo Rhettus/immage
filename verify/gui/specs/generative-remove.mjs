@@ -97,7 +97,7 @@ function sectionState() {
   const section = document.querySelector('.heal-generative');
   if (!section) return null;
   return {
-    title: section.querySelector('.heal-generative-head > span')?.textContent.trim(),
+    title: section.querySelector('.heal-generative-head .group-heading-label')?.textContent.trim(),
     paragraphs: [...section.querySelectorAll('p.note-plain')].map(paragraph => paragraph.textContent.trim()),
     busy: section.getAttribute('aria-busy') === 'true',
     buttons: [...section.querySelectorAll('button')].map(button => {
@@ -565,6 +565,14 @@ export async function generativeRemove(t) {
   // Apply a fresh real brush preview. The derivative must reuse the exact
   // retained mask, preserve the source bytes/history, open for editing, and
   // report success through the visible activity summary.
+  // Putting AI object away took its hint line out, and the scrolled panel
+  // moves down to fill the space: click Brush once it rests.
+  await until(async () => {
+    const one = await t.driver.observe(inspect, `${SECTION} button`, 'Brush');
+    await pause(250);
+    const two = await t.driver.observe(inspect, `${SECTION} button`, 'Brush');
+    return one && two && one.y === two.y;
+  }, 'the panel rests after AI object is put away');
   await textButton(t, SECTION, 'Brush');
   await armed(t, 'Brush');
   await paintRemoval(t, REMOVE_FROM, REMOVE_TO, 1);
@@ -580,6 +588,22 @@ export async function generativeRemove(t) {
   const sourceState = { ...await t.driver.observe(retouchState), pins: baseline.state.pins }; // no pins show under the removal brush
   assert(sourceSidecar && sourceState.history.length > 0,
     'Apply starts with a saved source sidecar and nonempty history');
+
+  // Export says that the preview is not part of what it writes, and closing it
+  // leaves the preview as it was
+  await click(t, 'button[data-tour="export"]');
+  const note = await until(() => t.driver.observe(() => {
+    const line = document.querySelector('.modal.export .export-removal');
+    return line && { text: line.querySelector('span').textContent.trim(), button: line.querySelector('button').textContent.trim(),
+                     disabled: line.querySelector('button').disabled };
+  }), 'Export notes the unsaved removal', 10000);
+  assert(note.text.includes(t.fixture.file) && /leaves it out/.test(note.text), `the note names the photo: ${note.text}`);
+  assert.equal(note.button, 'Save enhanced copy');
+  assert.equal(note.disabled, false, 'the removal can be saved from Export');
+  await t.evidence('export-unsaved-removal');
+  await textButton(t, '.modal.export .modal-foot', 'Cancel');
+  await until(async () => !await t.driver.observe(() => !!document.querySelector('.modal.export')), 'Export closes');
+  assert(await t.driver.observe(selector => !!document.querySelector(selector), PREVIEW), 'the preview is still there');
 
   const applyLog = (await t.engineLog()).length;
   assert.deepEqual(await t.driver.observe(selector => {

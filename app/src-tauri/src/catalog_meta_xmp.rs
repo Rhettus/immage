@@ -39,6 +39,8 @@ pub struct Xmp {
     pub history_end: Option<i64>,
     /// Whether the history holds an operation beyond the automatic ones.
     pub edited: Option<bool>,
+    /// Written by darktable, which leaves out a list that is empty: no labels means none.
+    pub darktable: bool,
 }
 
 fn local(name: &str) -> &str {
@@ -166,12 +168,13 @@ pub fn parse(data: &[u8]) -> Option<Xmp> {
             pos = rest.find("-->").map_or(s.len(), |e| at + e + 3);
             continue;
         }
-        if rest.starts_with("<![CDATA[") {
-            let end = rest.find("]]>").map_or(s.len(), |e| at + e + 3);
+        if let Some(text) = rest.strip_prefix("<![CDATA[") {
+            // one cut short has no end: its text runs to the end of the packet
+            let len = text.find("]]>");
             if let Some(f) = stack.last_mut() {
-                f.text.push_str(&s[(at + 9).min(end)..end.saturating_sub(3).max(at + 9).min(s.len())]);
+                f.text.push_str(&text[..len.unwrap_or(text.len())]);
             }
-            pos = end;
+            pos = len.map_or(s.len(), |n| at + 9 + n + 3);
             continue;
         }
         if rest.starts_with("<?") || rest.starts_with("<!") {
@@ -238,6 +241,7 @@ pub fn parse(data: &[u8]) -> Option<Xmp> {
         let attrs = attributes(attrs);
         let is_li = local(name) == "li";
         let in_history = stack.iter().any(|a| local(&a.name) == "history");
+        x.darktable |= name.starts_with("darktable:") || attrs.iter().any(|(k, _)| k.starts_with("darktable:"));
         for (k, v) in &attrs {
             match local(k) {
                 "Rating" if is_xmp_ns(k) => {

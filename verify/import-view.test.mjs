@@ -159,6 +159,15 @@ test('styles.css maps all 14 Immporter theme variables under .import-view .immpo
   }
 });
 
+// the importer's Tailwind utilities stay loaded once Import has been opened,
+// and apply to any element of the app with a class of the same name (#172)
+test('the importer\'s utilities do not restyle History\'s rows or a panel\'s body', () => {
+  const css = readFileSync(new URL('../app/src/styles.css', import.meta.url), 'utf8');
+  const history = readFileSync(new URL('../app/src/HistoryPanel.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(history, /["'` ]fixed["'` ]/, 'Tailwind\'s .fixed piles the rows up on one line');
+  assert.match(css, /\n\.collapse \{[^}]*visibility: inherit;/, 'Tailwind\'s .collapse hides the body');
+});
+
 test('ImportView close button matches culling lightbox X icon button', () => {
   const src = readFileSync(new URL('../app/src/ImportView.tsx', import.meta.url), 'utf8');
   const { errors } = parseSync('ImportView.tsx', src);

@@ -23,7 +23,7 @@ use crate::{
     immich_search::SearchArgs,
     local_search::LocalSearchArgs,
     morf_photo::{library_image, ExifFields, VersionFields},
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     search_filters::{self as sf, GridFilter},
     stats_sources::{index_roots, CatalogRoot},
     typed_library::LibraryImage,
@@ -178,14 +178,22 @@ impl Source {
         args: &LocalSearchArgs,
         narrow: Option<(&GridFilter, Option<&str>)>,
         after: i64,
-        cache: Option<&SearchCache>,
+        cache: Option<&CatalogIndex>,
         cancelled: &dyn Fn() -> bool,
         each: &mut dyn FnMut(Row) -> bool,
     ) -> Result<(), String> {
         let Some((scope, params)) = self.scope(args) else { return Ok(()) };
-        let conn = CatalogDb::reader(&self.runtime.join(FILE)).map_err(|e| e.to_string())?;
+        let db_path = self.runtime.join(FILE);
+        let conn = CatalogDb::reader(&db_path).map_err(|e| e.to_string())?;
+        let inline_read = cache.is_some_and(|c| c.same_db(&db_path));
         let mut w = Where::default();
         w.and(scope, params);
+        if inline_read {
+            w.and(
+                "NOT EXISTS (SELECT 1 FROM variants v WHERE v.photo_id = p.id AND v.copy_key = '' AND v.metadata_json IS NOT NULL)",
+                [],
+            );
+        }
         if let Some((filter, name)) = narrow {
             compile(&mut w, filter, name);
         }
@@ -207,9 +215,13 @@ impl Source {
             after = last.id;
             let full = stored.len() == BATCH;
             let paths: Vec<String> = stored.iter().map(|s| self.path(s)).collect();
-            let known = match cache {
-                Some(cache) => cache.read_originals(&paths)?,
-                None => vec![false; paths.len()],
+            let known = if inline_read {
+                vec![false; paths.len()]
+            } else {
+                match cache {
+                    Some(cache) => cache.read_originals(&paths)?,
+                    None => vec![false; paths.len()],
+                }
             };
             let mut keywords = keywords_of(&conn, &stored)?;
             for ((photo, path), known) in stored.into_iter().zip(paths).zip(known) {
@@ -391,6 +403,10 @@ impl Stored {
             size: Some(self.size),
             width: pixels(self.width),
             height: pixels(self.height),
+            exposure_program: String::new(),
+            metering_mode: String::new(),
+            sensor_width: 0,
+            sensor_height: 0,
         };
         let version = VersionFields {
             version: 0,
@@ -439,7 +455,7 @@ mod tests {
     struct Library {
         dir: tempfile::TempDir,
         _db: CatalogDb,
-        cache: SearchCache,
+        cache: CatalogIndex,
     }
 
     /// An index of /pics: photos by (name under it, state, rating, taken day of 2024-05).
@@ -475,7 +491,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let cache = SearchCache::open(&dir.path().join("search.sqlite")).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
         Library { dir, _db: db, cache }
     }
 
@@ -598,12 +614,16 @@ mod tests {
     fn the_lists_count_the_index_with_the_cache() {
         let l = library(&[("a.jpg", 1, 5, 1), ("b.jpg", 1, 2, 2), ("c.jpg", 0, 0, 3)]);
         let args = crate::find_facets::FindFacetsArgs::default();
-        let reply = crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &args, &|| false).unwrap();
+        let reply = crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &args, None, &|| false).unwrap();
         assert_eq!(reply.kinds, [("JPG".to_owned(), 3)]);
         assert_eq!(reply.iso, [("400".to_owned(), 2)]);
         assert_eq!(reply.months, [("2024-05".to_owned(), 2)]);
         assert_eq!(reply.keywords, [("places".to_owned(), 1), ("places|lake".to_owned(), 1)]);
         assert_eq!(reply.cameras.iter().map(|c| c.1).collect::<Vec<_>>(), [2]);
+        // only the photos with the chosen person count
+        let ann = crate::faces_store::PathSets { allow: Some(["/pics/a.jpg".to_owned()].into()), deny: Default::default() };
+        let hers = crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &args, Some(&ann), &|| false).unwrap();
+        assert_eq!((hers.kinds, hers.cameras[0].1), (vec![("JPG".to_owned(), 1)], 1));
         // a camera from the list finds its photos
         let camera = reply.cameras[0].0.clone();
         assert_eq!(names(&l, &find(GridFilter { cameras: vec![camera], ..Default::default() })), ["a.jpg", "b.jpg"]);
@@ -614,6 +634,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(Source::open(dir.path(), None).is_none());
         assert!(!dir.path().join(FILE).exists());
+    }
+
+    #[test]
+    fn videos_without_capture_time_are_excluded_under_date_filters() {
+        let l = library(&[("a.jpg", 1, 5, 2)]);
+        l._db
+            .exec(|c| {
+                c.execute(
+                    "INSERT INTO photos(id,source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at,meta_state,
+                                        make,model,rating,taken_at,iso)
+                     VALUES(2,1,1,'clip.mp4','clip.mp4','mp4',100,1,1,1,1,NULL,NULL,0,NULL,NULL)",
+                    [],
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(())
+            })
+            .unwrap();
+        let all = names(&l, &find(GridFilter::default()));
+        assert!(all.contains(&"clip.mp4".to_owned()), "unfiltered search includes undated video: {all:?}");
+        let by_date = find(GridFilter { taken_from: "2024-05-01".into(), taken_to: "2024-05-03".into(), ..Default::default() });
+        assert_eq!(names(&l, &by_date), ["a.jpg"], "date filter excludes video with NULL taken_at");
     }
 
     /// `cargo test --release bench_index_find -- --ignored --nocapture`
@@ -631,7 +672,7 @@ mod tests {
         time("no match, by name", &|| names(&l, &LocalSearchArgs { text: "nowhere".into(), ..find(GridFilter::default()) }).len());
         time("no match, by iso", &|| names(&l, &find(GridFilter { iso: vec!["123".into()], ..Default::default() })).len());
         time("every list", &|| {
-            crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &Default::default(), &|| false).unwrap().kinds.len()
+            crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &Default::default(), None, &|| false).unwrap().kinds.len()
         });
     }
 }

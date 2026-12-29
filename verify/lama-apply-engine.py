@@ -56,7 +56,7 @@ WHAT IS NOT VERIFIED
   - Geometry-aware native CFA mask mapping for cropped/rotated fixtures.
   - The 50 MP RSS/HWM memory gate unless the caller supplies a 50 MP fixture,
     --warmup-renders and --memory-limit-mib 1280.
-  - X-Trans / 4-color sensors (engine returns unsupported-sensor error).
+  - 4-color sensors (engine returns unsupported-sensor error).
 
 USAGE
   python3 -I verify/lama-apply-engine.py [--engine build/bin/darktable-engine]
@@ -85,7 +85,6 @@ USAGE
 import argparse
 import base64
 import difflib
-import filecmp
 import hashlib
 import json
 import math
@@ -298,50 +297,28 @@ class ApplyDriver:
         return state
 
 
-def find_rawtextdump():
-    """rawtextdump from the pinned darktable tools, or None."""
-    local = ROOT / 'build/bin/rawtextdump'
-    if local.exists():
-        return str(local)
-    return shutil.which('rawtextdump')
-
-
-def normalize_raw_dump(raw_path, normalized_path, awk, exclusion, keep_inside):
-    """Drop rawtextdump's two header lines and blank the unwanted region.
-
-    With keep_inside false, samples inside exclusion are blanked so the remaining
-    outside-mask samples can be compared exactly. With keep_inside true, samples
-    outside exclusion are blanked so the edited region can be compared. A None
-    exclusion disables blanking and compares the complete native sample grid.
-    """
-    x0, y0, x1, y1 = exclusion if exclusion is not None else (0, 0, 0, 0)
-    program = r'''
-BEGIN { OFS = " " }
-{
-  y = $1
-  for (i = 2; i <= NF; i++) {
-    x = i - 2
-    inside = (x >= x0 && x < x1 && y >= y0 && y < y1)
-    if ((keep_inside && !inside) || (!keep_inside && inside)) $i = "X"
-  }
-  print
-}
-'''
-    # Unbuffered binary files are intentional: TextIOWrapper.readline() reads
-    # ahead on the shared file description, which would skip input when awk
-    # inherits the descriptor after the two Python header reads.
-    with open(raw_path, 'rb', buffering=0) as src, \
-            open(normalized_path, 'wb', buffering=0) as dst:
-        if not src.readline() or not src.readline():
-            raise ValueError(f'rawtextdump header missing in {raw_path}')
-        result = subprocess.run(
-            [awk, '-v', f'x0={x0}', '-v', f'y0={y0}',
-             '-v', f'x1={x1}', '-v', f'y1={y1}',
-             '-v', f'keep_inside={1 if keep_inside else 0}', program],
-            stdin=src, stdout=dst, stderr=subprocess.PIPE, timeout=240)
-        if result.returncode != 0:
-            error = result.stderr.decode(errors='replace')
-            raise RuntimeError(f'awk failed for {raw_path}: {error[-500:]}')
+def native_samples(path, folder):
+    """A raw's untouched sensor samples through libraw's unprocessed_raw:
+    (width, height, big-endian uint16 bytes). Its text dump would not do: it
+    subtracts the black level, which libraw reads one step apart from a camera
+    raw and from its DNG."""
+    link = Path(folder) / ('native' + Path(path).suffix)
+    link.symlink_to(Path(path).resolve())
+    try:
+        subprocess.run(['unprocessed_raw', str(link)], check=True, capture_output=True, timeout=240)
+        pgm = Path(f'{link}.pgm')
+        data = pgm.read_bytes()
+        pgm.unlink()
+    finally:
+        link.unlink()
+    header = re.match(rb'P5\s+(\d+)\s+(\d+)\s+65535\s', data)
+    if not header:
+        raise ValueError(f'{path}: not a 16-bit sensor dump')
+    width, height = int(header[1]), int(header[2])
+    body = memoryview(data)[header.end():]
+    if len(body) != width * height * 2:
+        raise ValueError(f'{path}: sensor dump of {len(body)} bytes for {width}x{height}')
+    return width, height, body
 
 
 def verify_native_cfa(driver, source, target, mask, opened, keep_dir, artifact_prefix):
@@ -352,17 +329,15 @@ def verify_native_cfa(driver, source, target, mask, opened, keep_dir, artifact_p
     pipe, then use their conservative native bounding box at sensor dimensions.
     """
     prefix = f'{artifact_prefix}: native CFA'
-    tool = find_rawtextdump()
-    awk = shutil.which('awk')
-    if not tool or not awk:
-        message = f'{prefix} comparison tools unavailable (rawtextdump={tool}, awk={awk})'
+    if not shutil.which('unprocessed_raw'):
+        message = f'{prefix} comparison needs libraw\'s unprocessed_raw'
         if driver.require_cfa:
             check(False, prefix, message)
         else:
             skip(message)
         return
-    if opened.get('sensor') != 'bayer':
-        message = f'{prefix} requires a Bayer fixture, got {opened.get("sensor")}'
+    if opened.get('sensor') not in ('bayer', 'xtrans'):
+        message = f'{prefix} requires a Bayer or X-Trans fixture, got {opened.get("sensor")}'
         if driver.require_cfa:
             check(False, prefix, message)
         else:
@@ -420,42 +395,34 @@ def verify_native_cfa(driver, source, target, mask, opened, keep_dir, artifact_p
               f'y={exclusion[1]}..{exclusion[3]-1} (margin={margin}, {mapping})')
 
     with tempfile.TemporaryDirectory(prefix=f'{artifact_prefix}-cfa-', dir=keep_dir) as tmp:
-        tmp = Path(tmp)
-        for channel in range(4):
-            source_raw = tmp / f'source-{channel}.txt'
-            target_raw = tmp / f'target-{channel}.txt'
-            dumps_ok = True
-            for path, output in ((source, source_raw), (target, target_raw)):
-                with open(output, 'wb') as stdout:
-                    result = subprocess.run(
-                        [tool, str(path), '0', '0', str(channel), str(width), str(height)],
-                        stdout=stdout, stderr=subprocess.PIPE, timeout=240)
-                if result.returncode != 0:
-                    check(False, f'{prefix} channel {channel} dump',
-                          f'{path.name}: {result.stderr.decode(errors="replace")[-500:]}')
-                    dumps_ok = False
-            if not dumps_ok:
+        one, two = native_samples(source, tmp), native_samples(target, tmp)
+    if not check(one[:2] == two[:2] and one[0] >= width and one[1] >= height,
+                 f'{prefix} has the source grid', f'{one[:2]} {two[:2]}, visible {width}x{height}'):
+        return
+    # the box is on the visible area, which sits somewhere inside the dump's
+    # margins: let the exclusion reach over them
+    if exclusion is not None:
+        exclusion = (*exclusion[:2], exclusion[2] + one[0] - width, exclusion[3] + one[1] - height)
+    width, height = one[:2]
+    before, after = one[2].cast('H'), two[2].cast('H')
+    x0, y0, x1, y1 = exclusion or (0, 0, 0, 0)
+    scope = 'complete grid' if exclusion is None else 'outside conservative exclusion'
+    # the four sites of a 2x2 block: a Bayer channel each, all colors for X-Trans
+    for site in range(4):
+        moved = 0
+        for y in range(site >> 1, height, 2):
+            a, b = before[y * width:(y + 1) * width], after[y * width:(y + 1) * width]
+            if a == b:
                 continue
-
-            source_outside = tmp / f'source-{channel}-outside.txt'
-            target_outside = tmp / f'target-{channel}-outside.txt'
-            normalize_raw_dump(source_raw, source_outside, awk, exclusion, False)
-            normalize_raw_dump(target_raw, target_outside, awk, exclusion, False)
-            outside_equal = filecmp.cmp(source_outside, target_outside, shallow=False)
-            scope = 'complete grid' if exclusion is None else 'outside conservative exclusion'
-            check(outside_equal, f'{prefix} channel {channel} identical {scope}')
-
-            if core is not None:
-                source_inside = tmp / f'source-{channel}-inside.txt'
-                target_inside = tmp / f'target-{channel}-inside.txt'
-                normalize_raw_dump(source_raw, source_inside, awk, core, True)
-                normalize_raw_dump(target_raw, target_inside, awk, core, True)
-                inside_equal = filecmp.cmp(source_inside, target_inside, shallow=False)
-                check(not inside_equal, f'{prefix} channel {channel} changes inside the unexpanded mask core')
-
-            # Do not retain hundreds of MiB of derived text per channel.
-            for path in tmp.iterdir():
-                path.unlink()
+            for x in range(site & 1, width, 2):
+                if a[x] != b[x] and not (x0 <= x < x1 and y0 <= y < y1):
+                    moved += 1
+        check(not moved, f'{prefix} site {site} identical {scope}', f'{moved} samples')
+        if core is not None:
+            changed = any(before[y * width + x] != after[y * width + x]
+                          for y in range(core[1] + ((site >> 1) - core[1]) % 2, core[3], 2)
+                          for x in range(core[0] + ((site & 1) - core[0]) % 2, core[2], 2))
+            check(changed, f'{prefix} site {site} changes inside the unexpanded mask core')
 
 
 def verify_external_cli(driver, target, dst_imgid, keep_dir, artifact_prefix):

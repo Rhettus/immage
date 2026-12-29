@@ -2,17 +2,39 @@
 // Copyright (C) 2026 the Immage authors
 use crate::{immich_search::SearchArgs, typed_library::LibraryImage};
 use chrono::{NaiveDate, NaiveTime};
-/// Photos by the people in them. `include` matches photos with any of those people (all of them when
-/// `together`), `exclude` photos with none of them, `none` photos with no faces, `unnamed` photos with a face
-/// nobody is named for. Only confirmed faces count as a person being in a photo.
+/// Where a person is known: Immage's own People (faces.sqlite) or an Immich server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum PersonSource {
+    Local,
+    Immich,
+}
+/// A person as a filter names them: their source and that source's permanent id (People's `uid`, an Immich
+/// person id). Never a row id, which can be given again after a delete or a restore.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(deny_unknown_fields)]
+pub struct PersonRef {
+    pub source: PersonSource,
+    pub id: String,
+}
+/// Photos by the people in them, whichever source knows them. `include` matches photos with any of those people
+/// (all of them when `together`), `exclude` photos with none of them, `none` photos with no faces, `unnamed` photos
+/// with a face nobody is named for. Each source answers for its own people only: a source that knows none of the
+/// people included has no photo to show. Only confirmed faces count as a person being in a photo.
 #[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct PeopleFilter {
-    pub include: Vec<i64>,
-    pub exclude: Vec<i64>,
+    pub include: Vec<PersonRef>,
+    pub exclude: Vec<PersonRef>,
     pub together: bool,
     pub none: bool,
     pub unnamed: bool,
+}
+impl PeopleFilter {
+    /// The ids of `source`'s people in a list.
+    pub fn ids(list: &[PersonRef], source: PersonSource) -> Vec<&str> {
+        list.iter().filter(|p| p.source == source).map(|p| p.id.as_str()).collect()
+    }
 }
 /// The most people one filter may name (they travel as SQL parameters).
 pub const MAX_FILTER_PEOPLE: usize = 500;
@@ -591,13 +613,18 @@ mod tests {
 
     #[test]
     fn the_people_filter_parses_with_defaults_and_is_capped() {
-        let f: GridFilter = serde_json::from_str(r#"{"people":{"include":[1,2],"together":true}}"#).unwrap();
+        let f: GridFilter = serde_json::from_str(r#"{"people":{"include":[{"source":"local","id":"a1"},{"source":"immich","id":"b2"}],"together":true}}"#).unwrap();
         let p = f.people.clone().unwrap();
-        assert_eq!((p.include, p.exclude, p.together, p.none, p.unnamed), (vec![1, 2], vec![], true, false, false));
+        assert_eq!(PeopleFilter::ids(&p.include, PersonSource::Local), ["a1"]);
+        assert_eq!(PeopleFilter::ids(&p.include, PersonSource::Immich), ["b2"]);
+        assert!((p.exclude.is_empty(), p.together, p.none, p.unnamed) == (true, true, false, false));
         assert!(serde_json::from_str::<GridFilter>(r#"{"people":{"nobody":1}}"#).is_err(), "unknown fields are refused");
+        assert!(serde_json::from_str::<GridFilter>(r#"{"people":{"include":[1]}}"#).is_err(), "a row id is not a person");
+        assert!(serde_json::from_str::<GridFilter>(r#"{"faces":{}}"#).is_err(), "the page's old field name is refused");
         assert!(serde_json::from_str::<GridFilter>("{}").unwrap().people.is_none());
         assert!(validate(&f, &SearchArgs::default()).is_ok());
-        let big = GridFilter { people: Some(PeopleFilter { include: (0..501).collect(), ..Default::default() }), ..Default::default() };
+        let one = |i: usize| PersonRef { source: PersonSource::Local, id: i.to_string() };
+        let big = GridFilter { people: Some(PeopleFilter { include: (0..501).map(one).collect(), ..Default::default() }), ..Default::default() };
         assert!(validate(&big, &SearchArgs::default()).is_err());
     }
 }

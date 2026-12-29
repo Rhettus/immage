@@ -200,6 +200,10 @@ Writing `0xD052 = 1` alone fails with `DeviceBusy` (`0x2019`), and writing
      - `20..22`: trailing 2 bytes
   4. Stream the item with `0x9493` (`READ_ITEM`) in chunks (e.g. `4 MiB`):
      - Params: `[handle, offset, chunk_size, clear]` where `clear = 1` on the final chunk (`offset + chunk_size == total_size`) and `0` on earlier chunks.
+- **The body's own shutter** in SDRAM mode leaves its shot in the camera the same way. Unless the computer reads it the camera
+  hangs (seen on the OM-1 Mark II, 2026-12-26). `preview_frames` watches for `0xC104`, and asks `0x9495` when it starts and once
+  a second while frames stop. What `0x9484` answers meanwhile, and the item's kind number, are not confirmed: `0x2019`
+  (DeviceBusy) is taken as no frame, and the item is told by its tag alone.
 
 ---
 

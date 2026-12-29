@@ -230,12 +230,10 @@ pub fn start_drag<W: HasWindowHandle, F: Fn(DragResult, CursorPosition) + Send +
                     }
                 }
 
-                let mut paths = Vec::new();
-                for f in files {
-                    paths.push(dunce::canonicalize(f)?);
-                }
-
-                let data_object: IDataObject = get_file_data_object(&paths).unwrap();
+                // Immage: used as given. canonicalize asks the drive, which can
+                // be a share that does not answer, and turns a share's path into
+                // the \\?\UNC\ form the shell does not take
+                let data_object: IDataObject = get_file_data_object(&files)?;
                 let drop_source: IDropSource = DropSource::new().into();
 
                 unsafe {
@@ -276,7 +274,7 @@ pub fn start_drag<W: HasWindowHandle, F: Fn(DragResult, CursorPosition) + Send +
 
                 let paths = vec![dunce::canonicalize("./")?];
 
-                let data_object: IDataObject = get_file_data_object(&paths).unwrap();
+                let data_object: IDataObject = get_file_data_object(&paths)?;
                 let drop_source: IDropSource = DummyDropSource::new().into();
 
                 unsafe {
@@ -365,20 +363,24 @@ pub fn create_instance<T: Interface + ComInterface>(clsid: &GUID) -> Result<T> {
     unsafe { CoCreateInstance(clsid, None, CLSCTX_ALL) }
 }
 
-fn get_file_data_object(paths: &[PathBuf]) -> Option<IDataObject> {
+// Immage: a path the shell does not know (too long, or gone) is an error, not a panic
+fn get_file_data_object(paths: &[PathBuf]) -> crate::Result<IDataObject> {
     unsafe {
-        let shell_item_array = get_shell_item_array(paths).unwrap();
-        shell_item_array.BindToHandler(None, &BHID_DataObject).ok()
+        let shell_item_array = get_shell_item_array(paths)?;
+        Ok(shell_item_array.BindToHandler(None, &BHID_DataObject)?)
     }
 }
 
-fn get_shell_item_array(paths: &[PathBuf]) -> Option<IShellItemArray> {
+fn get_shell_item_array(paths: &[PathBuf]) -> crate::Result<IShellItemArray> {
     unsafe {
         let list: Vec<*const Common::ITEMIDLIST> = paths
             .iter()
             .map(|path| get_file_item_id(path).cast_const())
             .collect();
-        SHCreateShellItemArrayFromIDLists(&list).ok()
+        if list.iter().any(|id| id.is_null()) {
+            return Err(crate::Error::FailedToStartDrag);
+        }
+        Ok(SHCreateShellItemArrayFromIDLists(&list)?)
     }
 }
 

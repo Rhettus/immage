@@ -2,6 +2,7 @@
 // Engine-free: Start over and ctrl+click compress (truncate) on the undo stack.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { editGroup, pushBatchStep, startsEditStep, truncateRedo, UNDO_LIMIT } from '../app/src/undoStack.ts';
 
 const stack = (past, future) => ({ past, future, key: 'exposure', at: 5 });
@@ -72,4 +73,22 @@ test('ordinary edits still use the one-second grouping window', () => {
   const u = stack([], []);
   assert.equal(startsEditStep(u, editGroup(['exposure']), 1005), false);
   assert.equal(startsEditStep(u, editGroup(['exposure']), 1006), true);
+});
+
+// a curve writes all its points at once: recorded one by one, each has a key of
+// its own, and a drag of five moves fills the whole undo history
+test('a mask curve goes in as one change, not one per point', () => {
+  const panel = readFileSync(new URL('../app/src/MasksPanel.tsx', import.meta.url), 'utf8');
+  for (const curve of ['ContrastEqualizer', 'SaturationCurve']) {
+    const use = panel.slice(panel.indexOf(`<${curve} `));
+    assert.match(use.slice(0, use.indexOf('/>')), /onChange=\{\(entries\) => localMany\(entries,/, curve);
+  }
+  const u = { past: [], future: [], key: '', at: 0 };
+  const ids = Array.from({ length: 41 }, (_, k) => `mask:Sky:sc_${k}`);
+  for (let move = 0; move < 50; move++) {
+    const key = editGroup(ids);
+    if (startsEditStep(u, key, move * 16)) u.past.push({});
+    u.key = key; u.at = move * 16;
+  }
+  assert.equal(u.past.length, 1);
 });

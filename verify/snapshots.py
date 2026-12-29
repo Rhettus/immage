@@ -208,8 +208,7 @@ def mask_cases(c):
     listed = [Path(p).name for p in c.ok('sidecars', imgid=c.imgid)['files']]
     check("the snapshot's data is not one of the photo's sidecars", extra and extra[0] not in listed, str(listed))
 
-    # the engine's dtdata_sweep drops nothing here (dt_dtdata_enabled() is off
-    # with darktable's own sidecar writing), so the file is removed by hand
+    # removed by hand, as a sweep has no reply to wait for
     c.ok('close')
     c.ok('history_discard', imgid=c.imgid)
     c.photo.with_name(c.photo.name + '.dtdata').unlink(missing_ok=True)

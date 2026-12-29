@@ -209,7 +209,18 @@ export async function editedCullingPreview(t) {
   const exposureA = await editExposure(t, 1800);
   assert(exposureA < 0, `ecp-a Exposure is now negative (${exposureA})`);
   await click(t, '[data-action="copy-settings"]');
+  // the dialog grows, and re-centers, as its module list loads: aim at the
+  // header once it has stopped moving, and see that the click took
+  let lastTop = null;
+  await until(async () => {
+    const top = await t.driver.observe(() => document.querySelector('.copy-settings')?.getBoundingClientRect().top ?? null);
+    const still = top !== null && top === lastTop;
+    lastTop = top;
+    if (!still) await pause(400);
+    return still;
+  }, 'the Copy Settings dialog stands still');
   await textButton(t, '.copy-settings', 'Check None');
+  await until(() => t.driver.observe(() => !document.querySelector('.copy-settings [data-copy-group]:checked')), 'Check None unchecked every group');
   await click(t, '[data-copy-group="basic:Tone"]');
   await textButton(t, '.copy-settings .modal-foot', 'Copy');
   const modifier = await t.driver.observe(() => /Mac/.test(navigator.userAgent) ? '\uE03D' : '\uE009');

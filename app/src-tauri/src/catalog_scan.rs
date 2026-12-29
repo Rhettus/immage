@@ -178,7 +178,11 @@ fn list_now(dir: &Path) -> Result<Vec<FsEntry>, FsError> {
     let mut out = Vec::new();
     for e in rd {
         let e = e.map_err(|e| classify_error(&e))?;
-        let Ok(t) = e.file_type() else { continue };
+        let t = match e.file_type() {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(classify_error(&e)),
+        };
         let name = e.file_name();
         let kind = if t.is_symlink() {
             EntryKind::Symlink
@@ -207,7 +211,10 @@ fn list_now(dir: &Path) -> Result<Vec<FsEntry>, FsError> {
                     dev = device_of(&m);
                 }
                 // vanished between the listing and the stat: the next scan sees what is there
-                Err(_) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                // any other failure says nothing about the file: a list without it would have the
+                // scan mark it missing, and for a folder everything under it
+                Err(e) => return Err(classify_error(&e)),
             }
         }
         out.push(FsEntry { name, kind, size, mtime_ns, dev });
@@ -299,6 +306,18 @@ pub struct ScanOptions {
     pub light: bool,
     /// Ignore an interrupted run and start a new one.
     pub fresh: bool,
+    /// Relative paths under `root` (`'/'`-separated) to skip completely.
+    /// An empty string `""` excludes the entire root.
+    pub excluded: Vec<String>,
+}
+
+/// True if `rel` matches or lies under any relative path in `excluded`.
+pub(crate) fn is_rel_excluded(rel: &str, excluded: &[String]) -> bool {
+    excluded.iter().any(|ex| {
+        ex.is_empty()
+            || rel == ex
+            || (rel.len() > ex.len() && rel.starts_with(ex.as_str()) && rel.as_bytes()[ex.len()] == b'/')
+    })
 }
 
 pub(crate) const RUN: u8 = 0;
@@ -552,6 +571,10 @@ impl Walk<'_> {
     }
 
     fn process(&self, item: &Item) -> Vec<Item> {
+        if is_rel_excluded(&item.rel, &self.opts.excluded) {
+            self.dirs_done.fetch_add(1, Ordering::Relaxed);
+            return Vec::new();
+        }
         let abs = self.abs(&item.rel);
         let mut mtime = item.mtime_ns;
         // fingerprint skipping: a directory whose mtime is as stored is not listed
@@ -568,6 +591,7 @@ impl Walk<'_> {
                     return k
                         .children
                         .iter()
+                        .filter(|rel| !is_rel_excluded(rel, &self.opts.excluded))
                         .map(|rel| Item { rel: rel.clone(), depth: item.depth + 1, mtime_ns: None, dev: item.dev })
                         .collect();
                 }
@@ -644,6 +668,9 @@ impl Walk<'_> {
                 }),
                 EntryKind::Dir if self.opts.include_subfolders => {
                     let rel = join(&item.rel, name);
+                    if is_rel_excluded(&rel, &self.opts.excluded) {
+                        continue;
+                    }
                     if item.depth + 1 > MAX_DEPTH {
                         notes.push(Note { dir_rel: item.rel.clone(), name: name.into(), kind: "too_deep", detail: None });
                     } else if !self.cfg.cross_mounts && e.dev != 0 && root_dev != 0 && e.dev != root_dev {
@@ -709,7 +736,9 @@ fn join(dir: &str, name: &str) -> String {
 }
 
 fn is_xmp(name: &str) -> bool {
-    name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".xmp")
+    // bytes: a str cannot be cut inside a character
+    let b = name.as_bytes();
+    b.len() > 4 && b[b.len() - 4..].eq_ignore_ascii_case(b".xmp")
 }
 
 #[cfg(unix)]
@@ -768,6 +797,7 @@ pub fn run_scan(
     on_progress: &mut dyn FnMut(&Progress),
 ) -> Result<ScanReport, String> {
     let started = Instant::now();
+    let failures = db.failures();
     let sid = source.id;
     // verified online before anything is created or touched
     if !fs.online() {
@@ -805,6 +835,7 @@ pub fn run_scan(
         None => {
             let payload = serde_json::json!({"light": opts.light}).to_string();
             let (j, r) = io(db.exec(move |c| {
+                catalog_db::drop_interrupted(c, sid).map_err(|e| e.to_string())?;
                 let j = catalog_db::create_job(c, "scan", sid, &payload).map_err(|e| e.to_string())?;
                 let r = catalog_db::start_run(c, sid, j, mode).map_err(|e| e.to_string())?;
                 Ok((j, r))
@@ -946,7 +977,7 @@ pub fn run_scan(
                 let q = walk.queue.lock().unwrap();
                 let (_q, _) = walk.wake.wait_timeout(q, Duration::from_millis(100)).unwrap();
             }
-            if let Some(e) = db.failure() {
+            if let Some(e) = db.failure_since(failures) {
                 walk.set_abort(Reason::Failed(e));
             }
             let now = Instant::now();
@@ -978,6 +1009,10 @@ pub fn run_scan(
     // database (not a counter) says whether any directory failed: that also
     // covers a run resumed after a kill
     db.sync()?;
+    // the last batches may have failed after the monitor's last look
+    if let Some(e) = db.failure_since(failures) {
+        walk.set_abort(Reason::Failed(e));
+    }
     let reason = walk.abort.lock().unwrap().clone();
     let final_progress = snapshot(false);
     let mut error: Option<String> = None;

@@ -2,6 +2,8 @@
 
 Select the gear at the bottom of the tool rail to open **Preferences** (Mac: ⌘,). Select **Done** to close. Changes apply immediately unless a restart is needed.
 
+Type in **Search preferences…** at the top of the window (or press Cmd+F / Ctrl+F) to find a setting across all tabs. Select a result to jump straight to that setting. Press Escape to clear the search.
+
 Hover over **?** or focus with Tab for help (Escape to close).
 
 ![Preferences open to the General tab](images/preferences-general.png)
@@ -27,7 +29,7 @@ This file also stores library folders, panel layout, and export/print settings. 
 | Window | `~/.config/app.immage` | Same as Data | Same as Data |
 
 - **Data**: Settings, presets, looks, keywords, Auto Cull reviews, search data, models, and logs.
-- **Cache**: Thumbnails, previews, and map images. Recreated as needed. (Edited Immich downloads are also here; export to keep elsewhere).
+- **Cache**: Thumbnails, previews, and map images. Recreated as needed. Immich downloads are also here. A download with an edit, or with results saved beside it, is kept.
 - **Window**: Window size and position.
 
 Photo edits live in XMP sidecars beside your photos.
@@ -58,11 +60,12 @@ Select **Apply** in Auto Cull before switching computers to save ratings and lab
 | Setting | What it changes |
 | --- | --- |
 | **Theme** | Interface color swatch (**Dark** default). |
+| **Filled sliders** | Fill slider knobs and mark 0 on the track (off by default). |
 | **Canvas** | Background behind photo (**Dark**, **Neutral Gray**, **White**; press L to cycle). |
 | **Overlay color** | Mask overlays and heal brush strokes. |
 | **Overlay opacity** | Fully selected area opacity (10%–100%, default 55%). |
 | **Guide color** | Crop, straighten, Transform, vignette, and mask guide lines. |
-| **Focus mode** | Open one panel, card or Auto Cull section at a time (default on; hold Option/Alt for multiple). |
+| **Focus mode** | Open one panel or card at a time (default on; hold Option/Alt for multiple). |
 | **Auto-hide panels** | Hide panels when pointer moves away (pin to keep open). |
 | **Scroll adjusts sliders** | Use mouse wheel on sliders (off by default). **Scroll amount** sets step size. |
 
@@ -71,6 +74,7 @@ Use **Import theme…**, **Export**, or **Delete** (built-in themes stay). See [
 ### Choose how generated photos open
 
 - **Open generated photos**: Opens HDR merge, panorama, AI Denoise, positive export, or first plugin result for editing.
+- **AI Denoise and Generative remove**: **DNG file** (default) saves the result in a new file. **In place** denoises, and removes objects from a RAW, as edits on the photo, with no new file. darktable and other apps do not show these edits, so Immage asks first. See [Denoise in place](adjustments.md#denoise-in-place) and [Remove in place](heal.md#remove-in-place).
 - **Generated positive format**: Choose lossless 16-bit float DNG (default) or 32-bit float TIFF for **Export to Library** in Negative and Film Simulation.
 - **Warn before converting a negative**: Shows Basic tools turned off by conversion.
 
@@ -85,7 +89,7 @@ Use **Download or repair** in **Smart search (CLIP)** to get the local model (~6
 
 Immage uses Accelerator (if available), then Immich, then the local model.
 
-To pause local analysis, open **Performance › Local photo cache** and select **Pause**. See [Library](library.md).
+To pause local analysis or clear saved embeddings, open **General › Library Index**. See [Library Index](library-index.md).
 
 ### Set up optional models
 
@@ -93,7 +97,7 @@ Download optional models as needed:
 
 | Model | Download size | What it does |
 | --- | --- | --- |
-| **Faces (YuNet + SFace)** | ~39 MB | Finds faces for **Subject focus** and **Closed eyes**. |
+| **Faces (YuNet + SFace)** | ~39 MB | Finds faces for [People](people.md), **Subject focus** and **Closed eyes**. |
 | **Select Subject (BiRefNet lite)** | ~224 MB | Finds main subject for masks and **Subject focus**. |
 | **Generative removal (LaMa)** | ~208 MB | Fills objects/brushes in **Heal** (non-commercial/educational use only). |
 | **Face masks (face parsing)** | ~56 MB | Selects faces and face parts for **Face** masks (non-commercial use only). |
@@ -126,10 +130,16 @@ photo](ai-assistant.md#let-the-assistant-edit-the-open-photo).
 ## Backup
 
 1. Open **General › Backup** and select **Back Up…**.
-2. Select components to include (preferences, library settings, Auto Cull learning, presets, looks, plugins, keywords/darktable data).
+2. Select components to include (preferences, library settings, Auto Cull learning, presets, looks, plugins, keywords/darktable data, People & face data). Every available part starts selected except **People & face data**.
 3. Save the ZIP file.
 
 To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring.
+
+**People & face data** holds the names you gave people and the face data,
+which is biometric. Tick it only when you want it in the backup, and keep a
+ZIP that holds it as carefully as your photos. Restoring it replaces your
+current people and face data; Immage keeps a copy of what it replaced with
+its pre-restore copies.
 
 To save or restore backups in a script, see [Use Immage from the command line](command-line.md#save-a-backup).
 
@@ -138,15 +148,20 @@ To save or restore backups in a script, see [Use Immage from the command line](c
 ### GPU
 
 - **Edit on the GPU**: Uses supported graphics card for editing (restart required).
+  If the graphics driver stops Immage's engine, Immage edits on the CPU until you
+  quit and reopen Immage, and this row says why. See
+  [The engine keeps restarting](troubleshooting.md#the-engine-keeps-restarting).
 - **AI upscaling** and **Device**: Choose card for export AI upscaling (**Automatic** default). Linux runs AI on CPU.
 - **Window renderer** (Linux): Choose **Automatic**, **Mesa**, or **NVIDIA** (relaunch required).
+  With an NVIDIA graphics card, see also
+  [The window stops responding on Linux with NVIDIA](troubleshooting.md#the-window-stops-responding-on-linux-with-nvidia).
 
 ### Choose a preview profile
 
 | **Performance profile** | Preview while you drag |
 | --- | --- |
 | **Quality** | 100% detail. |
-| **Balanced** (default) | 75% detail. |
+| **Balanced** (default) | 75% detail. When Immage edits on the CPU, a slow slider's preview gets smaller while you drag, down to 50%. |
 | **Performance** | 50% detail (smaller drafts and **Detail loupe** on). |
 
 In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
@@ -159,13 +174,9 @@ In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
 
 ### Cache
 
-The **Cache** bar shows disk use (default limit 11.5 GB). **Clear** removes cached thumbnails/previews. Immage stops caching when free disk space drops below 5 GB.
+The **Cache** bar shows disk use (default limit 11.5 GB). The limit covers your thumbnails, edited previews, Immich files, and the Immage Accelerator thumbnails that download while you browse. When the cache is full, Immage removes what you have not used for the longest time. Thumbnails from **Sync thumbnails for offline browsing** do not count toward the limit. Immage shows their size below the cache use, not in the bar. **Clear** removes cached thumbnails and previews, and Immich downloads you have not edited. A download stays if it has an edit, or if a result is saved beside it: an HDR or panorama merge, an export to the same folder or a subfolder, or an **Edit In** file. Immage stops caching when free disk space drops below 5 GB.
 
-### Local photo cache
-
-- **Clear**: Removes cached info and analysis. **Rebuild** rescans folders.
-- **Pause** / **Resume**: Controls background analysis.
-- **CLIP analysis**: Shows analyzed photo counts and service status.
+**AI Denoise** shows the space taken by photos prepared for [AI Denoise in place](adjustments.md#denoise-in-place) (default limit 20 GB; the least recently used go first). **Clear** removes them; each is prepared again the next time it is opened with AI Denoise on.
 
 ### Measuring
 
@@ -186,13 +197,38 @@ See [Linux preview timing notes](dev/performance-tracing.md) and [Mac CPU profil
 | **Profile** | Starting RAW color look (**AgX Default**). |
 | **Lens correction method** | **Lensfun database** (default) or **Embedded metadata**. |
 | **Crop like the camera JPEG** | Crops new RAW to camera JPEG aspect ratio (default on). |
-| **Exposure compensation** | Starting RAW exposure. |
+| **Undo camera exposure bias** | Reverses exposure compensation set on the camera (off by default). See [Camera exposure compensation](#camera-exposure-compensation). |
+| **Starting exposure** | Adds a fixed amount, from -3 to +3 EV, to every new RAW photo (off by default). It is separate from the exposure compensation set on the camera. |
 | **Apply Auto** | Run Basic **Auto** on new RAW (off by default). |
 | **Apply preset** | Starting edits (default adds lens corrections). |
 | **Also apply to JPEGs** | Apply preset to non-RAW formats. |
 | **Save current settings…** | Save open photo settings as preset. |
 | **Keywords for edited photos** | Add keywords on edit. |
+| **Language of suggested keywords** | The language of the words Immage suggests from the picture. **Same as Immage** by default. |
 | **Copyright** and **Creator** | Fill empty metadata fields on edit (`{year}` for capture year). |
+
+### Camera exposure compensation
+
+A new RAW photo keeps the exposure compensation you set on the camera. A photo
+shot at -1 EV opens darker. A photo shot at +1 EV opens brighter.
+
+Turn on **Undo camera exposure bias** to reverse that amount when a photo opens
+for the first time. This can help in these cases:
+
+- You overexpose on purpose to record more shadow detail, and want a normal
+  brightness to start from.
+- You underexpose only to protect the highlights.
+- You want bracketed photos to open at a similar brightness.
+
+The setting applies to RAW photos without an edit. Edited photos keep their
+look. To change one photo, open **Exposure** in Advanced mode and use
+**Compensate camera exposure**.
+
+Before version 0.54.0, Immage always reversed the camera's exposure
+compensation. If you used an earlier version, a message appears on the first
+photo this change affects. Choose **Keep** to keep the camera's exposure. Choose
+**Undo for new photos** to turn on **Undo camera exposure bias**. The open photo
+changes too.
 
 ## Modules
 
@@ -223,6 +259,32 @@ Enable **Experimental tethering** to show camera icon. Choose **Wi-Fi** or **USB
 
 Set server address, API key, and matching folder. See [Connect to Immich](immich.md).
 
+## Faces
+
+Preferences > Faces (between Tethering and Plugins) holds everything about [People](people.md) that is not naming people.
+
+- **People** switch: off stops scanning and keeps the data. Turning it on for the first time opens the People view, whose
+  card asks what to scan and for your consent; turning it on again later asks once and uses what you kept. It is disabled
+  until the model is installed. Below it: the face recognizer in use (SFace; an ArcFace test build is named only when
+  one is installed locally, and there is no switch for it) and how many network folders are left out of the scan. **Open People** goes to the view.
+- **Recognition**:
+  - **Same person strictness** (Looser groups, Balanced, Stricter groups): looser puts more faces under one person (and may mix
+    people), stricter keeps people apart (and may split one person). It applies at once and nothing is re-scanned.
+  - **Scan thoroughness**: *Balanced (default)* is the fastest. *Thorough* also scans in tiles to find small faces, for example in
+    group photos: about 33% more faces found, but about 4 times slower (measured on a family photo sample). Changing it says that
+    Thorough scanning takes about 4 times longer and that your photos will be scanned again in the background, with the names and
+    groups you made kept, and waits for you to confirm.
+  - **Face matching model**: shown only when an ArcFace test build is installed locally. SFace is the default and licence-clean;
+    ArcFace has a non-commercial licence and is not part of Immage releases. Switching asks first, re-processes all photos and
+    keeps the names and groups you made. Without the ArcFace file the row is a plain line saying SFace is in use.
+  - **Reprocess all faces...** re-scans every photo with the current settings after a confirmation: names are kept where the same
+    face is found again, and a face the scan no longer finds loses its name. The People toolbar shows the progress.
+- **Model**: the Faces model's own card, with the same download (and its consent), check and remove states as under AI models.
+- **Data**: photos scanned, faces, people, groups to review, photos that could not be read (**Show** lists them), the size of
+  the face database and of the face picture cache, refreshed while the page is open. **Delete all face data...** says how
+  many people and faces and how much space, then removes every person, face, group and face picture, turns Faces off, and
+  leaves your photos alone.
+
 ## Plugins
 
 Configure **Edit In** programs. Use **Default action** or hold Option/Alt for chooser.
@@ -235,6 +297,9 @@ Use **+ Add Program** to add applications. See [Edit In](edit-in.md).
 ## About
 
 View app version, license, source code, and links. Use **Updates** to check or install updates.
+
+If an export or other work is still running, Immage asks before it restarts for
+an update or a setting. Select **Keep Immage open** to let the work finish.
 
 ## Dropdown menus
 

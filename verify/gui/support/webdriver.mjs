@@ -328,9 +328,10 @@ export class AppDriver {
     await this.guard();
     this.log({ action: 'keys', keys });
     await this.command('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard',
-      // WebKitWebDriver types an uppercase letter as lowercase unless Shift is
-      // held for it ("Menu renamed" arrived as "menu renamed")
-      actions: keys.flatMap(value => /^[A-Z]$/.test(value)
+      // WebKitWebDriver types an uppercase letter or shifted symbol unshifted
+      // unless Shift is held for it ("Menu renamed" arrived as "menu renamed",
+      // ">" arrived as ".")
+      actions: keys.flatMap(value => /^[A-Z~!@#$%^&*()_+{}|:"<>?]$/.test(value)
         ? [{ type: 'keyDown', value: '\uE008' }, { type: 'keyDown', value }, { type: 'keyUp', value }, { type: 'keyUp', value: '\uE008' }]
         : [{ type: 'keyDown', value }, { type: 'keyUp', value }]) }] });
   }
@@ -354,6 +355,19 @@ export class AppDriver {
       { type: 'keyDown', value: modifier }, { type: 'keyDown', value: key },
       { type: 'keyUp', value: key }, { type: 'keyUp', value: modifier },
     ] }] });
+  }
+  // keys, then a click at `at`, then a chord, each left out when not given, in one request: a slow computer
+  // puts nothing between them. It does not throw, as the chord may end the app before the answer
+  async burst({ keys = [], at, chord }) {
+    await this.guard();
+    this.log({ action: 'burst', keys, at, chord });
+    const key = keys.flatMap(value => [{ type: 'keyDown', value }, { type: 'keyUp', value }]);
+    const wait = n => Array.from({ length: n }, () => ({ type: 'pause', duration: 0 }));
+    const mouse = at ? [{ type: 'pointerMove', duration: 0, x: Math.round(at.x), y: Math.round(at.y) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] : [];
+    const last = chord ? [{ type: 'keyDown', value: chord[0] }, { type: 'keyDown', value: chord[1] }, { type: 'keyUp', value: chord[1] }, { type: 'keyUp', value: chord[0] }] : [];
+    const actions = [{ type: 'key', id: 'keyboard', actions: [...key, ...wait(mouse.length), ...last] }];
+    if (at) actions.push({ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [...wait(key.length), ...mouse, ...wait(last.length)] });
+    await this.command('POST', '/actions', { actions }).catch(() => {});
   }
   async wheel(x, y, deltaY, deltaX = 0) {
     await this.guard();

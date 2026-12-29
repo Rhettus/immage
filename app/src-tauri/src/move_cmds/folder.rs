@@ -281,10 +281,11 @@ fn plan(tree: Tree, ctx: &Ctx) -> Result<FolderMovePlan, String> {
         free: free_space(parent),
         conflicts: Vec::new(),
     };
-    for rel in tree.files {
+    let mut edits = DestinationEdits::new(&tree);
+    for rel in &tree.files {
         tick(ctx)?;
-        let source = tree.source.join(&rel);
-        let target = tree.target.join(&rel);
+        let source = tree.source.join(rel);
+        let target = tree.target.join(rel);
         let m = regular(&source)?.ok_or_else(|| format!("{} disappeared", source.display()))?;
         if crate::library_cmds::photo_candidate(&source) {
             plan.photos += 1;
@@ -295,10 +296,17 @@ fn plan(tree: Tree, ctx: &Ctx) -> Result<FolderMovePlan, String> {
                 plan.identical += 1;
             } else {
                 plan.conflicts.push(FolderConflict {
-                    path: text(&rel),
+                    path: text(rel),
                     checksum,
                     bytes: m.len(),
                 });
+                for theirs in edits.of(rel, ctx)? {
+                    plan.conflicts.push(FolderConflict {
+                        checksum: sums(&tree.target.join(&theirs), Some(ctx))?.sha256,
+                        path: text(&theirs),
+                        bytes: 0,
+                    });
+                }
             }
         } else {
             plan.bytes += m.len();
@@ -334,6 +342,190 @@ fn related_photos(path: &Path) -> Vec<PathBuf> {
         }
     }
     photos
+}
+
+// the one set a file is decided with: itself for a photo, and for a sidecar
+// the photo it is named after, else the one it is a version of
+fn owner(rel: &Path, files: &HashSet<&Path>) -> PathBuf {
+    related_photos(rel)
+        .into_iter()
+        .find(|photo| files.contains(photo.as_path()))
+        .unwrap_or_else(|| rel.to_path_buf())
+}
+
+// the checksum of a destination file that holds something else than `rel`
+fn differing(tree: &Tree, rel: &Path, ctx: &Ctx) -> Result<Option<String>, String> {
+    let target = tree.target.join(rel);
+    if regular(&target)?.is_none() {
+        return Ok(None);
+    }
+    let old = sums(&target, Some(ctx))?.sha256;
+    Ok((sums(&tree.source.join(rel), Some(ctx))?.sha256 != old).then_some(old))
+}
+
+#[derive(Default)]
+struct Listing {
+    names: HashSet<String>,
+    // by each photo a sidecar could belong to: the sidecar, and whether that
+    // photo would be the one it is a version of
+    sidecars: HashMap<String, Vec<(String, Option<String>)>>,
+}
+
+// the edits beside a destination photo that the source has no file for.
+// overwriting the photo would hand them to the other picture
+struct DestinationEdits<'a> {
+    tree: &'a Tree,
+    source: HashSet<String>,
+    listed: HashMap<PathBuf, Listing>,
+}
+
+impl<'a> DestinationEdits<'a> {
+    fn new(tree: &'a Tree) -> Self {
+        let source = tree.files.iter().map(|f| reservation_key(f)).collect();
+        DestinationEdits {
+            tree,
+            source,
+            listed: HashMap::new(),
+        }
+    }
+
+    fn of(&mut self, photo: &Path, ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
+        if !crate::library_cmds::library_candidate(photo) {
+            return Ok(Vec::new());
+        }
+        let parent = photo.parent().unwrap_or(Path::new(""));
+        let Some(name) = photo.file_name().and_then(|n| n.to_str()) else {
+            return Ok(Vec::new());
+        };
+        if !self.listed.contains_key(parent) {
+            let listing = list(&self.tree.target.join(parent), ctx)?;
+            self.listed.insert(parent.to_path_buf(), listing);
+        }
+        let listing = &self.listed[parent];
+        // a case-insensitive drive can spell the photo another way
+        let spelled = if listing.names.contains(name) {
+            name
+        } else {
+            let lower = name.to_lowercase();
+            match listing.names.iter().find(|n| n.to_lowercase() == lower) {
+                Some(n) => n,
+                None => return Ok(Vec::new()),
+            }
+        };
+        Ok(listing
+            .sidecars
+            .get(spelled)
+            .into_iter()
+            .flatten()
+            .filter(|(sidecar, base)| {
+                // a numbered neighbor keeps its own
+                !base.as_ref().is_some_and(|base| {
+                    listing.names.contains(base)
+                        || self.source.contains(&reservation_key(&parent.join(base)))
+                }) && !self
+                    .source
+                    .contains(&reservation_key(&parent.join(sidecar)))
+            })
+            .map(|(sidecar, _)| parent.join(sidecar))
+            .collect())
+    }
+}
+
+fn list(dir: &Path, ctx: &Ctx) -> Result<Listing, String> {
+    let mut listing = Listing::default();
+    if metadata(dir)?.is_none() {
+        return Ok(listing);
+    }
+    for entry in io_at("open destination directory", dir, fs::read_dir(dir))? {
+        tick(ctx)?;
+        let entry = io_at("read directory entry", dir, entry)?;
+        if !io_at("read entry type", &entry.path(), entry.file_type())?.is_file() {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !crate::library_cmds::library_candidate(Path::new(&name)) {
+            let mut base = None;
+            for photo in related_photos(Path::new(&name)) {
+                let photo = text(&photo);
+                listing
+                    .sidecars
+                    .entry(photo.clone())
+                    .or_default()
+                    .push((name.clone(), base.clone()));
+                base = Some(photo);
+            }
+        }
+        listing.names.insert(name);
+    }
+    Ok(listing)
+}
+
+// what a merge must leave alone, and what an approved overwrite takes with it
+#[derive(Default)]
+struct MergeSets {
+    blocked: HashSet<PathBuf>,
+    // by photo: the destination's own edits, with their approved checksums
+    replaced: HashMap<PathBuf, Vec<(PathBuf, String)>>,
+}
+
+// a photo and its sidecars are written together or not at all: one of them
+// skipped would leave one picture with the other's edits
+fn merge_sets(
+    tree: &Tree,
+    approved: &HashMap<String, String>,
+    ctx: &Ctx,
+) -> Result<MergeSets, String> {
+    let mut result = MergeSets::default();
+    if !tree.merge {
+        return Ok(result);
+    }
+    let files: HashSet<_> = tree.files.iter().map(PathBuf::as_path).collect();
+    let mut sets: HashMap<PathBuf, Vec<&PathBuf>> = HashMap::new();
+    for rel in &tree.files {
+        sets.entry(owner(rel, &files)).or_default().push(rel);
+    }
+    let mut edits = DestinationEdits::new(tree);
+    for (photo, members) in sets {
+        tick(ctx)?;
+        let mut theirs = Vec::new();
+        if approved.contains_key(&text(&photo)) {
+            theirs = edits.of(&photo, ctx)?;
+        }
+        // the same picture keeps them
+        if !theirs.is_empty() && differing(tree, &photo, ctx)?.is_none() {
+            theirs.clear();
+        }
+        if members.len() == 1 && theirs.is_empty() {
+            continue;
+        }
+        let mut writes = false;
+        for rel in &members {
+            writes |=
+                approved.contains_key(&text(rel)) || metadata(&tree.target.join(rel))?.is_none();
+        }
+        if !writes {
+            continue;
+        }
+        let mut skip = false;
+        for rel in &members {
+            skip |= differing(tree, rel, ctx)?
+                .is_some_and(|old| approved.get(&text(rel)) != Some(&old));
+        }
+        let mut removals = Vec::new();
+        for rel in theirs {
+            let old = sums(&tree.target.join(&rel), Some(ctx))?.sha256;
+            skip |= approved.get(&text(&rel)) != Some(&old);
+            removals.push((rel, old));
+        }
+        if skip {
+            result.blocked.extend(members.into_iter().cloned());
+        } else if !removals.is_empty() {
+            result.replaced.insert(photo, removals);
+        }
+    }
+    Ok(result)
 }
 
 fn thumbnail_file(path: &Path) -> bool {
@@ -435,6 +627,8 @@ fn transfer(
     ctx: &Ctx,
     mut progress: impl FnMut(usize, usize, u64, u64, &str),
     mut bookkeeping: impl FnMut(&Path, &Path, bool),
+    // one file of a merge whose source is gone, also when others stay behind
+    mut file_moved: impl FnMut(&Path, &Path),
 ) -> Result<FolderMoveSummary, String> {
     let mut result = FolderMoveSummary {
         target: text(&tree.display_target),
@@ -474,6 +668,7 @@ fn transfer(
         .into_iter()
         .map(|f| (f.path, f.checksum))
         .collect();
+    let sets = merge_sets(&tree, &approved, ctx)?;
     let mut units = Vec::new();
     for rel in &tree.files {
         tick(ctx)?;
@@ -524,7 +719,7 @@ fn transfer(
                 let expected = sums(source, Some(ctx))?;
                 if expected.sha256 == *old {
                     ctx.bytes.fetch_add(m.len(), Ordering::SeqCst);
-                } else if approved.get(&unit.key) == Some(old) {
+                } else if !sets.blocked.contains(&file.rel) && approved.get(&unit.key) == Some(old) {
                     let mut file = io_at("open source", source, File::open(source))?;
                     copy_verified_into(
                         &mut file,
@@ -534,10 +729,16 @@ fn transfer(
                         ctx,
                         Some(old),
                     )?;
+                    for (rel, checksum) in sets.replaced.get(&unit.files[0].rel).into_iter().flatten() {
+                        remove_replaced(&worker_tree.target.join(rel), checksum, ctx)?;
+                    }
                 } else {
                     ctx.bytes.fetch_add(m.len(), Ordering::SeqCst);
                     return Ok(None);
                 }
+            } else if sets.blocked.contains(&file.rel) {
+                ctx.bytes.fetch_add(m.len(), Ordering::SeqCst);
+                return Ok(None);
             } else {
                 let mut file = io_at("open source", source, File::open(source))?;
                 copy_verified_into(&mut file, &target, None, m.modified().ok(), ctx, None)?;
@@ -574,19 +775,14 @@ fn transfer(
     let keep_photos: HashSet<_> = summary
         .skipped
         .iter()
-        .flat_map(|path| related_photos(Path::new(path)))
-        .filter(|photo| files.contains(photo.as_path()))
+        .map(|path| owner(Path::new(path), &files))
         .collect();
     let mut placed = std::mem::take(&mut *placed.lock().unwrap());
     let placed: Vec<_> = tree
         .files
         .iter()
         .filter_map(|rel| {
-            if !keep_photos.is_empty()
-                && related_photos(rel)
-                    .iter()
-                    .any(|photo| keep_photos.contains(photo))
-            {
+            if keep_photos.contains(&owner(rel, &files)) {
                 return None;
             }
             let (original, verified) = placed.remove(&text(rel))?;
@@ -611,6 +807,7 @@ fn transfer(
             validate_file(&source, original)?;
             validate_file(&tree.target.join(rel), verified)?;
             io_at("remove source file", &source, fs::remove_file(&source))?;
+            file_moved(&tree.display_source.join(rel), &tree.display_target.join(rel));
             progress(i + 1, placed.len(), 0, 0, "removing");
         }
         for (rel, original) in &tree.system_files {
@@ -650,6 +847,18 @@ fn transfer(
         bookkeeping(&tree.display_source, &tree.display_target, false);
     }
     Ok(result)
+}
+
+// an edit of an overwritten photo, approved with it, if still as confirmed
+fn remove_replaced(path: &Path, checksum: &str, ctx: &Ctx) -> Result<(), String> {
+    validate_parent(path)?;
+    if regular(path)?.is_none() {
+        return Ok(());
+    }
+    if sums(path, Some(ctx))?.sha256 != checksum {
+        return Err(format!("{} changed after confirmation", path.display()));
+    }
+    io_at("remove replaced sidecar", path, fs::remove_file(path))
 }
 
 fn validate_parent(source: &Path) -> Result<(), String> {
@@ -769,7 +978,7 @@ pub(crate) async fn folder_move(
     };
     let workers = transfer_workers(settings.get(crate::settings::THUMB_THREADS));
     let thumbs = caches.thumbs.clone();
-    let index = state.search_cache.clone();
+    let index = state.catalog_index.clone();
     let forget_app = app.clone();
     bounded(cancel, false, move |ctx| {
         let permit = WorkerPermit::try_acquire().ok_or("Transfers are busy")?;
@@ -789,7 +998,17 @@ pub(crate) async fn folder_move(
                 "bytes": bytes, "bytesTotal": bytes_total, "phase": phase }),
                 );
             },
-            |source, target, _renamed| {
+            |source, target, renamed| {
+                // a merge told its files one by one
+                if renamed {
+                    // after the reply: a large folder has many rows, and the rename is done
+                    let (app, source, target) = (forget_app.clone(), source.to_path_buf(), target.to_path_buf());
+                    tauri::async_runtime::spawn_blocking(move || {
+                        if app.state::<crate::pack_cmds::AiState>().people.moved(|store| store.move_folder(&source, &target)) {
+                            let _ = app.emit("faces-changed", ());
+                        }
+                    });
+                }
                 let _ = forget_app
                     .state::<AppState>()
                     .engine("folder_move")
@@ -805,13 +1024,14 @@ pub(crate) async fn folder_move(
                     });
                 }
             },
+            |source, target| super::faces_moved(&forget_app, source, target),
         )
     })
     .await
 }
 
 fn rebase_index(
-    index: &crate::search_cache::SearchCache,
+    index: &crate::catalog_index::CatalogIndex,
     source: &Path,
     target: &Path,
 ) -> Result<(), String> {
@@ -850,6 +1070,7 @@ mod tests {
             ctx,
             |_, _, _, _, _| {},
             |_, _, _| {},
+            |_, _| {},
         )
     }
 
@@ -942,11 +1163,187 @@ mod tests {
         }
         fs::write(target.join("photo_02.jpg.xmp"), b"different edit").unwrap();
         let result = run(walk(req, true, &ctx).unwrap(), vec![], &ctx, &caches.thumbs).unwrap();
-        assert_eq!(result.skipped, 1);
+        assert_eq!(result.skipped, 3);
         for name in ["photo.jpg", "photo_02.jpg.xmp", "photo_02.jpg.dtdata"] {
             assert!(source.join(name).exists());
-            assert!(target.join(name).exists());
         }
+        assert!(!target.join("photo.jpg").exists());
+        assert!(!target.join("photo_02.jpg.dtdata").exists());
+        assert_eq!(fs::read(target.join("photo_02.jpg.xmp")).unwrap(), b"different edit");
+    }
+
+    #[test]
+    fn a_merge_tells_which_photos_moved_and_not_the_one_left_behind() {
+        let (_dir, req, caches) = fixture();
+        let ctx = context();
+        let source = PathBuf::from(&req.source);
+        let target = PathBuf::from(&req.dest).join("2026-05");
+        fs::create_dir(&target).unwrap();
+        for name in ["moves.jpg", "stays.jpg"] {
+            fs::write(source.join(name), name).unwrap();
+        }
+        fs::write(target.join("stays.jpg"), b"another picture").unwrap();
+        let store = crate::faces_store::FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
+        for name in ["moves.jpg", "stays.jpg"] {
+            store.put_failure(&text(&source.join(name)), "fp", "m1", "failed", "").unwrap();
+        }
+        transfer(walk(req, true, &ctx).unwrap(), false, vec![], 1, &caches.thumbs, &ctx, |_, _, _, _, _| {}, |_, _, _| {}, |from, to| {
+            assert!(!from.exists() && to.exists());
+            store.move_photos(&[crate::faces_store::PhotoMove { from: text(from), to: text(to), stamp: None }]).unwrap();
+        })
+        .unwrap();
+        assert!(store.knows(&text(&target.join("moves.jpg"))).unwrap());
+        assert!(!store.knows(&text(&source.join("moves.jpg"))).unwrap());
+        assert!(store.knows(&text(&source.join("stays.jpg"))).unwrap());
+    }
+
+    // two shots of one name, as after a camera's counter rolls over
+    fn two_shots(req: &FolderMoveRequest, ours: &[&str], theirs: &[&str]) -> (PathBuf, PathBuf) {
+        let source = PathBuf::from(&req.source);
+        let target = PathBuf::from(&req.dest).join("2026-05");
+        fs::remove_file(source.join(".hidden")).unwrap();
+        fs::create_dir(&target).unwrap();
+        for name in ours {
+            fs::write(source.join(name), format!("ours {name}")).unwrap();
+        }
+        for name in theirs {
+            fs::write(target.join(name), format!("theirs {name}")).unwrap();
+        }
+        (source, target)
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_type().unwrap().is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn again(req: &FolderMoveRequest) -> FolderMoveRequest {
+        FolderMoveRequest {
+            source: req.source.clone(),
+            dest: req.dest.clone(),
+        }
+    }
+
+    fn conflicts(req: &FolderMoveRequest) -> Vec<FolderConflict> {
+        let ctx = context();
+        plan(walk(again(req), false, &ctx).unwrap(), &ctx)
+            .unwrap()
+            .conflicts
+    }
+
+    fn only(mut all: Vec<FolderConflict>, names: &[&str]) -> Vec<FolderConflict> {
+        all.retain(|c| names.contains(&c.path.as_str()));
+        all
+    }
+
+    #[test]
+    fn a_skipped_photo_brings_none_of_its_sidecars() {
+        for copy in [false, true] {
+            let (_dir, req, caches) = fixture();
+            let ctx = context();
+            let ours = [
+                "photo.jpg",
+                "photo.jpg.xmp",
+                "photo_01.jpg.xmp",
+                "photo.jpg.dtdata",
+            ];
+            let (source, target) = two_shots(&req, &ours, &["photo.jpg"]);
+            let tree = walk(again(&req), true, &ctx).unwrap();
+            let result = transfer(
+                tree,
+                copy,
+                vec![],
+                3,
+                &caches.thumbs,
+                &ctx,
+                |_, _, _, _, _| {},
+                |_, _, _| {},
+                |_, _| {},
+            )
+            .unwrap();
+            assert_eq!(names_in(&target), ["photo.jpg"]);
+            assert_eq!(fs::read(target.join("photo.jpg")).unwrap(), b"theirs photo.jpg");
+            assert_eq!(names_in(&source).len(), 4);
+            assert_eq!(result.skipped, 4);
+        }
+    }
+
+    #[test]
+    fn a_skipped_sidecar_keeps_the_photo_from_being_overwritten() {
+        let (_dir, req, caches) = fixture();
+        let ctx = context();
+        let (source, target) = two_shots(
+            &req,
+            &["photo.jpg", "photo.jpg.xmp", "photo_01.jpg.xmp"],
+            &["photo.jpg", "photo.jpg.xmp"],
+        );
+        let approved = only(conflicts(&req), &["photo.jpg"]);
+        run(walk(again(&req), true, &ctx).unwrap(), approved, &ctx, &caches.thumbs).unwrap();
+        assert_eq!(names_in(&target), ["photo.jpg", "photo.jpg.xmp"]);
+        assert_eq!(fs::read(target.join("photo.jpg")).unwrap(), b"theirs photo.jpg");
+        assert_eq!(names_in(&source).len(), 3);
+    }
+
+    #[test]
+    fn overwriting_a_photo_asks_about_edits_only_the_destination_has() {
+        let (_dir, req, caches) = fixture();
+        let ctx = context();
+        let theirs = [
+            "photo.jpg",
+            "photo.jpg.xmp",
+            "photo_01.jpg.xmp",
+            "photo.jpg.dtdata",
+            // another photo's, not a version of photo.jpg
+            "photo_02.jpg",
+            "photo_02.jpg.xmp",
+        ];
+        let (source, target) = two_shots(&req, &["photo.jpg"], &theirs);
+        let all = conflicts(&req);
+        let mut listed: Vec<_> = all.iter().map(|c| c.path.clone()).collect();
+        listed.sort();
+        assert_eq!(
+            listed,
+            ["photo.jpg", "photo.jpg.dtdata", "photo.jpg.xmp", "photo_01.jpg.xmp"]
+        );
+        // overwriting the photo alone would give it the old photo's edits
+        let approved = only(conflicts(&req), &["photo.jpg"]);
+        run(walk(again(&req), true, &ctx).unwrap(), approved, &ctx, &caches.thumbs).unwrap();
+        assert_eq!(names_in(&target).len(), 6);
+        assert_eq!(fs::read(target.join("photo.jpg")).unwrap(), b"theirs photo.jpg");
+        assert_eq!(names_in(&source), ["photo.jpg"]);
+
+        let result = run(walk(again(&req), true, &ctx).unwrap(), all, &ctx, &caches.thumbs).unwrap();
+        assert!(result.source_removed);
+        assert_eq!(names_in(&target), ["photo.jpg", "photo_02.jpg", "photo_02.jpg.xmp"]);
+        assert_eq!(fs::read(target.join("photo.jpg")).unwrap(), b"ours photo.jpg");
+    }
+
+    #[test]
+    fn the_same_photo_keeps_the_versions_only_the_destination_has() {
+        let (_dir, req, caches) = fixture();
+        let ctx = context();
+        let (source, target) = two_shots(&req, &["photo.jpg"], &["photo_01.jpg.xmp"]);
+        fs::copy(source.join("photo.jpg"), target.join("photo.jpg")).unwrap();
+        assert!(conflicts(&req).is_empty());
+        run(walk(req, true, &ctx).unwrap(), vec![], &ctx, &caches.thumbs).unwrap();
+        assert_eq!(names_in(&target), ["photo.jpg", "photo_01.jpg.xmp"]);
+    }
+
+    #[test]
+    fn a_skipped_photo_leaves_its_numbered_neighbor_alone() {
+        let (_dir, req, caches) = fixture();
+        let ctx = context();
+        let ours = ["photo.jpg", "photo_02.jpg", "photo_02.jpg.xmp"];
+        let (source, target) = two_shots(&req, &ours, &["photo.jpg"]);
+        run(walk(req, true, &ctx).unwrap(), vec![], &ctx, &caches.thumbs).unwrap();
+        assert_eq!(names_in(&target), ours);
+        assert_eq!(names_in(&source), ["photo.jpg"]);
     }
 
     #[test]
@@ -982,7 +1379,8 @@ mod tests {
             &caches.thumbs,
             &ctx,
             |_, _, _, _, _| {},
-            |_, _, _| {}
+            |_, _, _| {},
+            |_, _| {},
         )
         .is_err());
         assert!(!target.exists());
@@ -1021,6 +1419,7 @@ mod tests {
             &ctx,
             |_, _, _, _, _| {},
             |_, _, _| {},
+            |_, _| {},
         )
         .unwrap();
         for rel in [

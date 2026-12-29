@@ -23,7 +23,7 @@ registerHooks({
     return { format: 'module', source: transformSync(path, readFileSync(path, 'utf8')).code, shortCircuit: true };
   },
 });
-const { rangeChannels } = await import('../app/src/masks.ts');
+const { rangeChannels, minChromaControl } = await import('../app/src/masks.ts');
 test('color bands have ordered markers across hue wrap and broad feathered widths', () => {
   for (const hue of [0, .001, .2, .5, .8, .999, 1])
     for (const width of [.005, .04, .135, .3, .45])
@@ -43,4 +43,20 @@ test('minimum chroma sets a soft floor and zero includes neutral pixels', () => 
     assert(Math.abs(p[1]-chroma)<1e-10);
     assert.equal(p[2],p[3]);
   }
+});
+test('the minimum chroma track gives low values room, and keeps every value in reach', () => {
+  const c = minChromaControl('r_cc', .002), { toPos, fromPos, max } = c.slider;
+  assert.equal(max, 1000);
+  assert.equal(fromPos(0), 0);
+  assert(Math.abs(fromPos(max) - 100) < 1e-9);
+  assert(toPos(1) > 200 && toPos(5) > 350 && toPos(25) > 600);
+  for (const v of [0, .01, .5, 2, 8.3, 25, 100]) assert(Math.abs(fromPos(toPos(v)) - v) < 1e-9);
+  // around an ordinary color, one step of the track is finer than the old 0.1
+  for (const v of [.5, 1, 2, 5]) assert(fromPos(toPos(v) + 1) - v < .05);
+  assert.equal(c.format(.25), '0.25');
+  // a bright highlight's range past 100: the same curve, reaching on to it
+  const far = minChromaControl('r_cc', .25);
+  assert.equal(far.max, 250);
+  assert(far.slider.fromPos(far.slider.max) >= 250);
+  assert.equal(far.slider.toPos(2), toPos(2));
 });

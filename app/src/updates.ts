@@ -110,12 +110,24 @@ export function skipVersion() {
 // download first, while the app still works; then `prepare` saves the open
 // edit and quits the engine, and the update goes in. on Windows install()
 // hands over to the installer, which exits the app and starts the new one
-export async function installUpdate(prepare: () => Promise<void>) {
+export type Prepare = (givenUp: () => boolean) => Promise<void>;
+// `wait`: a batch, and a photo still coming from the camera, end first, which can
+// take longer than the install's own limit. `resume`: it failed, Immage goes on.
+// `mayStop`: whether work still running may be cut off, asked before the download
+// and again after it, for work started meanwhile
+export type Around = { wait?: () => Promise<unknown>; resume?: () => void; mayStop?: () => Promise<boolean> };
+let asking = false;
+export async function installUpdate(prepare: Prepare, { wait, resume, mayStop }: Around = {}) {
+  if (asking) return;
   if (state.kind !== "available" && !(state.kind === "failed" && state.update && !state.engineGone)) return;
   const update = state.update!;
+  if (mayStop) {
+    asking = true;
+    try { if (!await mayStop()) return; } finally { asking = false; }
+  }
   let got = 0, total: number | null = null, shown = -1;
   set({ kind: "downloading", update, got, total });
-  let engineGone = false;
+  let engineGone = false, givenUp = false;
   try {
     await update.download((ev) => {
       if (ev.event === "Started") total = ev.data.contentLength ?? null;
@@ -127,12 +139,18 @@ export async function installUpdate(prepare: () => Promise<void>) {
     set({ kind: "installing", update });
     // a step that never returns would leave the banner on "installing" for
     // good; past the limit it fails, and the banner offers the release page
+    await wait?.();
+    if (mayStop && !await mayStop()) {
+      resume?.();
+      set({ kind: "available", update });
+      return;
+    }
     let timer = 0;
     const limit = new Promise<never>((_, fail) => {
       timer = window.setTimeout(() => fail("the install did not finish"), INSTALL_LIMIT_MS);
     });
     try {
-      await Promise.race([prepare(), limit]);
+      await Promise.race([prepare(() => givenUp), limit]);
       engineGone = true;
       await Promise.race([update.install(), limit]);
     } finally {
@@ -140,6 +158,8 @@ export async function installUpdate(prepare: () => Promise<void>) {
     }
     await relaunch();
   } catch (e) {
+    givenUp = true;
+    if (!engineGone) resume?.();
     set({ kind: "failed", message: String(e), update, engineGone });
   }
 }

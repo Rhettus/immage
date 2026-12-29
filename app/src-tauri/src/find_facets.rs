@@ -14,7 +14,8 @@
 //! has not read come from `index_query`; the photos of Immage's own cache (every
 //! other root, and a mapped folder whose copy is not complete yet) are counted
 //! in Rust with `search_filters::passes`, batch by batch, outside the cache's
-//! lock.
+//! lock. Who is in a photo is known to none of them: the People row's path sets
+//! (`local_search_cmds::people_sets`, the search's own) are applied to each.
 //!
 //! Order. kinds, exposure settings (by value) and months (newest first) come
 //! out in filter.ts's order. Names (keywords, cameras, bodies, lenses) come out
@@ -33,7 +34,7 @@ use crate::{
     local_search::{self, LocalSearchArgs},
     local_search_cmds, mirror_overrides::Overrides, mirror_query,
     morf_photo,
-    search_cache::SearchCache,
+    catalog_index::CatalogIndex,
     search_filters::{self as sf, GridFilter},
     typed_library::LibraryImage,
     AppState,
@@ -381,10 +382,11 @@ fn covered(scopes: &[(PathBuf, bool)], path: &Path) -> bool {
 
 /// Counts for the search's folders; `cancelled` is polled between batches.
 pub(crate) fn facets(
-    cache: Option<&SearchCache>,
+    cache: Option<&CatalogIndex>,
     runtime: &Path,
     overrides: &Overrides,
     args: &FindFacetsArgs,
+    people: Option<&crate::faces_store::PathSets>,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<FacetReply, String> {
     let search = args.search();
@@ -397,6 +399,7 @@ pub(crate) fn facets(
         index.add_roots(&mut roots);
     }
     let filters = args.filters.canonical();
+    let shows = |path: &str| people.is_none_or(|p| p.passes(path));
     let mut tallies = Tallies::new();
 
     // the mapped catalog, from its local copy once that is complete
@@ -417,7 +420,7 @@ pub(crate) fn facets(
         }
     }
     if let Some(source) = &source {
-        source.facets(&filters, &args.remote, &hidden, &lists, &mut tallies, cancelled)?;
+        source.facets(&filters, &args.remote, &hidden, &lists, people, &mut tallies, cancelled)?;
     }
 
     let skip: &[(PathBuf, bool)] = source.as_ref().map_or(&[], |s| s.scopes.as_slice());
@@ -433,7 +436,7 @@ pub(crate) fn facets(
         let judges: Vec<(List, Judge)> = variants.iter().map(|(list, f, r)| (*list, Judge::new(f, r))).collect();
         index.rows(&search, None, 0, cache, cancelled, &mut |row| {
             let path = Path::new(&row.image.path);
-            if local_search::in_scope(path, &search, &roots, &hidden) && !covered(skip, path) {
+            if local_search::in_scope(path, &search, &roots, &hidden) && !covered(skip, path) && shows(&row.image.path) {
                 for (list, judge) in &judges {
                     // a camera body is listed for every photo, known or not: only for those read
                     let listed = match row.known {
@@ -469,7 +472,7 @@ pub(crate) fn facets(
         for row in batch {
             after = row.variant_id;
             let path = Path::new(&row.path);
-            if !local_search::in_scope(path, &search, &roots, &hidden) || covered(skip, path) {
+            if !local_search::in_scope(path, &search, &roots, &hidden) || covered(skip, path) || !shows(&row.path) {
                 continue;
             }
             let version = if row.copy_key.is_empty() {
@@ -500,17 +503,19 @@ pub(crate) fn facets(
 #[tauri::command]
 #[specta::specta]
 pub async fn find_facets(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     args: FindFacetsArgs,
     request_id: u64,
 ) -> Result<FacetReply, String> {
     let ticket = state.local_search_requests.begin(request_id)?;
-    let cache: Option<Arc<SearchCache>> = state.search_cache.clone();
+    let cache: Option<Arc<CatalogIndex>> = state.catalog_index.clone();
     let runtime = state.runtime.clone();
     let overrides = state.mirror.snapshot();
     tauri::async_runtime::spawn_blocking(move || {
         let cancelled = || ticket.cancelled();
-        let result = facets(cache.as_deref(), &runtime, &overrides, &args, &cancelled);
+        let result = crate::local_search_cmds::people_sets(&app, &args.filters)
+            .and_then(|people| facets(cache.as_deref(), &runtime, &overrides, &args, people.as_ref(), &cancelled));
         if cancelled() {
             Err("Search cancelled".to_owned())
         } else {

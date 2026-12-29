@@ -7,14 +7,19 @@
 // width), which the engine turns into darktable's drawn masks
 import type { CustomHslColor } from "./bindings";
 import type { ModuleState, Refine } from "./commands";
-import { LOCAL_CONTROLS, type Params, type Values } from "./manifest";
+import { LOCAL_CONTROLS, type Control, type Params, type Values } from "./manifest";
+import { fitMaskName, MASK_NAME_BYTES } from "./maskName";
 
 type Mode = { mode?: "add" | "subtract" };
 export type Ellipse = { type: "ellipse"; x: number; y: number; rx: number; ry: number; angle: number;
                         feather: number } & Mode;
 // full effect on the side `angle` points away from, fading out across
-// `width` (a fraction of the shown image's diagonal) toward `angle`
-export type Gradient = { type: "gradient"; x: number; y: number; angle: number; width: number } & Mode;
+// `width` (a fraction of the shown image's diagonal) toward `angle`.
+// `curvature` bends it: at `across` from its center along the edge, the edge
+// lies curvature * across^2 against `angle`, both in diagonals; absent is
+// straight. `fade` is darktable's soft fade, absent for the linear one
+export type Gradient = { type: "gradient"; x: number; y: number; angle: number; width: number;
+                         curvature?: number; fade?: "sigmoid" } & Mode;
 export type Brush = { type: "brush"; points: [number, number][]; size: number; hardness: number;
                       density: number } & Mode;
 // range components narrow the drawn shapes (or, alone, the whole image) to
@@ -122,6 +127,21 @@ export function rangeChannels(r: LuminanceRange | ColorRange): ParametricRange["
   return { hz, Cz: channel([cmin * 0.5, cmin, 1e3, 1e3], false) };
 }
 
+// Minimum Chroma's slider, in thousandths of JzCzhz chroma. Ordinary colors
+// read under 10 and only bright highlights pass 25, so the track is cubic:
+// the low values get most of its length. A range may hold more than 100 (a
+// bright highlight's pick), and then the track reaches on to it
+const CHROMA_TRACK = {
+  toPos: (v: number) => 1000 * Math.cbrt(Math.max(0, v) / 100),
+  fromPos: (p: number) => 100 * (p / 1000) ** 3,
+};
+export function minChromaControl(id: string, chroma: number): Control {
+  const max = Math.max(100, Math.ceil(chroma * 1000));
+  return { id, label: "Minimum Chroma", min: 0, max, step: 0.01, neutral: 2,
+           format: (v) => v.toFixed(v < 10 ? 2 : 1),
+           slider: { min: 0, max: Math.ceil(CHROMA_TRACK.toPos(max)), step: 1, ...CHROMA_TRACK } };
+}
+
 // a range around what the engine's `sample` read, as the range tools' click
 // takes it: `half` EV either side of the point's luminance, or a narrow band
 // of its hue
@@ -180,6 +200,7 @@ export const neutralLocal = (): Values => Object.fromEntries(LOCAL_CONTROLS.map(
 // a new mask's name: what it is ("Sky", "Linear"), numbered from 2 when
 // that name is taken (the caller renames the first to "<name> 1")
 export function nextMaskName(masks: Mask[], base = "Mask"): string {
+  base = fitMaskName(base, MASK_NAME_BYTES - 4);  // room for the number
   if (!masks.some((m) => m.name === base || m.name === `${base} 1`)) return base;
   for (let k = 2; ; k++) if (!masks.some((m) => m.name === `${base} ${k}`)) return `${base} ${k}`;
 }
@@ -308,6 +329,16 @@ function objectRaster(s: ObjectShape, W: number, H: number) {
   return r;
 }
 
+// the error function, to 1.5e-7 (Numerical Recipes' erfcc), for darktable's
+// soft gradient fade
+function erf(x: number): number {
+  const t = 1 / (1 + Math.abs(x) / 2);
+  const c = [-1.26551223, 1.00002368, 0.37409196, 0.09678418, -0.18628806, 0.27886807, -1.13520398, 1.48851587,
+             -0.82215223, 0.17087277].reduceRight((sum, k) => sum * t + k, 0);
+  const r = 1 - t * Math.exp(-x * x + c);
+  return x < 0 ? -r : r;
+}
+
 // how strongly a shape covers the point (u, v) of a W x H image (u, v in
 // 0-1); lengths are measured in pixels so circles stay round
 function coverage(s: Drawn, u: number, v: number, W: number, H: number): number {
@@ -326,9 +357,11 @@ function coverage(s: Drawn, u: number, v: number, W: number, H: number): number 
     return r <= inner ? 1 : r >= 1 ? 0 : smooth((1 - r) / (1 - inner));
   }
   if (s.type === "gradient") {
-    const a = (s.angle * Math.PI) / 180;
-    const along = ((px - s.x * W) * Math.cos(a) + (py - s.y * H) * Math.sin(a)) / Math.hypot(W, H);
-    return Math.min(1, Math.max(0, 0.5 - along / s.width));
+    const a = (s.angle * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a), diag = Math.hypot(W, H);
+    const dx = (px - s.x * W) / diag, dy = (py - s.y * H) / diag;
+    const across = dy * cos - dx * sin;
+    const d = (dx * cos + dy * sin + (s.curvature ?? 0) * across * across) / s.width;
+    return s.fade === "sigmoid" ? 0.5 - erf(2 * d) / 2 : Math.min(1, Math.max(0, 0.5 - d));
   }
   // a brush stroke: distance to the polyline against its radius
   const r = (s.size / 2) * W;

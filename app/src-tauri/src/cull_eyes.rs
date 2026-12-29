@@ -32,10 +32,13 @@ pub const ANY_CROP_BELOW: f32 = 0.05;
 pub const MIN_FRONTAL_DOWN: f32 = 0.5;
 
 /// The largest, most frontal face wide enough for a reliable eye check.
-/// Small background faces must not outrank the portrait the user would consider primary.
+/// Only faces at least half as large as the largest are asked: a bystander must not outrank the
+/// portrait the user would consider primary by looking more directly at the camera.
 pub fn main_face(faces: &[det::Face], img_w: u32) -> Option<&det::Face> {
+    let biggest = faces.iter().map(|f| f.w * f.h).fold(0.0f32, f32::max);
     faces
         .iter()
+        .filter(|f| f.w * f.h >= crate::cull_faces::FELLOW_FACE * biggest)
         .filter(|f| f.w * img_w as f32 >= MIN_FACE_PX)
         .max_by(|a, b| score(a).partial_cmp(&score(b)).unwrap_or(std::cmp::Ordering::Equal))
 }
@@ -155,6 +158,18 @@ mod tests {
         assert!(main_face(std::slice::from_ref(&tiny), 1024).is_none());
         let width = portrait.w;
         assert_eq!(main_face(&[tiny, portrait], 1024).map(|f| f.w), Some(width));
+    }
+
+    #[test]
+    fn a_bystander_wide_enough_to_judge_does_not_outrank_the_portrait() {
+        let mut portrait = face(0.3, 0.2, 0.25, 0.35);
+        portrait.lm[2].0 += 0.015;
+        let bystander = face(0.05, 0.1, 0.1, 0.12);
+        assert!(score(&bystander) > score(&portrait), "the bystander looks more directly at the camera");
+        assert_eq!(main_face(&[portrait.clone(), bystander.clone()], 2048).map(|f| f.w), Some(0.25));
+        // of two people about as large, the one facing the camera is judged
+        let fellow = face(0.6, 0.2, 0.22, 0.3);
+        assert_eq!(main_face(&[portrait, bystander, fellow], 2048).map(|f| f.w), Some(0.22));
     }
 
     #[test]

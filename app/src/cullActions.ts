@@ -8,10 +8,10 @@
 import type { CullDecision } from "./commands";
 import {
   bestOf, bestOnly, confirmNext, decide, flipOrReject, isFirstFrame, keepAll, makeBest, neighbor, newSetFrom, pickUpTargets, redoEdit, removeFromSet, revert,
-  askMerge, bestOnlySets, dissolveSets, keepSets, markReviewed, membersOf, rejectSets, revertSets, selectSet, setReviewed, splitAt, targetDecisions, undoEdit,
+  askMerge, bestOnlySets, dissolveSets, keepSets, markReviewed, membersOf, rejectSets, revertSets, selectSet, setReviewed, splitAt, targetDecisions, undoLast,
 } from "./cullEdits";
 import { canRedoEdit, canUndoEdit } from "./cullModel";
-import { cullState, openCheat, openDialog, openMenu } from "./cullStore";
+import { cullState, keywordUndoNext, openCheat, openDialog, openMenu } from "./cullStore";
 import { formatNumber, t } from "./i18n";
 
 export type Action = {
@@ -64,7 +64,7 @@ export function actions(cursor: CullDecision | undefined, anchor?: { x: number; 
     a("pickUp", t("cull.menu.pickUp"), "cut carry", () => pickUpTargets(), { key: "⌘X", off: none }),
     a("confirm", t("cull.review.confirmNext"), "reviewed done next", () => void confirmNext(), { key: "⌘↩", off: !sets }),
     a("unreview", t("cull.keys.rowUnreview"), "reviewed back", () => sets && void setReviewed(set!, false), { key: "⇧⌘↩", off: !sets || !rec?.reviewed }),
-    a("undo", t("cull.edit.undo"), "back", () => void undoEdit(), { key: "⌘Z", off: !canUndoEdit(s.history) }),
+    a("undo", t("cull.edit.undo"), "back", () => void undoLast(), { key: "⌘Z", off: !canUndoEdit(s.history) && !keywordUndoNext(s) }),
     a("redo", t("cull.edit.redo"), "again", () => void redoEdit(), { key: "⇧⌘Z", off: !canRedoEdit(s.history) }),
     a("keys", t("cull.keys.help"), "help shortcuts", () => openCheat(true), { key: "?" }),
   ];

@@ -168,9 +168,10 @@ export function GroupBands({ geo, range, on, go, selected, renderCardThumb }: {
     const inside = <><span className="cg-name">{name}</span><span className="cg-sum">{detail === "name" ? "" : sum}</span></>;
     // the space above is an element: as a margin, sticky would keep it inside the layer and the header could not rise to the edge
     return <Fragment key={r.key}><div aria-hidden="true" style={{ flex: "none", height: geo.rowTops[n] - above }} />
-      <div className={`cg-band cg-top cg-section${single && drag?.over === "set:single" ? " drop-over" : ""}`} data-section={r.id}
+      <div className={`cg-band cg-top cg-section${single && drag?.over === "set:single" ? " drop-over" : ""}${drag?.spring === r.key ? " springing" : ""}`} data-section={r.id}
+                data-folded={r.collapsible && !open ? r.key : undefined}
                 data-drop-set={single ? "single" : undefined}
-                style={{ height: geo.rowHeights[n], bottom: `calc(${(docks.length - 1 - k) * BAND_HEIGHT.header}px - var(--justified-padding))` }}>
+                style={{ height: geo.rowHeights[n], top: `calc(${k * BAND_HEIGHT.header}px - var(--justified-padding))`, bottom: `calc(${(docks.length - 1 - k) * BAND_HEIGHT.header}px - var(--justified-padding))` }}>
       <h2 className="cg-title">{r.collapsible
         ? <button type="button" className="cg-section-main" data-band={r.key} aria-expanded={open} title={`${name} · ${sum}`}
                   onKeyDown={(e) => {

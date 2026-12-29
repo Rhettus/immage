@@ -7,9 +7,11 @@ import { StrictMode, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { loadAgxProfiles } from "./agxProfiles";
 import App from "./App";
+import { applyFilledSliders } from "./filledSliders";
 import { loadThemes } from "./themes";
 import SelectMenu from "./SelectMenu";
 import { perf } from "./perf";
+import { startCameraBiasNotice } from "./cameraBias";
 import { logCspViolations } from "./cspLog";
 import { watchStalls } from "./commands";
 import "@fontsource/poppins/400.css";
@@ -25,6 +27,8 @@ document.documentElement.classList.toggle("windows", navigator.userAgent.include
 logCspViolations();
 watchStalls();
 loadThemes();
+applyFilledSliders();
+startCameraBiasNotice();
 await loadAgxProfiles();
 
 createRoot(document.getElementById("root")!).render(

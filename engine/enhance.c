@@ -18,7 +18,7 @@
 */
 
 // the shared DNG of AI denoise and generative removal (recipe.h): one DNG a
-// Bayer raw, made or added to on the export thread. pixels go in a fixed
+// Bayer or X-Trans raw, made or added to on the export thread. pixels go in a fixed
 // order, base CFA, then denoise, then removals. adding a removal patches the
 // DNG's own CFA, so it needs no base and leaves every sample outside the
 // mask as it was. undoing a removal or changing the denoise rebuilds from the
@@ -235,7 +235,7 @@ static gboolean _source_path(const dt_imgid_t imgid, gchar **path, char **err)
 typedef struct _change_t
 {
   gboolean set, off, removal;
-  double strength;
+  double strength, detail;
   const char *undo; // a removal's id
 } _change_t;
 
@@ -311,9 +311,9 @@ gboolean enhance_check_run(JsonObject *req, JsonBuilder *b, char **err)
   gboolean ok = FALSE, denoises = FALSE;
   int undone = -1;
   // a DNG gets its raw flag only when it is first decoded, so one passes here:
-  // the job decodes it and refuses what is not Bayer
+  // the job decodes it and refuses what has no Bayer or X-Trans mosaic
   if(!raw && !_is_dng(source))
-    *err = g_strdup("enhance_unsupported: only Bayer raw photos have an enhanced DNG");
+    *err = g_strdup("enhance_unsupported: only Bayer and X-Trans raw photos have an enhanced DNG");
   else if(_resolve(source, json_object_get_int_member_with_default(req, "job", 0), &target, &recipe, err)
           && _check_change(recipe, &change, &undone, &denoises, err))
   {
@@ -401,8 +401,24 @@ static gboolean _find_base(const char *target, JsonObject *recipe, const gboolea
   return *path != NULL;
 }
 
+// the detail recovery of a recipe's denoise: a DNG made before there was one,
+// or with none, does not name it
+static double _detail_of(JsonObject *denoise)
+{
+  return CLAMP(json_object_get_double_member_with_default(denoise, "detail", 0.0), 0.0, 1.0);
+}
+
+static void _set_denoise(JsonObject *recipe, const double strength, const double detail)
+{
+  JsonObject *d = json_object_new();
+  json_object_set_string_member(d, "model", _DENOISE_MODEL);
+  json_object_set_double_member(d, "strength", strength);
+  if(detail > 0.0) json_object_set_double_member(d, "detail", detail);
+  json_object_set_object_member(recipe, "denoise", d);
+}
+
 // request: path, a photo. reply: shared, FALSE for a file without a recipe,
-// else denoise (the strength or null), removals (id, box, mask) and
+// else denoise (the strength or null), detail (0-1), removals (id, box, mask) and
 // base_available (a file of the base's name and size is there; a job checks
 // its bytes). it reads that file and its folder, nothing of the library, so it
 // runs on a thumbnail thread
@@ -433,6 +449,8 @@ gboolean enhance_recipe_run(JsonObject *req, JsonBuilder *b, char **err)
     json_builder_add_null_value(b);
   else
     json_builder_add_double_value(b, json_object_get_double_member(json_node_get_object(denoise), "strength"));
+  json_builder_set_member_name(b, "detail");
+  json_builder_add_double_value(b, JSON_NODE_HOLDS_NULL(denoise) ? 0.0 : _detail_of(json_node_get_object(denoise)));
   json_builder_set_member_name(b, "removals");
   json_builder_begin_array(b);
   JsonArray *removals = json_object_get_array_member(recipe, "removals");
@@ -655,7 +673,7 @@ static void _png_chunk(GByteArray *png, const char *type, const uint8_t *data, c
 }
 
 // the box of `mask` as an 8-bit gray PNG, in base64, or NULL
-static gchar *_mask_png(const uint8_t *mask, const int stride, const int x, const int y, const int w,
+gchar *enhance_mask_png(const uint8_t *mask, const int stride, const int x, const int y, const int w,
                         const int h)
 {
   const size_t raw_size = (size_t)(w + 1) * h;
@@ -710,7 +728,7 @@ static gboolean _add_removal(JsonObject *recipe, const uint8_t *mask, const int 
     *err = g_strdup("the mask covers nothing to remove");
     return FALSE;
   }
-  gchar *png = _mask_png(mask, w, x0, y0, x1 - x0, y1 - y0);
+  gchar *png = enhance_mask_png(mask, w, x0, y0, x1 - x0, y1 - y0);
   if(!png)
   {
     *err = g_strdup("out of memory for the removal's mask");
@@ -733,7 +751,7 @@ static gboolean _add_removal(JsonObject *recipe, const uint8_t *mask, const int 
 }
 
 static JsonObject *_new_recipe(const char *source, const gboolean denoise, const double strength,
-                               const gint64 job, char **err)
+                               const double detail, const gint64 job, char **err)
 {
   gint64 size = 0;
   gchar *sha = _sha256_file(source, job, &size, err);
@@ -746,12 +764,7 @@ static JsonObject *_new_recipe(const char *source, const gboolean denoise, const
   json_object_set_string_member(base, "sha256", sha);
   json_object_set_object_member(recipe, "base", base);
   if(denoise)
-  {
-    JsonObject *d = json_object_new();
-    json_object_set_string_member(d, "model", _DENOISE_MODEL);
-    json_object_set_double_member(d, "strength", strength);
-    json_object_set_object_member(recipe, "denoise", d);
-  }
+    _set_denoise(recipe, strength, detail);
   else
     json_object_set_null_member(recipe, "denoise");
   json_object_set_array_member(recipe, "removals", json_array_new());
@@ -782,14 +795,6 @@ static gboolean _recipe_reads_back(const char *path, JsonObject *recipe, char **
 
 // ------------------------------------------------------------- apply
 
-static void _snapshot_drop(const dt_imgid_t snap)
-{
-  if(!dt_is_valid_imgid(snap)) return;
-  dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_FULL);
-  dt_mipmap_cache_evict_at_size(snap, DT_MIPMAP_F);
-  library_snapshot_remove(snap);
-}
-
 // a copy of the native CFA of `imgid` as its file holds it now, `count`
 // samples: a snapshot is a new image id, so nothing cached answers for it
 static uint16_t *_dng_pixels(const dt_imgid_t imgid, const int w, const int h, char **err)
@@ -805,7 +810,7 @@ static uint16_t *_dng_pixels(const dt_imgid_t imgid, const int w, const int h, c
   lama_baseline_t *dng = NULL;
   if(lama_baseline_open(snap, &dng, err) == LAMA_BASELINE_OK)
   {
-    if(lama_baseline_kind(dng) == LAMA_BASELINE_KIND_RAW_BAYER_U16 && lama_baseline_width(dng) == w
+    if(lama_baseline_kind(dng) == LAMA_BASELINE_KIND_RAW_CFA_U16 && lama_baseline_width(dng) == w
        && lama_baseline_height(dng) == h)
     {
       pixels = g_try_malloc((size_t)w * h * sizeof(uint16_t));
@@ -818,7 +823,7 @@ static uint16_t *_dng_pixels(const dt_imgid_t imgid, const int w, const int h, c
       *err = g_strdup("the enhanced DNG's sensor grid does not match the photo's");
     lama_baseline_close(dng);
   }
-  _snapshot_drop(snap);
+  library_snapshot_drop(snap);
   return pixels;
 }
 
@@ -891,6 +896,49 @@ static _removal_t *_removals_load(JsonObject *recipe, const int undone, const in
   return r;
 }
 
+gboolean enhance_preview_base(const dt_imgid_t imgid, dt_imgid_t *base, JsonObject **recipe, char **err)
+{
+  *base = NO_IMGID;
+  *recipe = NULL;
+  gchar *path = NULL, *file = NULL;
+  if(!_source_path(imgid, &path, err)) return FALSE;
+  char *why = NULL;
+  const recipe_status_t status = _is_dng(path) ? recipe_read(path, recipe, &why) : RECIPE_NONE;
+  if(status != RECIPE_OK && status != RECIPE_NONE)
+    *err = g_strdup_printf("%s: %s", path, why);
+  // by name and size: the job that writes the DNG checks its bytes
+  else if(*recipe && _find_base(path, *recipe, FALSE, 0, &file, err))
+  {
+    *base = library_import(file);
+    if(dt_is_valid_imgid(*base))
+      library_refresh_changed(*base);
+    else
+      *err = g_strdup_printf("cannot import %s", file);
+  }
+  g_free(why);
+  g_free(file);
+  g_free(path);
+  if(!*err) return TRUE;
+  g_clear_pointer(recipe, json_object_unref);
+  return FALSE;
+}
+
+uint8_t *enhance_preview_fills(JsonObject *recipe, const int w, const int h, char **err)
+{
+  const int count = json_array_get_length(json_object_get_array_member(recipe, "removals"));
+  if(!count) return NULL;
+  _removal_t *r = _removals_load(recipe, -1, w, h, err);
+  if(!r) return NULL;
+  uint8_t *fills = g_try_malloc0((size_t)w * h);
+  if(!fills) *err = g_strdup("out of memory for the removals");
+  for(int i = 0; fills && i < count; i++)
+    for(int y = 0; y < r[i].h; y++)
+      for(int x = 0; x < r[i].w; x++)
+        fills[(size_t)(y + r[i].y) * w + x + r[i].x] |= r[i].alpha[(size_t)y * r[i].w + x];
+  _removals_free(r, count);
+  return fills;
+}
+
 // put the removals back on the baseline's (denoised) base, in their order
 static gboolean _replay(lama_baseline_t *baseline, const dt_imgid_t snap, const _removal_t *r, const int count,
                         const int undone, const uint16_t *current, _progress_t *progress, double *infer_ms,
@@ -958,7 +1006,7 @@ static gchar *_hex(const uint8_t *bytes, const int len)
 
 // request (export.c sets imgid to the hold-time snapshot, source_imgid to
 // the photo): out, target, reservation, job, tag, request, denoise (the
-// strength, absent or null to leave it), denoise_off, undo (a removal's id),
+// strength, absent or null to leave it), detail (0-1, with denoise), denoise_off, undo (a removal's id),
 // mask and rects (as lama_apply). the source file and the base are never
 // written. reply: path, original, image, updated, removal (the added one's
 // id), reinferred (ids), stale, snapshot_hash, current_hash. once published
@@ -974,6 +1022,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
   JsonNode *amount = json_object_get_member(req, "denoise");
   const gboolean set = amount && !JSON_NODE_HOLDS_NULL(amount);
   const double strength = set ? CLAMP(json_node_get_double(amount), 0.0, 1.0) : 0.0;
+  const double detail = set ? CLAMP(json_object_get_double_member_with_default(req, "detail", 0.0), 0.0, 1.0) : 0.0;
   JsonNode *mask_node = json_object_get_member(req, "mask");
   const gboolean removal = (mask_node && !JSON_NODE_HOLDS_NULL(mask_node))
     || (json_object_has_member(req, "rects")
@@ -983,6 +1032,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     .off = json_object_get_boolean_member_with_default(req, "denoise_off", FALSE),
     .removal = removal,
     .strength = strength,
+    .detail = detail,
     .undo = json_object_get_string_member_with_default(req, "undo", NULL),
   };
 
@@ -1101,15 +1151,15 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     }
     pixels_of = base_snap;
   }
-  // also the check of the sensor: X-Trans, linear and monochrome stop here
+  // also the check of the sensor: linear, 4-color and monochrome stop here
   const lama_baseline_result_t opened = lama_baseline_open(pixels_of, &baseline, err);
   if(opened != LAMA_BASELINE_OK)
   {
     if(!update && (opened == LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR || opened == LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE))
     {
-      char *detail = *err;
-      *err = g_strdup_printf("enhance_unsupported: %s", detail);
-      g_free(detail);
+      char *reason = *err;
+      *err = g_strdup_printf("enhance_unsupported: %s", reason);
+      g_free(reason);
     }
     goto done;
   }
@@ -1129,9 +1179,9 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
       goto done;
     }
   }
-  if(lama_baseline_kind(baseline) != LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(lama_baseline_kind(baseline) != LAMA_BASELINE_KIND_RAW_CFA_U16)
   {
-    *err = g_strdup("enhance_unsupported: only Bayer raw photos have an enhanced DNG");
+    *err = g_strdup("enhance_unsupported: only Bayer and X-Trans raw photos have an enhanced DNG");
     goto done;
   }
   const int w = lama_baseline_width(baseline), h = lama_baseline_height(baseline);
@@ -1169,7 +1219,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
   }
   else
   {
-    recipe = _new_recipe(source, set, strength, job, err);
+    recipe = _new_recipe(source, set, strength, detail, job, err);
     if(!recipe) goto done;
   }
 
@@ -1187,12 +1237,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     if(undone >= 0) json_array_remove_element(list, undone);
     if(change.off) json_object_set_null_member(recipe, "denoise");
     if(change.set)
-    {
-      JsonObject *d = json_object_new();
-      json_object_set_string_member(d, "model", _DENOISE_MODEL);
-      json_object_set_double_member(d, "strength", strength);
-      json_object_set_object_member(recipe, "denoise", d);
-    }
+      _set_denoise(recipe, strength, detail);
   }
 
   // a new amount, or the recorded one again after an undo
@@ -1203,10 +1248,14 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     const double amount_now = change.set
       ? strength
       : json_object_get_double_member(json_object_get_object_member(recipe, "denoise"), "strength");
+    const double detail_now = change.set
+      ? detail
+      : _detail_of(json_object_get_object_member(recipe, "denoise"));
 #ifdef HAVE_AI
-    denoised = ai_denoise_cfa(&meta, amount_now, err);
+    denoised = ai_denoise_cfa(&meta, amount_now, detail_now, err);
 #else
     (void)amount_now;
+    (void)detail_now;
     *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
 #endif
     if(!denoised) goto done;
@@ -1347,6 +1396,17 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     || (snapshot_hash.current_len
         && memcmp(snapshot_hash.current, current_hash.current, snapshot_hash.current_len));
 
+#ifdef HAVE_AI
+  // a denoised DNG is not denoised in place too. after `stale`, which is
+  // about what the user did
+  if(!JSON_NODE_HOLDS_NULL(json_object_get_member(recipe, "denoise")))
+  {
+    GList *versions = library_image_versions(dst);
+    for(GList *l = versions; l; l = g_list_next(l)) ai_inplace_off(GPOINTER_TO_INT(l->data));
+    g_list_free(versions);
+  }
+#endif
+
   engine_add_string(b, "path", target);
   engine_add_string(b, "original", source);
   json_builder_set_member_name(b, "image");
@@ -1396,7 +1456,7 @@ done:
   dt_history_hash_free(&current_hash);
   _tiles_free(&tiles);
   if(baseline) lama_baseline_close(baseline);
-  _snapshot_drop(base_snap);
+  library_snapshot_drop(base_snap);
   _removals_free(removals, removal_count);
   g_ptr_array_free(reinferred, TRUE);
   g_free(current);

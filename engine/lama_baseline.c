@@ -26,6 +26,8 @@
 
 #include "lama_baseline.h"
 #include "engine.h"
+#include "removal_finish.h"
+#include "develop/imageop_math.h"
 
 #include <math.h>
 #include <setjmp.h>
@@ -69,7 +71,7 @@ struct lama_baseline_t
   size_t native_bytes;
   void *patched_pixels;
 
-  uint32_t filters;
+  lama_baseline_cfa_t cfa;
   float black[4], range[4], white;
   float wb_coeffs[4];
   float adobe_XYZ_to_CAM[4][3];
@@ -89,6 +91,10 @@ struct lama_baseline_t
 
   float *working_rgb;
   float exposure;  // computed from the working image for proxy normalization
+  // the working pixels the proxy clipped in any tile, for the identity probe
+  gboolean track_clipped;
+  uint8_t *clipped;
+  gboolean finish;   // work the model's fill into the photo (removal_finish.c)
 };
 
 // ---------------------------------------------------------------- result strings
@@ -98,8 +104,8 @@ const char *lama_baseline_result_string(lama_baseline_result_t r)
   switch(r)
   {
     case LAMA_BASELINE_OK:                     return "ok";
-    case LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR: return "unsupported sensor class (X-Trans, 4-color, monochrome)";
-    case LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE: return "unsupported pixel datatype (need uint16 Bayer CFA or uint8 JPEG)";
+    case LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR: return "unsupported sensor class (4-color, monochrome)";
+    case LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE: return "unsupported pixel datatype (need uint16 Bayer or X-Trans CFA or uint8 JPEG)";
     case LAMA_BASELINE_ERR_NOT_FOUND:          return "image not found";
     case LAMA_BASELINE_ERR_IO:                 return "i/o error";
     case LAMA_BASELINE_ERR_MEMORY:             return "out of memory";
@@ -324,9 +330,10 @@ float lama_baseline_surround_exposure(double channel_sum,
 
 // ---------------------------------------------------------------- pure: re-mosaic
 
-int lama_baseline_fc(int row, int col, uint32_t filters)
+int lama_baseline_fc(int row, int col, const lama_baseline_cfa_t *cfa)
 {
-  return (filters >> ((((row << 1) & 14) + (col & 1)) << 1)) & 3;
+  if(cfa->filters == 9u) return FCxtrans(row, col, NULL, cfa->xtrans);
+  return (cfa->filters >> ((((row << 1) & 14) + (col & 1)) << 1)) & 3;
 }
 
 uint16_t lama_baseline_remosaic_site(int row, int col,
@@ -390,7 +397,7 @@ float lama_baseline_hanning_weight(int i, int n)
 // ---------------------------------------------------------------- pure: composite decisions
 
 gboolean lama_baseline_composite_raw_site(
-    int row, int col, uint32_t filters,
+    int row, int col, const lama_baseline_cfa_t *cfa,
     const float black[4], const float range[4], float clip_max,
     const float orig_working[3], const float gen_working[3],
     float alpha, uint16_t native_adc,
@@ -403,7 +410,7 @@ gboolean lama_baseline_composite_raw_site(
   }
   float blended[3];
   lama_baseline_blend_rgb(orig_working, gen_working, alpha, blended);
-  const int ch = lama_baseline_fc(row, col, filters);
+  const int ch = lama_baseline_fc(row, col, cfa);
   *out_adc = lama_baseline_remosaic_site(row, col, black, range,
                                          clip_max, blended[ch]);
   return FALSE;
@@ -551,7 +558,7 @@ int lama_baseline_icc_is_srgb(const uint8_t *icc, size_t icc_len)
 
 lama_baseline_kind_t lama_baseline_kind(const lama_baseline_t *b)
 {
-  return b ? b->kind : LAMA_BASELINE_KIND_RAW_BAYER_U16;
+  return b ? b->kind : LAMA_BASELINE_KIND_RAW_CFA_U16;
 }
 
 int lama_baseline_width(const lama_baseline_t *b)  { return b ? b->width : 0; }
@@ -571,7 +578,7 @@ gboolean lama_baseline_working_info(const lama_baseline_t *b,
 
 gboolean lama_baseline_set_native(lama_baseline_t *b, const void *pixels)
 {
-  if(!b || !pixels || b->kind != LAMA_BASELINE_KIND_RAW_BAYER_U16) return FALSE;
+  if(!b || !pixels || b->kind != LAMA_BASELINE_KIND_RAW_CFA_U16) return FALSE;
   // the caller may hand back this baseline's own pixels
   if(pixels != b->native_pixels) memcpy(b->native_pixels, pixels, b->native_bytes);
   g_clear_pointer(&b->patched_pixels, g_free);
@@ -594,21 +601,36 @@ const float *lama_baseline_working_pixels(const lama_baseline_t *b)
   return b ? b->working_rgb : NULL;
 }
 
+void lama_baseline_track_clipped(lama_baseline_t *b)
+{
+  if(b) b->track_clipped = TRUE;
+}
+
+void lama_baseline_finish(lama_baseline_t *b)
+{
+  if(b) b->finish = TRUE;
+}
+
+const uint8_t *lama_baseline_clipped(const lama_baseline_t *b)
+{
+  return b ? b->clipped : NULL;
+}
+
 float lama_baseline_exposure(const lama_baseline_t *b)
 {
   return b ? b->exposure : 0.0f;
 }
 
 gboolean lama_baseline_raw_info(const lama_baseline_t *b,
-                                uint32_t *filters,
+                                lama_baseline_cfa_t *cfa,
                                 float black[4], float range[4], float *white,
                                 float wb_coeffs[4],
                                 float adobe_XYZ_to_CAM[4][3],
                                 int *crop_x, int *crop_y,
                                 int *p_width, int *p_height)
 {
-  if(!b || b->kind != LAMA_BASELINE_KIND_RAW_BAYER_U16) return FALSE;
-  if(filters) *filters = b->filters;
+  if(!b || b->kind != LAMA_BASELINE_KIND_RAW_CFA_U16) return FALSE;
+  if(cfa) *cfa = b->cfa;
   if(black) memcpy(black, b->black, sizeof(b->black));
   if(range) memcpy(range, b->range, sizeof(b->range));
   if(white) *white = b->white;
@@ -643,7 +665,7 @@ lama_baseline_t *lama_baseline_open_test(lama_baseline_kind_t kind,
                                          int width, int height,
                                          void *native_pixels,
                                          size_t native_bytes,
-                                         uint32_t filters,
+                                         const lama_baseline_cfa_t *cfa,
                                          const float black[4],
                                          const float range[4],
                                          float white,
@@ -665,9 +687,9 @@ lama_baseline_t *lama_baseline_open_test(lama_baseline_kind_t kind,
   b->native_pixels = native_pixels;
   b->native_bytes = native_bytes;
 
-  if(kind == LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(kind == LAMA_BASELINE_KIND_RAW_CFA_U16)
   {
-    b->filters = filters;
+    if(cfa) b->cfa = *cfa;
     b->white = white > 0.0f ? white : 65535.0f;
     if(black) memcpy(b->black, black, sizeof(b->black));
     if(range) memcpy(b->range, range, sizeof(b->range));
@@ -726,7 +748,7 @@ static lama_baseline_result_t _classify_sensor(const dt_image_t *img,
           || !g_ascii_strcasecmp(extension, ".jpeg"));
     if(!is_jpeg)
     {
-      *err = g_strdup("only JPEG LDR images are supported for generative removal; use a JPEG or uint16 Bayer RAW source");
+      *err = g_strdup("only JPEG LDR images are supported for generative removal; use a JPEG or uint16 Bayer or X-Trans RAW source");
       return LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE;
     }
     *kind = LAMA_BASELINE_KIND_JPEG_U8_4CH;
@@ -750,25 +772,20 @@ static lama_baseline_result_t _classify_sensor(const dt_image_t *img,
   }
 
   const uint32_t filters = img->buf_dsc.filters;
-  if(filters == 9u)
-  {
-    *err = g_strdup("X-Trans sensors are disabled until the uint16 writer passes the no-op/editability gates");
-    return LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR;
-  }
   if(filters == 0u)
   {
-    *err = g_strdup("linear/demosaicked raw (filters=0) is not supported; need a Bayer CFA source");
+    *err = g_strdup("linear/demosaicked raw (filters=0) is not supported; need a Bayer or X-Trans CFA source");
     return LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE;
   }
 
-  if(img->buf_dsc.datatype != TYPE_UINT16)
+  if(img->buf_dsc.datatype != TYPE_UINT16 || img->buf_dsc.channels != 1)
   {
-    *err = g_strdup_printf("unsupported raw datatype %d (need uint16 Bayer CFA)",
+    *err = g_strdup_printf("unsupported raw datatype %d (need uint16 Bayer or X-Trans CFA)",
                            (int)img->buf_dsc.datatype);
     return LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE;
   }
 
-  *kind = LAMA_BASELINE_KIND_RAW_BAYER_U16;
+  *kind = LAMA_BASELINE_KIND_RAW_CFA_U16;
   return LAMA_BASELINE_OK;
 }
 
@@ -872,7 +889,7 @@ lama_baseline_result_t lama_baseline_open(dt_imgid_t imgid,
 
   lama_baseline_result_t res = LAMA_BASELINE_OK;
 
-  if(kind == LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(kind == LAMA_BASELINE_KIND_RAW_CFA_U16)
   {
     dt_mipmap_buffer_t mbuf;
     dt_mipmap_cache_get(&mbuf, imgid, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
@@ -897,7 +914,8 @@ lama_baseline_result_t lama_baseline_open(dt_imgid_t imgid,
     memcpy(b->native_pixels, mbuf.buf, b->native_bytes);
     dt_mipmap_cache_release(&mbuf);
 
-    b->filters = img->buf_dsc.filters;
+    b->cfa.filters = img->buf_dsc.filters;
+    memcpy(b->cfa.xtrans, img->buf_dsc.xtrans, sizeof(b->cfa.xtrans));
     b->white = img->raw_white_point ? (float)img->raw_white_point : 65535.0f;
     {
       const gboolean have_sep =
@@ -1007,6 +1025,7 @@ void lama_baseline_close(lama_baseline_t *b)
   if(b->icc_src_profile) cmsCloseProfile(b->icc_src_profile);
   g_free(b->native_pixels);
   g_free(b->patched_pixels);
+  g_free(b->clipped);
   g_free(b->working_rgb);
   g_free(b->icc_profile);
   g_free(b);
@@ -1182,7 +1201,7 @@ static gboolean _capture_rawprepare(lama_baseline_t *b,
 
 // The working image is normalized, un-WB'd camera RGB. In both pinned iop
 // order tables rawprepare -> temperature -> demosaic -> colorin -> colorout;
-// this keep-list disables temperature (the only Bayer WB multiply), colorin
+// this keep-list disables temperature (the only mosaic WB multiply), colorin
 // (the camera matrix) and colorout (the output transform). Demosaic therefore
 // emits camera RGB and the proxy forward transform applies WB/matrix once.
 // No output ICC is set here: colorout is disabled and would be its only
@@ -1287,8 +1306,8 @@ static lama_baseline_result_t _build_working_image(lama_baseline_t *b,
     const int roi_y = MAX(0, y0 - LB_BAND_OVERLAP);
     const int roi_h = MIN(ph - roi_y, band_h + 2 * LB_BAND_OVERLAP);
 
-    dt_dev_pixelpipe_process_no_gamma(&pipe, &dev, 0, roi_y, pw, roi_h, 1.0f);
-    if(!pipe.backbuf)
+    // a failed run leaves `backbuf` at the band before
+    if(dt_dev_pixelpipe_process_no_gamma(&pipe, &dev, 0, roi_y, pw, roi_h, 1.0f) || !pipe.backbuf)
     {
       *err = g_strdup("working pipe render failed");
       dt_dev_pixelpipe_cleanup(&pipe);
@@ -1646,7 +1665,7 @@ int lama_baseline_fill_edge(const lama_baseline_t *b, const uint8_t *native_mask
   int x0, y0, x1, y1, cx, cy, cw, ch;
   if(!_mask_bbox(native_mask, w, h, &x0, &y0, &x1, &y1)) return 0;
   // the object-centered crop has its own surroundings
-  if(b->kind == LAMA_BASELINE_KIND_RAW_BAYER_U16
+  if(b->kind == LAMA_BASELINE_KIND_RAW_CFA_U16
      && lama_baseline_single_crop_bounds(x0, y0, x1, y1, w, h, w, h, 1.0f, &cx, &cy, &cw, &ch))
     return 0;
   const int thickness = lama_baseline_mask_thickness(native_mask, w, h);
@@ -1705,6 +1724,104 @@ static void _proxy_window(int x0, int y0, int x1, int y1, int w, int h, int pw, 
   *ah = MIN(ph, (int)ceilf((float)y1 * ph / h) + 2) - *ay;
 }
 
+// ---------------------------------------------------------------- finishing
+
+static void _read_working(const void *data, const int x, const int y, float rgb[3])
+{
+  const lama_baseline_t *b = data;
+  const float *p = b->working_rgb + ((size_t)(y - b->work_crop_y) * b->work_width + x - b->work_crop_x) * 3;
+  for(int c = 0; c < 3; c++) rgb[c] = p[c];
+}
+
+static void _read_jpeg(const void *data, const int x, const int y, float rgb[3])
+{
+  const lama_baseline_t *b = data;
+  const uint8_t *p = (const uint8_t *)b->native_pixels + ((size_t)y * b->width + x) * 4;
+  for(int c = 0; c < 3; c++) rgb[c] = p[c] / 255.0f;
+}
+
+static removal_photo_t _finish_photo(const lama_baseline_t *b, const uint8_t *native_mask)
+{
+  const gboolean raw = b->kind == LAMA_BASELINE_KIND_RAW_CFA_U16;
+  removal_photo_t photo = { .data = b, .read = raw ? _read_working : _read_jpeg, .mask = native_mask,
+                            .w = b->width, .h = b->height, .x1 = b->width, .y1 = b->height,
+                            .linear = raw, .wb = { 1.0f, 1.0f, 1.0f }, .period = 1 };
+  if(!raw) return photo;
+  photo.x0 = MAX(0, b->work_crop_x);
+  photo.y0 = MAX(0, b->work_crop_y);
+  photo.x1 = MIN(b->width, b->work_crop_x + b->work_width);
+  photo.y1 = MIN(b->height, b->work_crop_y + b->work_height);
+  if(b->wb_coeffs[0] > 0.0f && b->wb_coeffs[1] > 0.0f && b->wb_coeffs[2] > 0.0f)
+    for(int c = 0; c < 3; c += 2) photo.wb[c] = b->wb_coeffs[c] / b->wb_coeffs[1];
+  // a sample copied from a site of its own color was measured, not
+  // interpolated, and has the photo's full noise. X-Trans repeats after 6, but
+  // its greens after 3, which stays nearer to the place that was matched
+  photo.period = b->cfa.filters == 9u ? 3 : 2;
+  return photo;
+}
+
+typedef struct _finish_put_t
+{
+  lama_baseline_t *b;
+  const uint8_t *mask;
+  float clip_max;
+} _finish_put_t;
+
+static void _finish_put_raw(void *data, const int x, const int y, const float rgb[3])
+{
+  const _finish_put_t *to = data;
+  lama_baseline_t *b = to->b;
+  const size_t k = (size_t)y * b->width + x;
+  float orig[3];
+  _read_working(b, x, y, orig);
+  uint16_t adc = 0;
+  lama_baseline_composite_raw_site(y, x, &b->cfa, b->black, b->range, to->clip_max, orig, rgb,
+                                   to->mask[k] / 255.0f, ((const uint16_t *)b->native_pixels)[k], &adc);
+  ((uint16_t *)b->patched_pixels)[k] = adc;
+}
+
+static void _finish_put_jpeg(void *data, const int x, const int y, const float rgb[3])
+{
+  const _finish_put_t *to = data;
+  lama_baseline_t *b = to->b;
+  const size_t k = (size_t)y * b->width + x;
+  lama_baseline_composite_jpeg_pixel((const uint8_t *)b->native_pixels + k * 4, rgb, to->mask[k] / 255.0f,
+                                     (uint8_t *)b->patched_pixels + k * 4);
+}
+
+typedef struct _finish_stop_t
+{
+  lama_baseline_progress_fn fn;
+  void *data;
+  int done, total;
+} _finish_stop_t;
+
+static gboolean _finish_stop(void *data)
+{
+  const _finish_stop_t *stop = data;
+  return stop->fn && stop->fn(stop->done, stop->total, stop->data);
+}
+
+static lama_baseline_result_t _finish_texture(lama_baseline_t *b, const uint8_t *native_mask,
+                                              const float clip_max, const removal_grid_t *grid,
+                                              const int x0, const int y0, const int x1, const int y1,
+                                              _finish_stop_t stop, char **err)
+{
+  const removal_photo_t photo = _finish_photo(b, native_mask);
+  _finish_put_t to = { b, native_mask, clip_max };
+  switch(removal_texture(&photo, grid, x0, y0, x1, y1,
+                         photo.linear ? _finish_put_raw : _finish_put_jpeg, &to, _finish_stop, &stop))
+  {
+    case REMOVAL_TEXTURE_OK: return LAMA_BASELINE_OK;
+    case REMOVAL_TEXTURE_STOPPED:
+      *err = g_strdup("cancelled by user");
+      return LAMA_BASELINE_ERR_CANCELLED;
+    default:
+      *err = g_strdup("out of memory for the fill's detail");
+      return LAMA_BASELINE_ERR_MEMORY;
+  }
+}
+
 static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
                                          dt_imgid_t imgid,
                                          const uint8_t *native_mask,
@@ -1752,6 +1869,16 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
          + b->working_rgb[k * 3 + 2] * wb[2];
   const float exposure = lama_baseline_surround_exposure(sum, wnpix, 1.0f);
   b->exposure = exposure;
+
+  if(b->track_clipped)
+  {
+    b->clipped = g_try_malloc0(wnpix);
+    if(!b->clipped)
+    {
+      *err = g_strdup("out of memory for the clipped pixels");
+      return LAMA_BASELINE_ERR_MEMORY;
+    }
+  }
 
   uint16_t *patched = (uint16_t *)b->patched_pixels;
   const uint16_t *native = (const uint16_t *)b->native_pixels;
@@ -1839,6 +1966,9 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
         gboolean cn = FALSE, cw = FALSE;
         lama_baseline_proxy_forward(cam_rgb, wb, b->adobe_XYZ_to_CAM,
                                     crop_exposure, &crop_src[dst], &cn, &cw);
+        if(b->clipped && (cn || cw))
+          b->clipped[(size_t)CLAMP((int)(ny + 0.5f) - b->work_crop_y, 0, wh - 1) * ww
+                     + CLAMP((int)(nx + 0.5f) - b->work_crop_x, 0, ww - 1)] = 1;
         if(clamp_report)
         {
           if(cn) clamp_report->samples_clamped_negative++;
@@ -1866,8 +1996,30 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
       goto crop_cleanup;
     }
     tiles_done++;
+    if(b->finish) removal_finish_tile(tile_img, tile_mask, tile_out, LB_TILE);
     _bilinear_resize(tile_out, LB_TILE, LB_TILE, 3,
                      crop_out, crop_w, crop_h);
+
+    if(b->finish && fullres)
+    {
+      // a crop larger than the tile was filled at the tile's size
+      const gboolean smaller = crop_w > LB_TILE;
+      const int size = smaller ? LB_TILE : crop_w;
+      float *fill = smaller ? tile_out : crop_out;
+      for(size_t k = 0; k < (size_t)size * size; k++)
+      {
+        float gen_cam[3];
+        gboolean ic = FALSE;
+        lama_baseline_proxy_inverse(fill + k * 3, wb, b->adobe_XYZ_to_CAM, crop_exposure, gen_cam, &ic);
+        if(clamp_report && ic) clamp_report->samples_inverse_clamped++;
+        for(int c = 0; c < 3; c++) fill[k * 3 + c] = gen_cam[c];
+      }
+      const removal_grid_t fine = { .ox = crop_x, .oy = crop_y, .sx = (float)size / crop_w, .sy = (float)size / crop_h,
+                                    .w = size, .h = size, .fill = fill, .fw = size, .fh = size };
+      result = _finish_texture(b, native_mask, clip_max, &fine, bbox_x0, bbox_y0, bbox_x1, bbox_y1,
+                               (_finish_stop_t){ progress_fn, progress_userdata, tiles_done, tiles_total }, err);
+      goto crop_cleanup;
+    }
 
     for(int ny = bbox_y0; ny < bbox_y1; ny++)
       for(int nx = bbox_x0; nx < bbox_x1; nx++)
@@ -1891,7 +2043,7 @@ static lama_baseline_result_t _apply_raw(lama_baseline_t *b,
           b->working_rgb[src + 0], b->working_rgb[src + 1], b->working_rgb[src + 2]
         };
         uint16_t out_adc = 0;
-        lama_baseline_composite_raw_site(ny, nx, b->filters,
+        lama_baseline_composite_raw_site(ny, nx, &b->cfa,
                                          b->black, b->range, clip_max,
                                          orig_working, gen_cam,
                                          alpha, native[pidx], &out_adc);
@@ -1968,6 +2120,7 @@ crop_cleanup:
               lama_baseline_proxy_forward(&b->working_rgb[src], wb,
                                           b->adobe_XYZ_to_CAM, tile_exposure,
                                           &tile_src[dst], &cn, &cw);
+              if(b->clipped && (cn || cw)) b->clipped[src / 3] = 1;
               if(clamp_report)
               {
                 if(cn) clamp_report->samples_clamped_negative++;
@@ -1997,6 +2150,7 @@ crop_cleanup:
           break;
         }
         tiles_done++;
+        if(b->finish) removal_finish_tile(tile_img, tile_mask, tile_out, LB_TILE);
 
         // Bilinear resize output from 512x512 back to tw x th.
         _bilinear_resize(tile_out, LB_TILE, LB_TILE, 3,
@@ -2069,7 +2223,7 @@ crop_cleanup:
 
           const size_t pidx = (size_t)ny * w + nx;
           uint16_t out_adc = 0;
-          lama_baseline_composite_raw_site(ny, nx, b->filters,
+          lama_baseline_composite_raw_site(ny, nx, &b->cfa,
                                            b->black, b->range, clip_max,
                                            orig_working, gen_cam,
                                            alpha, native[pidx], &out_adc);
@@ -2098,6 +2252,7 @@ crop_cleanup:
     // Memory: 16 bytes for each proxy pixel of the mask's bounding box. After all tiles, bilinear upsample to
     // native during composite.
     int ax, ay, aw, ah;
+    const removal_photo_t photo = _finish_photo(b, native_mask);
     _proxy_window(bbox_x0, bbox_y0, bbox_x1, bbox_y1, w, h, pw, ph, &ax, &ay, &aw, &ah);
     float *proxy_acc = g_try_malloc0((size_t)ah * aw * 3 * sizeof(float));
     float *proxy_wacc = g_try_malloc0((size_t)ah * aw * sizeof(float));
@@ -2135,6 +2290,20 @@ crop_cleanup:
             const int nx = CLAMP((int)((float)px / scale), 0, w - 1);
             const int ny = CLAMP((int)((float)py / scale), 0, h - 1);
             const size_t dst = ((size_t)y * tw + x) * 3;
+            if(b->finish)
+            {
+              // the photo averaged over the grid's pixel: one sample of it
+              // would show the model noise and jagged edges, to be enlarged
+              float cam[3];
+              gboolean cn = FALSE, cw = FALSE;
+              const uint8_t most = removal_photo_box(&photo, (px + 0.5f) * w / pw - 0.5f, (py + 0.5f) * h / ph - 0.5f,
+                                                     (float)w / pw, (float)h / ph, cam);
+              lama_baseline_proxy_forward(cam, wb, b->adobe_XYZ_to_CAM, tile_exposure, &tile_src[dst], &cn, &cw);
+              if(clamp_report && cn) clamp_report->samples_clamped_negative++;
+              if(clamp_report && cw) clamp_report->samples_clamped_above_white++;
+              tile_mask_src[(size_t)y * tw + x] = most / 255.0f;
+              continue;
+            }
             int wx = 0, wy = 0;
             if(_native_to_working(b, nx, ny, &wx, &wy))
             {
@@ -2171,6 +2340,7 @@ crop_cleanup:
           break;
         }
         tiles_done++;
+        if(b->finish) removal_finish_tile(tile_img, tile_mask, tile_out, LB_TILE);
 
         _bilinear_resize(tile_out, LB_TILE, LB_TILE, 3,
                          tile_out_resized, tw, th);
@@ -2215,10 +2385,17 @@ crop_cleanup:
         }
       }
 
+      if(b->finish)
+      {
+        const removal_grid_t coarse = { .sx = (float)pw / w, .sy = (float)ph / h, .w = pw, .h = ph,
+                                        .fill = proxy_acc, .fx = ax, .fy = ay, .fw = aw, .fh = ah };
+        result = _finish_texture(b, native_mask, clip_max, &coarse, bbox_x0, bbox_y0, bbox_x1, bbox_y1,
+                                 (_finish_stop_t){ progress_fn, progress_userdata, tiles_done, tiles_total }, err);
+      }
       // Composite: for each native masked pixel, bilinear sample the
       // proxy grid. Coordinate convention matches _lr_resize upsampling:
       //   fx = (nx + 0.5) * scale - 0.5
-      for(int ny = bbox_y0; ny < bbox_y1; ny++)
+      else for(int ny = bbox_y0; ny < bbox_y1; ny++)
         for(int nx = bbox_x0; nx < bbox_x1; nx++)
         {
           const float alpha = native_mask[(size_t)ny * w + nx] / 255.0f;
@@ -2244,7 +2421,7 @@ crop_cleanup:
 
           const size_t pidx = (size_t)ny * w + nx;
           uint16_t out_adc = 0;
-          lama_baseline_composite_raw_site(ny, nx, b->filters,
+          lama_baseline_composite_raw_site(ny, nx, &b->cfa,
                                            b->black, b->range, clip_max,
                                            orig_working, gen_cam,
                                            alpha, native[pidx], &out_adc);
@@ -2331,6 +2508,8 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
   int tiles_done = 0;
   lama_baseline_result_t result = LAMA_BASELINE_OK;
 
+  const removal_photo_t photo = _finish_photo(b, native_mask);
+
   // JPEG uses the same accumulation strategy as RAW: rolling buffer at
   // full-res, full proxy buffer at preview scale.
   float *proxy_acc = NULL, *proxy_wacc = NULL;
@@ -2394,6 +2573,13 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
           const int ny = CLAMP((int)((float)py / scale), 0, h - 1);
           const size_t src = ((size_t)ny * w + nx) * 4;
           const size_t dst = ((size_t)y * tw + x) * 3;
+          if(b->finish && !fullres)
+          {
+            tile_mask_src[(size_t)y * tw + x] =
+              removal_photo_box(&photo, (px + 0.5f) * w / pw - 0.5f, (py + 0.5f) * h / ph - 0.5f,
+                                (float)w / pw, (float)h / ph, &tile_src[dst]) / 255.0f;
+            continue;
+          }
           for(int c = 0; c < 3; c++)
             tile_src[dst + c] = native[src + c] / 255.0f;
           tile_mask_src[(size_t)y * tw + x] =
@@ -2421,6 +2607,7 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
         break;
       }
       tiles_done++;
+      if(b->finish) removal_finish_tile(inference_input, tile_mask, tile_out, LB_TILE);
 
       // ICC roundtrip: sRGB -> source for generated output.
       if(need_icc)
@@ -2513,7 +2700,14 @@ static lama_baseline_result_t _apply_jpeg(lama_baseline_t *b,
       }
     }
 
-    for(int ny = bbox_y0; ny < bbox_y1; ny++)
+    if(b->finish)
+    {
+      const removal_grid_t coarse = { .sx = (float)pw / w, .sy = (float)ph / h, .w = pw, .h = ph,
+                                      .fill = proxy_acc, .fx = ax, .fy = ay, .fw = aw, .fh = ah };
+      result = _finish_texture(b, native_mask, 0.0f, &coarse, bbox_x0, bbox_y0, bbox_x1, bbox_y1,
+                               (_finish_stop_t){ progress_fn, progress_userdata, tiles_done, tiles_total }, err);
+    }
+    else for(int ny = bbox_y0; ny < bbox_y1; ny++)
       for(int nx = bbox_x0; nx < bbox_x1; nx++)
       {
         const float alpha = native_mask[(size_t)ny * w + nx] / 255.0f;
@@ -2562,9 +2756,11 @@ lama_baseline_result_t lama_baseline_apply(
   b->patched_pixels = NULL;
   g_free(b->working_rgb);
   b->working_rgb = NULL;
+  g_free(b->clipped);
+  b->clipped = NULL;
   b->work_valid = FALSE;
 
-  if(b->kind == LAMA_BASELINE_KIND_RAW_BAYER_U16)
+  if(b->kind == LAMA_BASELINE_KIND_RAW_CFA_U16)
     return _apply_raw(b, imgid, native_mask, max_edge,
                       infer_fn, infer_userdata,
                       progress_fn, progress_userdata, clamp_report, err);

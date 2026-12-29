@@ -231,6 +231,10 @@ test('one selection place, the cursor after its frame leaves, the open set after
   const place = (id) => (id < 10 ? 'a' : id < 20 ? 'b' : null);
   assert.deepEqual(M.oneSelectionPlace([1, 12, 2], place, 12), [12]);
   assert.deepEqual(M.oneSelectionPlace([1, 12, 2], place, null), [1, 2]);
+  // no anchor (a filter hid its photo): the open set's photos, when it has any
+  assert.deepEqual(M.oneSelectionPlace([1, 12, 2], place, null, place(12)), [12]);
+  assert.deepEqual(M.oneSelectionPlace([1, 12, 2], place, 1, place(12)), [1, 2]);
+  assert.deepEqual(M.oneSelectionPlace([1, 2], place, null, place(12)), [1, 2]);
   assert.deepEqual(M.oneSelectionPlace([], place, null), []);
   const order = [1, 2, 3, 4, 5];
   assert.equal(M.cursorAfterLeave(order, 3, new Set([1, 2, 3])), 3);
@@ -728,5 +732,145 @@ test('the store: a review starts on To review, and going to a set in a folded se
   E.focusSet(9);
   assert.ok(!S.cullState().collapsed.has('sec:done'), 'set 9 is reviewed: its section opens');
   assert.equal(S.cullState().open, 9);
+  S.showPlan(null);
+});
+
+test('Undo takes the keywords back first, unless an edit was made since', async () => {
+  const { calls } = world({ reply: (cmd, args, w) => reply({ decisions: [{ ...w.decisions[1], status: 'keep' }], history: hist(1, 2) }) });
+  let undone = 0;
+  const run = async () => { undone++; };
+  S.setCull({ history: hist(1) });
+  S.setKeywordUndo(run);
+  assert.equal(S.keywordUndoNext(S.cullState()), true);
+  await Promise.all([E.undoLast(), S.undoKeywords()]);
+  assert.equal(undone, 1, 'a second press while it runs does nothing');
+  assert.equal(S.cullState().keywordUndo, null);
+  assert.equal(calls.length, 0, 'the review edit stays');
+
+  S.setKeywordUndo(run);
+  S.setCull({ history: hist(2) });
+  await E.undoLast();
+  assert.deepEqual([calls.at(-1)[0], undone], ['cull_edit_undo', 1], 'the later edit goes first');
+  await E.undoLast();
+  assert.equal(undone, 2, 'then the keywords');
+
+  S.setKeywordUndo(run);
+  S.clearToast();
+  assert.ok(S.cullState().keywordUndo, 'it outlives the message');
+  S.passKeywordUndo();
+  assert.equal(S.keywordUndoNext(S.cullState()), false);
+  assert.ok(S.cullState().keywordUndo, 'still in More');
+  S.showPlan(null);
+  assert.equal(S.cullState().keywordUndo, null, 'gone with the review');
+});
+
+test('carryOver: updates the active plan, reports kept/dropped counts, skips when closed or empty, and reports errors', async () => {
+  const { f, calls } = world({
+    reply: (cmd, args) => {
+      if (cmd === 'cull_carry_edits') return { carried: 0, dropped: 0 };
+      throw new Error(`unexpected ${cmd}`);
+    },
+  });
+  await E.carryOver(10, 1);
+  assert.equal(calls.length, 1, 'nothing carried or dropped does not reload the session');
+  assert.equal(S.cullState().toast, null);
+
+  const reloaded = { ...f.plan, session: session({ id: 1, editCount: 2 }), history: hist(1) };
+  world({
+    reply: (cmd, args) => {
+      if (cmd === 'cull_carry_edits') return { carried: 2, dropped: 1 };
+      if (cmd === 'cull_session') { assert.equal(args.sessionId, 1); return reloaded; }
+      throw new Error(`unexpected ${cmd}`);
+    },
+  });
+  await E.carryOver(10, 1);
+  assert.equal(S.cullState().plan, reloaded);
+  assert.equal(S.cullState().toast.undo, true);
+  assert.equal(S.cullState().toast.notes.length, 1, 'dropped count is shown as a note');
+  assert.equal(S.cullState().toast.error, false);
+
+  // if the user switched away before cullSession resolves, carryOver does not overwrite the new plan
+  const other = { ...f.plan, session: session({ id: 2 }) };
+  let finishSession;
+  world({
+    reply: (cmd) => {
+      if (cmd === 'cull_carry_edits') return { carried: 0, dropped: 2 };
+      if (cmd === 'cull_session') return new Promise((r) => { finishSession = () => r(reloaded); });
+      throw new Error(`unexpected ${cmd}`);
+    },
+  });
+  const pending = E.carryOver(10, 1);
+  await new Promise((r) => setTimeout(r, 0));
+  S.showPlan(other);
+  finishSession();
+  await pending;
+  assert.equal(S.cullState().plan.session.id, 2, 'stale carryOver reload must not replace the newer plan');
+  assert.equal(S.cullState().toast.undo, false, 'nothing carried means no Undo');
+
+  world({ reply: () => { throw 'carry failed'; } });
+  await E.carryOver(10, 1);
+  assert.deepEqual([S.cullState().toast.text, S.cullState().toast.error], ['carry failed', true]);
+  S.showPlan(null);
+});
+
+test('applyEdit ignores a reply from another session, and loadUnfinished keeps only the latest reply', async () => {
+  const { f } = world({ reply: () => reply() });
+  const before = S.cullState().plan;
+  S.applyEdit(reply({ decisions: [{ ...f.decisions[1], status: 'reject' }], session: session({ id: 99 }) }));
+  assert.equal(S.cullState().plan, before, 'reply for session 99 must not touch session 1');
+
+  let resolveFirst, resolveSecond;
+  const p1 = S.loadUnfinished(() => new Promise((r) => { resolveFirst = r; }));
+  const p2 = S.loadUnfinished(() => new Promise((r) => { resolveSecond = r; }));
+  resolveSecond([{ id: 2, folder: '/b' }]);
+  await p2;
+  resolveFirst([{ id: 1, folder: '/a' }]);
+  await p1;
+  assert.deepEqual(S.cullState().unfinished, [{ id: 2, folder: '/b' }], 'stale unfinished reply is ignored');
+  S.showPlan(null);
+});
+
+test('an edit or undo still waiting when another cull is shown is not sent to that one', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { f, calls } = world({ reply: async (cmd, args) => {
+    if (args.edit?.decisionIds?.[0] === 1) await gate;
+    return reply({ history: hist() });
+  } });
+  const first = E.runEdit({ type: 'setStatus', decisionIds: [1], status: 'keep' });
+  const second = E.runEdit({ type: 'setStatus', decisionIds: [2], status: 'keep' });
+  S.setCull({ history: { cursor: 1, entries: [{ seq: 1, at: 1, label: { key: 'cull.history.keep_one', args: { name: 'a.jpg', n: '1' } } }] } });
+  const undo = E.undoEdit();
+  await new Promise((r) => setTimeout(r, 10));
+  S.showPlan({ ...f.plan, session: session({ id: 2 }) });
+  release();
+  await Promise.all([first, second, undo]);
+  assert.equal(calls.length, 1, 'only the edit already on its way');
+  S.showPlan(null);
+});
+
+test('a re-run carries what was changed while it ran, and says nothing when there was nothing', async () => {
+  const order = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { f } = world({ reply: async (cmd) => {
+    order.push(cmd);
+    if (cmd === 'cull_edit') { await gate; order.push('edit saved'); return reply({ history: hist() }); }
+    if (cmd === 'cull_carry_edits') return { carried: 0, dropped: 0 };
+    throw new Error(`unexpected ${cmd}`);
+  } });
+  // an edit of the earlier cull is still being saved when the new one is there
+  const edit = E.runEdit({ type: 'setStatus', decisionIds: [1], status: 'keep' });
+  await new Promise((r) => setTimeout(r, 0));
+  const carried = E.carryOver(f.plan.session.id, 7);
+  release();
+  await Promise.all([edit, carried]);
+  assert.deepEqual(order, ['cull_edit', 'edit saved', 'cull_carry_edits']);
+
+  // the earlier cull was discarded meanwhile
+  world({ reply: () => { throw 'no such cull session'; } });
+  S.setCull({ toast: null });
+  await E.carryOver(1, 7);
+  assert.equal(S.cullState().toast, null);
   S.showPlan(null);
 });

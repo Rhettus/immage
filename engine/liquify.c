@@ -440,10 +440,10 @@ static gboolean _liquify_write_json(const dt_iop_module_t *mod, JsonBuilder *b, 
   // match the geometry without feedback from the module's own warp.
   if(n_pts > 0)
   {
-    const gboolean ok1 = dt_dev_distort_transform_plus(&_s.dev, &_s.pipe, mod->iop_order,
-                                                       DT_DEV_TRANSFORM_DIR_BACK_EXCL, buf, (size_t)n_pts);
-    const gboolean ok2 = ok1 && dt_dev_distort_transform_plus(&_s.dev, &_s.pipe, mod->iop_order,
-                                                              DT_DEV_TRANSFORM_DIR_FORW_EXCL, buf, (size_t)n_pts);
+    const gboolean ok1 = session_distort(&_s.pipe, FALSE, mod->iop_order,
+                                         DT_DEV_TRANSFORM_DIR_BACK_EXCL, buf, (size_t)n_pts);
+    const gboolean ok2 = ok1 && session_distort(&_s.pipe, FALSE, mod->iop_order,
+                                                DT_DEV_TRANSFORM_DIR_FORW_EXCL, buf, (size_t)n_pts);
     if(!ok2)
     {
       g_free(buf);
@@ -784,10 +784,10 @@ gboolean liquify_set(JsonObject *req, JsonBuilder *b, char **err)
 
   if(n_pts > 0)
   {
-    const gboolean ok1 = dt_dev_distort_backtransform_plus(&_s.dev, &_s.pipe, mod->iop_order,
-                                                           DT_DEV_TRANSFORM_DIR_FORW_EXCL, buf, (size_t)n_pts);
-    const gboolean ok2 = ok1 && dt_dev_distort_backtransform_plus(&_s.dev, &_s.pipe, mod->iop_order,
-                                                                  DT_DEV_TRANSFORM_DIR_BACK_EXCL, buf, (size_t)n_pts);
+    const gboolean ok1 = session_distort(&_s.pipe, TRUE, mod->iop_order,
+                                         DT_DEV_TRANSFORM_DIR_FORW_EXCL, buf, (size_t)n_pts);
+    const gboolean ok2 = ok1 && session_distort(&_s.pipe, TRUE, mod->iop_order,
+                                                DT_DEV_TRANSFORM_DIR_BACK_EXCL, buf, (size_t)n_pts);
     if(!ok2)
     {
       g_free(buf);
@@ -857,7 +857,7 @@ gboolean liquify_set(JsonObject *req, JsonBuilder *b, char **err)
   }
   else
   {
-    _commit_direct_pipe(&_s.pipe, mod);
+    if(!_s.pipe_pending) _commit_direct_pipe(&_s.pipe, mod);
     if(_s.drag.ok && !_s.drag.pending) _commit_direct_pipe(&_s.drag.pipe, mod);
     if(_s.base.ok && !_s.base.pending) _commit_direct_pipe(&_s.base.pipe, mod);
     if(_s.check.ok && !_s.check.pending) _commit_direct_pipe(&_s.check.pipe, mod);

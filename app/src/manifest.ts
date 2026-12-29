@@ -12,12 +12,14 @@
 // defaults for this image read back as, so Temp resets to "as shot"
 
 import type { LucideIcon } from "lucide-react";
+import type { ModuleEdit } from "./bindings";
 import { Contrast, Sun } from "lucide-react";
 import { localIlluminant, readLocalIlluminant, readWB, writeWB, ILLUMINANT_CUSTOM, TEMP_MAX, TEMP_MIN, NEGATIVE_WB_RANGE } from "./wb";
 import { channelPointsFromLinear, channelPointsToLinear, fromParams as readCurve, isIdentity, MAX_NODES,
          nodeFields, paramsToPoints, pointsToParams, toParams as writeCurve, type Parametric,
          type Point } from "./tonecurve";
 import { autoCrop } from "./transform";
+import { clampStrength, lookAdds, lookXFromClarity, lookYFromExposure, STRENGTH_MAX, STRENGTH_MIN } from "./lookPadModel";
 import { CZ_CATMULL_ROM, CZ_HUE, CZ_MAX_NODES, czDefaultPoints, czMinNodes, type CzPage } from "./colorzones";
 import { fromNodes, toNodes } from "./colorequal";
 import { cbHueTrack, displayHue } from "./colorgrading";
@@ -84,16 +86,26 @@ export type Control = {
   // a non-linear track: the input works in positions, the value is derived
   slider?: { min: number; max: number; step: number; toPos: (v: number) => number;
              fromPos: (p: number) => number };
-  // read back past min and max rather than clamped: an HSL band set in
-  // darktable or by an older Immage reads as a mix of sliders
-  // (colorequal.ts), and clamping one would change the photo's other
-  // colors at the next edit
+  // a control other than a slider read back past min and max rather than
+  // clamped, as every slider is (session.ts, snap)
   readsPast?: boolean;
 };
 
 // the text the value editor opens with, in the units the readout shows
 export const editorText = (c: Control, value: number): string =>
   String(+(value * (c.typed?.factor ?? 1) + (c.typed?.offset ?? 0)).toFixed(4));
+
+// the parsing the number fields share: a decimal comma counts as a point
+export const decimalPoint = (text: string): string => text.replace(",", ".");
+// the number in the value editor's text, whatever unit or sign stands beside it
+export const typedNumber = (text: string): number => parseFloat(decimalPoint(text).replace(/[^0-9.+-]/g, ""));
+
+// what leaving the value editor sets, with `opened` the text it opened with; null for nothing.
+// text left alone sets nothing: the value can be finer than its text, or past the slider's range
+export function editedValue(c: Control, opened: string, text: string): number | null {
+  const typed = typedNumber(text);
+  return text !== opened && Number.isFinite(typed) ? typedValue(c, typed) : null;
+}
 
 // the value a typed number sets: back from shown units, on the step, and
 // within the hard limits when the control has them
@@ -230,6 +242,8 @@ export const blacksFromLinear = (v: number, ev = 0) => bend(v * 2 ** ev, 1 / BLA
 
 // the engine's name for a module's details threshold (blend params)
 export const BLEND_DETAILS = "blend.details";
+// how much of a module's result is mixed in, 0-100 (session.c)
+const BLEND_OPACITY = "blend.opacity";
 
 // denoiseprofile's band curves (denoiseprofile.c): channels Y0 and U0V0
 // of y[channel][band], over its 7 bands
@@ -588,6 +602,9 @@ const MOD_TONEEQ = 0, MOD_SHADHI = 1;
 // the tone mapper (AgX, or sigmoid on a photo started under it), or another module
 export const TM_SIGMOID = 0;
 export const TM_AGX = 1;
+// how a raw's exposure starts, which corrects the camera rather than adjusting
+// the photo: Reset and the Before view keep it
+export const isExposureStart = (id: string) => id === "exp_comp" || id === "exp_bias";
 export const TM_NONE = 2;
 export const TONE_MAPPER_OPS = new Set(["agx", "sigmoid", "filmicrgb", "basecurve"]);
 export const TONE_MAPPER_ALL_OPS = new Set(["agx", "sigmoid", "filmicrgb", "filmic", "basecurve"]);
@@ -732,7 +749,6 @@ export const hslControls = (prefix: string, t: typeof HSL_TABS[number]): Control
   BANDS.map(([band, label, h]) =>
     lr(`${prefix}_${t === "Hue" ? "hue" : t === "Saturation" ? "sat" : "lum"}_${band}`, label, {
       track: t === "Hue" ? hueRamp(h, 100 * HSL_HUE_DEG) : t === "Saturation" ? satRamp(h) : lumRamp(h),
-      readsPast: true,
     }));
 const BW_IDS = BANDS.map(([b]) => `bw_${b}`);
 
@@ -1258,6 +1274,134 @@ const NEG_FIELD: Record<typeof NEG_RGB[number], string> = { dmin: "Dmin", wbl: "
 
 // --------------------------------------------------------------- the maps
 
+// the Look pad's share (lookPadModel.ts), in instances of its own named "look",
+// after the photo's: the user's sliders keep their values, and the pad's
+// position reads back from the two anchors, exposure (look_y alone) and
+// contrast & texture (look_x alone). the others follow both axes and read
+// the position the anchors gave. they work as a mask's sliders do over the
+// whole photo (localMaps), on modules a second instance can run: the tone
+// mapper cannot run twice. at the center every one is neutral, so off
+// Strength scales every amount. it is kept in the exposure instance's
+// deflicker percentile, which manual mode does not use, as half the percent
+// (25..100 in a 0..100 field); that instance is on whenever the pad is or
+// Strength is not 100%, so
+// the strength reads back first and the contrast & texture anchor divides
+// by it. an instance from before Strength holds the default 50: 100%
+const lookStrength = (v?: Values) => clampStrength(v?.look_strength);
+const lookOf = (v: Values) => lookAdds(v.look_x ?? 0, v.look_y ?? 0, lookStrength(v));
+const lookOn = (v: Values) => (v.look_x ?? 0) !== 0 || (v.look_y ?? 0) !== 0;
+const lookRead = (_p: Params, _d: Params, _c: ImageContext, v?: Values): Values =>
+  ({ look_x: v?.look_x ?? 0, look_y: v?.look_y ?? 0, look_strength: lookStrength(v) });
+const CNT_NEUTRAL = { gain_coarse: 0, base_detail_level: 5, halo_control: 0, noise_bias: 0.001,
+                      gain_shadows: 0, gain_highlights: 0 };
+export const LOOK_OPS = ["exposure#look", "contrastntexture#look", "colorbalancergb#look", "toneequal#look",
+                         "hazeremoval#look", "vignette#look"];
+const lookMaps: ModuleMap[] = [
+  {
+    // a new instance takes a raw's defaults (+0.7 EV, a black level, the
+    // camera's bias compensated), so every field is written, as
+    // Exposure Compensation's is. Blacks as the Blacks slider on exposure
+    op: "exposure#look", keepOn: false, after: "exposure",
+    controls: ["look_y", "look_strength"],
+    fields: ["mode", "exposure", "black", "compensate_exposure_bias", "deflicker_percentile"],
+    read: (p) => {
+      const strength = clampStrength(2 * (p.deflicker_percentile ?? 50));
+      return { look_y: lookYFromExposure(p.exposure, strength), look_strength: strength };
+    },
+    write: (v) => {
+      const a = lookAdds(0, v.look_y ?? 0, lookStrength(v));
+      return { mode: 0, exposure: a.exposure, compensate_exposure_bias: 0, deflicker_percentile: lookStrength(v) / 2,
+               black: bend(a.blacks, BLACKS_POWER) * BLACKS_SCALE * 2 ** -a.exposure };
+    },
+    // on with the pad, at 0 EV when only x moved, and with the dot at the
+    // center if Strength is not 100% (then neutral): it holds the strength
+    enabled: (v) => lookOn(v) || lookStrength(v) !== 100,
+  },
+  {
+    // Clarity and Texture as contrast & texture's medium and fine details
+    op: "contrastntexture#look", keepOn: false,
+    controls: ["look_x", "look_strength"],
+    fields: ["gain_medium", "gain_fine", ...Object.keys(CNT_NEUTRAL)],
+    read: (p, _d, _c, v) => ({ look_x: lookXFromClarity(100 * p.gain_medium, lookStrength(v)),
+                               look_strength: lookStrength(v) }),
+    write: (v) => {
+      const a = lookAdds(v.look_x ?? 0, 0, lookStrength(v));
+      return { ...CNT_NEUTRAL, gain_medium: a.clarity / 100, gain_fine: a.texture / 100 };
+    },
+    enabled: (v) => (v.look_x ?? 0) !== 0,
+  },
+  {
+    // Contrast, Whites, Vibrance and Saturation as a mask's on color balance rgb
+    op: "colorbalancergb#look", keepOn: false,
+    controls: ["look_x", "look_y", "look_strength"],
+    fields: ["contrast", "vibrance", "saturation_global", "brilliance_highlights"],
+    read: lookRead,
+    write: (v) => {
+      const a = lookOf(v);
+      return { contrast: a.contrast / 100, vibrance: a.vibrance / 100, saturation_global: a.saturation / 100,
+               brilliance_highlights: a.whites * LOCAL_WHITES_BRILLIANCE };
+    },
+    enabled: lookOn,
+  },
+  {
+    // Highlights and Shadows as the tone equalizer's
+    op: "toneequal#look", keepOn: false,
+    controls: ["look_x", "look_y", "look_strength"],
+    fields: [...TONE_NODES, "exposure_boost", "contrast_boost"],
+    read: lookRead,
+    write: (v) => {
+      const a = lookOf(v);
+      return { ...toneNodes(a.shadows, a.highlights), ...TONE_MASK };
+    },
+    enabled: (v) => lookOf(v).shadows !== 0 || lookOf(v).highlights !== 0,
+  },
+  {
+    op: "hazeremoval#look", keepOn: false,
+    controls: ["look_x", "look_y", "look_strength"],
+    fields: ["strength"],
+    read: lookRead,
+    write: (v) => ({ strength: lookOf(v).dehaze / 100 }),
+    enabled: (v) => lookOf(v).dehaze !== 0,
+  },
+  {
+    // Dark's vignette, as Effects' Amount at its default shape
+    op: "vignette#look", keepOn: false, frame: "shown",
+    controls: ["look_x", "look_y", "look_strength"],
+    fields: vignetteMap.fields,
+    read: lookRead,
+    write: (v, d, ctx) => vignetteMap.write({ vig_amount: lookOf(v).vignette, vig_midpoint: 50, vig_roundness: 0,
+                                              vig_feather: 50, vig_cx: 0, vig_cy: 0 }, d, ctx),
+    enabled: (v) => lookOf(v).vignette !== 0,
+  },
+];
+
+// AI Denoise's Color noise: the color half of darktable's profiled denoise, on
+// an instance of its own, so Profiled Denoise's sliders stay the photo's. on a
+// photo the network has denoised, the module's thresholds come from what little
+// noise is left, and any force at all takes all of it out: how much is
+// set by the module's opacity instead. it runs after the network, which was
+// trained on noise as the sensor makes it and leaves grain in a raw whose
+// colors were smoothed first
+const colorNoiseParams = (amount: number): Params => ({
+  strength: 1,
+  ...Object.fromEntries(NR_BANDS.map((k) => [`y[${NR_Y0}][${k}]`, 0])),
+  ...Object.fromEntries(NR_BANDS.map((k) => [`y[${NR_U0V0}][${k}]`, nrForce(100)])),
+  [BLEND_OPACITY]: amount > 0 ? amount : 100,
+});
+const COLOR_NOISE: ModuleMap = {
+  op: "denoiseprofile#color", keepOn: false,
+  controls: ["cn_amount"],
+  fields: ["strength", ...NR_BANDS.map((k) => `y[${NR_Y0}][${k}]`), ...NR_BANDS.map((k) => `y[${NR_U0V0}][${k}]`),
+           BLEND_OPACITY],
+  read: (p) => ({ cn_amount: p[BLEND_OPACITY] }),
+  write: (v) => colorNoiseParams(v.cn_amount),
+  enabled: (v) => v.cn_amount > 0,
+};
+// its edit without a session, to try on a photo that is not open
+export const colorNoiseEdit = (amount: number): ModuleEdit => ({
+  op: "denoiseprofile", instance: "color", params: colorNoiseParams(amount), enabled: amount > 0,
+});
+
 export const modules: ModuleMap[] = [
   {
     op: "channelmixerrgb", keepOn: true,
@@ -1272,6 +1416,16 @@ export const modules: ModuleMap[] = [
     fields: ["exposure"],
     read: (p, d) => ({ exposure: p.exposure - d.exposure }),
     write: (v, d) => ({ exposure: d.exposure + v.exposure }),
+  },
+  // whether the exposure compensation dialed in on the camera is undone, as
+  // darktable does on a raw's first instance (exposure.c, reload_defaults).
+  // a new raw starts without it (Preferences' Undo camera exposure bias)
+  {
+    op: "exposure", keepOn: true,
+    controls: ["exp_bias"],
+    fields: ["compensate_exposure_bias"],
+    read: (p) => ({ exp_bias: p.compensate_exposure_bias }),
+    write: (v): Params => (v.exp_bias === undefined ? {} : { compensate_exposure_bias: v.exp_bias }),
   },
   // Preferences' exposure compensation for new photos, on an instance of
   // its own so Exposure still starts at 0 and the photo keeps its amount.
@@ -1579,7 +1733,7 @@ export const modules: ModuleMap[] = [
     controls: ["sharp_amount", "sharp_radius", "sharp_sensitivity", "sharp_masking", "mod_sharpening"],
     fields: [...Object.keys(SHARPEN_FIXED), "iterations", "radius", "regularization", BLEND_DETAILS],
     read: (p) => ({ mod_sharpening: MOD_DIFFUSE, sharp_amount: p.iterations, sharp_radius: p.radius,
-                    sharp_sensitivity: p.regularization, sharp_masking: Math.max(0, p[BLEND_DETAILS] * 100) }),
+                    sharp_sensitivity: p.regularization, sharp_masking: p[BLEND_DETAILS] * 100 }),
     write: (v) => ({ ...SHARPEN_FIXED, iterations: Math.max(1, v.sharp_amount), radius: v.sharp_radius,
                      regularization: v.sharp_sensitivity, [BLEND_DETAILS]: v.sharp_masking / 100 }),
     enabled: (v) => v.sharp_amount > 0,
@@ -1591,7 +1745,7 @@ export const modules: ModuleMap[] = [
     controls: ["usm_amount", "usm_radius", "usm_threshold", "sharp_masking", "mod_sharpening"],
     fields: ["amount", "radius", "threshold", BLEND_DETAILS],
     read: (p) => ({ mod_sharpening: MOD_SHARPEN, usm_amount: p.amount * USM_AMOUNT, usm_radius: p.radius,
-                    usm_threshold: p.threshold * USM_THRESHOLD, sharp_masking: Math.max(0, p[BLEND_DETAILS] * 100) }),
+                    usm_threshold: p.threshold * USM_THRESHOLD, sharp_masking: p[BLEND_DETAILS] * 100 }),
     write: (v) => ({ amount: v.usm_amount / USM_AMOUNT, radius: v.usm_radius, threshold: v.usm_threshold / USM_THRESHOLD,
                      [BLEND_DETAILS]: v.sharp_masking / 100 }),
     enabled: (v) => v.usm_amount > 0,
@@ -1637,6 +1791,16 @@ export const modules: ModuleMap[] = [
     }),
     enabled: (v) => v.nr_luminance > 0 || v.nr_color > 0,
   },
+  {
+    // on with its switch; Amount and Detail are the module's own 0-100
+    op: "aidenoise", keepOn: false,
+    controls: ["aidn_on", "aidn_amount", "aidn_detail"],
+    fields: ["amount", "detail"],
+    read: (p) => ({ aidn_on: 1, aidn_amount: p.amount, aidn_detail: p.detail }),
+    write: (v) => ({ amount: v.aidn_amount, detail: v.aidn_detail }),
+    enabled: (v) => v.aidn_on === 1,
+  },
+  COLOR_NOISE,
   {
     op: "lens", keepOn: false,
     controls: ["lens_profile", "lens_ca", "lens_pick", "lens_method"],
@@ -1779,20 +1943,23 @@ export const modules: ModuleMap[] = [
   rgbcurveMap,
   vignetteMap,
   grainMap,
+  // read last: the anchors, then the maps that take the position they give
+  ...lookMaps,
 ];
 
 // a converted negative turns these off: modules ahead of negadoctor that
 // would change the negative it inverts (color calibration's adaptation is
 // a 3x3 matrix, which the film base cannot divide out; the tone equalizer
 // works on scene light), and the tone mappers, whose part negadoctor's
-// print takes. the photo keeps their settings for when it is turned back
+// print takes, and the Look pad's, made for a positive. the photo keeps
+// their settings for when it is turned back
 export const NEG_OFF = new Set(["channelmixerrgb", "exposure", "exposure#compensation", "toneequal",
-                                "hazeremoval", "agx", "sigmoid"]);
+                                "hazeremoval", "agx", "sigmoid", ...LOOK_OPS]);
 // tone mappers a photo from darktable may have, which no map covers
 export const NEG_OFF_UNMAPPED = new Set(["filmicrgb", "basecurve"]);
 // Basic's sliders on those modules, greyed on a negative; Contrast,
 // Saturation, Highlights and Shadows move to modules after it (NEG_CHOICES)
-export const NEG_GREYED = new Set(["exposure", "blacks", "profile"]);
+export const NEG_GREYED = new Set(["exposure", "blacks", "profile", "look_x", "look_y", "look_strength"]);
 // Basic's Temp, Tint, Whites and Dehaze edit the negative's own controls while the photo is
 // converted (the Negative panel's Adjust step): same labels, the negative control's range and format
 export const NEG_ROUTED: Record<string, string> = { temp: "neg_temp", tint: "neg_tint", whites: "neg_whites",
@@ -1886,6 +2053,14 @@ export const panels: Panel[] = [
                      format: (v) => (v ? "Black & White" : "Color") }],
       },
       {
+        // the Look pad (LookPad.tsx) draws both; look_y has no row of its own
+        title: "Look",
+        // Strength, under the pad: how far the whole pad reaches
+        controls: [lr("look_x", "Soft / Sharp"), lr("look_y", "Dark / Bright"),
+                   { id: "look_strength", label: "Strength", min: STRENGTH_MIN, max: STRENGTH_MAX, step: 5, neutral: 100,
+                     format: (v) => `${Math.round(v)}%` }],
+      },
+      {
         title: "White Balance",
         controls: [
           tempControl,
@@ -1963,8 +2138,7 @@ export const panels: Panel[] = [
     sections: [{
       title: "Black & White Mix",
       controls: BANDS.map(([band, label, h]) =>
-        lr(`bw_${band}`, label, { neutral: 0, track: `linear-gradient(90deg, #111, ${hsl(h, 65, 45)})`,
-                                  readsPast: true })),
+        lr(`bw_${band}`, label, { neutral: 0, track: `linear-gradient(90deg, #111, ${hsl(h, 65, 45)})` })),
     }],
   },
   // Immage's own module: zones and zone masks, drawn by ZoneSystem.tsx
@@ -1987,6 +2161,32 @@ export const panels: Panel[] = [
   {
     id: "detail", title: "Detail",
     sections: [
+      // noise first, then sharpening: top down, as a photo is edited.
+      //
+      // darktable's aidenoise module, ahead of demosaic: it mixes in the
+      // photo's prepared plane (aidenoiseQueue.ts). Detail gives back the
+      // fine texture the network smoothed, without its noise. the status line
+      // and the Denoise... button are App.tsx's denoiseTools; until the photo has
+      // the edit there is only the button
+      {
+        title: "AI Denoise", tag: "AI",
+        controls: [
+          toggle("aidn_on", "Enable", 0),
+          { id: "aidn_amount", label: "Amount", min: 0, max: 100, step: 1, neutral: 100, format: plain(0) },
+          { id: "aidn_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 0, format: plain(0) },
+          { id: "cn_amount", label: "Color noise", min: 0, max: 100, step: 1, neutral: 0, format: plain(0),
+            note: "evens out the color blotches a denoise leaves" },
+        ],
+      },
+      {
+        title: "Profiled Denoise",
+        controls: [
+          { id: "nr_luminance", label: "Luminance", min: 0, max: 100, step: 1, neutral: 0, format: plain(0), optionPreview: "gray" },
+          { id: "nr_color", label: "Color", min: 0, max: 100, step: 1, neutral: 0, format: plain(0) },
+          { id: "nr_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 0, format: plain(0),
+            rawOnly: true, optionPreview: "mask", note: "keeps edges and texture out of the noise reduction; ⌥-drag shows where it acts" },
+        ],
+      },
       {
         title: "Capture Sharpening",
         controls: [
@@ -2012,17 +2212,6 @@ export const panels: Panel[] = [
             neutral: SHARPEN_SENSITIVITY, format: plain(2), optionPreview: "gray" },
           { id: "sharp_masking", label: "Masking", min: 0, max: 100, step: 1, neutral: 0, format: plain(0),
             rawOnly: true, optionPreview: "mask", note: "sharpens only the edges as it rises; ⌥-drag shows where" },
-        ],
-      },
-      // its button writes a DNG (App.tsx, runDenoise), so no sliders
-      { title: "AI Denoise", tag: "AI", controls: [] },
-      {
-        title: "Profiled Denoise",
-        controls: [
-          { id: "nr_luminance", label: "Luminance", min: 0, max: 100, step: 1, neutral: 0, format: plain(0), optionPreview: "gray" },
-          { id: "nr_color", label: "Color", min: 0, max: 100, step: 1, neutral: 0, format: plain(0) },
-          { id: "nr_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 0, format: plain(0),
-            rawOnly: true, optionPreview: "mask", note: "keeps edges and texture out of the noise reduction; ⌥-drag shows where it acts" },
         ],
       },
     ],
@@ -2197,6 +2386,15 @@ export const panels: Panel[] = [
                    format: signed(2, " EV") }],
     }],
   },
+  // whether the camera's own exposure compensation is undone; how the photo
+  // starts, not an adjustment. copied with Exposure (CopySettings.tsx)
+  {
+    id: "camera-exposure-bias", title: "Compensate camera exposure", hidden: true,
+    sections: [{
+      title: "Compensate camera exposure",
+      controls: [{ id: "exp_bias", label: "Compensate camera exposure", min: 0, max: 1, step: 1, format: plain(0) }],
+    }],
+  },
   // how scene light is fitted to the screen: AgX, set on a new raw photo,
   // sigmoid on one started under it, or none on already tone-mapped formats.
   // not a per-photo adjustment
@@ -2333,20 +2531,29 @@ export const routedControl = (c: Control, values: Values): Control => {
 };
 
 // whether a control can be edited for this photo: a converted negative or a
-// film simulation owns some, the session maps others, rawOnly ones need a raw
+// film simulation owns some, the session maps others, rawOnly ones need a raw,
+// and AI Denoise's sliders need its switch
 export const controlUsable = (c: Control, values: Values, raw: boolean | undefined) =>
   !((values.neg_on === 1 && NEG_GREYED.has(c.id)) || (values.sf_on === 1 && SF_GREYED.has(c.id)))
+  // AI Denoise's sliders stay in place, greyed, while its switch is off
+  && !((c.id === "aidn_amount" || c.id === "aidn_detail") && values.aidn_on !== 1)
   && mapOf.has(routedControl(c, values).id) && !(routedControl(c, values).rawOnly && !raw);
 export const mapsFor = (op: string) => modules.filter((m) => m.op === op);
 // every map a control drives: most drive one, the tone mapper's two
 export const mapsWith = (id: string) => modules.filter((m) => m.controls.includes(id));
 
+// Immage's module holding a photo's removals made in place (engine/airemove).
+// they are that photo's pixels: nothing carries them to another, and only the
+// Heal panel changes them
+export const REMOVAL_OP = "airemove";
+
 // darktable's names for the modules, as its darkroom lists them
 const MODULE_NAMES: Record<string, string> = {
+  airemove: "generative remove",
   atrous: "contrast equalizer", agx: "AgX", ashift: "rotate and perspective", bilat: "local contrast", channelmixerrgb: "color calibration",
   cacorrectrgb: "chromatic aberrations", colorbalancergb: "color balance rgb", colorequal: "color equalizer",
   contrastntexture: "contrast & texture", crop: "crop", demosaic: "demosaic", negadoctor: "negadoctor", spektrafilm: "spektrafilm",
-  denoiseprofile: "denoise (profiled)", diffuse: "diffuse or sharpen", exposure: "exposure", flip: "orientation",
+  aidenoise: "AI denoise", denoiseprofile: "denoise (profiled)", diffuse: "diffuse or sharpen", exposure: "exposure", flip: "orientation",
   grain: "grain", hazeremoval: "haze removal", hotpixels: "hot pixels", lens: "lens correction", rgbcurve: "rgb curve",
   shadhi: "shadows and highlights", sharpen: "sharpen", sigmoid: "sigmoid", tonecurve: "tone curve",
   toneequal: "tone equalizer", vignette: "vignetting",

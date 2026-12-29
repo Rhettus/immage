@@ -75,7 +75,10 @@ export async function newPhotoDefaults(t) {
   // 3. a non-Basic panel (Lens Corrections) is open: opening the second photo leaves only Basic
   assert(await t.driver.observe(openPanels).then(p => p.includes('lens')), 'Lens Corrections is open before the switch');
   await openByName(t, 'second-raw');
-  await settledPhoto(t, p => p.hash !== baseline1.hash);
+  // second-raw is a byte copy of the first raw, so its frame can be identical:
+  // wait for it to be the open photo, not for different pixels
+  await until(() => t.driver.observe(a => document.querySelector('.filmstrip .thumb.active')?.title === a, second), 'second raw active');
+  await settledPhoto(t);
   await until(async () => (await t.driver.observe(openPanels)).join() === 'basic', 'only Basic open after opening a photo');
   assert(await t.driver.observe(railOn, 'adjust'), 'Adjust is the open tool');
   t.measure({ name: 'after-open', open: await t.driver.observe(openPanels) });

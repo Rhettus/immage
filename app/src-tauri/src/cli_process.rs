@@ -256,6 +256,12 @@ pub(crate) fn plain_path(path: PathBuf) -> PathBuf {
     path
 }
 
+// the engine's requests are JSON, which holds Unicode only: a path in another
+// encoding (an old Linux or NAS folder) cannot be sent
+pub(crate) fn sendable(path: &Path) -> Result<&Path, String> {
+    path.to_str().map(|_| path).ok_or_else(|| format!("the name {} is not UTF-8; rename it first", path.display()))
+}
+
 // a look by its file, its name, or "group/name" where two share one
 fn look_file(look: &str, shipped: &Path, user: &Path) -> Result<PathBuf, Failure> {
     let file = Path::new(look);
@@ -326,7 +332,7 @@ impl Private {
         }
         // only what Engine reads at its start
         let mut kept = Map::new();
-        for key in [settings::RESOURCES, settings::GPU_EDITS, settings::LUT_FOLDER, settings::THUMB_THREADS] {
+        for key in [settings::RESOURCES, settings::GPU_EDITS, settings::LUT_FOLDER, settings::FILM_PACK, settings::THUMB_THREADS] {
             if let Some(v) = settings::read_key(runtime, key) { kept.insert(key.into(), json!(v)); }
         }
         if small { kept.insert(settings::RESOURCES.into(), json!("small")); }
@@ -488,6 +494,7 @@ struct Job<'a> {
 
 impl Job<'_> {
     fn photo(&mut self, engine: &RefCell<Engine>, script: Option<&Script>, photo: &Path) -> Result<Done, String> {
+        sendable(photo)?;
         // one request at a time: the script sends its own in between
         let send = |req: Value| engine.borrow_mut().request(req);
         let reply = send(json!({ "cmd": "import", "files": [photo] }))?;
@@ -538,9 +545,11 @@ impl Job<'_> {
             && self.c.conflict == "overwrite" && first.is_file() && photo_candidate(&first) {
             return Err(format!("export will not replace {}, which is a photo; give another name or folder", first.display()));
         }
-        let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false, &self.taken) else {
+        let Some(out) = export_target(self.dir, &stem, &self.target.ext, conflict, false,
+            &|p, _| !self.taken.contains(&target_key(p)), &|p| self.taken.contains(&target_key(p)), &|_| ()) else {
             return Ok(Done::Skipped(first));
         };
+        prepare_denoise(engine, imgid)?;
         let mut req = json!({ "cmd": "export", "imgid": imgid, "out": out, "format": self.target.format,
                               "color_space": self.c.color_space });
         for (k, v) in &self.c.extra { req[k] = v.clone(); }
@@ -553,6 +562,38 @@ impl Job<'_> {
         self.taken.insert(target_key(&out));
         Ok(Done::Saved(out))
     }
+}
+
+// the engine on a copy of darktable's data uses the app's AI Denoise planes,
+// so a photo prepared there, or in an earlier run, is not prepared again
+// (engine/ai.c, _plane_dir); the app's own engine has them in its cache
+pub(crate) fn share_aidenoise_cache(runtime: &Path) {
+    let _ = crate::engine::AIDENOISE_CACHE.set(runtime.join("cache").join("aidenoise"));
+    let _ = PLANE_LIMIT_MB.set(crate::ai_cmds::plane_limit_mb(
+        crate::settings::read_key(runtime, crate::ai_cmds::PLANE_LIMIT_KEY).as_deref()));
+}
+
+static PLANE_LIMIT_MB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+// a photo whose edit has AI Denoise on is prepared before it exports, as the
+// app does (ai_cmds.rs, aidenoise_for_export), or it would export without it.
+// an engine without AI has nothing to prepare
+fn prepare_denoise(engine: &RefCell<Engine>, imgid: i64) -> Result<(), String> {
+    let Ok(reply) = engine.borrow_mut().request(json!({ "cmd": "aidenoise_status", "imgids": [imgid], "refresh": false }))
+        else { return Ok(()) };
+    let photo = &reply["photos"][0];
+    if photo["enabled"] != json!(true) || photo["state"] != json!("missing") {
+        return Ok(());
+    }
+    let tagged = engine.borrow().tagged();
+    let tag = tagged.tag();
+    let answer = tagged.expect(tag)?;
+    engine.borrow_mut().request(json!({ "cmd": "aidenoise_prepare", "imgid": imgid, "tag": tag }))?;
+    let prepared = answer.wait();
+    // the app's limit for the folder they share, as after its own prepare
+    let _ = engine.borrow_mut().request(json!({ "cmd": "aidenoise_cache", "clear": false,
+        "limit_mb": PLANE_LIMIT_MB.get().copied().unwrap_or_else(|| crate::ai_cmds::plane_limit_mb(None)) }));
+    prepared.map(|_| ()).map_err(|e| format!("AI Denoise could not be prepared: {e}"))
 }
 
 pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Result<Output, Failure> {
@@ -603,6 +644,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     } else { None };
     std::fs::create_dir_all(&to.dir).map_err(|e| failed(format!("cannot make {}: {e}", to.dir.display())))?;
     let dir = to.dir.canonicalize().map(plain_path).map_err(|e| failed(format!("cannot use {}: {e}", to.dir.display())))?;
+    for path in [Some(&dir), look.as_ref(), xmp.as_ref()].into_iter().flatten() { sendable(path).map_err(failed)?; }
 
     let mut private = {
         // waits, as another run asking whether the app is open has it alone for a moment
@@ -616,6 +658,7 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
     };
     let start = if o.save_edits { Engine::spawn } else { Engine::spawn_without_sidecars };
     // declared after `private`, so it has stopped before its folder goes
+    share_aidenoise_cache(runtime);
     let mut engine = start(&bin, &private.dir, &models)
         .map_err(|e| failed(format!("cannot start {}: {e}", bin.display())))?;
     // an HDR export's depth may be raised from the one typed (chosen)
@@ -656,6 +699,13 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
         // a photo that ends the engine does not end the run
         let mut engine = engine.borrow_mut();
         if done.is_err() && engine.request(json!({ "cmd": "version" })).is_err() {
+            // a crash in the GPU driver would take the next engine down on
+            // the same photo kind: the rest of the run goes on the CPU
+            let link = engine.link();
+            link.wait_stderr(std::time::Duration::from_millis(500));
+            if crate::engine::last_crash_was_gpu(&private.dir) && link.set_cpu_only() {
+                let _ = writeln!(std::io::stderr(), "the engine crashed in the GPU driver; the rest of the run uses the CPU");
+            }
             engine.respawn().map_err(|e| failed(format!("the engine stopped and cannot start again: {e}")))?;
         }
     }
@@ -791,6 +841,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d.canonicalize().unwrap()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_path_that_is_not_utf8_is_refused_by_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let name = |b: &'static [u8]| Path::new(std::ffi::OsStr::from_bytes(b));
+        assert!(sendable(name("/p/café.jpg".as_bytes())).is_ok());
+        let e = sendable(name(b"/p/caf\xe9.jpg")).unwrap_err();
+        assert!(e.contains("caf") && e.contains("not UTF-8"), "{e}");
     }
 
     #[test]

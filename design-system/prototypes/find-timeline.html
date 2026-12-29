@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Find timeline</title>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/components.css">
+<style>
+/* Prototype-only layout. Every UI color, radius and type size comes from tokens.css; the photos are drawn. */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; overflow: hidden; background: var(--window); color: var(--text); font: var(--fw-body) var(--fs-body)/var(--lh-body) var(--font); }
+button, select { font: inherit; }
+button:focus-visible, select:focus-visible, .tl:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* outside the mocked app */
+.pt-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: var(--fs-small); color: var(--text-2); }
+.pt-bar strong { color: var(--text); font-weight: 600; }
+.pt-bar label { display: flex; align-items: center; gap: 6px; }
+.pt-bar select { padding: 3px 6px; border: 0; border-radius: var(--radius-7); background: var(--inset); color: var(--text); }
+
+.app { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr) 300px 40px; gap: 8px; padding: 8px; }
+@media (max-width: 1180px) { .app { grid-template-columns: minmax(0, 1fr) 300px 40px; } .left { display: none !important; } }
+.side, .center, .prail { min-height: 0; background: var(--panel); border-radius: var(--radius-panel); display: flex; flex-direction: column; overflow: hidden; }
+.pcard { margin: 0 8px 8px; padding: 9px 14px; border-radius: var(--radius-card); background: var(--card); }
+.left .pcard:first-child { margin-top: 8px; }
+.pcard h2 { margin: 0; display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-card); font-weight: 600; }
+.chev { width: 14px; height: 14px; color: var(--text-2); }
+.phead { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; }
+.phead h1 { margin: 0; font-size: var(--fs-title); font-weight: 700; }
+.phead div { display: flex; gap: 6px; }
+#toggle.on { color: var(--accent); background: var(--inset); }
+.find { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.find .q { margin: 10px 0 8px; padding: 7px 10px; border-radius: var(--radius-7); background: var(--inset); }
+.find .frow { display: flex; justify-content: space-between; padding: 6px 4px; }
+.find .frow span { color: var(--text-2); }
+.find .cap { margin: 12px 4px 2px; font-size: var(--fs-caption); font-weight: 600; letter-spacing: var(--tracking-caps); color: var(--text-2); }
+.find .rows { flex: 1; min-height: 0; overflow: hidden; }
+.find .foot { padding-top: 9px; border-top: 1px solid var(--border); color: var(--text-2); font-size: var(--fs-small); display: flex; justify-content: space-between; }
+.prail { align-items: center; gap: 8px; padding: 10px 0; }
+
+/* ---- the grid, and the timeline in the center panel's edge, against the right panel */
+.stage { position: relative; flex: 1; min-height: 0; margin: 8px 4px; display: flex; border-radius: var(--radius-card); background: var(--ui-window-161616, #161616); overflow: hidden; }
+.grid { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; position: relative; }
+.stage.timed .grid { scrollbar-width: none; }           /* the timeline takes the scrollbar's place */
+.stage.timed .grid::-webkit-scrollbar { display: none; }
+.cell { position: absolute; padding: 4px 8px 6px; background: var(--card); border-radius: 3px; display: flex; flex-direction: column; gap: 4px; }
+.cell header { display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-micro); color: var(--text-2); }
+.cell i { flex: 1; border-radius: 2px; background-size: cover; background-position: center; }
+.cell footer { font-size: var(--fs-micro); line-height: 1; height: 10px; letter-spacing: 2px; }
+.btm { flex: none; display: flex; justify-content: space-between; padding: 4px 16px 10px; font-size: var(--fs-small); color: var(--text-2); }
+
+.tl { position: relative; flex: none; width: 64px; cursor: row-resize; touch-action: none; user-select: none; animation: tl-in var(--dur-slide) var(--ease-out); }
+.tl[hidden] { display: none; }
+@keyframes tl-in { from { transform: translateX(40px); opacity: 0; } }
+.tl .lab, .tl .dot, .tl .now, .tl .tip { position: absolute; pointer-events: none; }
+.tl .lab { inset-inline-end: 21px; transform: translateY(-50%); white-space: nowrap; font-size: var(--fs-small); line-height: 14px; font-variant-numeric: tabular-nums; color: var(--text-2); transition: color var(--dur-fast); }
+.tl .dot { inset-inline-end: 10px; width: 4px; height: 4px; margin: -2px 0; border-radius: 50%; background: var(--text-3); transition: transform var(--dur-fast), background var(--dur-fast); }
+.tl .lab.hot { color: var(--text); font-weight: 700; }
+.tl .dot.hot { transform: scale(1.9); background: var(--accent); }
+.tl .now { inset-inline-end: 0; width: 18px; height: 2px; margin-top: -1px; border-radius: 2px 0 0 2px; background: var(--accent); }
+/* the pointed-at date: wider than the strip, so it lies over the photos */
+.tl .tip { inset-inline-end: 0; z-index: 2; transform: translateY(-100%); padding: 5px 12px 4px 14px; border-bottom: 2px solid var(--accent); border-start-start-radius: var(--radius-ctl); border-end-start-radius: var(--radius-ctl);
+  background: var(--panel); box-shadow: var(--shadow-tip); white-space: nowrap; text-align: end; font-size: var(--fs-card); font-weight: 700; line-height: 1.25; opacity: 0; transition: opacity var(--dur-base); }
+.tl .tip.below { transform: none; }
+.tl .tip.show { opacity: 1; }
+.tl .tip small { display: block; font-size: var(--fs-caption); font-weight: 500; color: var(--text-2); }
+@media (prefers-reduced-motion: reduce) { .tl, .tl * { animation: none; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="pt-bar">
+  <strong>Prototype: Find timeline</strong>
+  <label>Results <select id="set"><option value="years">Folder, many years</option><option value="stars">Same folder, 5 stars only</option><option value="year">Folder, one year</option><option value="days">Folder, a few days</option><option value="smart">Smart search</option></select></label>
+  <label>Theme <select id="theme"></select></label>
+  <span>Point at the timeline, click or drag it, scroll the grid, or focus it and press ↑ ↓. The lit icon beside Statistics turns it on and off.</span>
+</div>
+
+<div class="app">
+  <aside class="side left">
+    <div class="pcard"><h2>Editing Presets <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></h2></div>
+    <div class="pcard"><h2>Metadata <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></h2></div>
+    <div class="pcard"><h2>Keywording <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></h2></div>
+    <div class="pcard"><h2>Folders <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></h2></div>
+  </aside>
+
+  <main class="center">
+    <div class="stage timed" id="stage">
+      <div class="grid" id="grid" tabindex="-1"><div id="canvas"></div></div>
+      <div class="tl" id="tl" role="slider" tabindex="0" aria-label="Timeline" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100"></div>
+    </div>
+    <div class="btm"><span>Mark ★★★★★</span><span id="order"></span></div>
+  </main>
+
+  <aside class="side">
+    <div class="phead"><h1>Library</h1><div>
+      <button class="tool" type="button" title="Switch to justified layout (not part of this prototype)" aria-label="Switch layout"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/></svg></button>
+      <button class="tool on" id="toggle" type="button" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M17 3v18"/><circle cx="17" cy="12" r="2.6" fill="currentColor" stroke="none"/><path d="M4 5h8M7 12h5M4 19h8"/></svg></button>
+      <button class="tool" type="button" title="Statistics (not part of this prototype)" aria-label="Statistics"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><rect x="5.5" y="11" width="3.5" height="9" rx="1"/><rect x="10.5" y="5" width="3.5" height="15" rx="1"/><rect x="15.5" y="9" width="3.5" height="11" rx="1"/></svg></button>
+    </div></div>
+    <div class="pcard"><h2>Culling <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 9 7 7 7-7"/></svg></h2></div>
+    <div class="pcard find">
+      <h2>Find <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 15 7-7 7 7"/></svg></h2>
+      <div class="q" id="q"></div>
+      <div class="rows">
+        <div class="frow">Search in <span id="where"></span></div>
+        <div class="cap">PHOTO</div>
+        <div class="frow">Rating &amp; flags <span id="rating"></span></div><div class="frow">Edit status <span>Any ›</span></div><div class="frow">File type <span>Any ›</span></div><div class="frow">Keywording <span>Any ›</span></div>
+        <div class="cap">CAMERA</div>
+        <div class="frow">Camera <span>Any ›</span></div><div class="frow">Lens <span>Any ›</span></div><div class="frow">Focal length <span>Any ›</span></div>
+      </div>
+      <div class="foot"><span id="count"></span><span>Save filter…</span></div>
+    </div>
+  </aside>
+  <nav class="prail" aria-hidden="true"><span class="tool on"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="5" width="4" height="15" rx="1"/><rect x="9.5" y="5" width="4" height="15" rx="1"/><path d="m16.4 7.2 3.6-1 2.6 12.6-3.6 1z"/></svg></span></nav>
+</div>
+
+<script src="../js/themes.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const grid = $("grid"), canvas = $("canvas"), tl = $("tl"), stage = $("stage");
+
+/* ---- invented results: the same every time */
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const DAY = 864e5;
+function make(kind) {
+  seed = 7;
+  const out = [];
+  const add = (from, days, n) => { for (let i = 0; i < n; i++) out.push(from + Math.floor(rnd() * days) * DAY + (6 + rnd() * 14) * 36e5); };
+  if (kind === "years") {
+    const per = { 2002: 6, 2006: 14, 2007: 22, 2008: 40, 2009: 74, 2010: 96, 2011: 88, 2012: 120, 2013: 104, 2014: 140, 2015: 176, 2016: 210, 2017: 118, 2018: 84, 2019: 130, 2020: 58, 2022: 62, 2023: 46, 2024: 71, 2025: 120, 2026: 64 };
+    for (const [y, n] of Object.entries(per)) for (let left = n; left > 0;) {
+      const trip = Math.min(left, 3 + Math.floor(rnd() * 26));
+      add(Date.UTC(+y, Math.floor(rnd() * 12), 1 + Math.floor(rnd() * 20)), 5, trip); left -= trip;
+    }
+  } else if (kind === "year") for (let m = 0; m < 12; m++) add(Date.UTC(2025, m, 2 + Math.floor(rnd() * 14)), 9, 12 + Math.floor(rnd() * 60));
+  else for (let d = 0; d < 6; d++) add(Date.UTC(2026, 5, 11 + d), 1, 25 + Math.floor(rnd() * 45));
+  return out.map((t, i) => ({ t, art: Math.floor(rnd() * 30), rank: rnd(), stars: rnd() < .3 ? 1 + Math.floor(rnd() * 5) : 0, name: "2EM" + (10000 + i * 7 % 89999) }));
+}
+const ART = Array.from({ length: 30 }, (_, i) => {
+  const h = (i * 47) % 360, x = 40 + (i * 53) % 240, y = 40 + (i * 29) % 70, p = 90 + (i * 17) % 50;
+  return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="hsl(${h} 38% 32%)"/><stop offset="1" stop-color="hsl(${(h + 45) % 360} 55% 68%)"/></linearGradient></defs><path fill="url(#g)" d="M0 0h320v240H0z"/><circle cx="${x}" cy="${y}" r="${13 + i % 4 * 5}" fill="hsl(45 80% 86%)"/><path d="M0 ${p + 40}L${50 + i * 3} ${p}l60 48 ${50 + i} -${40 + i} 170 ${70 + i}v200H0z" fill="hsl(${h} 22% 30%)"/><path d="M0 ${p + 85}q90 -45 170 -6t150 -14v200H0z" fill="hsl(${(h + 20) % 360} 26% 16%)"/></svg>`)}")`;
+});
+
+/* ---- dates. The labels follow the span of the results; the tag names the day once a day has room on the strip */
+const f = (o) => { const d = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...o }); return (t) => d.format(t); };
+const YEAR = f({ year: "numeric" }), MONTH = f({ month: "short", year: "numeric" }), DATE = f({ month: "short", day: "numeric", year: "numeric" });
+const UNITS = {
+  years: { label: YEAR, dot: MONTH },
+  months: { label: f({ month: "short" }), dot: DATE },
+  days: { label: f({ month: "short", day: "numeric" }), dot: DATE },
+};
+const DAY_ROOM = 4;   // pixels a day needs, on average, to be pointed at
+const unitFor = (span) => span > 548 * DAY ? UNITS.years : span > 45 * DAY ? UNITS.months : UNITS.days;
+
+/* ---- grid: only the rows in view exist, as in the app */
+let photos = [], shown = [], unit, steps = [], on = true, cols = 1, cw = 1, contentH = 1;
+const CH = 166, GAP = 6, PAD = 6;
+function layout() {
+  const w = grid.clientWidth - PAD * 2;
+  cols = Math.max(1, Math.floor((w + GAP) / (184 + GAP)));
+  cw = (w - GAP * (cols - 1)) / cols;
+  contentH = PAD * 2 + Math.ceil(shown.length / cols) * (CH + GAP) - GAP;
+  canvas.style.height = contentH + "px";
+  drawGrid(); if (!tl.hidden) drawStrip(); follow();
+}
+function drawGrid() {
+  const a = Math.max(0, Math.floor((grid.scrollTop - PAD) / (CH + GAP)) - 1) * cols;
+  const b = Math.min(shown.length, (Math.ceil((grid.scrollTop + grid.clientHeight) / (CH + GAP)) + 1) * cols);
+  let html = "";
+  for (let i = a; i < b; i++) {
+    const p = shown[i];
+    html += `<div class="cell" style="left:${PAD + i % cols * (cw + GAP)}px;top:${PAD + Math.floor(i / cols) * (CH + GAP)}px;width:${cw}px;height:${CH}px"><header>${p.name}<span class="thumb-type">ORF</span></header><i style='background-image:${ART[p.art]}'></i><footer>${"★".repeat(p.stars)}</footer></div>`;
+  }
+  canvas.innerHTML = html;
+}
+
+/* ---- timeline. A photo's place on the strip is its place in the results, so a busy month is taller.
+   At a fraction f of the strip the grid is scrolled by f too: the photo pointed at is always in view. */
+const TOP = 14, BOTTOM = 14;
+const room = () => tl.clientHeight - TOP - BOTTOM;
+const yOf = (i) => TOP + i / shown.length * room();
+const at = (frac) => Math.min(shown.length - 1, Math.max(0, Math.floor(frac * shown.length)));
+const maxScroll = () => Math.max(1, contentH - grid.clientHeight);
+let now, tip;
+function drawStrip() {
+  tl.textContent = "";
+  steps = [];
+  let year = null, month = null, lastLab = -99, lastDot = -99;
+  const days = new Set(shown.map((p) => DATE(p.t))).size;
+  const step = room() / days >= DAY_ROOM ? DATE : MONTH;
+  shown.forEach((p, i) => {
+    const name = step(p.t);
+    if (steps.length && steps[steps.length - 1].name === name) { steps[steps.length - 1].n++; return; }
+    const s = { name, group: unit.label(p.t) + (unit === UNITS.years ? "" : new Date(p.t).getUTCFullYear()), start: i, n: 1 };
+    steps.push(s);
+    const y = yOf(i);
+    if (s.group !== year) {
+      year = s.group;
+      if (y - lastLab >= 16) { lastLab = y; s.lab = put("lab", y, unit.label(p.t)); }
+    }
+    const m = unit.dot(p.t);
+    if (m !== month && y - lastDot >= 8) { month = m; lastDot = y; s.dot = put("dot", y); }
+  });
+  now = put("now", 0); tip = put("tip", 0);
+}
+function put(cls, y, text) {
+  const e = document.createElement("span");
+  e.className = cls; e.style.top = y + "px"; if (text) e.textContent = text;
+  tl.append(e); return e;
+}
+const stepOf = (i) => { let k = steps.length - 1; while (k > 0 && steps[k].start > i) k--; return k; };
+function light(k) {
+  for (const e of tl.querySelectorAll(".hot")) e.classList.remove("hot");
+  if (k === null) return;
+  let d = k; while (d > 0 && !steps[d].dot) d--;
+  steps[d].dot?.classList.add("hot");
+  for (let g = k; g >= 0 && steps[g].group === steps[k].group; g--) steps[g].lab?.classList.add("hot");
+}
+function say(y, k) {
+  tip.innerHTML = `${steps[k].name}<small>${steps[k].n} photo${steps[k].n === 1 ? "" : "s"}</small>`;
+  tip.style.top = y + "px"; tip.classList.toggle("below", y < 52); tip.classList.add("show"); light(k);
+}
+let hover = false, drag = false, quiet = 0;
+function follow() {
+  if (tl.hidden || !shown.length) return;
+  const frac = grid.scrollTop / maxScroll(), k = stepOf(at(frac));
+  now.style.top = TOP + frac * room() + "px";
+  tl.setAttribute("aria-valuenow", Math.round(frac * 100)); tl.setAttribute("aria-valuetext", steps[k].name);
+}
+function scrolled() {
+  drawGrid(); follow();
+  if (tl.hidden || hover || drag) return;
+  const frac = grid.scrollTop / maxScroll();
+  say(TOP + frac * room(), stepOf(at(frac)));     // scrolling the grid names the date passing by
+  clearTimeout(quiet); quiet = setTimeout(rest, 900);
+}
+const rest = () => { if (!hover && !drag) { tip.classList.remove("show"); light(null); } };
+const fracAt = (e) => Math.min(1, Math.max(0, (e.clientY - tl.getBoundingClientRect().top - TOP) / room()));
+function point(e) {
+  const frac = fracAt(e);
+  if (drag) grid.scrollTop = frac * maxScroll();
+  say(TOP + frac * room(), stepOf(at(frac)));
+}
+tl.addEventListener("pointerenter", (e) => { hover = true; point(e); });
+tl.addEventListener("pointermove", point);
+tl.addEventListener("pointerleave", () => { hover = false; rest(); });
+tl.addEventListener("pointerdown", (e) => { if (e.button) return; drag = true; tl.setPointerCapture(e.pointerId); point(e); });
+for (const n of ["pointerup", "pointercancel"]) tl.addEventListener(n, () => { drag = false; rest(); });
+tl.addEventListener("wheel", (e) => { grid.scrollTop += e.deltaY; }, { passive: true });
+tl.addEventListener("keydown", (e) => {
+  const cur = stepOf(at(grid.scrollTop / maxScroll()));
+  const k = { ArrowDown: cur + 1, ArrowUp: cur - 1, Home: 0, End: steps.length - 1 }[e.code];
+  if (k === undefined) return;
+  e.preventDefault();
+  const s = steps[Math.min(steps.length - 1, Math.max(0, k))];
+  grid.scrollTop = e.code === "End" ? maxScroll() : Math.ceil((s.start + .5) / shown.length * maxScroll());
+});
+grid.addEventListener("scroll", scrolled);
+
+/* ---- on and off. Folders and filters are in date order, which the timeline follows. Smart search is in
+   best-match order, so it has none: the button waits, and the choice is kept for the next folder */
+let smart = false, total = 0;
+function show() {
+  const frac = grid.scrollTop / maxScroll(), live = on && !smart;
+  tl.hidden = !live; stage.classList.toggle("timed", live);
+  const b = $("toggle"); b.disabled = smart; b.classList.toggle("on", live); b.setAttribute("aria-pressed", live);
+  b.title = smart ? "No timeline for Smart search: its results are ordered by best match" : on ? "Hide timeline" : "Show timeline";
+  b.setAttribute("aria-label", "Timeline");
+  layout(); grid.scrollTop = frac * maxScroll();
+}
+function load(kind) {
+  const n = (x) => x.toLocaleString("en-US");
+  smart = kind === "smart";
+  photos = make(kind === "year" || kind === "days" ? kind : "years"); total = photos.length;
+  if (kind === "stars") photos = photos.filter((p) => p.stars === 5);
+  if (smart) photos = photos.sort((a, b) => a.rank - b.rank).slice(0, 100);
+  shown = smart ? photos : [...photos].sort((a, b) => b.t - a.t);
+  const ts = photos.map((p) => p.t);
+  unit = unitFor(Math.max(...ts) - Math.min(...ts));
+  $("q").textContent = smart ? "mountains at dusk" : "file name, such as IMG_2041";
+  $("q").style.color = smart ? "" : "var(--text-3)";
+  $("where").textContent = smart ? "All folders" : "This folder";
+  $("rating").textContent = kind === "stars" ? "★★★★★ ›" : "Any ›";
+  $("order").textContent = smart ? "Best match first" : "Newest first";
+  $("count").textContent = smart ? n(photos.length) + " photos" : `${n(photos.length)} of ${n(total)}`;
+  grid.scrollTop = 0; show(); grid.scrollTop = 0;
+}
+$("toggle").onclick = () => { on = !on; show(); };
+$("set").onchange = (e) => load(e.target.value);
+for (const th of window.IMMAGE_THEMES) $("theme").add(new Option(th.name, th.id));
+$("theme").onchange = (e) => {
+  const th = window.IMMAGE_THEMES.find((x) => x.id === e.target.value), r = document.documentElement;
+  r.dataset.theme = th.id; r.dataset.scheme = th.scheme; r.style.colorScheme = th.scheme;
+  for (const [k, v] of Object.entries(th.colors)) r.style.setProperty("--" + k, v);
+};
+new ResizeObserver(() => { const frac = grid.scrollTop / maxScroll(); layout(); grid.scrollTop = frac * maxScroll(); }).observe(grid);
+load("years");
+</script>
+</body>
+</html>
