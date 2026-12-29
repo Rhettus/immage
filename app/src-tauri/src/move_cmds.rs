@@ -1178,6 +1178,18 @@ fn transfer_photo(u: &Unit, dest: &Path, copy: bool, keep: bool, ctx: &Ctx, open
     transfer_photo_indexed(u, dest, copy, keep, ctx, open, None, None)
 }
 
+// People's names follow a photo whose file moved. `target` was just written, so
+// its stamp is one quick stat. On a worker thread, with no lock held.
+fn faces_moved(app: &AppHandle, from: &Path, target: &Path) {
+    let (Some(old), Some(new)) = (from.to_str(), target.to_str()) else { return };
+    let ai = app.state::<crate::pack_cmds::AiState>();
+    let told = ai.people.moved(|store| {
+        let stamp = std::fs::metadata(target).ok().map(|m| crate::cache::stamp(&m));
+        store.move_photos(&[crate::faces_store::PhotoMove { from: old.into(), to: new.into(), stamp }])
+    });
+    if told { let _ = app.emit("faces-changed", ()); }
+}
+
 type SearchSnapshot = (crate::catalog_index::Asset, Vec<crate::catalog_index::Variant>);
 
 fn search_snapshot(index: &crate::catalog_index::CatalogIndex, source: &Path) -> Option<SearchSnapshot> {
@@ -1471,6 +1483,7 @@ pub(crate) async fn move_files(app: AppHandle, state: State<'_, AppState>, setti
                 if let Some(config) = &morf {
                     told.state::<AppState>().mirror.file_placed(config, from, to, gone);
                 }
+                if gone { faces_moved(&told, from, to); }
             };
             transfer_photo_indexed(unit, &d, copy, keep_both.contains(&unit.key), ctx, &open, index.as_deref(), Some(&tell))
         }, |p| {
@@ -1845,6 +1858,7 @@ pub(crate) async fn rename_files(app: AppHandle, items: Vec<RenameItem>) -> Resu
             crate::mirror_notes::now(&state.mirror, &state.runtime, |mirror, config| {
                 mirror.file_placed(config, source, target, true);
             });
+            faces_moved(&app, source, target);
             if let Err(e) = state.request("rename_files", json!({ "cmd": "forget", "imgid": unit.imgids[0] })) {
                 eprintln!("could not forget renamed photo {}: {e}", source.display());
             }

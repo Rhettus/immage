@@ -627,6 +627,8 @@ fn transfer(
     ctx: &Ctx,
     mut progress: impl FnMut(usize, usize, u64, u64, &str),
     mut bookkeeping: impl FnMut(&Path, &Path, bool),
+    // one file of a merge whose source is gone, also when others stay behind
+    mut file_moved: impl FnMut(&Path, &Path),
 ) -> Result<FolderMoveSummary, String> {
     let mut result = FolderMoveSummary {
         target: text(&tree.display_target),
@@ -805,6 +807,7 @@ fn transfer(
             validate_file(&source, original)?;
             validate_file(&tree.target.join(rel), verified)?;
             io_at("remove source file", &source, fs::remove_file(&source))?;
+            file_moved(&tree.display_source.join(rel), &tree.display_target.join(rel));
             progress(i + 1, placed.len(), 0, 0, "removing");
         }
         for (rel, original) in &tree.system_files {
@@ -995,7 +998,17 @@ pub(crate) async fn folder_move(
                 "bytes": bytes, "bytesTotal": bytes_total, "phase": phase }),
                 );
             },
-            |source, target, _renamed| {
+            |source, target, renamed| {
+                // a merge told its files one by one
+                if renamed {
+                    // after the reply: a large folder has many rows, and the rename is done
+                    let (app, source, target) = (forget_app.clone(), source.to_path_buf(), target.to_path_buf());
+                    tauri::async_runtime::spawn_blocking(move || {
+                        if app.state::<crate::pack_cmds::AiState>().people.moved(|store| store.move_folder(&source, &target)) {
+                            let _ = app.emit("faces-changed", ());
+                        }
+                    });
+                }
                 let _ = forget_app
                     .state::<AppState>()
                     .engine("folder_move")
@@ -1011,6 +1024,7 @@ pub(crate) async fn folder_move(
                     });
                 }
             },
+            |source, target| super::faces_moved(&forget_app, source, target),
         )
     })
     .await
@@ -1056,6 +1070,7 @@ mod tests {
             ctx,
             |_, _, _, _, _| {},
             |_, _, _| {},
+            |_, _| {},
         )
     }
 
@@ -1157,6 +1172,31 @@ mod tests {
         assert_eq!(fs::read(target.join("photo_02.jpg.xmp")).unwrap(), b"different edit");
     }
 
+    #[test]
+    fn a_merge_tells_which_photos_moved_and_not_the_one_left_behind() {
+        let (_dir, req, caches) = fixture();
+        let ctx = context();
+        let source = PathBuf::from(&req.source);
+        let target = PathBuf::from(&req.dest).join("2026-05");
+        fs::create_dir(&target).unwrap();
+        for name in ["moves.jpg", "stays.jpg"] {
+            fs::write(source.join(name), name).unwrap();
+        }
+        fs::write(target.join("stays.jpg"), b"another picture").unwrap();
+        let store = crate::faces_store::FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap();
+        for name in ["moves.jpg", "stays.jpg"] {
+            store.put_failure(&text(&source.join(name)), "fp", "m1", "failed", "").unwrap();
+        }
+        transfer(walk(req, true, &ctx).unwrap(), false, vec![], 1, &caches.thumbs, &ctx, |_, _, _, _, _| {}, |_, _, _| {}, |from, to| {
+            assert!(!from.exists() && to.exists());
+            store.move_photos(&[crate::faces_store::PhotoMove { from: text(from), to: text(to), stamp: None }]).unwrap();
+        })
+        .unwrap();
+        assert!(store.knows(&text(&target.join("moves.jpg"))).unwrap());
+        assert!(!store.knows(&text(&source.join("moves.jpg"))).unwrap());
+        assert!(store.knows(&text(&source.join("stays.jpg"))).unwrap());
+    }
+
     // two shots of one name, as after a camera's counter rolls over
     fn two_shots(req: &FolderMoveRequest, ours: &[&str], theirs: &[&str]) -> (PathBuf, PathBuf) {
         let source = PathBuf::from(&req.source);
@@ -1224,6 +1264,7 @@ mod tests {
                 &ctx,
                 |_, _, _, _, _| {},
                 |_, _, _| {},
+                |_, _| {},
             )
             .unwrap();
             assert_eq!(names_in(&target), ["photo.jpg"]);
@@ -1338,7 +1379,8 @@ mod tests {
             &caches.thumbs,
             &ctx,
             |_, _, _, _, _| {},
-            |_, _, _| {}
+            |_, _, _| {},
+            |_, _| {},
         )
         .is_err());
         assert!(!target.exists());
@@ -1377,6 +1419,7 @@ mod tests {
             &ctx,
             |_, _, _, _, _| {},
             |_, _, _| {},
+            |_, _| {},
         )
         .unwrap();
         for rel in [

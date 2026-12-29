@@ -145,6 +145,18 @@ or to find photos without people, so a filter that does either shows no Immich p
 Preferences > Faces ([Preferences](preferences.md#faces)) has the same switch and deletion, how strictly faces are grouped
 as one person, how thoroughly photos are scanned, Reprocess all faces, the model, and the numbers the face store holds.
 
+## Names when photos move
+
+Names stay with your photos when you move or rename them in Immage, also into an
+[Immage Accelerator](immage-accelerator.md) folder.
+
+If a later scan misses a face you named, or a photo is missing for a while, Immage keeps the name. It is
+back when the face or the photo is found again. **Delete all face data** removes these kept names too.
+
+Move and rename your photos in Immage, not in another program. Immage does not follow a photo that another program
+moves, so its faces are found again without names. A photo in an Immage Accelerator folder keeps its names if its file
+name stays the same.
+
 ## Turning off and deleting
 
 *Turn off People...* stops scanning and keeps your data; no folder stays waiting to be scanned. *Delete all face

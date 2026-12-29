@@ -55,6 +55,19 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   faces. `put_scan_at` therefore looks for the companion again inside its transaction, where writes take turns, and
   `link_companion` fills in the answers both ways, never over one the user gave. `link_stored_pairs` does the same
   once, when the store opens, for pairs stored apart before (`meta` key `pairs_linked`).
+- A name the user gave outlives its row. `put_scan_with_share_at` (a face not found again), `put_failure_at` and
+  `delete_photo_at` (the Accelerator's deletions) copy the names to `kept_answers`, and `give_back` puts them on an
+  unanswered face that overlaps (IoU >= 0.5): of the same path, or of the same file (name and fingerprint) elsewhere
+  once the old photo is no longer stored, so a photo moved on the NAS keeps its names whichever of the two changes
+  arrives first. At the same path a file that changed (`same_file`) must also show the same face, by its embedding:
+  another photo can take a file name. A kept name goes once its face has any answer, when the naming is undone, and
+  with `delete_all`. "Not a face" answers are not kept.
+- Moves and renames in Immage call `FaceStore::move_photos` (`move_cmds.rs` `faces_moved`, per photo) or
+  `move_folder` (a folder renamed whole, after the reply) once the files moved, on a worker thread, through
+  `people::Lazy::moved`, which does nothing without face data. Rows change path in steps of 200 photos, each one
+  transaction under the store's lock only. A record of another file at the new path is dropped with its answers kept
+  by fingerprint; the same picture there gets the answers of both. A RAW+JPG pair moves one file at a time:
+  `pair_again` parts it and links it again.
 - `faces.scope` (settings, written by the page) is "catalog" (the Library's folders, `library_selection`) or
   "folder" (only folders given to `faces_scan_folder` / `faces_scan_folder_with`, kept across a restart in
   faces.sqlite). Network shares are left out unless the user allowed them (`faces.network_sources`). Crops reach

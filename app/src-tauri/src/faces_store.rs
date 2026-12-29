@@ -8,6 +8,8 @@
 //! version makes its faces stale and the photo is scanned again. A scan keeps what the user decided:
 //! a new face that overlaps (IoU >= 0.5) a reviewed one of the same photo inherits its person and
 //! state. Every change returns an undo entry that restores the rows it touched.
+//! A name the user gave is never dropped by a scan, a failed scan or the Accelerator's sync: it waits in
+//! `kept_answers` until its face is seen again. Photos Immage moves or renames take their rows along (`move_photos`).
 //! RAW+JPG companions (same folder and stem) are scanned once: the second file's faces are copies
 //! (`companion_of`), and a review decision on one face is applied to its twin in the companion. Two files
 //! scanned at the same moment each find their own faces; the second write links them (`put_scan_at`).
@@ -16,7 +18,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 pub const MAX_NAME: usize = 80;
 const UNDO_DEPTH: usize = 20;
 
@@ -116,6 +118,28 @@ ALTER TABLE faces ADD COLUMN vouched INTEGER NOT NULL DEFAULT 0;
 ", "
 -- CLIP person share synced from Immage Accelerator (0..1, NULL when unknown or read locally from search.sqlite)
 ALTER TABLE photos ADD COLUMN person_share REAL;
+", "
+-- the names the user gave whose face or photo is gone for now (a scan missed the face, the Accelerator reported the
+-- photo deleted): given back when the face is seen again (`give_back`). `path` is empty when another photo took the
+-- place, `face_id` is the id the face had (an undo knows it by that)
+CREATE TABLE kept_answers (
+    id INTEGER PRIMARY KEY,
+    face_id INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    width INTEGER NOT NULL, height INTEGER NOT NULL,
+    x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,
+    emb BLOB NOT NULL,
+    model TEXT NOT NULL,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    kept_at INTEGER NOT NULL
+);
+CREATE INDEX kept_face ON kept_answers(face_id);
+CREATE INDEX kept_path ON kept_answers(path);
+CREATE INDEX kept_fingerprint ON kept_answers(fingerprint);
+CREATE INDEX kept_person ON kept_answers(person_id);
+CREATE INDEX photos_fingerprint ON photos(fingerprint);
 "];
 
 /// A face set aside as doubtful and hidden for it: naming it or a "not a face" answer overrules the grouping.
@@ -438,6 +462,35 @@ pub struct Undo {
     people_not_same_added: Vec<(i64, i64)>,
 }
 
+/// A photo whose file Immage moved: its old and new path, and the new file's stamp (`cache::stamp`).
+#[derive(Debug, Clone)]
+pub struct PhotoMove {
+    pub from: String,
+    pub to: String,
+    pub stamp: Option<String>,
+}
+
+/// A photo's file name as `kept_answers` compares it.
+fn file_name(path: &str) -> String {
+    Path::new(path).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// Whether two fingerprints are of one file: the size, and the time to the second. A file on this computer is
+/// "size:nanoseconds" (`cache::stamp`), one from the Accelerator "accel:seconds:size". An empty one says nothing.
+fn same_file(a: &str, b: &str) -> bool {
+    fn parts(f: &str) -> Option<(u64, u128)> {
+        match f.strip_prefix("accel:") {
+            Some(rest) => rest.split_once(':').and_then(|(t, size)| Some((size.parse().ok()?, t.parse().ok()?))),
+            None => f.split_once(':').and_then(|(size, t)| Some((size.parse().ok()?, t.parse::<u128>().ok()? / 1_000_000_000))),
+        }
+    }
+    !a.is_empty() && (a == b || (a.starts_with("accel:") != b.starts_with("accel:") && parts(a).is_some_and(|x| parts(b) == Some(x))))
+}
+
+/// How alike two faces in one place must be to be the same face when the file is not known to be the same: far above
+/// what two people reach, as the same face in the same picture is nearly identical.
+const SAME_PICTURE_FACE: f32 = 0.6;
+
 fn emb_blob(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
@@ -654,6 +707,218 @@ impl FaceStore {
         Ok(())
     }
 
+    /// Sets the names the user gave a photo's faces aside before the faces go. They come back to the photo at `at`,
+    /// or, with `at` empty, only to the same file seen elsewhere.
+    fn keep_answers(db: &Connection, path: &str, at: &str) -> Result<(), String> {
+        db.execute(
+            "INSERT INTO kept_answers(face_id,path,name,fingerprint,width,height,x,y,w,h,emb,model,person_id,kept_at)
+             SELECT f.id,?2,?3,p.fingerprint,p.width,p.height,f.x,f.y,f.w,f.h,f.emb,f.model,f.person_id,?4 FROM faces f JOIN photos p ON p.path=f.path
+             WHERE f.path=?1 AND f.state='confirmed' AND f.person_id IS NOT NULL",
+            params![path, at, file_name(if at.is_empty() { path } else { at }), now()],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+
+    /// Gives the unanswered faces of a stored photo the names kept for it: those of its path, and those of the same
+    /// file (name and fingerprint) whose photo is no longer stored. At its path the file may be another picture by now,
+    /// so there a changed file must also show the same face. A name whose face has an answer by now is let go.
+    fn give_back(db: &Connection, path: &str) -> Result<(), String> {
+        type Box4 = (f64, f64, f64, f64);
+        struct Kept {
+            id: i64,
+            bbox: Box4,
+            emb: Vec<f32>,
+            model: String,
+            fingerprint: String,
+            person: i64,
+        }
+        let Some(fingerprint) = db.query_row("SELECT fingerprint FROM photos WHERE path=?1", [path], |r| r.get::<_, String>(0)).optional().map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
+        let kept: Vec<Kept> = db
+            .prepare(
+                "SELECT id,x,y,w,h,emb,model,fingerprint,person_id FROM kept_answers WHERE path=?1 OR id IN (
+                     SELECT k.id FROM kept_answers k WHERE ?2<>'' AND k.fingerprint=?2 AND k.name=?3 AND NOT EXISTS (SELECT 1 FROM photos o WHERE o.path=k.path))
+                 ORDER BY id DESC",
+            )
+            .and_then(|mut q| {
+                q.query_map(params![path, fingerprint, file_name(path)], |r| {
+                    Ok(Kept { id: r.get(0)?, bbox: (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?), emb: emb_from(&r.get::<_, Vec<u8>>(5)?), model: r.get(6)?, fingerprint: r.get(7)?, person: r.get(8)? })
+                })
+                .and_then(|m| m.collect())
+            })
+            .map_err(|e| e.to_string())?;
+        // the latest answer first
+        for k in kept {
+            // someone merged meanwhile is who they became
+            let person = Self::merged_person(db, k.person)?;
+            let same = same_file(&k.fingerprint, &fingerprint);
+            // the faces in its place: (id, overlap, whether it may take the name)
+            let mut there: Vec<(i64, f64, bool)> = db
+                .prepare(
+                    "SELECT id,x,y,w,h,emb,model,state='unreviewed' AND person_id IS NULL
+                            AND NOT EXISTS (SELECT 1 FROM person_rejections WHERE face_id=faces.id AND person_id=?2) FROM faces WHERE path=?1",
+                )
+                .and_then(|mut q| {
+                    q.query_map(params![path, person], |r| {
+                        let overlap = iou((r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?), k.bbox);
+                        let alike = same || (overlap >= SAME_FACE && r.get::<_, String>(6)? == k.model && {
+                            let emb = emb_from(&r.get::<_, Vec<u8>>(5)?);
+                            emb.len() == k.emb.len() && crate::faces_detect::cosine(&emb, &k.emb) >= SAME_PICTURE_FACE
+                        });
+                        Ok((r.get(0)?, if alike { overlap } else { 0.0 }, r.get(7)?))
+                    })
+                    .and_then(|m| m.collect())
+                })
+                .map_err(|e| e.to_string())?;
+            there.retain(|t| t.1 >= SAME_FACE);
+            if there.is_empty() {
+                continue;
+            }
+            if let Some((face, _, _)) = there.iter().filter(|t| t.2).max_by(|a, b| a.1.total_cmp(&b.1)) {
+                db.execute("UPDATE faces SET person_id=?2,state='confirmed',suggested_person=NULL,suggested_sim=NULL,cluster_id=NULL WHERE id=?1", params![face, person])
+                    .map_err(|e| e.to_string())?;
+                Self::refresh_cover(db, person)?;
+            }
+            db.execute("DELETE FROM kept_answers WHERE id=?1", [k.id]).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Deletes a photo's record and faces. Whoever had their cover picture there gets another.
+    fn drop_photo(db: &Connection, path: &str) -> Result<bool, String> {
+        let people: Vec<i64> = db
+            .prepare("SELECT id FROM people WHERE cover_face_id IN (SELECT id FROM faces WHERE path=?1)")
+            .and_then(|mut q| q.query_map([path], |r| r.get(0)).and_then(|m| m.collect()))
+            .map_err(|e| e.to_string())?;
+        let gone = db.execute("DELETE FROM photos WHERE path=?1", [path]).map_err(|e| e.to_string())?;
+        db.execute("DELETE FROM rot_done WHERE path=?1", [path]).map_err(|e| e.to_string())?;
+        for p in people {
+            Self::refresh_cover(db, p)?;
+        }
+        Ok(gone > 0)
+    }
+
+    /// Who a person is now: whoever they were merged into, else themselves (also when removed).
+    fn merged_person(db: &Connection, mut id: i64) -> Result<i64, String> {
+        for _ in 0..16 {
+            let next: Option<Option<i64>> =
+                db.query_row("SELECT merged_into FROM people WHERE id=?1 AND state='merged'", [id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+            match next.flatten() {
+                Some(n) => id = n,
+                None => break,
+            }
+        }
+        Ok(id)
+    }
+
+    /// Photos Immage moved or renamed take their faces, names and scan record to the new path. Called after the files
+    /// moved, with no lock held. Returns how many were known here.
+    pub fn move_photos(&self, moves: &[PhotoMove]) -> Result<usize, String> {
+        let mut known = 0;
+        // in steps, so the page's own reads get a turn during a large folder
+        for step in moves.chunks(200) {
+            let mut db = self.db()?;
+            let tx = db.transaction().map_err(|e| e.to_string())?;
+            // a photo's path is what its faces refer to: both change before the commit
+            tx.execute_batch("PRAGMA defer_foreign_keys=ON;").map_err(|e| e.to_string())?;
+            for m in step.iter().filter(|m| m.from != m.to) {
+                known += usize::from(Self::move_one(&tx, m)?);
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+        }
+        Ok(known)
+    }
+
+    /// Every photo under the folder `from`, which is now the folder `to`.
+    pub fn move_folder(&self, from: &Path, to: &Path) -> Result<usize, String> {
+        let mut prefix = from.to_str().ok_or("the folder's name is not text")?.to_string();
+        if !prefix.ends_with(std::path::MAIN_SEPARATOR) {
+            prefix.push(std::path::MAIN_SEPARATOR);
+        }
+        let paths: Vec<String> = self
+            .db()?
+            .prepare("SELECT path FROM photos WHERE path>=?1 AND path<?2 UNION SELECT path FROM kept_answers WHERE path>=?1 AND path<?2 ORDER BY 1")
+            .and_then(|mut q| q.query_map(params![prefix, format!("{prefix}\u{10FFFF}")], |r| r.get(0)).and_then(|m| m.collect()))
+            .map_err(|e| e.to_string())?;
+        let moves: Vec<PhotoMove> = paths
+            .into_iter()
+            .filter_map(|p| {
+                let new = to.join(p.strip_prefix(&prefix)?).to_str()?.to_string();
+                Some(PhotoMove { from: p, to: new, stamp: None })
+            })
+            .collect();
+        self.move_photos(&moves)
+    }
+
+    fn move_one(db: &Connection, PhotoMove { from, to, stamp }: &PhotoMove) -> Result<bool, String> {
+        let e = |e: rusqlite::Error| e.to_string();
+        let fingerprint = |p: &str| -> Result<Option<String>, String> { db.query_row("SELECT fingerprint FROM photos WHERE path=?1", [p], |r| r.get(0)).optional().map_err(e) };
+        let mirrors = |p: &str| -> Result<Vec<String>, String> {
+            db.prepare("SELECT path FROM photos WHERE companion_of=?1 ORDER BY path").and_then(|mut q| q.query_map([p], |r| r.get(0)).and_then(|m| m.collect())).map_err(e)
+        };
+        let Some(moved) = fingerprint(from)? else {
+            // no scan of it, but answers may wait for it
+            let n = db.execute("UPDATE kept_answers SET path=?2,name=?3 WHERE path=?1", params![from, to, file_name(to)]).map_err(e)?;
+            if n > 0 {
+                Self::give_back(db, to)?;
+            }
+            return Ok(n > 0);
+        };
+        let mut pairs = mirrors(from)?;
+        if let Some(there) = fingerprint(to)? {
+            pairs.extend(mirrors(to)?);
+            if same_file(&there, &moved) || stamp.as_deref().is_some_and(|now| same_file(&there, now)) {
+                // the same picture was there and stays: it gets the answers given at the old place
+                Self::keep_answers(db, from, to)?;
+                db.execute("UPDATE kept_answers SET path=?2,name=?3 WHERE path=?1", params![from, to, file_name(to)]).map_err(e)?;
+                Self::drop_photo(db, from)?;
+                Self::give_back(db, to)?;
+                Self::pair_again(db, &pairs)?;
+                Self::pair_again(db, std::slice::from_ref(to))?;
+                return Ok(true);
+            }
+            // the record of another file that was once there: its names are not about this photo. One marked for a new
+            // scan cannot say which file it was of, so there the faces decide (`give_back`)
+            Self::keep_answers(db, to, if there.is_empty() { to } else { "" })?;
+            Self::drop_photo(db, to)?;
+        }
+        db.execute("UPDATE kept_answers SET path='' WHERE path=?1 AND fingerprint<>''", [to]).map_err(e)?;
+        db.execute("UPDATE kept_answers SET path=?2,name=?3 WHERE path=?1", params![from, to, file_name(to)]).map_err(e)?;
+        db.execute("UPDATE photos SET path=?2,shot=?3,companion_of=NULL WHERE path=?1", params![from, to, shot_key(to)]).map_err(e)?;
+        db.execute("UPDATE faces SET path=?2 WHERE path=?1", params![from, to]).map_err(e)?;
+        db.execute("UPDATE OR REPLACE rot_done SET path=?2 WHERE path=?1", params![from, to]).map_err(e)?;
+        Self::give_back(db, to)?;
+        pairs.retain(|p| p != to);
+        Self::pair_again(db, &pairs)?;
+        Self::pair_again(db, std::slice::from_ref(to))?;
+        Ok(true)
+    }
+
+    /// Finds the RAW+JPG companion of photos whose shot changed: one left behind stands alone until its other file
+    /// follows.
+    fn pair_again(db: &Connection, paths: &[String]) -> Result<(), String> {
+        for p in paths {
+            db.execute("UPDATE photos SET companion_of=NULL WHERE path=?1", [p]).map_err(|e| e.to_string())?;
+        }
+        for p in paths {
+            let row: Option<(u32, u32, String)> = db
+                .query_row(
+                    "SELECT width,height,model FROM photos WHERE path=?1 AND status='done' AND fingerprint<>'' AND companion_of IS NULL AND width>0 AND height>0",
+                    [p],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            let Some((w, h, model)) = row else { continue };
+            if let Some(primary) = Self::companion_in(db, p, w, h, &model)? {
+                Self::link_companion(db, p, &primary)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Links the pairs stored apart by a scan of both files at once, before the write looked for the companion. Once per store.
     fn link_stored_pairs(db: &mut Connection) -> Result<(), String> {
         let done = |db: &Connection| -> Result<bool, String> {
@@ -761,6 +1026,8 @@ impl FaceStore {
             }
             None => Self::companion_in(&tx, path, width, height, model)?,
         };
+        // every name is set aside with the file it was given on; those found again are taken out below
+        Self::keep_answers(&tx, path, path)?;
         tx.execute("DELETE FROM faces WHERE path=?1", [path]).map_err(|e| e.to_string())?;
         tx.execute(
             "INSERT INTO photos(path,fingerprint,model,scanned_at,width,height,status,error,companion_of,shot,person_share) VALUES(?1,?2,?3,?4,?5,?6,'done',NULL,?7,?8,?9)
@@ -820,6 +1087,11 @@ impl FaceStore {
             ids.push(id);
         }
         tx.execute("INSERT INTO meta(key,value) VALUES('face_next',?1) ON CONFLICT(key) DO UPDATE SET value=?1", [next.to_string()]).map_err(|e| e.to_string())?;
+        for (o, _) in old.iter().zip(&taken).filter(|(_, found)| **found) {
+            tx.execute("DELETE FROM kept_answers WHERE face_id=?1", [o.id]).map_err(|e| e.to_string())?;
+        }
+        // a photo marked for a new scan had no fingerprint: it is the file scanned now
+        tx.execute("UPDATE kept_answers SET fingerprint=?2 WHERE path=?1 AND fingerprint=''", params![path, fingerprint]).map_err(|e| e.to_string())?;
         let new_id = |x: i64| -> Option<i64> { if old.iter().any(|o| o.id == x) { renamed.get(&x).copied() } else { Some(x) } };
         for (f, p) in rejections {
             if let Some(f) = new_id(f) {
@@ -843,6 +1115,7 @@ impl FaceStore {
                 }
             }
         }
+        Self::give_back(&tx, path)?;
         // a person who lost a face (it is no longer found) may need another cover
         let people: Vec<i64> = old.iter().filter_map(|o| o.person).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         for p in people {
@@ -1019,15 +1292,18 @@ impl FaceStore {
     }
     /// `put_failure` for a scan that started at `epoch` (see `put_scan_at`).
     pub fn put_failure_at(&self, epoch: u64, path: &str, fingerprint: &str, model: &str, status: &str, error: &str) -> Result<(), String> {
-        let db = self.db()?;
+        let mut db = self.db()?;
         self.same_epoch(epoch)?;
-        db.execute("DELETE FROM faces WHERE path=?1", [path]).map_err(|e| e.to_string())?;
-        db.execute(
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        Self::keep_answers(&tx, path, path)?;
+        Self::drop_photo(&tx, path)?;
+        tx.execute(
             "INSERT INTO photos(path,fingerprint,model,scanned_at,width,height,status,error,companion_of,shot) VALUES(?1,?2,?3,?4,0,0,?5,?6,NULL,?7)
              ON CONFLICT(path) DO UPDATE SET fingerprint=?2,model=?3,scanned_at=?4,width=0,height=0,status=?5,error=?6,companion_of=NULL,shot=?7",
             params![path, fingerprint, model, now(), status, error, shot_key(path)],
         )
         .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -1306,10 +1582,22 @@ impl FaceStore {
         let mut db = self.db()?;
         self.same_epoch(epoch)?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
-        let removed = tx.execute("DELETE FROM photos WHERE path=?1", [path]).map_err(|e| e.to_string())?;
-        let _ = tx.execute("DELETE FROM rot_done WHERE path=?1", [path]);
+        // the photo may be gone only for a while, or moved: the user's answers wait for it
+        Self::keep_answers(&tx, path, path)?;
+        let fingerprint: Option<String> = tx.query_row("SELECT fingerprint FROM photos WHERE path=?1", [path], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+        let removed = Self::drop_photo(&tx, path)?;
+        // moved on the server, and its new place was heard of first
+        if let Some(f) = fingerprint.filter(|f| !f.is_empty()) {
+            let same: Vec<String> = tx
+                .prepare("SELECT path FROM photos WHERE fingerprint=?1 ORDER BY path")
+                .and_then(|mut q| q.query_map([&f], |r| r.get(0)).and_then(|m| m.collect()))
+                .map_err(|e| e.to_string())?;
+            for p in same.iter().filter(|p| file_name(p) == file_name(path)) {
+                Self::give_back(&tx, p)?;
+            }
+        }
         tx.commit().map_err(|e| e.to_string())?;
-        Ok(removed > 0)
+        Ok(removed)
     }
 
     /// The faces of one photo, left to right: one indexed read, no model and no file access.
@@ -1882,6 +2170,12 @@ impl FaceStore {
                 params![f.id, f.person_id, f.state, f.suggested_person, f.suggested_sim, f.cluster_id, f.doubt, f.vouched],
             )
             .map_err(|e| e.to_string())?;
+            // a face a later scan missed: its waiting name is undone too
+            match f.person_id.filter(|_| f.state == "confirmed") {
+                Some(p) => tx.execute("UPDATE kept_answers SET person_id=?2 WHERE face_id=?1", params![f.id, p]),
+                None => tx.execute("DELETE FROM kept_answers WHERE face_id=?1", [f.id]),
+            }
+            .map_err(|e| e.to_string())?;
         }
         for (f, p) in &u.rejections_added {
             tx.execute("DELETE FROM person_rejections WHERE face_id=?1 AND person_id=?2", params![f, p]).map_err(|e| e.to_string())?;
@@ -2064,7 +2358,7 @@ impl FaceStore {
         let db = self.db()?;
         // under the connection: a scan that began before this may not write after it (`put_scan_at`)
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        db.execute_batch("DELETE FROM person_rejections; DELETE FROM groups_not_same; DELETE FROM face_links; DELETE FROM people_not_same; DELETE FROM clusters; DELETE FROM faces; DELETE FROM people; DELETE FROM photos; DELETE FROM rot_done; DELETE FROM meta;")
+        db.execute_batch("DELETE FROM kept_answers; DELETE FROM person_rejections; DELETE FROM groups_not_same; DELETE FROM face_links; DELETE FROM people_not_same; DELETE FROM clusters; DELETE FROM faces; DELETE FROM people; DELETE FROM photos; DELETE FROM rot_done; DELETE FROM meta;")
             .map_err(|e| e.to_string())?;
         // VACUUM rewrites the file through the log, so the log is emptied after it: with secure_delete on (from_connection)
         // neither the main file nor the log keeps a deleted name
@@ -2460,6 +2754,257 @@ mod tests {
         eprintln!("linked in {:?}", start.elapsed());
         let linked: i64 = s.db().unwrap().query_row("SELECT COUNT(*) FROM photos WHERE companion_of IS NOT NULL", [], |r| r.get(0)).unwrap();
         assert_eq!(linked, 40_000);
+    }
+
+    /// The name shown on each face of a photo, left to right.
+    fn names_on(s: &FaceStore, path: &str) -> Vec<Option<String>> {
+        s.photo_faces(path).unwrap().into_iter().map(|f| f.name).collect()
+    }
+
+    #[test]
+    fn a_name_comes_back_when_a_later_scan_finds_the_face_again() {
+        let s = store();
+        let ids = scan(&s, "/a.jpg", &[nf(0.1, 1.0), nf(0.6, 0.1)]);
+        s.create_person("Jen", &ids[..1]).unwrap();
+        // this scan misses Jen's face, the next one finds it
+        scan(&s, "/a.jpg", &[nf(0.6, 0.1)]);
+        assert_eq!(names_on(&s, "/a.jpg"), [None]);
+        scan(&s, "/a.jpg", &[nf(0.1, 1.0), nf(0.6, 0.1)]);
+        assert_eq!(names_on(&s, "/a.jpg"), [Some("Jen".into()), None]);
+    }
+
+    #[test]
+    fn a_name_comes_back_after_a_failed_scan() {
+        let s = store();
+        let ids = scan(&s, "/a.jpg", &[nf(0.1, 1.0)]);
+        s.create_person("Jen", &ids).unwrap();
+        s.put_failure("/a.jpg", "fp", "m1", "failed", "cannot decode").unwrap();
+        scan(&s, "/a.jpg", &[nf(0.1, 1.0)]);
+        assert_eq!(names_on(&s, "/a.jpg"), [Some("Jen".into())]);
+    }
+
+    #[test]
+    fn a_name_comes_back_with_a_photo_the_accelerator_had_dropped() {
+        let s = store();
+        let ids = scan(&s, "/nas/a.jpg", &[nf(0.1, 1.0)]);
+        s.create_person("Jen", &ids).unwrap();
+        assert!(s.delete_photo_at(s.epoch(), "/nas/a.jpg").unwrap());
+        scan(&s, "/nas/a.jpg", &[nf(0.1, 1.0)]);
+        assert_eq!(names_on(&s, "/nas/a.jpg"), [Some("Jen".into())]);
+    }
+
+    #[test]
+    fn a_name_follows_a_photo_moved_on_the_nas_in_either_order() {
+        for added_first in [false, true] {
+            let s = store();
+            let put = |path: &str, fp: &str| s.put_scan(path, fp, "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+            let ids = put("/nas/old/a.jpg", "accel:5:100");
+            s.create_person("Jen", &ids).unwrap();
+            if added_first {
+                put("/nas/new/a.jpg", "accel:5:100");
+                s.delete_photo_at(s.epoch(), "/nas/old/a.jpg").unwrap();
+            } else {
+                s.delete_photo_at(s.epoch(), "/nas/old/a.jpg").unwrap();
+                put("/nas/new/a.jpg", "accel:5:100");
+            }
+            // another photo of the same name does not get it
+            put("/nas/other/a.jpg", "accel:6:100");
+            assert_eq!(names_on(&s, "/nas/new/a.jpg"), [Some("Jen".into())], "added first: {added_first}");
+            assert_eq!(names_on(&s, "/nas/other/a.jpg"), [None]);
+        }
+    }
+
+    fn moved(from: &str, to: &str, stamp: Option<&str>) -> PhotoMove {
+        PhotoMove { from: from.into(), to: to.into(), stamp: stamp.map(str::to_string) }
+    }
+    fn count(s: &FaceStore, sql: &str) -> i64 {
+        s.db().unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_moved_photo_keeps_its_faces_names_and_scan() {
+        let s = store();
+        let ids = scan(&s, "/a/1.jpg", &[nf(0.1, 1.0), nf(0.6, 0.1)]);
+        s.create_person("Jen", &ids[..1]).unwrap();
+        assert_eq!(s.move_photos(&[moved("/a/1.jpg", "/b/2.jpg", None)]).unwrap(), 1);
+        assert_eq!(names_on(&s, "/b/2.jpg"), [Some("Jen".into()), None]);
+        assert!(names_on(&s, "/a/1.jpg").is_empty());
+        assert!(s.is_current("/b/2.jpg", "fp", "m1").unwrap(), "it is not scanned again");
+        assert_eq!(count(&s, "SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
+        // the naming can still be undone after the move
+        s.undo_last().unwrap();
+        assert_eq!(names_on(&s, "/b/2.jpg"), [None, None]);
+        // a photo People does not know is nothing to do
+        assert_eq!(s.move_photos(&[moved("/x.jpg", "/y.jpg", None)]).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_name_survives_a_move_to_the_accelerators_folder() {
+        let s = store();
+        let put = |path: &str, fp: &str, faces: &[NewFace]| s.put_scan(path, fp, "m1", 1000, 800, faces, None).unwrap();
+        let ids = put("/local/a.jpg", "100:5", &[nf(0.1, 1.0)]);
+        s.create_person("Jen", &ids).unwrap();
+        s.move_photos(&[moved("/local/a.jpg", "/nas/a.jpg", Some("100:5"))]).unwrap();
+        assert_eq!(names_on(&s, "/nas/a.jpg"), [Some("Jen".into())]);
+        // the server's own faces arrive later, a little off, and once without the face
+        put("/nas/a.jpg", "accel:5:100", &[nf(0.12, 1.0)]);
+        assert_eq!(names_on(&s, "/nas/a.jpg"), [Some("Jen".into())]);
+        put("/nas/a.jpg", "accel:5:100", &[]);
+        put("/nas/a.jpg", "accel:5:100", &[nf(0.1, 1.0)]);
+        assert_eq!(names_on(&s, "/nas/a.jpg"), [Some("Jen".into())]);
+        assert_eq!(count(&s, "SELECT COUNT(*) FROM kept_answers"), 0);
+    }
+
+    #[test]
+    fn a_folder_move_takes_only_its_own_photos() {
+        let s = store();
+        for p in ["/a/x/1.jpg", "/a/x/sub/2.jpg", "/a/xy/3.jpg"] {
+            let ids = scan(&s, p, &[nf(0.1, 1.0)]);
+            s.create_person(p, &ids).unwrap();
+        }
+        assert_eq!(s.move_folder(Path::new("/a/x"), Path::new("/b/z")).unwrap(), 2);
+        assert_eq!(names_on(&s, "/b/z/1.jpg"), [Some("/a/x/1.jpg".into())]);
+        assert_eq!(names_on(&s, "/b/z/sub/2.jpg"), [Some("/a/x/sub/2.jpg".into())]);
+        assert_eq!(names_on(&s, "/a/xy/3.jpg"), [Some("/a/xy/3.jpg".into())]);
+    }
+
+    #[test]
+    fn a_pair_moves_one_file_at_a_time_and_is_a_pair_again() {
+        for order in [["/a/1.arw", "/a/1.jpg"], ["/a/1.jpg", "/a/1.arw"]] {
+            let s = store();
+            let ids = scan(&s, "/a/1.arw", &[nf(0.1, 1.0)]);
+            scan(&s, "/a/1.jpg", &[nf(0.1, 1.0)]);
+            s.create_person("Jen", &ids).unwrap();
+            for from in order {
+                s.move_photos(&[moved(from, &from.replace("/a/", "/b/"), None)]).unwrap();
+                assert_eq!(count(&s, "SELECT COUNT(*) FROM photos c LEFT JOIN photos p ON p.path=c.companion_of AND p.shot=c.shot WHERE c.companion_of IS NOT NULL AND p.path IS NULL"), 0);
+            }
+            assert_eq!(count(&s, "SELECT COUNT(*) FROM photos WHERE companion_of IS NOT NULL"), 1);
+            assert_eq!(names_on(&s, "/b/1.arw"), [Some("Jen".into())]);
+            assert_eq!(names_on(&s, "/b/1.jpg"), [Some("Jen".into())]);
+        }
+    }
+
+    #[test]
+    fn a_move_onto_a_known_path_joins_the_same_picture_and_not_another() {
+        // the same picture was there already, with a name of its own
+        let s = store();
+        let there = s.put_scan("/b/1.jpg", "9:9", "m1", 1000, 800, &[nf(0.1, 1.0), nf(0.6, 0.1)], None).unwrap();
+        s.create_person("Bert", &there[1..]).unwrap();
+        let ids = s.put_scan("/a/1.jpg", "9:8", "m1", 1000, 800, &[nf(0.1, 1.0), nf(0.6, 0.1)], None).unwrap();
+        s.create_person("Jen", &ids[..1]).unwrap();
+        s.move_photos(&[moved("/a/1.jpg", "/b/1.jpg", Some("9:9"))]).unwrap();
+        assert_eq!(names_on(&s, "/b/1.jpg"), [Some("Jen".into()), Some("Bert".into())]);
+        // the record left by another picture gives its name to nobody here
+        let s = store();
+        let there = s.put_scan("/b/1.jpg", "7:7", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        s.create_person("Bert", &there).unwrap();
+        s.put_scan("/a/1.jpg", "9:8", "m1", 1000, 800, &[nf(0.1, 0.1)], None).unwrap();
+        s.move_photos(&[moved("/a/1.jpg", "/b/1.jpg", Some("9:8"))]).unwrap();
+        s.put_scan("/b/1.jpg", "9:8", "m2", 1000, 800, &[nf(0.1, 0.1)], None).unwrap();
+        assert_eq!(names_on(&s, "/b/1.jpg"), [None]);
+        // and comes back if that picture does
+        s.put_scan("/c/1.jpg", "7:7", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        assert_eq!(names_on(&s, "/c/1.jpg"), [Some("Bert".into())]);
+    }
+
+    #[test]
+    fn another_photo_that_takes_the_file_name_does_not_get_the_name() {
+        let s = store();
+        let ids = s.put_scan("/nas/IMG_1.jpg", "accel:5:100", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        s.create_person("Jen", &ids).unwrap();
+        s.delete_photo_at(s.epoch(), "/nas/IMG_1.jpg").unwrap();
+        // someone else, in the same place of the picture
+        s.put_scan("/nas/IMG_1.jpg", "accel:9:140", "m1", 1000, 800, &[nf(0.1, 0.1)], None).unwrap();
+        assert_eq!(names_on(&s, "/nas/IMG_1.jpg"), [None]);
+        // the same picture saved again is still her
+        s.put_scan("/nas/IMG_1.jpg", "accel:10:101", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        assert_eq!(names_on(&s, "/nas/IMG_1.jpg"), [Some("Jen".into())]);
+    }
+
+    #[test]
+    fn a_replaced_file_keeps_its_names_with_its_own_fingerprint() {
+        let s = store();
+        let ids = s.put_scan("/a/1.jpg", "1:1", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        s.create_person("Jen", &ids).unwrap();
+        s.put_scan("/a/1.jpg", "2:2", "m1", 1000, 800, &[nf(0.6, 0.1)], None).unwrap();
+        s.forget_photo("/a/1.jpg").unwrap();
+        s.put_scan("/b/1.jpg", "2:2", "m1", 1000, 800, &[nf(0.1, 0.1)], None).unwrap();
+        assert_eq!(names_on(&s, "/b/1.jpg"), [None]);
+        s.put_scan("/c/1.jpg", "1:1", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        assert_eq!(names_on(&s, "/c/1.jpg"), [Some("Jen".into())]);
+    }
+
+    #[test]
+    fn a_move_onto_the_accelerators_copy_keeps_the_names_of_both() {
+        // the same file as the server and this computer record it, and one marked for a new scan
+        for there in ["accel:5:100", ""] {
+            let s = store();
+            let ids = s.put_scan("/nas/a.jpg", there, "m1", 1000, 800, &[nf(0.1, 1.0), nf(0.6, 0.1)], None).unwrap();
+            s.create_person("Bert", &ids[..1]).unwrap();
+            let ids = s.put_scan("/local/a.jpg", "100:5000000007", "m1", 1000, 800, &[nf(0.1, 1.0), nf(0.6, 0.1)], None).unwrap();
+            s.create_person("Jen", &ids[1..]).unwrap();
+            s.move_photos(&[moved("/local/a.jpg", "/nas/a.jpg", Some("100:5000000007"))]).unwrap();
+            assert_eq!(names_on(&s, "/nas/a.jpg"), [Some("Bert".into()), Some("Jen".into())], "there: {there:?}");
+            assert_eq!(count(&s, "SELECT COUNT(*) FROM people WHERE cover_face_id IS NULL OR cover_face_id NOT IN (SELECT id FROM faces)"), 0);
+        }
+    }
+
+    #[test]
+    fn a_kept_name_never_overrides_a_later_answer() {
+        // the same name on two copies that become one, then taken away
+        let s = store();
+        let one = s.put_scan("/a/1.jpg", "9:9", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        let jen = s.create_person("Jen", &one).unwrap();
+        let two = s.put_scan("/b/1.jpg", "9:9", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        s.assign(jen, &two).unwrap();
+        s.move_photos(&[moved("/a/1.jpg", "/b/1.jpg", None)]).unwrap();
+        s.unassign(&two).unwrap();
+        s.put_scan("/b/1.jpg", "9:9", "m1", 1000, 800, &[nf(0.1, 1.0)], None).unwrap();
+        assert_eq!(names_on(&s, "/b/1.jpg"), [None]);
+        // a naming undone while the face was missed
+        let ids = scan(&s, "/c.jpg", &[nf(0.1, 1.0)]);
+        s.assign(jen, &ids).unwrap();
+        scan(&s, "/c.jpg", &[]);
+        s.undo_last().unwrap();
+        scan(&s, "/c.jpg", &[nf(0.1, 1.0)]);
+        assert_eq!(names_on(&s, "/c.jpg"), [None]);
+        // a face restored from "not a face" in a RAW+JPG pair stays restored
+        let raw = scan(&s, "/p/1.arw", &[nf(0.1, 1.0)]);
+        scan(&s, "/p/1.jpg", &[nf(0.1, 1.0)]);
+        s.reject_faces(&raw).unwrap();
+        s.put_scan("/p/1.jpg", "fp", "m1", 1000, 800, &[], Some("/p/1.arw")).unwrap();
+        s.unignore_faces(&raw).unwrap();
+        s.put_scan("/p/1.jpg", "fp", "m1", 1000, 800, &[nf(0.1, 1.0)], Some("/p/1.arw")).unwrap();
+        assert_eq!(count(&s, "SELECT COUNT(*) FROM faces WHERE state='rejected'"), 0);
+    }
+
+    #[test]
+    fn a_name_waits_through_a_change_of_model() {
+        let s = store();
+        let ids = scan(&s, "/a.jpg", &[nf(0.1, 1.0)]);
+        s.create_person("Jen", &ids).unwrap();
+        s.mark_all_stale().unwrap();
+        s.put_scan("/a.jpg", "fp", "m2", 1000, 800, &[], None).unwrap();
+        s.put_scan("/a.jpg", "fp", "m3", 1000, 800, &[nf(0.1, 0.1)], None).unwrap();
+        assert_eq!(names_on(&s, "/a.jpg"), [Some("Jen".into())]);
+    }
+
+    #[test]
+    fn a_kept_name_follows_a_merge_and_goes_with_delete_all() {
+        let s = store();
+        let ids = scan(&s, "/a.jpg", &[nf(0.1, 1.0)]);
+        let jen = s.create_person("Jen", &ids).unwrap();
+        let other = scan(&s, "/b.jpg", &[nf(0.1, 1.0)]);
+        let jennifer = s.create_person("Jennifer", &other).unwrap();
+        scan(&s, "/a.jpg", &[]);
+        s.merge(jen, jennifer).unwrap();
+        scan(&s, "/a.jpg", &[nf(0.1, 1.0)]);
+        assert_eq!(names_on(&s, "/a.jpg"), [Some("Jennifer".into())]);
+        scan(&s, "/a.jpg", &[]);
+        assert_eq!(count(&s, "SELECT COUNT(*) FROM kept_answers"), 1);
+        s.delete_all().unwrap();
+        assert_eq!(count(&s, "SELECT COUNT(*) FROM kept_answers"), 0);
     }
 
     #[test]

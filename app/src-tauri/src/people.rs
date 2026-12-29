@@ -62,4 +62,19 @@ impl Lazy {
     pub fn started(&self) -> Option<&Control> {
         self.service.get()
     }
+
+    /// Tells the store about files Immage moved, if there is any face data. The files are in place whatever happens
+    /// here, so a failure is only logged. Reads and writes the database: not for the event loop or under a lock.
+    pub fn moved(&self, tell: impl FnOnce(&FaceStore) -> Result<usize, String>) -> bool {
+        if !self.exists() {
+            return false;
+        }
+        match self.store().and_then(|s| tell(s)) {
+            Ok(n) => n > 0,
+            Err(e) => {
+                eprintln!("faces: moved photos keep their old place: {e}");
+                false
+            }
+        }
+    }
 }
