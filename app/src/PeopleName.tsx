@@ -84,13 +84,16 @@ export function NamePopover({ o, count, group, seed, people, onPick, onClose, ex
   );
 }
 
+// how a name was finished: Enter or a click in the list, Tab, or the focus going elsewhere
+export type NameEnd = "enter" | "next" | "blur";
+
 // The name field, in the place of the tile's "Add a name": what is typed is the name. People already named that match
 // are listed under it (above it near the bottom): Down and Up choose one, a click takes it. Enter, or the focus leaving,
 // saves; Tab saves and goes on to the next one with no name; Escape leaves everything as it was. It lies over the
 // caption in the scroll content, so it moves nothing and scrolls with its tile.
 export function InlineName({ o, at, count, group, seed, people, onPick, onClose, onSkip }: {
   o: GridOverlay; at: string; count: number; group: boolean; seed: string; people: PersonRow[];
-  onPick: (to: NameTarget, next: boolean) => void; onClose: () => void; onSkip: () => void;
+  onPick: (to: NameTarget, how: NameEnd) => void; onClose: () => void; onSkip: () => void;
 }) {
   const [q, setQ] = useState(seed);
   const [hi, setHi] = useState(-1);
@@ -102,14 +105,14 @@ export function InlineName({ o, at, count, group, seed, people, onPick, onClose,
   const p = o.pos(at);
   if (!p) return null;
   const options = q.trim() ? nameOptions(q, people, 6).filter((x) => x.kind === "person") : [];
-  const take = (opt: NameOption, next: boolean) => {
+  const take = (opt: NameOption, how: NameEnd) => {
     done.current = true;
-    onPick(opt.kind === "create" ? { kind: "create", name: opt.name } : { kind: "person", id: opt.id, name: opt.name }, next);
+    onPick(opt.kind === "create" ? { kind: "create", name: opt.name } : { kind: "person", id: opt.id, name: opt.name }, how);
   };
-  const save = (next: boolean) => {
+  const save = (how: NameEnd) => {
     const opt = options[hi] ?? typedOption(q, people);
-    if (opt) take(opt, next);
-    else { done.current = true; if (next) onSkip(); else onClose(); }
+    if (opt) take(opt, how);
+    else { done.current = true; if (how === "next") onSkip(); else onClose(); }
   };
   const top = p.y + o.tile + 4, listH = options.length * ROW + 10;
   const above = top + 30 + listH > o.scrollTop + o.height && top - listH > o.scrollTop;
@@ -120,21 +123,21 @@ export function InlineName({ o, at, count, group, seed, people, onPick, onClose,
       <input ref={input} className="pname-input" role="combobox" aria-expanded={options.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list"
              aria-activedescendant={hi >= 0 ? `${id}-${hi}` : undefined} aria-label={title} title={title} placeholder={t("people.tile.add")} spellCheck={false} autoComplete="off"
              value={q} onChange={(e) => { setQ(e.target.value); setHi(-1); }}
-             onBlur={() => { if (!done.current && document.hasFocus()) save(false); }}
+             onBlur={() => { if (!done.current && document.hasFocus()) save("blur"); }}
              onKeyDown={(e) => {
                e.stopPropagation();
                if (e.nativeEvent.isComposing) return;
                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                  e.preventDefault();
                  if (options.length) setHi((h) => (e.key === "ArrowDown" ? (h + 1 >= options.length ? 0 : h + 1) : h <= 0 ? options.length - 1 : h - 1));
-               } else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); save(e.key === "Tab"); }
+               } else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); save(e.key === "Tab" ? "next" : "enter"); }
                else if (e.key === "Escape") { e.preventDefault(); done.current = true; onClose(); }
              }} />
       {options.length > 0 && (
         <ul id={`${id}-list`} role="listbox" aria-label={t("people.name.people")} style={{ left: left - p.x, width: wide, ...(above ? { bottom: 34 } : { top: 34 }) }}>
           {options.map((x, i) => x.kind === "person" && (
             <li key={x.id} id={`${id}-${i}`} role="option" aria-selected={i === hi} onPointerMove={() => setHi(i)}
-                onMouseDown={(e) => e.preventDefault()} onClick={() => take(x, false)}>
+                onMouseDown={(e) => e.preventDefault()} onClick={() => take(x, "enter")}>
               <Crop face={people.find((y) => y.id === x.id)?.cover_face_id ?? null} tile={24} />
               <b>{x.name}</b><span>{t("people.tile.photos", { n: x.photos, count: formatNumber(x.photos) })}</span>
             </li>

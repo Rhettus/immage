@@ -4125,6 +4125,7 @@
   "people.pick.mergeGroup": "Unisci questa persona con...",
   "people.pick.move": "Chi è?",
   "people.pick.more": "Altri {count}. Digita un nome per trovare qualcun altro.",
+  "people.changed": "Questo gruppo è cambiato. Guardalo di nuovo prima di rispondere.",
   "people.page.back": "Torna a Persone",
   "people.scope.folder": "Cartella: {name}",
   "people.suggest.maybe": "Forse {name}",

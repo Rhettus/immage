@@ -4238,6 +4238,7 @@
   "people.pick.mergeGroup": "Diese Person zusammenfügen mit...",
   "people.pick.move": "Wer ist das?",
   "people.pick.more": "{count} weitere. Gib einen Namen ein, um jemand anderen zu finden.",
+  "people.changed": "Diese Gruppe hat sich geändert. Sieh sie dir noch einmal an, bevor du antwortest.",
   "people.page.back": "Zurück zu Personen",
   "people.scope.folder": "Ordner: {name}",
   "people.suggest.maybe": "Vielleicht {name}",

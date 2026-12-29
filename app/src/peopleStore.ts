@@ -9,6 +9,7 @@
 import { useSyncExternalStore } from "react";
 import { commands } from "./commands";
 import type { ClusterRow, FaceFilter, FaceRow, FacesSettings, FacesStats, FacesStatus, MergeSuggestion, PersonRow, Side } from "./bindings";
+import { t } from "./i18n";
 import { settings } from "./settings";
 import { fromBackend } from "./faceOverlayModel";
 import { dropFaceSets, setFaceSource, type PeopleFilter as PeopleQuery } from "./facesFilter";
@@ -247,14 +248,18 @@ export async function refreshStatus() {
 // `force` (the user's own change, the end of a scan) reads whatever the pointer is over.
 const hasTiles = () => state.data.people.length + state.data.groups.length + state.data.unknown.length + state.data.ignoredFaces.length > 0;
 const held = (force: boolean) => holds > 0 && !force && hasTiles();
+let forced = false;     // a forced read was asked for while another was running
 export async function refreshAll(force = false) {
   if (!state.on) { await refreshStatus(); return; }
-  if (reading) { dirty = true; return; }
+  if (reading) { dirty = true; forced ||= force; return; }
+  // the end of the last change reads them; before it they would be thrown away (`changes`)
+  if (changing) { dirty = true; forced ||= force; return; }
   // nothing is read for a pointer that rests on the grid: the lists would only be thrown away
   if (held(force)) { dirty = true; return; }
   const wait = lastRead + READ_GAP_MS - Date.now();
   if (wait > 0 && !force) { schedule(wait); return; }
   reading = true; dirty = false; lastRead = Date.now();
+  const at = changes;
   try {
     const [s, people, groups, unknown, ignored] = await Promise.all([
       bounded(api.status()), bounded(api.people()), bounded(api.groups()),
@@ -268,6 +273,8 @@ export async function refreshAll(force = false) {
     // more than the first page was loaded before: keep that much, so the grid does not shrink under the user
     const keep = prev.length > unknown.length && unknown.length === UNKNOWN_PAGE ? await api.list({ kind: "unknown" }, 0, prev.length) : unknown;
     const keepIgnored = prevIgnored.length > ignored.length && ignored.length === UNKNOWN_PAGE ? await api.list({ kind: "ignored" }, 0, prevIgnored.length) : ignored;
+    // a change began or ended meanwhile: these lists may be from before it
+    if (at !== changes) { forced = true; return; }
     applyStatus(s, paused);
     // a pointer on the grid keeps the tiles still, but only when there are tiles to keep: the counts and the
     // strip always move, and a grid that is empty fills at once
@@ -275,9 +282,13 @@ export async function refreshAll(force = false) {
     if (held(force)) { dirty = true; return; }
     setPeople({ suggestions: pairs, data: unsettled({ people, groups, unknown: keep, unknownMore: keep.length >= UNKNOWN_PAGE && keep.length % UNKNOWN_PAGE === 0, ignoredFaces: keepIgnored, ignoredMore: keepIgnored.length >= UNKNOWN_PAGE && keepIgnored.length % UNKNOWN_PAGE === 0 }), loaded: true });
   } catch (e) {
+    dirty = true;   // the poll tries again
     if (!state.status) setPeople({ failed: true }); else setPeople({ error: String(e) });
-  } finally { reading = false; }
-  if (dirty && holds === 0) schedule(READ_GAP_MS);
+  } finally {
+    reading = false;
+    if (forced && !changing) { forced = false; void refreshAll(true); }
+    else if (dirty && holds === 0) schedule(READ_GAP_MS);
+  }
 }
 
 function schedule(ms: number) {
@@ -341,11 +352,59 @@ export function startPeople(): () => void {
 // counts drop them at once and for good. Undo and Delete clear it, and the next read is then the backend's own.
 const settled = new Set<number>();
 const joined = new Set<number>();   // groups that were joined into another
-const unsettled = (d: PeopleData): PeopleData => !settled.size && !joined.size ? d : {
-  ...d, groups: d.groups.filter((g) => !joined.has(g.id) && !(g.members?.length ? g.members : [g.rep_face_id]).some((m) => settled.has(m))),
-  unknown: d.unknown.filter((f) => !settled.has(f.id)),
+const leaving = new Map<string, number>();   // tiles a change that has not ended takes away, and how many such changes
+const unsettled = (d: PeopleData): PeopleData => !settled.size && !joined.size && !leaving.size ? d : {
+  ...(leaving.size ? without(d, [...leaving.keys()]) : d), groups: d.groups.filter((g) => !leaving.has(groupKey(g.id)) && !joined.has(g.id) && !(g.members?.length ? g.members : [g.rep_face_id]).some((m) => settled.has(m))),
+  unknown: d.unknown.filter((f) => !settled.has(f.id) && !leaving.has(faceKey(f.id))),
 };
 const settle = (faces: readonly number[]) => { faces.forEach((f) => settled.add(f)); if (settled.size > 20000) settled.clear(); };
+// unnamed again by the user (Unhide, "Not Maya"): they belong in the lists
+const unsettle = (faces: readonly number[]) => faces.forEach((f) => settled.delete(f));
+onFaceDataReplaced(() => { settled.clear(); joined.clear(); });
+
+// One change at a time, in the order the user made them: a name saved with Tab is with the backend before the next one
+// asks whether that name exists, and Undo takes back what it says it does. A job must not wait for another `inTurn`
+// (it would wait for itself), and its backend calls are bounded, so the line always moves on.
+// `gone`: tiles the change takes away, off the grid at once and kept off until it ends.
+const CHANGE_MS = 60000, DELETE_MS = 600000;   // deleting everything also rewrites the file
+let line: Promise<void> = Promise.resolve();
+let changing = 0, changes = 0;
+// `when`: the change has its place in the line now, but starts, and takes its tiles away, only after this.
+// A job that answers false was refused: its tiles are put back, whether or not the next read succeeds.
+function inTurn(job: () => Promise<boolean | void>, gone: readonly string[] = [], when?: Promise<void>): Promise<void> {
+  let had: PeopleData | null = null;
+  const hide = () => {
+    had = state.data;
+    for (const k of gone) leaving.set(k, (leaving.get(k) ?? 0) + 1);
+    if (gone.length) setPeople({ data: without(had, gone) });
+  };
+  setPeople({ error: "" });
+  if (!when) hide();
+  changing++;
+  line = line.then(async () => {
+    if (when) { await when; hide(); }
+    changes++;
+    let ok: boolean | void = false;
+    try { ok = await job(); } catch (e) { setPeople({ error: refusal(e) }); }
+    finally {
+      if (ok === false && had) setPeople({ data: putBack(state.data, had, gone) });
+      for (const k of gone) { const n = (leaving.get(k) ?? 1) - 1; if (n > 0) leaving.set(k, n); else leaving.delete(k); }
+      changes++; changing--;
+      dropFaceSets();
+      setPeople({ busy: false, tick: state.tick + 1 });
+      void refreshAll(true);
+    }
+  }).catch(() => { /* a listener threw: the line goes on */ });
+  return line;
+}
+const putBack = (d: PeopleData, had: PeopleData, gone: readonly string[]): PeopleData => {
+  const k = new Set(gone);
+  const add = <T,>(now: T[], was: T[], key: (x: T) => string) => { const here = new Set(now.map(key)); return [...now, ...was.filter((x) => k.has(key(x)) && !here.has(key(x)))]; };
+  return { ...d, groups: add(d.groups, had.groups, (g) => groupKey(g.id)), unknown: add(d.unknown, had.unknown, (f) => faceKey(f.id)), ignoredFaces: add(d.ignoredFaces, had.ignoredFaces, (f) => faceKey(f.id)),
+           people: d.people.map((p) => (k.has(maybeKey(p.id)) ? { ...p, suggestions: had.people.find((x) => x.id === p.id)?.suggestions ?? p.suggestions } : p)) };
+};
+// the backend regrouped since the tile was drawn: the group it stood for is not there any more
+const refusal = (e: unknown) => /No such (group|faces)/.test(String(e)) ? t("people.changed") : String(e);
 
 let undoId = 1;
 const entry = (kind: UndoKind, n: number, name = "", other = ""): UndoEntry => ({ kind, n, name, other, steps: 1 });
@@ -353,33 +412,36 @@ const entry = (kind: UndoKind, n: number, name = "", other = ""): UndoEntry => (
 function postUndo(e: UndoEntry) {
   const prev = state.undo;
   const merged = mergeUndo(prev && { kind: prev.kind, n: prev.n, name: prev.name, other: prev.other, steps: prev.steps }, e);
-  setPeople({ undo: { ...merged, id: undoId++ }, error: "" });
+  setPeople({ undo: { ...merged, id: undoId++ } });
 }
 export const clearUndo = () => { if (state.undo) setPeople({ undo: null }); };
 
-// `local` shows the change at once; a refusal puts the lists back and says why
-async function change(local: (d: PeopleData) => PeopleData, call: () => Promise<void>, done: UndoEntry | null) {
+// `local` shows the change at once; a refusal puts the lists back and says why. Only inside `inTurn`.
+async function change(local: (d: PeopleData) => PeopleData, call: () => Promise<void>, done: UndoEntry | null): Promise<boolean> {
   const before = state.data;
-  setPeople({ data: local(before), busy: true, error: "" });
+  setPeople({ data: local(before), busy: true });
   try {
-    await call();
+    await bounded(call(), CHANGE_MS);
     if (done) postUndo(done);
+    return true;
   } catch (e) {
     settled.clear(); joined.clear();
-    setPeople({ data: before, error: String(e) });
-  } finally {
-    dropFaceSets();
-    setPeople({ busy: false, tick: state.tick + 1 });
-    void refreshAll(true);
+    setPeople({ data: before, error: refusal(e) });
+    return false;
   }
 }
 
-export async function undoLast(steps: number) {
-  settled.clear(); joined.clear();
-  setPeople({ undo: null, busy: true });
-  try { for (let i = 0; i < steps; i++) if (!(await api.undo())) break; }
-  catch (e) { setPeople({ error: String(e) }); }
-  finally { setPeople({ busy: false }); void refreshAll(true); }
+// takes back the latest change. `shown`: the entry the Undo button showed; when a change made before the press has
+// replaced it by now, nothing is undone, as it would not be what the button said
+export function undoLast(shown?: number): Promise<void> {
+  return inTurn(async () => {
+    if (shown !== undefined && state.undo?.id !== shown) return;
+    const steps = state.undo?.steps ?? 1;
+    settled.clear(); joined.clear();
+    setPeople({ undo: null, busy: true });
+    for (let i = 0; i < steps; i++) if (!(await bounded(api.undo(), CHANGE_MS))) break;
+    await readPeople();
+  });
 }
 
 // every face a list filter has, a page at a time (the backend gives at most LIST_PAGE at once)
@@ -387,7 +449,7 @@ const LIST_PAGE = 2000;
 async function allFaces(f: FaceFilter): Promise<number[]> {
   const out: number[] = [];
   for (let offset = 0; ; offset += LIST_PAGE) {
-    const page = await api.list(f, offset, LIST_PAGE);
+    const page = await bounded(api.list(f, offset, LIST_PAGE));
     out.push(...page.map((x) => x.id));
     if (page.length < LIST_PAGE) return out;
   }
@@ -405,6 +467,13 @@ export async function facesOf(keys: readonly string[]): Promise<number[]> {
   return [...new Set(out)];
 }
 
+// the same, for a change: tiles that stand for no face any more are said, never passed over
+async function facesFor(keys: readonly string[], known?: Promise<number[]>): Promise<number[]> {
+  const faces = await (known ?? facesOf(keys));
+  if (!faces.length) throw t("people.changed");
+  return faces;
+}
+
 const without = (d: PeopleData, keys: readonly string[]): PeopleData => {
   const k = new Set(keys);
   return { ...d, ignoredFaces: d.ignoredFaces.filter((f) => !k.has(faceKey(f.id))), groups: d.groups.filter((g) => !k.has(groupKey(g.id))), unknown: d.unknown.filter((f) => !k.has(faceKey(f.id))),
@@ -413,92 +482,132 @@ const without = (d: PeopleData, keys: readonly string[]): PeopleData => {
 
 export type NameTarget = { kind: "person"; id: number; name: string } | { kind: "create"; name: string };
 
-// names the faces behind these tiles: all of them confirmed
-export async function nameTiles(keys: readonly string[], to: NameTarget) {
-  const faces = await facesOf(keys);
-  if (!faces.length) return;
-  settle(faces);
-  await change((d) => without(d, keys),
-    async () => { if (to.kind === "create") await api.createPerson(to.name, faces); else await api.assign(to.id, faces); },
-    entry("assigned", faces.length, to.name));
+// the names there are now, for the next change in the line; the lists are read after the last one anyway
+const readPeople = () => bounded(api.people()).then((people) => setPeople({ data: { ...state.data, people } }), () => {});
+
+// names the faces behind these tiles: all of them confirmed. `known`: the faces, when they were asked for as the name
+// field opened, so a regroup while the name is typed changes nothing about who gets it. `when`: see `inTurn`
+export function nameTiles(keys: readonly string[], to: NameTarget, known?: Promise<number[]>, when?: Promise<void>): Promise<void> {
+  if (!keys.length) return Promise.resolve();
+  return inTurn(async () => {
+    const faces = await facesFor(keys, known);
+    // the same new name twice in a row: by now the first one is a person
+    const same = to.kind === "create" ? state.data.people.find((p) => p.state === "active" && p.name.toLowerCase() === to.name.trim().toLowerCase()) : undefined;
+    const id = to.kind === "person" ? to.id : same?.id;
+    settle(faces);
+    const ok = await change((d) => d, async () => { if (id === undefined) await api.createPerson(to.name, faces); else await api.assign(id, faces); },
+      entry("assigned", faces.length, same?.name ?? to.name));
+    if (ok && id === undefined) await readPeople();
+    return ok;
+  }, keys, when);
 }
 
 // a suggestion confirmed, or one more face confirmed for the person it was suggested for
-export async function confirmTiles(keys: readonly string[], names: ReadonlyMap<number, string>) {
-  for (const k of keys) {
-    if (!k.startsWith("s:")) continue;
-    const person = keyId(k), faces = await facesOf([k]);
-    if (faces.length) settle(faces);
-    if (faces.length) await change((d) => without(d, [k]), () => api.assign(person, faces), entry("confirmed", faces.length, names.get(person) ?? ""));
-  }
+export function confirmTiles(keys: readonly string[], names: ReadonlyMap<number, string>): Promise<void> {
+  const maybe = keys.filter((k) => k.startsWith("s:"));
+  if (!maybe.length) return Promise.resolve();
+  return inTurn(async () => {
+    for (const k of maybe) {
+      const person = keyId(k), faces = await facesFor([k]);
+      settle(faces);
+      if (!(await change((d) => d, () => api.assign(person, faces), entry("confirmed", faces.length, names.get(person) ?? "")))) return false;
+    }
+  }, maybe);
 }
 
 // "Not Maya": the suggestion or the face is rejected for that person for good
-export async function notPerson(keys: readonly string[], faceMaybe: ReadonlyMap<string, number | null>, names: ReadonlyMap<number, string>) {
-  for (const k of keys) {
-    const person = k.startsWith("s:") ? keyId(k) : faceMaybe.get(k);
-    if (person == null) continue;
-    const faces = await facesOf([k]);
-    if (faces.length) await change((d) => without(d, [k]), () => api.notPerson(person, faces), entry("notPerson", faces.length, names.get(person) ?? ""));
-  }
+export function notPerson(keys: readonly string[], faceMaybe: ReadonlyMap<string, number | null>, names: ReadonlyMap<number, string>): Promise<void> {
+  const of = (k: string) => (k.startsWith("s:") ? keyId(k) : faceMaybe.get(k));
+  const some = keys.filter((k) => of(k) != null);
+  if (!some.length) return Promise.resolve();
+  return inTurn(async () => {
+    for (const k of some) {
+      const person = of(k)!, faces = await facesFor([k]);
+      unsettle(faces);
+      await change((d) => without(d, [k]), () => api.notPerson(person, faces), entry("notPerson", faces.length, names.get(person) ?? ""));
+    }
+  });
 }
 
 // ignore faces ("not a face") or, in People, ignore people; restore in Ignored
-export async function ignoreTiles(keys: readonly string[]) {
+export function ignoreTiles(keys: readonly string[]): Promise<void> {
   const people = keys.filter((k) => k.startsWith("p:")).map(keyId);
-  const faces = await facesOf(keys.filter((k) => !k.startsWith("p:") && !k.startsWith("s:")));
-  if (faces.length) settle(faces);
-  if (faces.length) await change((d) => without(d, keys), () => api.notFace(faces), entry("ignored", faces.length));
-  for (const id of people) {
-    const p = state.data.people.find((x) => x.id === id);
-    await change((d) => ({ ...d, people: d.people.map((x) => (x.id === id ? { ...x, state: "ignored" } : x)) }), () => api.remove(id, true), entry("ignored", p?.faces ?? 1));
-  }
+  const tiles = keys.filter((k) => !k.startsWith("p:") && !k.startsWith("s:"));
+  if (!people.length && !tiles.length) return Promise.resolve();
+  return inTurn(async () => {
+    if (tiles.length) {
+      const faces = await facesFor(tiles);
+      settle(faces);
+      if (!(await change((d) => d, () => api.notFace(faces), entry("ignored", faces.length)))) return false;
+    }
+    for (const id of people) {
+      const p = state.data.people.find((x) => x.id === id);
+      await change((d) => ({ ...d, people: d.people.map((x) => (x.id === id ? { ...x, state: "ignored" } : x)) }), () => api.remove(id, true), entry("ignored", p?.faces ?? 1));
+    }
+  }, tiles);
 }
 // faces taken back from "not a face"
-export async function unignoreFaces(keys: readonly string[]) {
-  const faces = keys.filter((k) => k.startsWith("f:")).map(keyId);
-  if (faces.length) await change((d) => without(d, keys), () => api.unignore(faces), entry("unignored", faces.length));
+export function unignoreFaces(keys: readonly string[]): Promise<void> {
+  const some = keys.filter((k) => k.startsWith("f:")), faces = some.map(keyId);
+  if (!faces.length) return Promise.resolve();
+  return inTurn(async () => {
+    unsettle(faces);
+    return change((d) => d, () => api.unignore(faces), entry("unignored", faces.length));
+  }, some);
 }
-export async function restorePeople(ids: readonly number[]) {
-  for (const id of ids) {
-    const p = state.data.people.find((x) => x.id === id);
-    await change((d) => ({ ...d, people: d.people.map((x) => (x.id === id ? { ...x, state: "active" } : x)) }), () => api.remove(id, false), entry("restored", 1, p?.name ?? ""));
-  }
+export function restorePeople(ids: readonly number[]): Promise<void> {
+  if (!ids.length) return Promise.resolve();
+  return inTurn(async () => {
+    for (const id of ids) {
+      const p = state.data.people.find((x) => x.id === id);
+      await change((d) => ({ ...d, people: d.people.map((x) => (x.id === id ? { ...x, state: "active" } : x)) }), () => api.remove(id, false), entry("restored", 1, p?.name ?? ""));
+    }
+  });
 }
 
-export async function renamePerson(id: number, name: string) {
-  const old = state.data.people.find((p) => p.id === id)?.name ?? "";
-  await change((d) => ({ ...d, people: d.people.map((p) => (p.id === id ? { ...p, name } : p)) }), () => api.rename(id, name), entry("renamed", 1, name, old));
+export function renamePerson(id: number, name: string): Promise<void> {
+  return inTurn(async () => {
+    const old = state.data.people.find((p) => p.id === id)?.name ?? "";
+    await change((d) => ({ ...d, people: d.people.map((p) => (p.id === id ? { ...p, name } : p)) }), () => api.rename(id, name), entry("renamed", 1, name, old));
+  });
 }
 
 // `from` people into `into`: their faces and photos become `into`'s
-export async function mergePeople(from: readonly number[], into: number) {
-  const target = state.data.people.find((p) => p.id === into);
-  for (const id of from) {
-    const p = state.data.people.find((x) => x.id === id);
-    await change((d) => ({ ...d, people: d.people.filter((x) => x.id !== id).map((x) => (x.id === into && p ? { ...x, faces: x.faces + p.faces, photos: x.photos + p.photos } : x)) }),
-      () => api.merge(id, into), entry("merged", 1, target?.name ?? "", p?.name ?? ""));
-  }
+export function mergePeople(from: readonly number[], into: number): Promise<void> {
+  if (!from.length) return Promise.resolve();
+  return inTurn(async () => {
+    const target = state.data.people.find((p) => p.id === into);
+    for (const id of from) {
+      const p = state.data.people.find((x) => x.id === id);
+      await change((d) => ({ ...d, people: d.people.filter((x) => x.id !== id).map((x) => (x.id === into && p ? { ...x, faces: x.faces + p.faces, photos: x.photos + p.photos } : x)) }),
+        () => api.merge(id, into), entry("merged", 1, target?.name ?? "", p?.name ?? ""));
+    }
+  });
 }
 
 // unnamed groups made one (faces_merge_groups): `from` joins `into`, the grid shows it at once
-export async function mergeGroups(from: readonly number[], into: number) {
-  for (const id of from) {
-    const g = state.data.groups.find((x) => x.id === id);
-    joined.add(id);
-    await change((d) => ({ ...d, groups: d.groups.filter((x) => x.id !== id).map((x) => (x.id === into ? { ...x, size: x.size + (g?.size ?? 0) } : x)) }),
-      () => api.mergeGroups(id, into), entry("joined", g?.size ?? 1));
-  }
+export function mergeGroups(from: readonly number[], into: number): Promise<void> {
+  if (!from.length) return Promise.resolve();
+  return inTurn(async () => {
+    for (const id of from) {
+      const g = state.data.groups.find((x) => x.id === id);
+      joined.add(id);
+      await change((d) => ({ ...d, groups: d.groups.filter((x) => x.id !== id).map((x) => (x.id === into ? { ...x, size: x.size + (g?.size ?? 0) } : x)) }),
+        () => api.mergeGroups(id, into), entry("joined", g?.size ?? 1));
+    }
+  });
 }
 
 // "not the same", remembered by the backend, so the pair is not offered again
-export async function notSame(a: Side, b: Side) {
-  await change((d) => d, () => api.notSame(a, b), entry("notSame", 1));
+export function notSame(a: Side, b: Side): Promise<void> {
+  return inTurn(async () => { await change((d) => d, () => api.notSame(a, b), entry("notSame", 1)); });
 }
 
-export async function setCover(id: number, face: number) {
-  const name = state.data.people.find((p) => p.id === id)?.name ?? "";
-  await change((d) => ({ ...d, people: d.people.map((p) => (p.id === id ? { ...p, cover_face_id: face, cover_manual: true } : p)) }), () => api.cover(id, face), entry("cover", 1, name));
+export function setCover(id: number, face: number): Promise<void> {
+  return inTurn(async () => {
+    const name = state.data.people.find((p) => p.id === id)?.name ?? "";
+    await change((d) => ({ ...d, people: d.people.map((p) => (p.id === id ? { ...p, cover_face_id: face, cover_manual: true } : p)) }), () => api.cover(id, face), entry("cover", 1, name));
+  });
 }
 
 export const failedPhotos = (limit = 200) => api.failedPhotos(limit);
@@ -547,14 +656,15 @@ export async function resumePeople() {
 export async function turnOff() {
   try { await api.setEnabled(false); await refreshAll(true); } catch (e) { setPeople({ error: String(e) }); }
 }
-export async function deleteAllFaceData() {
-  settled.clear(); joined.clear();
-  // the names and faces can be gone and a picture or a copy left: read again either way, then say what was left
-  let error = "";
-  try { await api.deleteAll(); } catch (e) { error = String(e); }
-  resetPeople({ on: state.on });
-  await refreshAll(true);
-  if (error) setPeople({ error });
+export function deleteAllFaceData(): Promise<void> {
+  return inTurn(async () => {
+    settled.clear(); joined.clear();
+    // the names and faces can be gone and a picture or a copy left: read again either way, then say what was left
+    let error = "";
+    try { await bounded(api.deleteAll(), DELETE_MS); } catch (e) { error = String(e); }
+    resetPeople({ on: state.on });
+    if (error) setPeople({ error });
+  });
 }
 export async function togglePause() {
   try { await api.pause(!state.paused); await refreshStatus(); } catch (e) { setPeople({ error: String(e) }); }

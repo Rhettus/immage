@@ -92,6 +92,9 @@ export async function peopleView(t) {
   await pause(3000);
   t.measure({ name: 'found', tiles: await tiles(t) });
   await fits(t, 'after the scan');
+  // every face in view is drawn (on a canvas; the screenshot shows whether the window painted it)
+  await until(() => t.driver.observe(() => document.querySelectorAll('.ptile').length > 0 && document.querySelectorAll('.ptile .pph').length === 0
+    && [...document.querySelectorAll('.ptile .pcrop canvas')].every(c => 'drawn' in c.dataset)), 'every face drawn', 30000);
   assert.equal(await has(t, '.people-inspector, .people-rail'), false, 'no inspector and no rail');
   await t.evidence('found');
 
@@ -118,6 +121,41 @@ export async function peopleView(t) {
   assert.match(await undoText(t), /Ben|Named/);
   await fits(t, 'after naming');
   await t.evidence('named');
+
+  // Escape right after a group opened, with no click in between: back to People, not out of it
+  g = await groups(t);
+  await click(t, `${css(g[0].id)} .pcrop`, 2);
+  await until(() => t.driver.observe(() => document.querySelector('.people-crumb')?.hidden === false), 'the group\'s faces');
+  await pause(500);
+  await t.evidence('group');
+  await t.driver.keys(ESC);
+  await until(() => t.driver.observe(() => document.querySelector('.people-crumb')?.hidden === true), 'back from the group');
+  assert.equal(await has(t, '.people-view'), true, 'Escape left the group and not People');
+
+  // the same new name for two groups in a row, as fast as it can be typed: one person, and Undo takes back both
+  g = await groups(t);
+  const before = g.length;
+  await click(t, `${css(g[0].id)} [data-edit]`);
+  await until(() => has(t, '.people-inline input'), 'the name field');
+  await t.driver.keys(...'Dad', TAB, ...'Dad', ENTER);
+  await until(async () => (await named(t)).join() === 'Anna,Ben,Dad' && (await groups(t)).length === before - 2, 'one Dad with both groups');
+  assert.equal(await has(t, '.people-error'), false, 'nothing was refused');
+  await t.driver.chord(CTRL, 'z');
+  await until(async () => (await named(t)).join() === 'Anna,Ben' && (await groups(t)).length === before, 'both groups are back');
+
+  // a name saved by clicking the next tile's name: that field opens on the tile that was clicked
+  g = await groups(t);
+  await click(t, `${css(g[0].id)} [data-edit]`);
+  await until(() => has(t, '.people-inline input'), 'the name field');
+  await type(t, 'Cleo');
+  await click(t, `${css(g[1].id)} [data-edit]`);
+  await until(async () => (await named(t)).includes('Cleo') && await has(t, '.people-inline input'), 'Cleo named, and the field on the tile clicked');
+  await pause(600);
+  assert.deepEqual((await tiles(t)).filter(x => x.selected).map(x => x.id), [g[1].id], 'the tile clicked is the one selected');
+  await t.driver.keys(ESC);
+  await t.driver.chord(CTRL, 'z');
+  await until(async () => (await named(t)).join() === 'Anna,Ben' && (await groups(t)).length === before, 'Cleo undone');
+  if (await has(t, '.people-selbar')) await t.driver.keys(ESC);
 
   // rename: a click on the name
   await click(t, `${await byName(t, 'Ben')} [data-edit]`);

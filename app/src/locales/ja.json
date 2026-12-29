@@ -4398,6 +4398,7 @@
   "people.pick.mergeGroup": "この人物とマージする相手",
   "people.pick.move": "これは誰ですか？",
   "people.pick.more": "ほか{count}人。名前を入力して他の人を探せます。",
+  "people.changed": "このグループは変わりました。もう一度確認してから答えてください。",
   "people.page.back": "人物に戻る",
   "people.scope.folder": "フォルダー：{name}",
   "people.suggest.maybe": "{name}かもしれません",

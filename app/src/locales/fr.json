@@ -4240,6 +4240,7 @@
   "people.pick.mergeGroup": "Fusionner cette personne avec...",
   "people.pick.move": "Qui est-ce ?",
   "people.pick.more": "{count} de plus. Saisissez un nom pour trouver quelqu’un d’autre.",
+  "people.changed": "Ce groupe a changé. Regardez-le à nouveau avant de répondre.",
   "people.page.back": "Retour à Personnes",
   "people.scope.folder": "Dossier : {name}",
   "people.suggest.maybe": "Peut-être {name}",

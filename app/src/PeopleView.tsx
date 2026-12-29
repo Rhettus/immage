@@ -17,7 +17,7 @@ import { PeopleConsent } from "./PeopleConsent";
 import { Crop, PeopleGrid, type GridOverlay } from "./PeopleGrid";
 import { PeopleMenu, type MenuItem, type MenuState } from "./PeopleMenu";
 import { Modal } from "./PeopleModal";
-import { InlineName } from "./PeopleName";
+import { InlineName, type NameEnd } from "./PeopleName";
 import { PeoplePick, type Picked } from "./PeoplePick";
 import { PeopleSuggest, type Ask } from "./PeopleSuggest";
 import { PersonHeader, type PageTab } from "./PersonPage";
@@ -28,7 +28,7 @@ import {
   type Intent, type Section, type Sel, type SelAction, type Tile, type UndoEntry,
 } from "./peopleModel";
 import {
-  clearUndo, confirmTiles, deleteAllFaceData, groupFaces, ignoreTiles, failedPhotos, loadMoreIgnored, loadMoreUnknown, maybeFaces, mergeGroups, mergePeople, nameTiles, notPerson, notSame, personFaces,
+  clearUndo, confirmTiles, deleteAllFaceData, facesOf, groupFaces, setPeople, ignoreTiles, failedPhotos, loadMoreIgnored, loadMoreUnknown, maybeFaces, mergeGroups, mergePeople, nameTiles, notPerson, notSame, personFaces,
   refreshAll, renamePerson, requestPerson, scopeFolderPath, restorePeople, retryFailed, unignoreFaces, setCover, togglePause, turnOff, turnOn, undoLast, usePeople, type NameTarget, type Scope,
 } from "./peopleStore";
 import { settings } from "./settings";
@@ -59,6 +59,22 @@ export type PeopleViewProps = {
   onOpenGrid?: (p: { uid: string; name: string }) => void;  // the person as a Find filter, in the Grid
 };
 
+// resolves once the pointer that is down is up again and its click has been handled, undefined when none is down
+let pressed = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => { pressed = true; }, true);
+  for (const x of ["pointerup", "pointercancel"]) window.addEventListener(x, () => { pressed = false; }, true);
+}
+const PRESS_MS = 5000;   // a release that never comes (the window lost the pointer)
+const afterPress = (): Promise<void> | undefined => !pressed ? undefined : new Promise((done) => {
+  const go = () => {
+    clearTimeout(late); window.removeEventListener("pointerup", go, true); window.removeEventListener("pointercancel", go, true);
+    setTimeout(done, 0);
+  };
+  const late = setTimeout(go, PRESS_MS);
+  window.addEventListener("pointerup", go, true); window.addEventListener("pointercancel", go, true);
+});
+
 export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack, onOpenPhoto, onOpenGrid }: PeopleViewProps) {
   const s = usePeople();
   const dir = direction === "rtl" ? "rtl" : "ltr";
@@ -71,7 +87,7 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
   const [sel, setSel] = useState<Sel>(NO_SEL);
   const [size, setSize] = useState(readSize);
   const [query, setQuery] = useState("");
-  const [naming, setNaming] = useState<{ keys: string[]; at: string; seed: string; faces: number; group: boolean } | null>(null);
+  const [naming, setNaming] = useState<{ keys: string[]; at: string; seed: string; faces: number; group: boolean; tile: Tile; ids: Promise<number[]> } | null>(null);
   const [renameKey, setRenameKey] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -106,6 +122,12 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
     }, () => {});
     return () => { alive = false; };
   }, [page?.id, page?.tab, pageTick]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the face data was replaced (a restore): the ids an open page, group or name field holds mean other faces now
+  const instance = s.status?.instance ?? null, instanceWas = useRef(instance);
+  useEffect(() => {
+    if (instanceWas.current && instance && instanceWas.current !== instance) { setPage(null); setSheet(null); setNaming(null); setSel(NO_SEL); }
+    if (instance) instanceWas.current = instance;
+  }, [instance]);
   // a person who is gone (merged, ignored) takes the page with them
   useEffect(() => { if (page && s.loaded && !pagePerson) { setPage(null); setSheet(null); } }, [page, pagePerson, s.loaded]);
   // tiles keep the order the user is looking at; only a section change or a sort starts it afresh
@@ -121,12 +143,14 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
     const id = sheet ? `sheet:${sheet.key}` : section;
     const base: Tile[] = sheet ? sheet.faces.map((f) => ({ key: `f:${f.id}`, kind: "face" as const, id: f.id, path: f.path, maybe: f.suggested_person, person: f.person_id }))
       : sectionTiles(section, data);
+    // a tile whose name is being typed stays until the field closes, whatever a refresh says: the text is not lost
+    if (naming && !base.some((x) => x.key === naming.at)) base.push(naming.tile);
     const out = stableOrder(order.current.id === id ? order.current.keys : null, base);
     order.current = { id, keys: out.map((x) => x.key) };
     const q = query.trim().toLowerCase();
     const found = q ? out.filter((x) => x.kind === "person" && x.name.toLowerCase().includes(q)) : out;
     return sheet || section !== "people" ? { tiles: found, named: 0, unnamed: 0, hidden: 0 } : blocksOf(found);
-  }, [section, sheet, data, query, showSmall]);
+  }, [section, sheet, data, query, showSmall, naming]);
   const home = section === "people" && !sheet && !page;
   const keys = useMemo(() => tiles.map((x) => x.key), [tiles]);
   const byKey = useMemo(() => new Map(tiles.map((x) => [x.key, x])), [tiles]);
@@ -163,6 +187,7 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
   const refocus = () => { setTimeout(() => { if (document.activeElement === document.body) root.current?.querySelector<HTMLElement>(".people-scroll")?.focus({ preventScroll: true }); }, 0); };
   const openGroup = async (id: number) => {
     const faces = await groupFaces(id);
+    if (!faces.length) { setPeople({ error: t("people.changed") }); void refreshAll(true); return; }
     setSheet({ key: groupKey(id), title: t("people.group.hint"), faces });
     setSel(NO_SEL);
   };
@@ -181,26 +206,44 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
     if (!some.length) return;
     // what is named is faces: a group stands for all of its faces. The field is on the active tile, or the first
     const at = some.find((x) => x.key === tiles[sel.active]?.key) ?? some[0];
-    setNaming({ keys: some.map((x) => x.key), at: at.key, seed, faces: some.reduce((n, x) => n + (x.kind === "group" ? x.size : 1), 0), group: some.length === 1 && at.kind === "group" });
+    // the faces are asked for now: a regroup while the name is typed does not change who gets it
+    const ids = facesOf(some.map((x) => x.key));
+    // a group that is gone is said now, not after a name was typed for it
+    ids.then((f) => {
+      if (f.length) return;
+      setNaming((cur) => (cur?.ids === ids ? null : cur));
+      setPeople({ error: t("people.changed") }); void refreshAll(true);
+    }, () => { /* said when the name is saved */ });
+    setNaming({ tile: at, ids, keys: some.map((x) => x.key), at: at.key, seed, faces: some.reduce((n, x) => n + (x.kind === "group" ? x.size : 1), 0), group: some.length === 1 && at.kind === "group" });
   };
   // the next tile with no name after `key`, in the order shown, leaving out what was just named
   const nextUnnamed = (key: string, gone: ReadonlySet<string>) => tiles.slice(keys.indexOf(key) + 1).find((x) => x.kind !== "person" && !gone.has(x.key));
   const goTo = (x: Tile, left: string[]) => setSel(select(NO_SEL, { type: "click", index: Math.max(0, left.indexOf(x.key)) }, left));
-  const finishNaming = (to: NameTarget, next: boolean) => {
+  const finishNaming = (to: NameTarget, how: NameEnd) => {
     if (!naming) return;
-    const gone = new Set(naming.keys);
-    const left = keys.filter((k) => !gone.has(k));
-    const after = nextUnnamed(naming.at, gone);
+    const was = naming, gone = new Set(was.keys);
     setNaming(null);
-    if (sheet) {
-      const faceIds = new Set(naming.keys.map((k) => Number(k.slice(2))));
-      const rest = sheet.faces.filter((f) => !faceIds.has(f.id));
-      if (rest.length) setSheet({ ...sheet, faces: rest }); else setSheet(null);
+    // the named tiles leave: off the grid in this same step, so the active tile is the one the user sees
+    const leaveSheet = () => setSheet((cur) => {
+      if (!cur) return cur;
+      const rest = cur.faces.filter((f) => !gone.has(`f:${f.id}`));
+      return rest.length === cur.faces.length ? cur : rest.length ? { ...cur, faces: rest } : null;
+    });
+    // the focus went elsewhere: the save is in the line before whatever the press asks for, but what was pressed keeps
+    // its place until the press has landed, and is what is selected
+    if (how === "blur") {
+      const press = afterPress();
+      void nameTiles(was.keys, to, was.ids, press);
+      if (press) void press.then(leaveSheet); else leaveSheet();
+      return;
     }
+    const left = keys.filter((k) => !gone.has(k));
+    const after = nextUnnamed(was.at, gone);
     keysWere.current = left;
     if (after) goTo(after, left); else setSel(NO_SEL);
-    if (next && after) nameThese([after]); else refocus();
-    void nameTiles(naming.keys, to);
+    if (how === "next" && after) nameThese([after]); else refocus();
+    leaveSheet();
+    void nameTiles(was.keys, to, was.ids);
   };
   const skipNaming = () => {
     if (!naming) return;
@@ -332,7 +375,7 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
       case "ignore": ignore(); break;
       case "reject": if (facePage) pageNotFace(); else reject(); break;
       case "cover": if (on?.kind === "person") void askCover(on.id); break;
-      case "undo": if (s.undo) void undoLast(s.undo.steps); break;
+      case "undo": if (s.undo) void undoLast(); break;
       case "clear": if (!sel.keys.size && page) { setPage(null); setSheet(null); } else if (!sel.keys.size && sheet) setSheet(null); setNaming(null); break;
       default: break;
     }
@@ -406,7 +449,7 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
       const cur = undoRef.current;
       if (!cur.undo && !cur.status?.undo) return;
       e.preventDefault(); e.stopPropagation();
-      void undoLast(cur.undo?.steps ?? 1);
+      void undoLast();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -544,13 +587,13 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
 
           {/* over the grid's foot, a box of a fixed size: what comes and goes in it moves nothing */}
           <div className="people-float">
-            <div className="people-undo" role="status" aria-live="polite"
+            <div className="people-undo" role="status" aria-live="polite" onMouseDown={(e) => e.preventDefault()   /* a name being typed is not saved by pressing Undo */}
                  onPointerEnter={() => timer.current?.hold("hover")} onPointerLeave={() => timer.current?.release("hover")}
                  onFocus={() => timer.current?.hold("focus")} onBlur={() => timer.current?.release("focus")}>
               {s.error ? <div className="people-pill"><span className="people-undo-text people-error" title={s.error}>{s.error}</span></div>
                 : s.undo ? <div className="people-pill">
                   <span className="people-undo-text">{undoText(s.undo)}</span>
-                  <button type="button" className="people-btn" onClick={() => void undoLast(s.undo!.steps)}>{t("people.undo.button")}</button>
+                  <button type="button" className="people-btn" onClick={() => void undoLast(s.undo!.id)}>{t("people.undo.button")}</button>
                 </div> : null}
             </div>
             {selected.length > 0 && !naming && (

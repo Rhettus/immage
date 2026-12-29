@@ -61,10 +61,13 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   the page as bytes (`faces_crop_bytes`). Backup's `faces` component copies the live database with SQLite's
   online backup (`faces_store::snapshot_to`) and restores into it (`check_backup`, `restore_into`).
 - The page: `peopleStore.ts` is the one door to the `faces_*` commands (`PeopleApi`, so the harness
-  `app/harness/people.html` runs on fixtures); see People in [code-map.md](code-map.md).
+  `app/harness/people.html` runs on fixtures); see People in [code-map.md](code-map.md). Changes and Undo run one at a
+  time, in order (`inTurn`): a job must not wait for another `inTurn`, and its backend calls are bounded. The tiles a
+  change takes away leave at once (`leaving`), are put back when it is refused (`putBack`), and a read that a change overtook is thrown away
+  (`verify/people-store.test.mjs`).
 - Group ids: `set_analysis_at` keeps a group's id only when it has exactly the faces it had, and gives any other a
-  number never used before (`cluster_next` in `meta`). So an id the page still shows finds those faces or none,
-  never those of another group.
+  number never used before (`cluster_next` in `meta`). So an id the page still shows finds those faces or none, and
+  none is said to the user. The name field asks for a group's faces when it opens (`facesOf`), not when it saves.
 - `analysis_image.rs`: a small decoded picture of a photo without the pixel pipeline (the JPEG, or a RAW's
   embedded preview turned to the displayed orientation). It reads RAW headers with `catalog_meta*.rs`, the
   bounded, read-only EXIF/TIFF/ISO-BMFF extractor, which has no other user here.
