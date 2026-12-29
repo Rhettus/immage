@@ -1775,10 +1775,11 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     let out = storage.path(&format!("thumb-{tag}.rgba"));
     let listed = caches.listed.clone();
     let known = caches.thumbs.clone();
-    let (name, stale, embedded, width, height, pixels, source_jpeg) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+    let (name, standard, stale, embedded, width, height, pixels, source_jpeg) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         // the cache name stats the photo and its sidecar: here, off the async
         // runtime, as a stuck drive's stat would hold its worker
-        let name = path.filter(|_| !proof).and_then(|p| cache::refresh(&listed, Path::new(&p), version.unwrap_or(0), size).map(|n| (p, n)));
+        let name = path.filter(|_| !proof).and_then(|p| cache::refresh_sizes(&listed, Path::new(&p), version.unwrap_or(0), [size, STANDARD_THUMB]).map(|n| (p, n)));
+        let (name, standard) = name.map_or((None, None), |(p, [name, standard])| (Some((p, name)), Some(standard)));
         // a thumbnail was kept for the photo under another name: its file
         // (or sidecar) changed since, so the engine checks the file before
         // answering from the pixels it holds, which may be the old ones
@@ -1832,7 +1833,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
             let ThumbReply { width, height } = serde_json::from_value(reply).map_err(|e| format!("thumb: unexpected reply: {e}"))?;
             (width, height, None)
         };
-        Ok((name, stale, embedded, width, height, pixels, source_jpeg))
+        Ok((name, standard, stale, embedded, width, height, pixels, source_jpeg))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -1850,7 +1851,15 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
             };
             if let Ok(jpeg) = jpeg {
                 if thumbs.write(&name, &jpeg).is_ok() && size > 0 && !prefer_source && !camera_preview && !edited_preview {
-                    thumbs.set_known(Path::new(&photo), version.unwrap_or(0), size, &name);
+                    let photo = Path::new(&photo);
+                    thumbs.set_known(photo, version.unwrap_or(0), size, &name);
+                    // a larger one makes the standard one too, for the rows and
+                    // the next time the folder is opened
+                    if let Some(standard) = standard.filter(|_| size > STANDARD_THUMB) {
+                        let kept = thumbs.has(&standard) || cache::standard_thumb(&pixels, width, height)
+                            .is_some_and(|jpeg| thumbs.write(&standard, &jpeg).is_ok());
+                        if kept { thumbs.set_known(photo, version.unwrap_or(0), STANDARD_THUMB, &standard); }
+                    }
                 }
             }
             if let Some(name) = analysis.filter(|_| embedded) {
@@ -1862,6 +1871,9 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     }
     Ok(bindings::Frame(Response::new(out)))
 }
+
+// the size the page asks for first (library.ts, THUMB_SIZE)
+const STANDARD_THUMB: u32 = 240;
 
 // Keep source-based Fit previews distinct from ordinary rendered thumbnails,
 // and rendered previews of edited photos (edit-) apart for the cache's
@@ -1975,9 +1987,9 @@ pub(crate) async fn opening_preview_put(caches: State<'_, Caches>, path: String,
 }
 
 // whether the thumbnail kept under the photo's path (cache::known_name) is
-// the one its current listing names: one shown from the folder's snapshot
-// while the folder was read is then the same file, and needs no second read
-// once the photo is listed (library.ts, adopt)
+// the one its current listing names: one shown by its path
+// alone is then the same file, and needs no second read (library.ts, adopt and
+// checkOwn). an error when the photo cannot be looked at now
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn thumb_known_current(caches: State<'_, Caches>, path: String, version: i64, size: u32) -> Result<bool, String> {
@@ -1986,9 +1998,38 @@ pub(crate) async fn thumb_known_current(caches: State<'_, Caches>, path: String,
         let photo = Path::new(&path);
         // the listing may not stamp it, and then the photo is looked at: not
         // on a share that does not answer (the page reads it again instead)
-        if !volumes::answering(photo) { return false; }
-        let Some(name) = cache::listed_thumb_name(&listed, photo, version, size) else { return false };
-        thumbs.read(&cache::known_name(photo, version, size)).as_deref() == Some(name.as_bytes())
+        if !volumes::answering(photo) { return Err("the photo's drive does not answer".to_string()); }
+        let name = cache::listed_thumb_name(&listed, photo, version, size).ok_or("the photo cannot be read")?;
+        Ok(thumbs.read(&cache::known_name(photo, version, size)).as_deref() == Some(name.as_bytes()))
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[derive(serde::Deserialize, specta::Type)]
+pub(crate) struct SavedThumbAsk {
+    path: String,
+    version: i64,
+    // the Accelerator's thumbnail is the one shown for it
+    server: bool,
+}
+
+// which of these photos have a thumbnail saved here, as its width and height,
+// found by path alone as in thumb_known: the page leaves those on disk until
+// they are scrolled to (library.ts, skipSaved)
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn thumbs_saved(state: State<'_, AppState>, caches: State<'_, Caches>,
+    photos: Vec<SavedThumbAsk>, size: u32) -> Result<Vec<Option<(u32, u32)>>, String> {
+    let (thumbs, offline, browsed) = (caches.thumbs.clone(), caches.morfphoto_offline.clone(), caches.morfphoto_thumbs.clone());
+    let runtime = state.runtime.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let config = photos.iter().any(|p| p.server).then(|| crate::morf_photo::load(&runtime));
+        photos.iter().map(|p| {
+            let path = Path::new(&p.path);
+            let jpeg = config.as_ref().filter(|_| p.server)
+                .and_then(|c| c.offline_thumbnail(path, &offline).or_else(|| c.thumbnail_saved(path, &browsed, None)))
+                .or_else(|| thumbs.read_known(path, p.version, size))?;
+            cache::jpeg_size(&jpeg)
+        }).collect()
     }).await.map_err(|e| e.to_string())
 }
 

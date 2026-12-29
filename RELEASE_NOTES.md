@@ -146,6 +146,8 @@ Bug fixes
   editing or browsing photos. Thanks to Satyajit Sarangi.
 - **Library, Find and Statistics:** Indexing continues past damaged files, full
   disks and network errors. Searches, stacks and photo counts are more accurate.
+  In the grid, a saved thumbnail of an edited photo no longer waits for a network
+  drive, and a new one no longer appears first small and then sharp.
   Files that Immage cannot open, such as GIFs on a Mac, are no longer read again
   and again in the background.
 - **Immich and privacy:** An API key is never sent to a different server. Files

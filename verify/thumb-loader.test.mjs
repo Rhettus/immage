@@ -504,7 +504,12 @@ test('reorder(): what waits loads in the grid\'s order, on disk and in the engin
   const gate = new Promise((r) => { open = r; });
   globalThis.__invoke = async (cmd, args) => {
     if (cmd === 'thumb_cached') { disk.push(args.path); await gate; return new ArrayBuffer(0); }
-    if (cmd === 'thumb_known') { disk.push(args.path); return jpegThumb(240, 160); }
+    if (cmd === 'thumb_known') {
+      // the read photos are asked for by path too, and have none saved
+      if (args.path !== known.path) return new ArrayBuffer(0);
+      disk.push(args.path);
+      return jpegThumb(240, 160);
+    }
     if (cmd === 'thumb') { engine.push(args.imgid); await flush(2); return rawThumb(240, 160); }
     throw new Error(`unexpected ${cmd}`);
   };
@@ -522,6 +527,182 @@ test('reorder(): what waits loads in the grid\'s order, on disk and in the engin
   assert.deepEqual(engine.filter((id) => id < 100), [4, 3, 2, 1]);
   assert.equal(new Set(engine).size, engine.length, 'nothing is made twice');
   assert.deepEqual(loader.progress(), { done: 12, total: 12 });
+  loader.clear();
+});
+
+// thumbnails saved by path: shown first, checked afterwards
+function savedLoader(ids, answers, limit = 10_000_000, asEntry = (id) => entry(id)) {
+  const calls = [];
+  globalThis.__invoke = async (cmd, args) => {
+    calls.push({ cmd, ...args });
+    if (!answers[cmd]) throw new Error(`unexpected ${cmd}`);
+    return answers[cmd](args);
+  };
+  const entries = new Map(ids.map((id) => [id, asEntry(id)]));
+  const loader = new ThumbLoader((id) => entries.get(id), () => limit);
+  return { loader, calls, of: (cmd) => calls.filter((c) => c.cmd === cmd) };
+}
+const none = () => new ArrayBuffer(0);
+
+test('a saved thumbnail shows before its photo is looked at, and stays when the photo is as it was', async () => {
+  let answer;
+  const { loader, of } = savedLoader([1], {
+    thumb_known: () => jpegThumb(240, 160),
+    thumb_known_current: () => new Promise((r) => { answer = r; }),
+  });
+  loader.show([1], true);
+  loader.request([1], true);
+  await flush(20);
+  assert.equal(loader.get(1)?.width, 240, 'on show while the share has not answered');
+  const shown = loader.get(1);
+  answer(true);
+  await flush(20);
+  assert.equal(loader.get(1), shown);
+  assert.equal(of('thumb').length + of('thumb_cached').length, 0);
+  assert.equal(of('thumb_known_current').length, 1);
+  loader.clear();
+});
+
+test('a photo changed since its saved thumbnail gets another: the disk\'s, else the engine\'s, once', async () => {
+  for (const onDisk of [true, false]) {
+    const { loader, of } = savedLoader([1], {
+      thumb_known: () => jpegThumb(240, 160),
+      thumb_known_current: () => false,
+      thumb_cached: () => (onDisk ? jpegThumb(240, 120) : none()),
+      thumb: () => rawThumb(240, 100),
+    });
+    loader.show([1], true);
+    loader.request([1], true);
+    await flush(60);
+    assert.equal(loader.get(1).height, onDisk ? 120 : 100);
+    assert.equal(of('thumb').length, onDisk ? 0 : 1);
+    assert.equal(of('thumb_known_current').length, 1, 'not checked again and again');
+    loader.clear();
+  }
+});
+
+test('a saved thumbnail is kept when its drive does not answer, and an edit during the check wins', async () => {
+  const away = savedLoader([1], {
+    thumb_known: () => jpegThumb(240, 160),
+    thumb_known_current: () => { throw new Error('not answering'); },
+  });
+  away.loader.show([1], true);
+  away.loader.request([1], true);
+  await flush(40);
+  assert.equal(away.loader.get(1)?.width, 240);
+  assert.equal(away.of('thumb_known_current').length, 1);
+  away.loader.clear();
+
+  let answer;
+  const edited = savedLoader([1], {
+    thumb_known: () => jpegThumb(240, 160),
+    thumb_known_current: () => new Promise((r) => { answer = r; }),
+    thumb: () => rawThumb(240, 90),
+  });
+  edited.loader.show([1], true);
+  edited.loader.request([1], true);
+  await flush(20);
+  edited.loader.invalidate(1, new FakeBitmap(240, 91), 5);
+  answer(false);
+  await flush(60);
+  assert.equal(edited.loader.get(1).height, 90);
+  assert.equal(edited.of('thumb').length, 1);
+  edited.loader.clear();
+});
+
+test('a photo with no saved thumbnail is made once, at the size its tile wants', async () => {
+  const { loader, of } = savedLoader([1], {
+    thumb_known: none, thumb_cached: none,
+    thumb: ({ size }) => rawThumb(size, Math.round(size / 1.5)),
+  });
+  loader.show([1], true);
+  loader.requestDisplaySize(1, 700);
+  loader.request([1], true);
+  await flush(60);
+  assert.deepEqual(of('thumb').map((c) => c.size), [900]);
+  assert.equal(loader.get(1).width, 900);
+  loader.clear();
+});
+
+test('a larger thumbnail found by path never replaces one known to be right', async () => {
+  const { loader, of } = savedLoader([1], {
+    // only the larger size is saved, from before an edit
+    thumb_known: ({ size }) => (size === 900 ? jpegThumb(900, 1) : none()),
+    thumb_cached: ({ size }) => (size === 900 ? none() : jpegThumb(240, 160)),
+    thumb_known_current: () => false,
+    thumb: ({ size }) => rawThumb(size, 600),
+  });
+  loader.show([1], true);
+  loader.request([1], true);
+  await flush(20);
+  assert.equal(loader.get(1).width, 240);
+  const seen = [];
+  loader.watch(1, () => seen.push(loader.get(1)?.height));
+  loader.requestDisplaySize(1, 700);
+  await flush(60);
+  assert.deepEqual(seen, [600]);
+  assert.equal(of('thumb').length, 1);
+  loader.clear();
+});
+
+test('a check that ends while the larger saved one is read does not leave the tile soft', async () => {
+  let answer, larger;
+  const { loader } = savedLoader([1], {
+    thumb_known: ({ size }) => (size === 900 ? new Promise((r) => { larger = r; }) : jpegThumb(240, 160)),
+    thumb_known_current: () => new Promise((r) => { answer = r; }),
+    thumb_cached: ({ size }) => jpegThumb(size, 600),
+  });
+  loader.show([1], true);
+  loader.request([1], true);
+  await flush(20);
+  loader.requestDisplaySize(1, 700);
+  await flush(20);
+  answer(true);
+  await flush(20);
+  larger(jpegThumb(900, 599));
+  await flush(40);
+  assert.equal(loader.get(1).width, 900);
+  loader.clear();
+});
+
+test('an edit waiting for its refresh is not checked again and again', async () => {
+  const { loader, of } = savedLoader([1], {
+    thumb_known: () => jpegThumb(240, 160),
+    thumb_known_current: () => true,
+    thumb: () => rawThumb(240, 90),
+  });
+  loader.request([1], true);
+  await flush(20);
+  loader.invalidate(1, undefined, 60);
+  loader.show([1], true);
+  await flush(150);
+  assert.equal(loader.get(1).height, 90);
+  assert.ok(of('thumb_known_current').length <= 1, `checked ${of('thumb_known_current').length} times`);
+  loader.clear();
+});
+
+test('with memory full the rest of the folder is not read: saved ones are done, the others are made', async () => {
+  const ids = Array.from({ length: 60 }, (_, k) => k + 1);
+  const one = 240 * 160 * 4;
+  const { loader, of } = savedLoader(ids, {
+    thumb_known: ({ path }) => (path.includes('_60.') ? none() : jpegThumb(240, 160)),
+    thumb_known_current: () => true,
+    thumb_cached: none,
+    thumb: () => rawThumb(240, 160),
+    thumbs_saved: ({ photos }) => photos.map((p) => (p.path.includes('_60.') ? null : [300, 200])),
+  }, one * 10);
+  loader.request(ids);
+  await flush(150);
+  assert.deepEqual(loader.progress(), { done: 60, total: 60 });
+  assert.ok(of('thumb_known').length <= 24, `read ${of('thumb_known').length}`);
+  assert.deepEqual(of('thumb').map((c) => c.imgid), [60], 'one with nothing saved is still made');
+  assert.equal(loader.aspectRatio(40), 1.5);
+  // scrolled to, one left on disk is read
+  assert.equal(loader.get(40), undefined);
+  loader.show([40], true);
+  loader.request([40], true);
+  await flush(20);
+  assert.equal(loader.get(40)?.width, 240);
   loader.clear();
 });
 

@@ -330,6 +330,7 @@ export const commands = {
 	photoId: (path: string, version: number) => __TAURI_INVOKE<number>("photo_id", { path, version }),
 	thumbKnownCurrent: (path: string, version: number, size: number) => __TAURI_INVOKE<boolean>("thumb_known_current", { path, version, size }),
 	thumbKnown: (path: string, version: number, size: number, morfphoto: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size, morfphoto }),
+	thumbsSaved: (photos: SavedThumbAsk[], size: number) => __TAURI_INVOKE<([number, number] | null)[]>("thumbs_saved", { photos, size }),
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
 	keywords: () => __TAURI_INVOKE<string[]>("keywords"),
 	keywordsSet: (imgid: number, add: string[], remove: string[]) => __TAURI_INVOKE<string[]>("keywords_set", { imgid, add, remove }),
@@ -3493,6 +3494,12 @@ export type SaveReply = {
 export type SavedCapture = {
 	filename: string,
 	nextSequence: number | null,
+};
+
+export type SavedThumbAsk = {
+	path: string,
+	version: number,
+	server: boolean,
 };
 
 export type SchemaEnumValue = {

@@ -164,6 +164,10 @@ impl DiskCache {
         Some(bytes)
     }
 
+    pub fn has(&self, name: &str) -> bool {
+        self.path(name).is_some_and(|p| p.is_file())
+    }
+
     pub(crate) fn prefix_matches(&self, name: &str, prefix: &[u8; 64]) -> bool {
         let Some(path) = self.path(name) else { return false };
         let mut stored = [0; 64];
@@ -603,7 +607,7 @@ pub(crate) fn transfer_thumbs(
 // a library thumbnail's name in the cache: the photo's path, size and
 // time, its sidecar's (so an edit, here or in darktable, makes a new one)
 // and the size asked for. None when the photo is not there. the app names
-// them through listed_thumb_name() and refresh(), which must agree with it
+// them through listed_thumb_name() and refresh_sizes(), which must agree with it
 #[cfg(test)]
 fn thumb_name(photo: &Path, version: i64, size: u32) -> Option<String> {
     Some(named(photo, version, size, stamps_now(photo, version)?))
@@ -685,7 +689,7 @@ impl Listed {
 
 // a thumbnail's name (thumb_name()) from the open folder's listing, stat'ing only what it
 // could not say, and outside the lock, so checks run side by side. the
-// stamps are as the folder was listed: refresh() a photo whose edit this
+// stamps are as the folder was listed: refresh_sizes() a photo whose edit this
 // app has just saved
 pub fn listed_thumb_name(listed: &Mutex<Listed>, photo: &Path, version: i64, size: u32) -> Option<String> {
     Some(named(photo, version, size, listed_fingerprints(listed, photo, version)?))
@@ -801,7 +805,13 @@ pub fn prestat(listed: &Arc<Mutex<Listed>>, wait: Duration) {
 
 // the photo's thumbnail name as it is now, kept for the next
 // listed_thumb_name(): its sidecar changes as it is edited here
+#[cfg(test)] // the app asks for several sizes
 pub fn refresh(listed: &Mutex<Listed>, photo: &Path, version: i64, size: u32) -> Option<String> {
+    refresh_sizes(listed, photo, version, [size]).map(|[name]| name)
+}
+
+// the same for several sizes, looking at the photo once
+pub fn refresh_sizes<const N: usize>(listed: &Mutex<Listed>, photo: &Path, version: i64, sizes: [u32; N]) -> Option<[String; N]> {
     let now = stamps_now(photo, version);
     let mut l = listed.lock().unwrap();
     if photo.parent().is_some_and(|d| l.dirs.contains(d)) {
@@ -817,7 +827,8 @@ pub fn refresh(listed: &Mutex<Listed>, photo: &Path, version: i64, size: u32) ->
         }
     }
     drop(l);
-    Some(named(photo, version, size, now?))
+    let now = now?;
+    Some(sizes.map(|size| named(photo, version, size, now.clone())))
 }
 
 // the entry naming the photo's newest thumbnail, by its path alone: found
@@ -828,6 +839,23 @@ pub fn known_name(photo: &Path, version: i64, size: u32) -> String {
     h.update(photo.to_string_lossy().as_bytes());
     h.update(format!("\0{version}\0{size}\0srgb"));
     format!("{}.last", h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+// a saved picture's width and height, from its header
+pub fn jpeg_size(jpeg: &[u8]) -> Option<(u32, u32)> {
+    let size = image::ImageReader::new(std::io::Cursor::new(jpeg)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    (size.0 > 0 && size.1 > 0).then_some(size)
+}
+
+// the standard thumbnail out of a larger one, within the 360 x 225 the engine
+// makes it at. None when it is no larger
+pub fn standard_thumb(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    let scale = (360.0 / f64::from(width)).min(225.0 / f64::from(height));
+    if scale.is_nan() || scale >= 1.0 { return None; }
+    let picture = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(width, height, rgba)?;
+    let side = |n: u32| ((f64::from(n) * scale).round() as u32).max(1);
+    let small = image::imageops::resize(&picture, side(width), side(height), image::imageops::FilterType::Triangle);
+    encode_jpeg(small.as_raw(), small.width(), small.height()).ok()
 }
 
 // a thumbnail as stored: JPEG from the engine's RGBA
@@ -954,6 +982,17 @@ mod tests {
         assert!(dirs[2].join("edited-original/photo.raw.xmp").exists());
         assert!(dirs[2].join("edited-original/photo.raw").exists());
         for dir in dirs { let _ = std::fs::remove_dir_all(dir); }
+    }
+
+    #[test]
+    fn a_larger_thumbnail_makes_the_standard_one() {
+        let rgba = |w: u32, h: u32| [90u8, 120, 200, 255].repeat((w * h) as usize);
+        let jpeg = standard_thumb(&rgba(900, 600), 900, 600).unwrap();
+        assert_eq!(jpeg_size(&jpeg), Some((338, 225)));
+        assert_eq!(jpeg_size(&standard_thumb(&rgba(600, 900), 600, 900).unwrap()), Some((150, 225)));
+        assert!(standard_thumb(&rgba(300, 200), 300, 200).is_none(), "never made larger");
+        assert!(standard_thumb(&[0; 4], 900, 600).is_none(), "pixels missing");
+        assert_eq!(jpeg_size(b"not a picture"), None);
     }
 
     #[test]
