@@ -831,6 +831,12 @@ gboolean enhance_check_run(JsonObject *req, JsonBuilder *b, char **err);
 gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **err);
 // a shared DNG's recipe for the page; reads files only, for a thumbnail thread
 gboolean enhance_recipe_run(JsonObject *req, JsonBuilder *b, char **err);
+// for the denoise dialog's preview, on the main loop: the photo a shared DNG
+// was made from and its recipe, or NO_IMGID and NULL for any other photo
+gboolean enhance_preview_base(const dt_imgid_t imgid, dt_imgid_t *base, JsonObject **recipe, char **err);
+// where the recipe's removals are on the `w` x `h` sensor grid, nonzero in
+// each. NULL without *err for none. g_free() it
+uint8_t *enhance_preview_fills(JsonObject *recipe, const int w, const int h, char **err);
 // a box of a mask as an 8-bit gray PNG in base64, or NULL
 gchar *enhance_mask_png(const uint8_t *mask, const int stride, const int x, const int y, const int w, const int h);
 
@@ -902,16 +908,16 @@ gboolean ai_denoise_held(const gint64 job);
 void ai_denoise_release(const gint64 job);
 // after the export thread has stopped: drop a claim whose job never ran
 void ai_denoise_release_jobs(void);
-// the Bayer or X-Trans raw `meta` denoised at `strength`, by the holder of the
+// the Bayer or X-Trans raw `meta` denoised at `strength`, with `detail` (0-1) of its texture, by the holder of the
 // claim, as a mosaic of its own. g_free() it; NULL with a message in `err`
-uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err);
+uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, const float detail, char **err);
 void ai_forget_image(const dt_imgid_t imgid);
-gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
-                            JsonBuilder *b, char **err);
+gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size,
+                            const gboolean inplace, JsonArray *edits, const char *path, JsonBuilder *b, char **err);
 extern GThreadPool *ai_denoise_pool;
 void ai_denoise_run(gpointer data, gpointer user_data);
 void ai_denoise_wait(void);
-gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err);
+gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const float detail, const gint64 tag, JsonBuilder *b, char **err);
 void ai_planes_init(void);
 uint64_t ai_plane_generation(const dt_imgid_t imgid);
 gboolean ai_plane_prepare(const dt_imgid_t imgid, const gint64 tag, JsonBuilder *b, char **err);

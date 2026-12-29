@@ -24,6 +24,7 @@
 
 #ifdef HAVE_AI
 #include "aidenoise/aidenoise_plane.h"
+#include "common/dwt.h"
 #include "develop/imageop_math.h"
 #include "control/jobs.h"
 // g_utime() is a macro over the system's
@@ -1502,6 +1503,7 @@ void ai_denoise_release_jobs(void)
 static void _planes_forget(const dt_imgid_t imgid);
 static gint _plane_running, _plane_cancel, _plane_done;
 static GPrivate _planes_off;
+static void _preview_forget(void);
 
 // why a denoise cannot start: another holds the model (_dn_busy)
 char *ai_denoise_busy_error(void)
@@ -1531,6 +1533,7 @@ void ai_denoise_forget(void)
   else g_free(_dn.full);
   _dn.full = NULL;
   _dn.imgid = NO_IMGID;
+  _preview_forget();
 }
 
 // the model for this sensor, kept between photos, on the CPU (see
@@ -1678,7 +1681,103 @@ static uint16_t *_denoise_xtrans(const dt_image_t *meta, const float strength, c
   return cfa;
 }
 
-uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **err)
+// rawprepare's black and white for the photosite at (x, y) of the sensor
+static inline float _plane_norm(const dt_image_t *meta, const int x, const int y, const float adc)
+{
+  const int id = ((y & 1) << 1) | (x & 1);
+  const float black = meta->raw_black_level_separate[id];
+  const float range = (float)meta->raw_white_point - black;
+  return range > 0.0f ? (adc - black) / range : 0.0f;
+}
+
+static inline float _plane_adc(const dt_image_t *meta, const int x, const int y, const float v)
+{
+  const float black = meta->raw_black_level_separate[((y & 1) << 1) | (x & 1)];
+  return v * ((float)meta->raw_white_point - black) + black;
+}
+
+// the texture in `t`, the difference between a raw and its denoised self after
+// the square root (aidenoise_plane.h), kept where it stands above the noise
+// `sigma`, and averaged over 3x3 so that it returns as brightness, not as color
+// speckle: what the aidenoise module does with its plane (aidenoise.c, process)
+static gboolean _cfa_texture(float **t, const int w, const int h, const float sigma)
+{
+  float threshold[DT_AIDENOISE_BANDS];
+  for(int k = 0; k < DT_AIDENOISE_BANDS; k++) threshold[k] = sigma * dt_aidenoise_band_mul[k];
+  float *box = dt_alloc_align_float((size_t)w * h);
+  if(!box) return FALSE;
+  float *const in = *t;
+  dwt_denoise(in, w, h, DT_AIDENOISE_BANDS, threshold);
+  DT_OMP_FOR()
+  for(int r = 0; r < h; r++)
+    for(int c = 0; c < w; c++)
+    {
+      float sum = 0.0f;
+      int n = 0;
+      for(int rr = MAX(0, r - 1); rr <= MIN(h - 1, r + 1); rr++)
+        for(int cc = MAX(0, c - 1); cc <= MIN(w - 1, c + 1); cc++, n++) sum += in[(size_t)rr * w + cc];
+      box[(size_t)r * w + c] = sum / n;
+    }
+  dt_free_align(in);
+  *t = box;
+  return TRUE;
+}
+
+// the standard deviation of `n` values
+static float _spread(const float *v, const size_t n)
+{
+  double sum = 0.0, sum2 = 0.0;
+  DT_OMP_FOR(reduction(+ : sum, sum2))
+  for(size_t k = 0; k < n; k++)
+  {
+    sum += v[k];
+    sum2 += (double)v[k] * v[k];
+  }
+  const double mean = n ? sum / n : 0.0;
+  return n ? (float)sqrt(fmax(0.0, sum2 / n - mean * mean)) : 0.0f;
+}
+
+// `cfa`, the raw `src` denoised at full strength, with `detail` (0-1) of its
+// texture given back and mixed with the raw by `strength`. a clipped
+// photosite takes no texture: highlight reconstruction must still see it so
+static gboolean _cfa_detail(const dt_image_t *meta, const float *src, uint16_t *cfa, const float strength,
+                            const float detail)
+{
+  const int W = meta->width, cx = meta->crop_x, cy = meta->crop_y;
+  const int w = W - cx - meta->crop_right, h = meta->height - cy - meta->crop_bottom;
+  float *t = w > 0 && h > 0 ? dt_alloc_align_float((size_t)w * h) : NULL;
+  if(!t) return FALSE;
+  DT_OMP_FOR()
+  for(int y = 0; y < h; y++)
+    for(int x = 0; x < w; x++)
+    {
+      const size_t at = (size_t)(y + cy) * W + x + cx;
+      t[(size_t)y * w + x] = dt_aidenoise_vst(_plane_norm(meta, x + cx, y + cy, src[at]))
+                             - dt_aidenoise_vst(_plane_norm(meta, x + cx, y + cy, cfa[at]));
+    }
+  if(!_cfa_texture(&t, w, h, _spread(t, (size_t)w * h)))
+  {
+    dt_free_align(t);
+    return FALSE;
+  }
+  const float white = meta->raw_white_point ? (float)meta->raw_white_point : 65535.0f;
+  DT_OMP_FOR()
+  for(int y = 0; y < meta->height; y++)
+    for(int x = 0; x < W; x++)
+    {
+      const size_t at = (size_t)y * W + x;
+      float v = cfa[at];
+      const int px = x - cx, py = y - cy;
+      if(px >= 0 && py >= 0 && px < w && py < h && src[at] < white)
+        v = _plane_adc(meta, x, y, dt_aidenoise_ivst(dt_aidenoise_vst(_plane_norm(meta, x, y, v))
+                                                     + detail * t[(size_t)py * w + px]));
+      cfa[at] = (uint16_t)(CLAMPF(src[at] + strength * (v - src[at]), 0.0f, 65535.0f) + 0.5f);
+    }
+  dt_free_align(t);
+  return TRUE;
+}
+
+uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, const float detail, char **err)
 {
   const dt_restore_sensor_class_t cls = dt_restore_classify_sensor(meta);
   const gboolean xtrans = cls == DT_RESTORE_SENSOR_CLASS_XTRANS && meta->buf_dsc.filters == 9u
@@ -1689,11 +1788,17 @@ uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **er
     return NULL;
   }
   if(!_denoise_ctx(cls, err)) return NULL;
-  if(xtrans) return _denoise_xtrans(meta, strength, err);
+  // with detail, the model's full result first, mixed afterwards
+  const float mix = detail > 0.0f ? 1.0f : strength;
+  if(xtrans && detail <= 0.0f) return _denoise_xtrans(meta, mix, err);
   const size_t n = (size_t)meta->width * meta->height;
+  uint16_t *cfa = xtrans ? _denoise_xtrans(meta, mix, err) : NULL;
+  if(xtrans && !cfa) return NULL;
   float *in = _denoise_cfa(meta);
-  uint16_t *cfa = in ? g_try_malloc(n * sizeof(uint16_t)) : NULL;
-  if(!cfa || dt_restore_raw_bayer(_dn.ctx, meta, in, meta->width, meta->height, cfa, strength, NULL))
+  if(!xtrans) cfa = in ? g_try_malloc(n * sizeof(uint16_t)) : NULL;
+  if(!cfa || !in
+     || (!xtrans && dt_restore_raw_bayer(_dn.ctx, meta, in, meta->width, meta->height, cfa, mix, NULL))
+     || (detail > 0.0f && !_cfa_detail(meta, in, cfa, strength, detail)))
   {
     g_clear_pointer(&cfa, g_free);
     *err = g_strdup("the denoise model failed on this photo");
@@ -1702,13 +1807,60 @@ uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, char **er
   return cfa;
 }
 
+// texture given back to `rgb`, a photo denoised at full strength, from the
+// brightness difference to `raw`, and the two mixed by `strength`
+static gboolean _rgb_detail(const float *raw, float *rgb, const int w, const int h, const float strength,
+                            const float detail)
+{
+  const size_t n = (size_t)w * h;
+  float *t = dt_alloc_align_float(n);
+  if(!t) return FALSE;
+  DT_OMP_FOR()
+  for(size_t k = 0; k < n; k++)
+  {
+    const float a = (raw[k * 3] + raw[k * 3 + 1] + raw[k * 3 + 2]) / 3.0f;
+    const float b = (rgb[k * 3] + rgb[k * 3 + 1] + rgb[k * 3 + 2]) / 3.0f;
+    t[k] = dt_aidenoise_vst(a) - dt_aidenoise_vst(b);
+  }
+  float threshold[DT_AIDENOISE_BANDS];
+  const float sigma = _spread(t, n);
+  for(int k = 0; k < DT_AIDENOISE_BANDS; k++) threshold[k] = sigma * dt_aidenoise_band_mul[k];
+  dwt_denoise(t, w, h, DT_AIDENOISE_BANDS, threshold);
+  DT_OMP_FOR()
+  for(size_t k = 0; k < n; k++)
+  {
+    // the brightness it adds, the same on every channel: no color noise
+    const float b = MAX((rgb[k * 3] + rgb[k * 3 + 1] + rgb[k * 3 + 2]) / 3.0f, 0.0f);
+    const float add = dt_aidenoise_ivst(MAX(dt_aidenoise_vst(b) + detail * t[k], 0.0f)) - b;
+    for(int c = 0; c < 3; c++)
+      rgb[k * 3 + c] = raw[k * 3 + c] + strength * (rgb[k * 3 + c] + add - raw[k * 3 + c]);
+  }
+  dt_free_align(t);
+  return TRUE;
+}
+
+// the same for the linear model's result. its input comes from the model's own
+// path at no strength, so that the two are in the same space
+static gboolean _linear_detail(const dt_imgid_t edit, float *rgb, const int w, const int h, const float strength,
+                               const float detail)
+{
+  float *raw = NULL;
+  int rw = 0, rh = 0;
+  const gboolean ok = !dt_restore_raw_linear(_dn.ctx, edit, &raw, &rw, &rh, 0.0f, NULL) && raw && rw == w && rh == h
+                      && _rgb_detail(raw, rgb, w, h, strength, detail);
+  dt_free_align(raw);
+  return ok;
+}
+
 // the denoised raw written to `out` as a DNG, a CFA one for Bayer sensors
 // and a demosaiced linear one for the rest. the linear one is demosaiced
 // through the history of `edit`, a snapshot of the raw's
 static gboolean _denoise_write(const dt_restore_sensor_class_t cls, const dt_image_t *meta, const dt_imgid_t edit,
-                               const char *src, const char *out, const float strength, char **err)
+                               const char *src, const char *out, const float strength, const float detail,
+                               char **err)
 {
   const dt_imgid_t imgid = meta->id;
+  const float mix = detail > 0.0f ? 1.0f : strength;
   int w = meta->width, h = meta->height;
   uint16_t *cfa = NULL;
   float *rgb = NULL;
@@ -1717,7 +1869,8 @@ static gboolean _denoise_write(const dt_restore_sensor_class_t cls, const dt_ima
     const size_t n = (size_t)w * h;
     float *in = _denoise_cfa(meta);
     cfa = in ? g_try_malloc(n * sizeof(uint16_t)) : NULL;
-    const gboolean ok = cfa && !dt_restore_raw_bayer(_dn.ctx, meta, in, w, h, cfa, strength, NULL);
+    const gboolean ok = cfa && !dt_restore_raw_bayer(_dn.ctx, meta, in, w, h, cfa, mix, NULL)
+                        && (detail <= 0.0f || _cfa_detail(meta, in, cfa, strength, detail));
     g_free(in);
     if(!ok)
     {
@@ -1726,7 +1879,8 @@ static gboolean _denoise_write(const dt_restore_sensor_class_t cls, const dt_ima
       return FALSE;
     }
   }
-  else if(dt_restore_raw_linear(_dn.ctx, edit, &rgb, &w, &h, strength, NULL) || !rgb)
+  else if(dt_restore_raw_linear(_dn.ctx, edit, &rgb, &w, &h, mix, NULL) || !rgb
+          || (detail > 0.0f && !_linear_detail(edit, rgb, w, h, strength, detail)))
   {
     dt_free_align(rgb);
     *err = g_strdup("the denoise model failed on this photo");
@@ -1902,136 +2056,6 @@ static gboolean _denoise_source(dt_imgid_t imgid, dt_image_t *meta, dt_restore_s
   return _denoise_ctx(*cls, err) != NULL;
 }
 
-// a preview of AI denoise, as neural_restore.c's raw preview makes it
-// (_preview_raw_worker): a crop about `size` pixels square centered on
-// (u, v) of the edited photo, rendered through the edit from the raw and
-// from the raw denoised at full strength. both go to `out` as float linear
-// Rec.709 RGB, before then after; the client mixes them at the Amount
-gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size, const char *out,
-                            JsonBuilder *b, char **err)
-{
-  if(!out)
-  {
-    *err = g_strdup("no output file given");
-    return FALSE;
-  }
-  dt_image_t meta;
-  dt_restore_sensor_class_t cls;
-  if(!_denoise_source(imgid, &meta, &cls, err)) return FALSE;
-  const gboolean linear = cls != DT_RESTORE_SENSOR_CLASS_BAYER;
-  if(_dn.imgid != meta.id || _dn.linear != linear || !_dn.full)
-  {
-    ai_denoise_forget();
-    _dn.linear = linear;
-    if(linear)
-    {
-      if(dt_restore_raw_linear_prepare(_dn.ctx, meta.id, &_dn.full, &_dn.fw, &_dn.fh)) ai_denoise_forget();
-    }
-    else
-    {
-      _dn.full = _denoise_cfa(&meta);
-      _dn.fw = meta.width;
-      _dn.fh = meta.height;
-    }
-    if(!_dn.full)
-    {
-      *err = g_strdup("cannot read the raw");
-      return FALSE;
-    }
-    _dn.imgid = meta.id;
-  }
-
-  // one model tile, less its overlap: the Bayer model works at half size
-  // (neural_restore.c, max_disp)
-  const int T = dt_restore_get_tile_size(_dn.ctx);
-  const int most = linear ? T - 64 : 2 * T - 128;
-  int cw = MIN(MIN(size, most), _dn.fw), ch = MIN(MIN(size, most), _dn.fh);
-  if(!linear)
-  {
-    cw &= ~1;
-    ch &= ~1;
-  }
-  if(cw <= 0 || ch <= 0)
-  {
-    *err = g_strdup("the preview is too small");
-    return FALSE;
-  }
-  // (u, v) is on the edited photo, so its crop, rotation and lens
-  // geometry are undone; the linear buffer starts at rawprepare's crop
-  int x = 0, y = 0;
-  if(!dt_restore_display_to_sensor(meta.id, meta.width, meta.height, u, v, cw, ch, linear ? 1 : 2, &x, &y))
-  {
-    if(linear)
-    {
-      x -= meta.crop_x;
-      y -= meta.crop_y;
-    }
-  }
-  else
-  {
-    // orientation alone, right for an uncropped photo
-    const dt_image_orientation_t ori = dt_image_orientation(&meta);
-    const gboolean swap = (ori & ORIENTATION_SWAP_XY) != 0;
-    const float dx = u * (swap ? _dn.fh : _dn.fw), dy = v * (swap ? _dn.fw : _dn.fh);
-    float sx = swap ? dy : dx, sy = swap ? dx : dy;
-    if(ori & ORIENTATION_FLIP_X) sx = _dn.fw - sx;
-    if(ori & ORIENTATION_FLIP_Y) sy = _dn.fh - sy;
-    x = (int)sx - cw / 2;
-    y = (int)sy - ch / 2;
-  }
-  x = CLAMP(x, 0, _dn.fw - cw);
-  y = CLAMP(y, 0, _dn.fh - ch);
-  if(!linear)
-  {
-    x &= ~1;
-    y &= ~1;
-  }
-
-  float *before = NULL, *after = NULL;
-  int w = 0, h = 0;
-  // the DNG shown here leaves out the photo's denoise in place (_denoise_inherit)
-  ai_planes_hide(TRUE);
-  const int res = linear
-    ? dt_restore_raw_linear_preview_piped(_dn.ctx, &meta, meta.id, _dn.full, _dn.fw, _dn.fh, x, y, cw, ch,
-                                          &before, &after, &w, &h)
-    : dt_restore_raw_bayer_preview_piped(_dn.ctx, &meta, meta.id, _dn.full, _dn.fw, _dn.fh, x, y, cw, ch,
-                                         &before, &after, &w, &h);
-  ai_planes_hide(FALSE);
-  if(res || !before || !after || w <= 0 || h <= 0)
-  {
-    g_free(before);
-    g_free(after);
-    *err = g_strdup("the denoise model failed on this photo");
-    return FALSE;
-  }
-  const size_t n = (size_t)w * h * 3 * sizeof(float);
-  const gboolean written = engine_transient_write(out, before, n, after, n);
-  g_free(before);
-  g_free(after);
-  if(!written)
-  {
-    *err = g_strdup_printf("could not write '%s'", out);
-    return FALSE;
-  }
-  json_builder_set_member_name(b, "width");
-  json_builder_add_int_value(b, w);
-  json_builder_set_member_name(b, "height");
-  json_builder_add_int_value(b, h);
-  // its share of the edited photo, for the client's rectangle
-  int full_w = 0, full_h = 0;
-  if(_s.open && meta.id == _s.imgid)
-  {
-    full_w = _s.pipe.processed_width;
-    full_h = _s.pipe.processed_height;
-  }
-  if(full_w <= 0 || full_h <= 0) dt_image_get_final_size(meta.id, &full_w, &full_h);
-  json_builder_set_member_name(b, "rect_w");
-  json_builder_add_double_value(b, full_w > 0 ? MIN(1.0, (double)w / full_w) : 0.0);
-  json_builder_set_member_name(b, "rect_h");
-  json_builder_add_double_value(b, full_h > 0 ? MIN(1.0, (double)h / full_h) : 0.0);
-  return TRUE;
-}
-
 // a denoise asked for: the raw as it was then, which its snapshot holds
 // (library_snapshot), and the DNG to write
 typedef struct
@@ -2040,7 +2064,7 @@ typedef struct
   dt_image_t meta;
   dt_restore_sensor_class_t cls;
   dt_imgid_t snap;
-  float strength;
+  float strength, detail;
   char *path, *out;
   gboolean plane;   // prepare the aidenoise module's plane rather than a DNG
   gboolean rgb;     // the plane of a photo that is not a raw (_plane_rgb)
@@ -2068,7 +2092,7 @@ static gboolean _denoise_do(_denoise_job_t *job, JsonBuilder *b, char **err)
 {
   const gint64 t0 = g_get_monotonic_time();
   gchar *part = g_strdup_printf("%s.part", job->out);
-  const gboolean written = _denoise_write(job->cls, &job->meta, job->snap, job->path, part, job->strength, err);
+  const gboolean written = _denoise_write(job->cls, &job->meta, job->snap, job->path, part, job->strength, job->detail, err);
   if(written && g_rename(part, job->out))
   {
     g_unlink(part);
@@ -2621,14 +2645,6 @@ void ai_planes_init(void)
 }
 
 
-// rawprepare's black and white for the photosite at (x, y) of the sensor
-static inline float _plane_norm(const dt_image_t *meta, const int x, const int y, const float adc)
-{
-  const int id = ((y & 1) << 1) | (x & 1);
-  const float black = meta->raw_black_level_separate[id];
-  const float range = (float)meta->raw_white_point - black;
-  return range > 0.0f ? (adc - black) / range : 0.0f;
-}
 
 typedef struct
 {
@@ -3337,50 +3353,69 @@ static void _plane_quick_bayer(_denoise_job_t *job, const float *src, const int 
   g_free(data);
 }
 
-// a photo that is not a raw: the RGB model over the area and its pad, from
-// `lin`, the whole photo decoded to linear
+// a photo that is not a raw: the RGB model over one area and its pad, from
+// `in`, the whole photo, linear or still `encoded` as the file has it. three
+// values a pixel, g_free() them; `sigma`, when given, is the spread of the
+// brightness difference there
+static uint16_t *_plane_area_rgb(dt_restore_context_t *ctx, const float *in, const gboolean encoded, const int W,
+                                 const int H, const int ax, const int ay, const int aw, const int ah, float *sigma)
+{
+  const int x0 = MAX(0, ax - _QUICK_PAD), y0 = MAX(0, ay - _QUICK_PAD);
+  const int sw = MIN(W, ax + aw + _QUICK_PAD) - x0, sh = MIN(H, ay + ah + _QUICK_PAD) - y0;
+  float *sub = dt_alloc_align_float((size_t)sw * sh * 4);
+  uint16_t *plane = g_try_malloc((size_t)sw * sh * 3 * sizeof(uint16_t));
+  uint16_t *data = g_try_malloc((size_t)aw * ah * 3 * sizeof(uint16_t));
+  _plane_rows_t rows = { .plane = plane, .width = sw, .height = sh, .quiet = TRUE };
+  gboolean ok = sub && plane && data;
+  if(ok)
+  {
+    for(int y = 0; y < sh; y++)
+    {
+      const float *from = in + ((size_t)(y + y0) * W + x0) * 4;
+      float *to = sub + (size_t)y * sw * 4;
+      if(encoded) for(int k = 0; k < sw * 4; k++) to[k] = _srgb_decode(from[k]);
+      else memcpy(to, from, (size_t)sw * 4 * sizeof(float));
+    }
+    ok = !dt_restore_process_tiled(ctx, sub, sw, sh, 1, _plane_rgb_row, &rows, _plane_job);
+  }
+  if(ok)
+  {
+    _plane_rgb_unbias(plane, sub, sw, sh);
+    const int ox = ax - x0, oy = ay - y0;
+    double sum = 0.0, sum2 = 0.0;
+    for(int y = 0; y < ah; y++)
+    {
+      memcpy(data + (size_t)y * aw * 3, plane + ((size_t)(y + oy) * sw + ox) * 3, (size_t)aw * 3 * sizeof(uint16_t));
+      for(int x = 0; x < aw; x++)
+      {
+        const float *i = sub + ((size_t)(y + oy) * sw + x + ox) * 4;
+        const uint16_t *o = data + ((size_t)y * aw + x) * 3;
+        const float d = (_srgb_encode(i[0]) + _srgb_encode(i[1]) + _srgb_encode(i[2])) / 3.0f
+                        - (o[0] + o[1] + o[2]) / (3.0f * DT_AIDENOISE_PLANE_SCALE);
+        sum += d;
+        sum2 += (double)d * d;
+      }
+    }
+    const double n = (double)aw * ah, mean = sum / n;
+    if(sigma) *sigma = (float)sqrt(fmax(0.0, sum2 / n - mean * mean));
+  }
+  else
+    g_clear_pointer(&data, g_free);
+  dt_free_align(sub);
+  g_free(plane);
+  return data;
+}
+
 static void _plane_quick_rgb(_denoise_job_t *job, dt_restore_context_t *ctx, const float *lin,
                              const int W, const int H)
 {
-  const int x0 = MAX(0, job->qx - _QUICK_PAD), y0 = MAX(0, job->qy - _QUICK_PAD);
-  const int sw = MIN(W, job->qx + job->qw + _QUICK_PAD) - x0;
-  const int sh = MIN(H, job->qy + job->qh + _QUICK_PAD) - y0;
-  float *sub = dt_alloc_align_float((size_t)sw * sh * 4);
-  uint16_t *plane = g_try_malloc((size_t)sw * sh * 3 * sizeof(uint16_t));
-  uint16_t *data = g_try_malloc((size_t)job->qw * job->qh * 3 * sizeof(uint16_t));
-  _plane_rows_t rows = { .plane = plane, .width = sw, .height = sh, .quiet = TRUE };
-  if(sub && plane && data)
-  {
-    for(int y = 0; y < sh; y++)
-      memcpy(sub + (size_t)y * sw * 4, lin + ((size_t)(y + y0) * W + x0) * 4, (size_t)sw * 4 * sizeof(float));
-    if(!dt_restore_process_tiled(ctx, sub, sw, sh, 1, _plane_rgb_row, &rows, _plane_job))
-    {
-      _plane_rgb_unbias(plane, sub, sw, sh);
-      const int ox = job->qx - x0, oy = job->qy - y0;
-      double sum = 0.0, sum2 = 0.0;
-      for(int y = 0; y < job->qh; y++)
-      {
-        memcpy(data + (size_t)y * job->qw * 3, plane + ((size_t)(y + oy) * sw + ox) * 3,
-               (size_t)job->qw * 3 * sizeof(uint16_t));
-        for(int x = 0; x < job->qw; x++)
-        {
-          const float *i = sub + ((size_t)(y + oy) * sw + x + ox) * 4;
-          const uint16_t *o = data + ((size_t)y * job->qw + x) * 3;
-          const float d = (_srgb_encode(i[0]) + _srgb_encode(i[1]) + _srgb_encode(i[2])) / 3.0f
-                          - (o[0] + o[1] + o[2]) / (3.0f * DT_AIDENOISE_PLANE_SCALE);
-          sum += d;
-          sum2 += (double)d * d;
-        }
-      }
-      const double n = (double)job->qw * job->qh, mean = sum / n;
-      _plane_header_t h = { .width = job->qw, .height = job->qh, .channels = 3, .x = job->qx, .y = job->qy,
-                            .full_width = W, .full_height = H };
-      _plane_thresholds(&h, (float)sqrt(fmax(0.0, sum2 / n - mean * mean)));
-      _plane_quick_store(job, &h, data);
-    }
-  }
-  dt_free_align(sub);
-  g_free(plane);
+  float sigma = 0.0f;
+  uint16_t *data = _plane_area_rgb(ctx, lin, FALSE, W, H, job->qx, job->qy, job->qw, job->qh, &sigma);
+  if(!data) return;
+  _plane_header_t h = { .width = job->qw, .height = job->qh, .channels = 3, .x = job->qx, .y = job->qy,
+                        .full_width = W, .full_height = H };
+  _plane_thresholds(&h, sigma);
+  _plane_quick_store(job, &h, data);
   g_free(data);
 }
 
@@ -4014,15 +4049,519 @@ gboolean ai_plane_cache(const gboolean clear, const gint64 limit_mb, JsonBuilder
   return TRUE;
 }
 
+// ------------------------------------------------------ the dialog's preview
+// a crop about `size` pixels square centered on (u, v) of the edited photo,
+// through its edit three times: as it is, denoised at full strength, and
+// denoised with all of its texture given back. the client mixes them at the
+// Amount and Detail. `inplace` takes the models the edit in place does, and
+// photos that are not raws; without it, those of the DNG. `edits`, or NULL,
+// are settings to try on top of the photo's own (_preview_edit). a shared
+// DNG's pixels are denoised already, so the piece is its base's, with the
+// DNG's removals and through the DNG's edit, as a new amount rebuilds it.
+//
+// the denoised piece is kept, so that the same piece with another edit, as
+// when Sharpening moves in the dialog, is rendered again without the model.
+// all of it is on the main loop, which starts the denoise thread's jobs: with
+// none running (_dn_busy, _denoise_load) the models are free here
+typedef enum { _PV_LINEAR, _PV_BAYER, _PV_RAWFORGE, _PV_RGB } _preview_kind_t;
+
+#define _PREVIEW_SLOP 32
+
+static struct
+{
+  dt_imgid_t imgid;
+  _preview_kind_t kind;
+  int x, y, w, h;      // the area, in the plane's full size
+  uint16_t *data;      // as a plane's
+  gchar *recipe;       // of the shared DNG previewed, NULL for another photo
+} _pv = { .imgid = NO_IMGID };
+
+// the removals of a shared DNG, whose preview starts from its base: their
+// fills are the DNG's own samples, put onto the base's
+typedef struct
+{
+  dt_imgid_t dng;
+  uint8_t *at;   // enhance_preview_fills(), NULL for none
+} _fills_t;
+
+// `native`, the raw's samples as its file has them, with the fills
+static gboolean _fills_native(const _fills_t *fills, const dt_image_t *meta, void *native)
+{
+  if(!fills->at) return TRUE;
+  dt_mipmap_buffer_t mbuf;
+  dt_mipmap_cache_get(&mbuf, fills->dng, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  // a shared DNG is one of a 16-bit mosaic (enhance.c)
+  const gboolean ok = mbuf.buf && mbuf.width == meta->width && mbuf.height == meta->height
+                      && meta->buf_dsc.datatype == TYPE_UINT16 && meta->buf_dsc.channels == 1;
+  const uint16_t *const from = (const uint16_t *)mbuf.buf;
+  uint16_t *const to = native;
+  for(size_t i = 0; ok && i < (size_t)meta->width * meta->height; i++)
+    if(fills->at[i]) to[i] = from[i];
+  dt_mipmap_cache_release(&mbuf);
+  return ok;
+}
+
+// a copy of the raw's samples with the fills. dt_free_align() it
+static void *_preview_native(const dt_image_t *meta, const _fills_t *fills)
+{
+  dt_mipmap_buffer_t mbuf;
+  dt_mipmap_cache_get(&mbuf, meta->id, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+  const size_t bytes = (size_t)meta->width * meta->height * meta->buf_dsc.channels
+                       * (meta->buf_dsc.datatype == TYPE_UINT16 ? sizeof(uint16_t) : sizeof(float));
+  void *buf = mbuf.buf && mbuf.width == meta->width && mbuf.height == meta->height ? dt_alloc_aligned(bytes) : NULL;
+  if(buf) memcpy(buf, mbuf.buf, bytes);
+  dt_mipmap_cache_release(&mbuf);
+  if(buf && !_fills_native(fills, meta, buf))
+  {
+    dt_free_align(buf);
+    buf = NULL;
+  }
+  return buf;
+}
+
+static void _preview_forget(void)
+{
+  g_clear_pointer(&_pv.data, g_free);
+  _pv.imgid = NO_IMGID;
+}
+
+// the crop's place: (u, v) is on the edited photo, so its crop, rotation and
+// lens geometry are undone. `x`, `y` are in the file's pixels
+static void _preview_place(const dt_image_t *meta, const dt_imgid_t edit, const float u, const float v, const int cw, const int ch,
+                           const int align, int *x, int *y)
+{
+  if(!dt_restore_display_to_sensor(edit, meta->width, meta->height, u, v, cw, ch, align, x, y)) return;
+  // orientation alone, right for an uncropped photo
+  const dt_image_orientation_t ori = dt_image_orientation(meta);
+  const gboolean swap = (ori & ORIENTATION_SWAP_XY) != 0;
+  const int fw = meta->width - meta->crop_x - meta->crop_right, fh = meta->height - meta->crop_y - meta->crop_bottom;
+  const float dx = u * (swap ? fh : fw), dy = v * (swap ? fw : fh);
+  float sx = swap ? dy : dx, sy = swap ? dx : dy;
+  if(ori & ORIENTATION_FLIP_X) sx = fw - sx;
+  if(ori & ORIENTATION_FLIP_Y) sy = fh - sy;
+  *x = meta->crop_x + (int)sx - cw / 2;
+  *y = meta->crop_y + (int)sy - ch / 2;
+}
+
+// the model over the area into _pv
+static gboolean _preview_infer(const dt_image_t *meta, const _fills_t *fills, const _preview_kind_t kind, const int fw, const int fh,
+                               const int ax, const int ay, const int aw, const int ah, char **err)
+{
+  if(_pv.data && _pv.imgid == meta->id && _pv.kind == kind && _pv.x == ax && _pv.y == ay && _pv.w == aw && _pv.h == ah)
+    return TRUE;
+  _preview_forget();
+  g_atomic_int_set(&_plane_cancel, 0);
+  uint16_t *data = NULL;
+  if(kind == _PV_RGB)
+  {
+    dt_restore_context_t *ctx = _denoise_rgb_ctx(err);
+    if(!ctx) return FALSE;
+    dt_mipmap_buffer_t mbuf;
+    dt_mipmap_cache_get(&mbuf, meta->id, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
+    if(mbuf.buf && mbuf.width == meta->width && mbuf.height == meta->height && meta->buf_dsc.datatype == TYPE_FLOAT
+       && meta->buf_dsc.channels == 4)
+      data = _plane_area_rgb(ctx, (const float *)mbuf.buf, TRUE, fw, fh, ax, ay, aw, ah, NULL);
+    dt_mipmap_cache_release(&mbuf);
+  }
+  else
+  {
+    float *src = _denoise_cfa(meta);
+    void *filled = src && fills->at ? _preview_native(meta, fills) : NULL;
+    if(filled)
+      for(size_t i = 0; i < (size_t)meta->width * meta->height; i++) src[i] = ((const uint16_t *)filled)[i];
+    dt_free_align(filled);
+    if(src && kind == _PV_BAYER)
+      data = _plane_area_bayer(meta, src, meta->width, fw, fh, ax, ay, aw, ah);
+    else if(src)
+    {
+      GArray *areas = g_array_new(FALSE, FALSE, sizeof(int));
+      const int area[4] = { ax, ay, aw, ah };
+      g_array_append_vals(areas, area, 4);
+      int w = 0, h = 0;
+      float *rgb = _rawforge_xtrans(meta->id, meta, NULL, src, meta->width, areas, &w, &h, err);
+      if(rgb && w == fw && h == fh && (data = g_try_malloc((size_t)aw * ah * sizeof(uint16_t))))
+        for(int y = 0; y < ah; y++)
+          for(int x = 0; x < aw; x++)
+          {
+            const int c = FCxtrans(y + ay + meta->crop_y, x + ax + meta->crop_x, NULL, meta->buf_dsc.xtrans);
+            const float v = rgb[((size_t)(y + ay) * w + x + ax) * 3 + c];
+            data[(size_t)y * aw + x] = (uint16_t)lrintf(CLAMP(v, 0.0f, 2.0f) * DT_AIDENOISE_PLANE_SCALE);
+          }
+      dt_free_align(rgb);
+      g_array_free(areas, TRUE);
+    }
+    g_free(src);
+  }
+  if(!data)
+  {
+    if(!*err) *err = g_strdup("the denoise model failed on this photo");
+    return FALSE;
+  }
+  _pv.imgid = meta->id;
+  _pv.kind = kind;
+  _pv.x = ax;
+  _pv.y = ay;
+  _pv.w = aw;
+  _pv.h = ah;
+  _pv.data = data;
+  return TRUE;
+}
+
+// _pv's area put into `buf`, a copy of the file's pixels `native`, with its
+// texture given back or not
+static gboolean _preview_patch(const dt_image_t *meta, const void *native, void *buf, const gboolean detail)
+{
+  const gboolean rgb = _pv.kind == _PV_RGB, u16 = meta->buf_dsc.datatype == TYPE_UINT16;
+  const uint16_t *const data = _pv.data;
+  const int w = _pv.w, h = _pv.h, W = meta->width;
+  const int ox = _pv.x + (rgb ? 0 : meta->crop_x), oy = _pv.y + (rgb ? 0 : meta->crop_y);
+  const float scale = 1.0f / DT_AIDENOISE_PLANE_SCALE;
+  float *t = NULL;
+  if(detail)
+  {
+    if(!(t = dt_alloc_align_float((size_t)w * h))) return FALSE;
+    DT_OMP_FOR()
+    for(int y = 0; y < h; y++)
+      for(int x = 0; x < w; x++)
+      {
+        const size_t i = (size_t)y * w + x, at = (size_t)(y + oy) * W + x + ox;
+        if(rgb)
+        {
+          const float *a = (const float *)native + at * 4;
+          const uint16_t *b = data + i * 3;
+          t[i] = (a[0] + a[1] + a[2] - (b[0] + b[1] + b[2]) * scale) / 3.0f;
+        }
+        else
+        {
+          const float raw = u16 ? ((const uint16_t *)native)[at] : ((const float *)native)[at];
+          t[i] = dt_aidenoise_vst(_plane_norm(meta, x + ox, y + oy, raw)) - dt_aidenoise_vst(data[i] * scale);
+        }
+      }
+    const float sigma = _spread(t, (size_t)w * h);
+    if(rgb)
+    {
+      float threshold[DT_AIDENOISE_BANDS];
+      for(int k = 0; k < DT_AIDENOISE_BANDS; k++) threshold[k] = sigma * dt_aidenoise_band_mul[k];
+      dwt_denoise(t, w, h, DT_AIDENOISE_BANDS, threshold);
+    }
+    else if(!_cfa_texture(&t, w, h, sigma))
+    {
+      dt_free_align(t);
+      return FALSE;
+    }
+  }
+  DT_OMP_FOR()
+  for(int y = 0; y < h; y++)
+    for(int x = 0; x < w; x++)
+    {
+      const size_t i = (size_t)y * w + x, at = (size_t)(y + oy) * W + x + ox;
+      if(rgb)
+      {
+        for(int c = 0; c < 3; c++) ((float *)buf)[at * 4 + c] = data[i * 3 + c] * scale + (t ? t[i] : 0.0f);
+        continue;
+      }
+      float v = data[i] * scale;
+      if(t) v = dt_aidenoise_ivst(dt_aidenoise_vst(v) + t[i]);
+      v = CLAMPF(_plane_adc(meta, x + ox, y + oy, v), 0.0f, (float)meta->raw_white_point);
+      if(u16) ((uint16_t *)buf)[at] = (uint16_t)(v + 0.5f);
+      else ((float *)buf)[at] = v;
+    }
+  dt_free_align(t);
+  return TRUE;
+}
+
+// a copy of the photo's edit with the dialog's own settings on top (`edits`:
+// op, params, enabled and the instance's name, if any, each), so that trying them changes nothing of the
+// photo. library_snapshot_drop() it
+static dt_imgid_t _preview_edit(const dt_imgid_t imgid, JsonArray *edits, char **err)
+{
+  const dt_imgid_t snap = library_snapshot(imgid);
+  if(!dt_is_valid_imgid(snap))
+  {
+    *err = g_strdup("cannot copy the photo's edit");
+    return NO_IMGID;
+  }
+  dt_develop_t dev;
+  dt_dev_init(&dev, FALSE);
+  dt_dev_load_image(&dev, snap);
+  for(guint k = 0; !*err && k < json_array_get_length(edits); k++)
+  {
+    JsonObject *e = json_array_get_object_element(edits, k);
+    const char *op = json_object_get_string_member_with_default(e, "op", "");
+    const char *name = json_object_get_string_member_with_default(e, "instance", NULL);
+    const gboolean on = json_object_get_boolean_member_with_default(e, "enabled", TRUE);
+    dt_iop_module_t *mod = name ? NULL : dt_iop_get_module_by_op_priority(dev.iop, op, 0);
+    for(GList *l = dev.iop; name && l && !mod; l = g_list_next(l))
+    {
+      dt_iop_module_t *m = l->data;
+      if(!strcmp(m->op, op) && m->multi_name_hand_edited && !strcmp(m->multi_name, name)) mod = m;
+    }
+    if(name && !mod)
+    {
+      // made as masks_named_instance() makes it for the edit itself
+      if(!on) continue;
+      dt_iop_module_t *base = dt_iop_get_module_by_op_priority(dev.iop, op, 0);
+      if(base && (mod = dt_dev_module_duplicate_ext(&dev, base, TRUE)))
+      {
+        g_strlcpy(mod->multi_name, name, sizeof(mod->multi_name));
+        mod->multi_name_hand_edited = TRUE;
+        dt_iop_reload_defaults(mod);
+        memcpy(mod->params, mod->default_params, mod->params_size);
+      }
+    }
+    if(!mod)
+    {
+      *err = g_strdup_printf("unknown module '%s'", op);
+      break;
+    }
+    JsonObject *params = json_object_has_member(e, "params") ? json_object_get_object_member(e, "params") : NULL;
+    GList *names = params ? json_object_get_members(params) : NULL;
+    for(GList *n = names; n && !*err; n = g_list_next(n))
+      session_write_field(mod, n->data, json_object_get_double_member(params, n->data), err);
+    g_list_free(names);
+    if(*err) break;
+    mod->enabled = on;
+    dt_dev_add_history_item_ext(&dev, mod, mod->enabled, TRUE);
+  }
+  if(!*err) dt_dev_write_history_ext(&dev, snap);
+  dt_dev_cleanup(&dev);
+  if(!*err) return snap;
+  library_snapshot_drop(snap);
+  return NO_IMGID;
+}
+
+// the piece at (x, y) of the file through the edit of `edit` into `out`
+static gboolean _preview_render(const dt_image_t *meta, const _fills_t *fills, const dt_imgid_t edit, const int x, const int y, const int cw, const int ch,
+                                float *out[3], int *w, int *h)
+{
+  void *native = _preview_native(meta, fills), *buf = native ? _preview_native(meta, fills) : NULL;
+  gboolean ok = buf != NULL;
+  for(int k = 0; ok && k < 3; k++)
+  {
+    int rw = 0, rh = 0;
+    ok = (!k || _preview_patch(meta, native, buf, k == 2))
+         && !dt_restore_run_user_pipe_roi(edit, buf, meta->width, meta->height, x, y, cw, ch, &rw, &rh, &out[k])
+         && (!k || (rw == *w && rh == *h));
+    *w = rw;
+    *h = rh;
+  }
+  dt_free_align(buf);
+  dt_free_align(native);
+  return ok;
+}
+
+// a sensor of the linear model for the DNG: darktable's own preview, and the
+// texture taken from its two renders
+static gboolean _preview_linear(const dt_image_t *meta, const _fills_t *fills, const dt_imgid_t edit, const float u, const float v, const int size, float *out[3],
+                                int *w, int *h, char **err)
+{
+  if(_dn.imgid != meta->id || !_dn.linear || !_dn.full)
+  {
+    ai_denoise_forget();
+    _dn.linear = TRUE;
+    if(dt_restore_raw_linear_prepare(_dn.ctx, meta->id, &_dn.full, &_dn.fw, &_dn.fh)) ai_denoise_forget();
+    if(!_dn.full)
+    {
+      *err = g_strdup("cannot read the raw");
+      return FALSE;
+    }
+    if(fills->at)
+    {
+      float *dng = NULL;
+      int dw = 0, dh = 0;
+      const gboolean ok = !dt_restore_raw_linear_prepare(_dn.ctx, fills->dng, &dng, &dw, &dh) && dng
+                          && dw == _dn.fw && dh == _dn.fh;
+      for(int j = 0; ok && j < dh; j++)
+        for(int i = 0; i < dw; i++)
+          if(fills->at[(size_t)(j + meta->crop_y) * meta->width + i + meta->crop_x])
+            memcpy(_dn.full + ((size_t)j * dw + i) * 3, dng + ((size_t)j * dw + i) * 3, 3 * sizeof(float));
+      dt_free_align(dng);
+      if(!ok)
+      {
+        ai_denoise_forget();
+        *err = g_strdup("cannot read the enhanced DNG");
+        return FALSE;
+      }
+    }
+    _dn.imgid = meta->id;
+  }
+  const int most = dt_restore_get_tile_size(_dn.ctx) - 64;
+  const int cw = MIN(MIN(size, most), _dn.fw), ch = MIN(MIN(size, most), _dn.fh);
+  if(cw <= 0 || ch <= 0) return FALSE;
+  int x = 0, y = 0;
+  _preview_place(meta, edit, u, v, cw, ch, 1, &x, &y);
+  // the linear buffer starts at rawprepare's crop
+  x = CLAMP(x - meta->crop_x, 0, _dn.fw - cw);
+  y = CLAMP(y - meta->crop_y, 0, _dn.fh - ch);
+  if(dt_restore_raw_linear_preview_piped(_dn.ctx, meta, edit, _dn.full, _dn.fw, _dn.fh, x, y, cw, ch,
+                                         &out[0], &out[1], w, h)
+     || !out[0] || !out[1] || *w <= 0 || *h <= 0)
+    return FALSE;
+  // that one takes the photo as it is from `edit`'s file, which for a shared
+  // DNG is the DNG, denoised already
+  if(fills->dng != meta->id)
+  {
+    int rw = 0, rh = 0;
+    void *native = _preview_native(meta, fills);
+    g_clear_pointer(&out[0], g_free);
+    const gboolean ok = native
+      && !dt_restore_run_user_pipe_roi(edit, native, meta->width, meta->height, x + meta->crop_x, y + meta->crop_y,
+                                       cw, ch, &rw, &rh, &out[0])
+      && rw == *w && rh == *h;
+    dt_free_align(native);
+    if(!ok) return FALSE;
+  }
+  const size_t bytes = (size_t)*w * *h * 3 * sizeof(float);
+  if(!(out[2] = g_try_malloc(bytes))) return FALSE;
+  memcpy(out[2], out[1], bytes);
+  return _rgb_detail(out[0], out[2], *w, *h, 1.0f, 1.0f);
+}
+
+gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size,
+                            const gboolean inplace, JsonArray *edits, const char *path, JsonBuilder *b, char **err)
+{
+  if(!path)
+  {
+    *err = g_strdup("no output file given");
+    return FALSE;
+  }
+  dt_image_t meta;
+  _preview_kind_t kind = _PV_LINEAR;
+  JsonObject *recipe = NULL;
+  dt_imgid_t shown = NO_IMGID;   // the photo whose edit this is; `meta` is of the one whose pixels are denoised
+  if(inplace)
+  {
+    if(!_denoise_load(imgid, &meta, err)) return FALSE;
+    const dt_restore_sensor_class_t cls = dt_restore_classify_sensor(&meta);
+    kind = _plane_rgb(&meta)                                                    ? _PV_RGB
+         : cls == DT_RESTORE_SENSOR_CLASS_BAYER                                 ? _PV_BAYER
+         : cls == DT_RESTORE_SENSOR_CLASS_XTRANS && _rawforge_available()       ? _PV_RAWFORGE
+                                                                                : _PV_LINEAR;
+    if(kind == _PV_LINEAR && cls != DT_RESTORE_SENSOR_CLASS_XTRANS)
+    {
+      *err = g_strdup("unsupported");
+      return FALSE;
+    }
+    // the context also sets up the models' folder, which RawForge reads
+    if(kind != _PV_RGB && !_denoise_ctx(cls, err)) return FALSE;
+  }
+  else
+  {
+    dt_restore_sensor_class_t cls;
+    if(!_denoise_source(imgid, &meta, &cls, err)) return FALSE;
+    // a shared DNG is denoised again from the photo it was made from
+    shown = meta.id;
+    dt_imgid_t base = NO_IMGID;
+    if(!enhance_preview_base(shown, &base, &recipe, err)) return FALSE;
+    if(dt_is_valid_imgid(base) && !_denoise_source(base, &meta, &cls, err))
+    {
+      json_object_unref(recipe);
+      return FALSE;
+    }
+    if(cls == DT_RESTORE_SENSOR_CLASS_BAYER) kind = _PV_BAYER;
+  }
+  if(!dt_is_valid_imgid(shown)) shown = meta.id;
+
+  _fills_t fills = { .dng = shown };
+  gchar *tag = NULL;
+  if(recipe)
+  {
+    fills.at = enhance_preview_fills(recipe, meta.width, meta.height, err);
+    JsonNode *node = json_node_init_object(json_node_alloc(), recipe);
+    tag = json_to_string(node, FALSE);
+    json_node_free(node);
+    json_object_unref(recipe);
+  }
+  // what is kept of the base has that DNG's removals in it
+  if(g_strcmp0(tag, _pv.recipe)) ai_denoise_forget();
+  g_free(_pv.recipe);
+  _pv.recipe = tag;
+
+  const gboolean tried = !*err && edits && json_array_get_length(edits) > 0;
+  const dt_imgid_t edit = tried ? _preview_edit(shown, edits, err) : shown;
+  if(*err)
+  {
+    g_free(fills.at);
+    return FALSE;
+  }
+
+  float *out[3] = { NULL, NULL, NULL };
+  int w = 0, h = 0;
+  gboolean ok = FALSE;
+  // the photo's own denoise in place would come on top of this one
+  ai_planes_hide(TRUE);
+  if(kind == _PV_LINEAR)
+    ok = _preview_linear(&meta, &fills, edit, u, v, size, out, &w, &h, err);
+  else
+  {
+    const int cx = kind == _PV_RGB ? 0 : meta.crop_x, cy = kind == _PV_RGB ? 0 : meta.crop_y;
+    const int fw = kind == _PV_RGB ? meta.width : meta.width - cx - meta.crop_right;
+    const int fh = kind == _PV_RGB ? meta.height : meta.height - cy - meta.crop_bottom;
+    // one tile of the Bayer model, with the slop and _QUICK_PAD around it
+    const int most = kind == _PV_BAYER ? 2 * dt_restore_get_tile_size(_dn.ctx) - 128 - 2 * (_PREVIEW_SLOP + _QUICK_PAD)
+                                       : 1024;
+    const int cw = MIN(MIN(size, most), fw) & ~1, ch = MIN(MIN(size, most), fh) & ~1;
+    if(cw > 0 && ch > 0)
+    {
+      int x = 0, y = 0;
+      _preview_place(&meta, edit, u, v, cw, ch, kind == _PV_RGB ? 1 : 2, &x, &y);
+      x = CLAMP(x - cx, 0, fw - cw);
+      y = CLAMP(y - cy, 0, fh - ch);
+      // the geometry may read a little beyond the piece
+      const int ax = MAX(0, x - _PREVIEW_SLOP), ay = MAX(0, y - _PREVIEW_SLOP);
+      const int aw = MIN(fw, x + cw + _PREVIEW_SLOP) - ax, ah = MIN(fh, y + ch + _PREVIEW_SLOP) - ay;
+      ok = _preview_infer(&meta, &fills, kind, fw, fh, ax, ay, aw, ah, err)
+           && _preview_render(&meta, &fills, edit, x + cx, y + cy, cw, ch, out, &w, &h);
+    }
+  }
+  ai_planes_hide(FALSE);
+  if(tried) library_snapshot_drop(edit);
+  g_free(fills.at);
+
+  const size_t n = (size_t)w * h * 3 * sizeof(float);
+  char *pair = ok && w > 0 && h > 0 ? g_try_malloc(2 * n) : NULL;
+  if(pair)
+  {
+    memcpy(pair, out[1], n);
+    memcpy(pair + n, out[2], n);
+  }
+  else if(!*err)
+    *err = g_strdup("the denoise model failed on this photo");
+  if(pair && !engine_transient_write(path, out[0], n, pair, 2 * n))
+    *err = g_strdup_printf("could not write '%s'", path);
+  g_free(pair);
+  for(int k = 0; k < 3; k++) g_free(out[k]);
+  if(*err) return FALSE;
+
+  json_builder_set_member_name(b, "width");
+  json_builder_add_int_value(b, w);
+  json_builder_set_member_name(b, "height");
+  json_builder_add_int_value(b, h);
+  // its share of the edited photo, for the client's rectangle
+  int full_w = 0, full_h = 0;
+  if(_s.open && shown == _s.imgid)
+  {
+    full_w = _s.pipe.processed_width;
+    full_h = _s.pipe.processed_height;
+  }
+  if(full_w <= 0 || full_h <= 0) dt_image_get_final_size(shown, &full_w, &full_h);
+  json_builder_set_member_name(b, "rect_w");
+  json_builder_add_double_value(b, full_w > 0 ? MIN(1.0, (double)w / full_w) : 0.0);
+  json_builder_set_member_name(b, "rect_h");
+  json_builder_add_double_value(b, full_h > 0 ? MIN(1.0, (double)h / full_h) : 0.0);
+  return TRUE;
+}
+
 // the open raw denoised at `strength` (0-1) into <name>_raw-denoise.dng
 // beside it, darktable's default name (neural_restore/output_pattern), or
 // _1, _2... when taken. with a `tag`, the denoise goes to its thread and
 // this replies at once; the DNG's reply then comes with the tag
-gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const gint64 tag, JsonBuilder *b, char **err)
+gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const float detail, const gint64 tag, JsonBuilder *b, char **err)
 {
   _denoise_job_t *job = g_new0(_denoise_job_t, 1);
   job->tag = tag;
   job->strength = CLAMP(strength, 0.0f, 1.0f);
+  job->detail = CLAMP(detail, 0.0f, 1.0f);
   if(!_denoise_source(imgid, &job->meta, &job->cls, err))
   {
     g_free(job);

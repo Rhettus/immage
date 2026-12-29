@@ -549,6 +549,8 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 .denoise-side { flex: 1; min-width: 0; }
 .denoise-overview { cursor: crosshair; }
+.denoise-side .denoise-sharpening { margin: 14px 0 10px; padding: 0; }
+.denoise-sharpening h3 { margin: 0 0 6px; font-size: var(--fs-small); color: var(--text-2); }
 
 /* segmented control: a recessed bordered tray, the selection a raised pill */
 .segmented {

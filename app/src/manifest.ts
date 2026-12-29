@@ -2135,14 +2135,14 @@ export const panels: Panel[] = [
       // darktable's aidenoise module, ahead of demosaic: it mixes in the
       // photo's prepared plane (aidenoiseQueue.ts). Detail gives back the
       // fine texture the network smoothed, without its noise. the status line
-      // and the DNG's button are App.tsx's denoiseTools; with DNG files, the
-      // default (Preferences), there is only the button
+      // and the Denoise... button are App.tsx's denoiseTools; until the photo has
+      // the edit there is only the button
       {
         title: "AI Denoise", tag: "AI",
         controls: [
           toggle("aidn_on", "Enable", 0),
           { id: "aidn_amount", label: "Amount", min: 0, max: 100, step: 1, neutral: 100, format: plain(0) },
-          { id: "aidn_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 50, format: plain(0) },
+          { id: "aidn_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 0, format: plain(0) },
         ],
       },
       {

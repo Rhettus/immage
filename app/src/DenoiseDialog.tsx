@@ -1,33 +1,48 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// AI Denoise's dialog, as Lightroom's Denoise asks: how much, before
-// darktable's raw denoise writes the new DNG (App.tsx, runDenoise). a piece
-// of the photo at 1:1 shows the result, as darktable's neural restore
-// previews it: the engine renders the piece without and with the denoise
-// once (ai_denoise_preview), and Amount mixes the two here, at once. the
+// AI Denoise's dialog, the same for the DNG and the edit in place: how much,
+// before either is made (App.tsx). a piece of the photo at 1:1 shows the
+// result: the engine renders it as it is, denoised, and denoised with its
+// texture given back (ai_denoise_preview), and Amount and Detail mix the three
+// here, at once. Sharpening is the photo's own, tried on a copy of its edit in
+// the engine, which keeps the denoised piece and only renders it again. the
 // small photo beside it moves the piece, as the Navigator moves the view
 import { useEffect, useRef, useState } from "react";
-import type { EnhanceRecipe } from "./bindings";
+import type { EnhanceRecipe, ModuleEdit } from "./bindings";
 import { commands } from "./commands";
 import { fetchThumb, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
+import type { Control } from "./manifest";
+import { Slider } from "./Controls";
 import { settings } from "./settings";
 import { useDialogFocus } from "./useDialogFocus";
 
 const AMOUNT_KEY = "immage.denoiseAmount";
-function loadAmount(): number {
+const DETAIL_KEY = "immage.denoiseDetail";
+function load(key: string, least: number, otherwise: number): number {
   try {
-    const v = Number(settings.get(AMOUNT_KEY));
-    return Number.isFinite(v) && v > 0 && v <= 100 ? v : 100;
-  } catch { return 100; }
+    const stored = settings.get(key);
+    const v = Number(stored);
+    return stored !== null && Number.isFinite(v) && v >= least && v <= 100 ? v : otherwise;
+  } catch { return otherwise; }
 }
+
+export type DenoiseChoice = { amount: number; detail: number; sharpening: Record<string, number> };
+export type DenoiseSharpening = {
+  controls: Control[];
+  values: Record<string, number>;
+  neutral: Record<string, number>;
+  edits: (changed: Record<string, number>) => ModuleEdit[];
+};
+// a pause in a Sharpening drag this long shows it
+const SHARPEN_WAIT = 150;
 
 // the preview box, in CSS pixels; the piece fills it at 1:1 device pixels,
 // up to what the model takes in one tile
 const BOX = 480;
 
-type Piece = { width: number; height: number; rectW: number; rectH: number; before: Float32Array; after: Float32Array };
+type Piece = { width: number; height: number; rectW: number; rectH: number; before: Float32Array; after: Float32Array; rich: Float32Array };
 
 // linear to sRGB 8-bit, for the mix: the engine's pixels are linear Rec.709
 const LUT_SIZE = 4096;
@@ -40,7 +55,9 @@ const TO_SRGB = (() => {
   return t;
 })();
 
-export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onClose, shared, onUndo }: {
+export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onClose, shared, inPlace, sharpening, onUndo }: {
+  inPlace?: { on?: boolean; amount?: number; detail?: number };   // the edit in place, as the photo has it
+  sharpening?: DenoiseSharpening;   // the open photo's
   shared?: EnhanceRecipe | null;
   onUndo?: () => void;
   thumb?: React.RefObject<HTMLCanvasElement | null>;
@@ -48,12 +65,17 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
   batch?: { preview: ImageEntry; count: number; skipped: number };
   center: { u: number; v: number };          // where the piece starts: the view's center
   prepare: () => Promise<void>;              // the model, downloaded on first use
-  onRun: (amount: number) => void;
+  onRun: (choice: DenoiseChoice) => void;
   onClose: () => void;
 }) {
   const saved = shared?.denoise ?? null;
-  const canPreview = !shared;
-  const [amount, setAmount] = useState(() => saved === null ? loadAmount() : Math.max(1, Math.round(saved * 100)));
+  // a shared DNG is denoised from the photo it was made from, or not at all
+  const canPreview = shared?.base_available !== false;
+  const [amount, setAmount] = useState(() => saved !== null ? Math.max(1, Math.round(saved * 100))
+    : inPlace?.on ? Math.max(1, inPlace.amount ?? 100) : load(AMOUNT_KEY, 1, 100));
+  const [detail, setDetail] = useState(() => saved !== null ? Math.round((shared?.detail ?? 0) * 100)
+    : inPlace?.on ? inPlace.detail ?? 0 : load(DETAIL_KEY, 0, 0));
+  const [sharp, setSharp] = useState<Record<string, number>>({});
   const [piece, setPiece] = useState<Piece | null>(null);
   const [at, setAt] = useState(center);
   const [busy, setBusy] = useState(true);
@@ -64,37 +86,63 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
   const overview = useRef<HTMLCanvasElement>(null);
   const ready = useRef<Promise<void> | null>(null);
   const seq = useRef(0);
+  // what the next piece is of, and whether one is on its way: the engine is
+  // asked for one at a time, so a drag never queues renders behind it
+  const want = useRef<{ u: number; v: number; sharp: Record<string, number> }>({ ...center, sharp: {} });
+  const running = useRef(false);
 
-  // the piece at (u, v); a newer request overtakes an older one's reply
-  const fetchPiece = async (u: number, v: number) => {
-    const n = ++seq.current;
-    setBusy(true);
+  // the wanted piece, until nothing newer is wanted; a newer request
+  // overtakes an older one's reply
+  const fetchPiece = async (next: Partial<{ u: number; v: number; sharp: Record<string, number> }>) => {
+    want.current = { ...want.current, ...next };
+    ++seq.current;
+    if (next.u !== undefined || error) setBusy(true);
     setError(null);
-    try {
-      ready.current ??= prepare();
-      await ready.current;
-      if (n !== seq.current) return;
-      const size = Math.round(BOX * (window.devicePixelRatio || 1));
-      const buf = await commands.aiDenoisePreview(u, v, size, imgid, batch?.preview.path ?? null);
-      if (n !== seq.current) return;
-      const head = new DataView(buf, 0, 16);
-      const width = head.getUint32(0, true), height = head.getUint32(4, true);
-      const count = width * height * 3;
-      setPiece({
-        width, height, rectW: head.getFloat32(8, true), rectH: head.getFloat32(12, true),
-        before: new Float32Array(buf, 16, count), after: new Float32Array(buf, 16 + 4 * count, count),
-      });
-    } catch (e) {
-      ready.current = null;
-      if (n === seq.current) setError(String(e));
-    } finally {
-      if (n === seq.current) setBusy(false);
+    if (running.current) return;
+    running.current = true;
+    let n = -1;
+    while (n !== seq.current && seq.current >= 0) {
+      n = seq.current;
+      const { u, v, sharp: tried } = want.current;
+      try {
+        ready.current ??= prepare();
+        await ready.current;
+        if (n !== seq.current) continue;
+        const size = Math.round(BOX * (window.devicePixelRatio || 1));
+        const edits = Object.keys(tried).length ? sharpening?.edits(tried) ?? [] : [];
+        const buf = await commands.aiDenoisePreview(u, v, size, imgid, inPlace ? null : batch?.preview.path ?? null, !!inPlace, edits);
+        if (n !== seq.current) continue;
+        const head = new DataView(buf, 0, 16);
+        const width = head.getUint32(0, true), height = head.getUint32(4, true);
+        const count = width * height * 3;
+        const part = (k: number) => new Float32Array(buf, 16 + 4 * count * k, count);
+        setPiece({
+          width, height, rectW: head.getFloat32(8, true), rectH: head.getFloat32(12, true),
+          before: part(0), after: part(1), rich: part(2),
+        });
+        setBusy(false);
+      } catch (e) {
+        ready.current = null;
+        if (n === seq.current) {
+          setError(String(e));
+          setBusy(false);
+        }
+      }
     }
+    running.current = false;
   };
   useEffect(() => {
-    if (canPreview) void fetchPiece(center.u, center.v);
-    return () => { ++seq.current; };
+    if (canPreview) void fetchPiece({ u: center.u, v: center.v });
+    // closed: no reply is wanted, and no other piece
+    return () => { seq.current = -1; };
   }, []);
+  const tried = useRef(sharp);
+  useEffect(() => {
+    if (tried.current === sharp || !canPreview) return;
+    tried.current = sharp;
+    const timer = window.setTimeout(() => void fetchPiece({ sharp }), SHARPEN_WAIT);
+    return () => window.clearTimeout(timer);
+  }, [sharp]);
 
   const previewPhoto = batch?.preview;
   // Use the Navigator image in the editor or a thumbnail of the selected RAW.
@@ -122,7 +170,7 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
     const c = view.current;
     if (!c || !piece) return;
     const raf = requestAnimationFrame(() => {
-      const { width, height, before, after } = piece;
+      const { width, height, before, after, rich } = piece;
       c.width = width;
       c.height = height;
       const dpr = window.devicePixelRatio || 1;
@@ -131,11 +179,11 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
       const ctx = c.getContext("2d");
       if (!ctx) return;
       const img = ctx.createImageData(width, height);
-      const a = holding ? 0 : amount / 100, b = 1 - a;
+      const a = holding ? 0 : amount / 100, b = 1 - a, d = detail / 100;
       const px = img.data;
       for (let i = 0, o = 0; i < before.length; i += 3, o += 4) {
         for (let k = 0; k < 3; k++) {
-          const x = b * before[i + k] + a * after[i + k];
+          const x = b * before[i + k] + a * (after[i + k] + d * (rich[i + k] - after[i + k]));
           px[o + k] = TO_SRGB[x <= 0 ? 0 : x >= 1 ? LUT_SIZE : (x * LUT_SIZE) | 0];
         }
         px[o + 3] = 255;
@@ -143,20 +191,26 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
       ctx.putImageData(img, 0, 0);
     });
     return () => cancelAnimationFrame(raf);
-  }, [piece, amount, holding]);
+  }, [piece, amount, detail, holding]);
 
   // the denoise is made again from its base file, which is gone
   const blocked = shared?.base_available === false;
   const run = () => {
-    try { settings.set(AMOUNT_KEY, String(amount)); } catch { /* not kept */ }
-    onRun(amount);
+    try {
+      settings.set(AMOUNT_KEY, String(amount));
+      settings.set(DETAIL_KEY, String(detail));
+    } catch { /* not kept */ }
+    onRun({ amount, detail, sharpening: sharp });
     onClose();
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const on = e.target as HTMLInputElement;
+      // a number typed into a slider's value: its own Enter and Escape
+      if (on?.type === "text" || on?.type === "number") return;
       if (e.key === "Escape") onClose();
       // Enter on a button, such as Cancel or Undo denoise, is that button's own press
-      else if (e.key === "Enter" && !blocked && (e.target as HTMLElement).tagName !== "BUTTON") run();
+      else if (e.key === "Enter" && !blocked && on?.tagName !== "BUTTON") run();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -199,7 +253,7 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
                      setDragging(false);
                      const p = pointAt(e);
                      setAt(p);
-                     void fetchPiece(p.u, p.v);
+                     void fetchPiece({ u: p.u, v: p.v });
                    }}>
                 <canvas ref={overview} />
                 {piece && (
@@ -217,21 +271,36 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
                      onChange={(e) => setAmount(Number(e.target.value))} />
               <span className="num">{formatNumber(amount)}</span>
             </div>
+            <div className="row" title={t("dialogs.denoise.detailHint")}>
+              <label className="k" htmlFor="denoise-detail">{t("dialogs.denoise.detail")}</label>
+              <input id="denoise-detail" type="range" disabled={blocked} min={0} max={100} step={1} value={detail}
+                     onChange={(e) => setDetail(Number(e.target.value))} />
+              <span className="num">{formatNumber(detail)}</span>
+            </div>
+            {canPreview && !!sharpening?.controls.length && <section className="denoise-sharpening">
+              <h3>{t("dialogs.denoise.sharpening")}</h3>
+              {sharpening.controls.map((c) => (
+                <Slider key={c.id} control={c} value={sharp[c.id] ?? sharpening.values[c.id]} neutral={sharpening.neutral[c.id]}
+                        values={{ ...sharpening.values, ...sharp }} disabled={false}
+                        onChange={(v) => setSharp((old) => ({ ...old, [c.id]: v }))} />
+              ))}
+            </section>}
             {batch ? <>
-              <p className="note-plain">{t("dialogs.denoise.batchCount", {
+              <p className="note-plain">{t(inPlace ? "dialogs.denoise.inplaceCount" : "dialogs.denoise.batchCount", {
                 n: batch.count, count: formatNumber(batch.count),
               })}</p>
               {batch.skipped > 0 && <p className="note-plain">{t("dialogs.denoise.skipped", {
                 n: batch.skipped, count: formatNumber(batch.skipped),
               })}</p>}
             </> : <p className="note-plain">{t(shared?.base_available === false ? "app.enhance.baseNeeded"
-                : shared ? "app.enhance.updateDenoise" : "app.enhance.denoiseHint")}</p>}
+                : inPlace ? "dialogs.denoise.inplaceHint" : shared ? "app.enhance.updateDenoise" : "app.enhance.denoiseHint")}</p>}
           </div>
         </div>
         <div className="modal-foot">
           <button className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
           {saved !== null && <button className="btn" onClick={onUndo}
             disabled={!shared?.base_available && !!shared?.removals.length}>{t("app.enhance.undoDenoise")}</button>}
+          {inPlace?.on && <button className="btn" onClick={onUndo}>{t("app.enhance.undoDenoise")}</button>}
           <button className="btn primary" disabled={blocked} onClick={run}>{t("dialogs.denoise.action")}</button>
         </div>
       </div>

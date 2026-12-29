@@ -42,6 +42,9 @@ registerHooks({
     if (spec === './useDialogFocus' && ctx.parentURL === component) {
       return { url: 'data:text/javascript,export const useDialogFocus=()=>({current:null});', shortCircuit: true };
     }
+    if (spec === './Controls' && ctx.parentURL === component) {
+      return { url: 'data:text/javascript,export const Slider=()=>null;', shortCircuit: true };
+    }
     if (spec === '@tauri-apps/api/core') {
       return { url: 'data:text/javascript,export const invoke=(c,a)=>globalThis.__invoke(c,a);export class Channel{}', shortCircuit: true };
     }
@@ -103,7 +106,7 @@ function mount(initialProps) {
 
 function fakePiece(w = 2, h = 2) {
   const count = w * h * 3;
-  const buf = new ArrayBuffer(16 + 8 * count);
+  const buf = new ArrayBuffer(16 + 12 * count);
   const view = new DataView(buf);
   view.setUint32(0, w, true);
   view.setUint32(4, h, true);
@@ -125,7 +128,7 @@ test('loads persisted amount, fetches preview at DPR-scaled size, and persists n
     imgid: 42,
     center: { u: 0.5, v: 0.4 },
     prepare: async () => { prepared++; },
-    onRun: (amt) => ran.push(amt),
+    onRun: (choice) => ran.push(choice),
     onClose: () => { closed++; },
   });
 
@@ -134,7 +137,7 @@ test('loads persisted amount, fetches preview at DPR-scaled size, and persists n
   assert.equal(ui.slider().props.value, 65);
   const previewCall = calls.find(([cmd]) => cmd === 'ai_denoise_preview');
   assert.ok(previewCall, 'expected ai_denoise_preview invocation');
-  assert.deepEqual(previewCall[1], { u: 0.5, v: 0.4, size: 960, imgid: 42, path: null });
+  assert.deepEqual(previewCall[1], { u: 0.5, v: 0.4, size: 960, imgid: 42, path: null, inplace: false, edits: [] });
   assert.equal(ui.stateText(), '', 'busy overlay clears after preview arrives');
 
   // Change slider and click primary Denoise button
@@ -143,7 +146,7 @@ test('loads persisted amount, fetches preview at DPR-scaled size, and persists n
   const primary = ui.buttons().find((b) => b.props.className === 'btn primary');
   primary.props.onClick();
 
-  assert.deepEqual(ran, [82]);
+  assert.deepEqual(ran, [{ amount: 82, detail: 0, sharpening: {} }]);
   assert.equal(closed, 1);
   assert.equal(settings.get('immage.denoiseAmount'), '82');
   ui.unmount();
@@ -164,7 +167,7 @@ test('invalid stored amount defaults to 100, preview failure shows error, and Es
     imgid: 7,
     center: { u: 0.5, v: 0.5 },
     prepare: async () => {},
-    onRun: (amt) => ran.push(amt),
+    onRun: (choice) => ran.push(choice),
     onClose: () => { closed++; },
   });
 
@@ -186,7 +189,7 @@ test('invalid stored amount defaults to 100, preview failure shows error, and Es
   ui.unmount();
 });
 
-test('shared recipe skips preview, initializes from saved denoise, and guards missing base / undo', async () => {
+test('a shared DNG previews its base from the saved denoise, and guards missing base / undo', async () => {
   calls.length = 0;
   listeners.clear();
   let undone = 0;
@@ -203,7 +206,7 @@ test('shared recipe skips preview, initializes from saved denoise, and guards mi
     shared: { denoise: 0.42, base_available: false, removals: [{ id: 1 }] },
   });
   await flush();
-  assert.equal(prepared, 0, 'prepare must not run in shared mode');
+  assert.equal(prepared, 0, 'nothing to prepare without the base');
   assert.equal(calls.filter(([c]) => c === 'ai_denoise_preview').length, 0);
   assert.equal(uiLocked.slider().props.value, 42);
   assert.equal(uiLocked.slider().props.disabled, true);
@@ -229,6 +232,18 @@ test('shared recipe skips preview, initializes from saved denoise, and guards mi
   undoBtn.props.onClick();
   assert.equal(undone, 1);
   uiUndoable.unmount();
+
+  // with its base, the same preview as a raw's
+  invokeHandler = async (cmd) => cmd === 'ai_denoise_preview' ? fakePiece() : {};
+  const uiShared = mount({
+    imgid: 12, center: { u: 0.5, v: 0.5 }, prepare: async () => { prepared++; }, onRun: () => {}, onClose: () => {},
+    onUndo: () => {}, shared: { denoise: 0.75, detail: 0.2, base_available: true, removals: [] },
+  });
+  await flush();
+  assert.equal(prepared, 1);
+  assert.equal(calls.filter(([c]) => c === 'ai_denoise_preview').length, 1);
+  assert.deepEqual(uiShared.all().filter((n) => n.type === 'input' && n.props?.type === 'range').map((r) => r.props.value), [75, 20]);
+  uiShared.unmount();
 });
 
 test('batch mode passes preview path and renders count and skipped notes', async () => {
@@ -261,7 +276,7 @@ test('Enter runs the denoise, but on a button it is that button\'s own press, an
     const got = { ran: [], closed: 0 };
     got.ui = mount({
       imgid: 1, center: { u: 0.5, v: 0.5 }, prepare: async () => {}, shared: { denoise: 0.5, base_available, removals: [] },
-      onRun: (amt) => got.ran.push(amt), onClose: () => { got.closed++; }, onUndo: () => {},
+      onRun: ({ amount }) => got.ran.push(amount), onClose: () => { got.closed++; }, onUndo: () => {},
     });
     return got;
   };
@@ -277,4 +292,46 @@ test('Enter runs the denoise, but on a button it is that button\'s own press, an
   press('Escape', 'BODY');
   assert.equal(missing.closed, 1);
   missing.ui.unmount();
+});
+
+test('in place: the same loupe, with Detail, the photo\'s Sharpening tried in the engine, and Undo', async () => {
+  calls.length = 0;
+  listeners.clear();
+  invokeHandler = async (cmd) => cmd === 'ai_denoise_preview' ? fakePiece() : {};
+  const ran = [];
+  let undone = 0;
+  const control = { id: 'usm_amount', label: 'Amount', min: 0, max: 100, step: 1, neutral: 0 };
+  const ui = mount({
+    imgid: 5, center: { u: 0.5, v: 0.5 }, prepare: async () => {}, onClose: () => {},
+    onRun: (choice) => ran.push(choice), onUndo: () => { undone++; },
+    inPlace: { on: true, amount: 70, detail: 20 },
+    sharpening: { controls: [control], values: { usm_amount: 10 }, neutral: { usm_amount: 0 },
+                  edits: (changed) => [{ op: 'sharpen', params: { amount: changed.usm_amount }, enabled: true }] },
+  });
+  await flush();
+  const previews = () => calls.filter(([c]) => c === 'ai_denoise_preview').map(([, a]) => a);
+  assert.equal(previews().length, 1, 'the loupe opens in place too');
+  assert.equal(previews()[0].inplace, true);
+  assert.deepEqual(previews()[0].edits, []);
+  const ranges = () => ui.all().filter((n) => n.type === 'input' && n.props?.type === 'range');
+  assert.deepEqual(ranges().map((r) => r.props.value), [70, 20], 'the photo\'s own Amount and Detail');
+
+  ranges()[1].props.onChange({ target: { value: '35' } });
+  await flush();
+  assert.equal(previews().length, 1, 'Detail is mixed here, without the engine');
+
+  const slider = ui.all().find((n) => n.props?.control === control);
+  assert.equal(slider.props.value, 10);
+  slider.props.onChange(40);
+  slider.props.onChange(55);
+  await new Promise((r) => setTimeout(r, 200));
+  await flush();
+  assert.equal(previews().length, 2, 'one render for a drag\'s last value');
+  assert.deepEqual(previews()[1].edits, [{ op: 'sharpen', params: { amount: 55 }, enabled: true }]);
+
+  ui.buttons().find((b) => textOf(b).toLowerCase().includes('undo')).props.onClick();
+  assert.equal(undone, 1);
+  ui.buttons().find((b) => b.props.className === 'btn primary').props.onClick();
+  assert.deepEqual(ran, [{ amount: 70, detail: 35, sharpening: { usm_amount: 55 } }]);
+  ui.unmount();
 });

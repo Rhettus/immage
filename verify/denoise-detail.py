@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Headless tests of AI Denoise's Detail and of the dialog's preview
+(engine/ai.c, engine/enhance.c) on the real engine.
+
+    cmake --build build --target darktable-engine immage-xtrans-dng-check
+    python3 -I verify/denoise-detail.py [GROUP ...] [--release ENGINE]
+
+Groups: preview (a Bayer raw: three renders, the piece kept for another edit),
+xtrans (the same for X-Trans), jpeg (in place only; needs the denoise-nind
+model, else skipped), dng (Detail in the shared DNG and its recipe; with
+--release, a DNG without Detail has the pixels an older engine writes), base
+and basext (the preview of a shared DNG, from its base, with its removals).
+No group given runs them one by one. No GUI.
+"""
+import argparse
+import array
+from pathlib import Path
+import shutil
+import struct
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+inplace = __import__('aidenoise-inplace')
+apply = inplace.apply
+check = apply.check
+
+
+def mean(a, b):
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def rough(a, w, h):
+    """Mean step between neighbors: noise and texture."""
+    return sum(abs(a[3 * (y * w + x) + 1] - a[3 * (y * w + x + 1) + 1])
+               for y in range(h) for x in range(w - 1)) / (h * (w - 1))
+
+
+def piece(run, imgid, **kw):
+    out = run.work / 'piece'
+    start = time.monotonic()
+    got = run.ok({'cmd': 'ai_denoise_preview', 'imgid': imgid, 'u': 0.5, 'v': 0.5, 'size': 256, 'out': str(out), **kw})
+    took = time.monotonic() - start
+    data = array.array('f', out.read_bytes())
+    n = got['width'] * got['height'] * 3
+    assert len(data) == 3 * n, (len(data), n)
+    return [data[k * n:(k + 1) * n] for k in range(3)], got, took
+
+
+def previews(run, photo, label, modes):
+    imgid = run.open(photo)['imgid']
+    run.ok({'cmd': 'save'})
+    for mode in modes:
+        name = f"{label}, {'in place' if mode else 'DNG'}"
+        (before, after, rich), got, first = piece(run, imgid, inplace=mode)
+        w, h = got['width'], got['height']
+        a, b, c = (rough(x, w, h) for x in (before, after, rich))
+        check(b < a, f'{name}: the denoised piece is smoother', f'{a:.5f} {b:.5f}')
+        check(b < c < a, f'{name}: Detail gives back some of it, not all', f'{a:.5f} {c:.5f} {b:.5f}')
+        check(0 < got['rect_w'] <= 1 and 0 < got['rect_h'] <= 1, f'{name}: its place', got)
+        items = run.ok({'cmd': 'history'})['items']
+        (_, sharp, _), _, again = piece(run, imgid, inplace=mode, edits=[
+            {'op': 'sharpen', 'params': {'radius': 2.0, 'amount': 1.5, 'threshold': 0.5}, 'enabled': True}])
+        check(run.ok({'cmd': 'history'})['items'] == items, f'{name}: and the photo keeps its edit')
+        (_, other, _), _, _ = piece(run, imgid, inplace=mode, edits=[
+            {'op': 'diffuse', 'instance': 'sharpen', 'enabled': True,
+             'params': {'iterations': 3, 'radius': 3, 'first': -0.25, 'second': 0.125, 'third': -0.25, 'fourth': 0.125,
+                        'regularization': 2.94, 'blend.details': 0.0}}])
+        check(other != after, f'{name}: a named instance shows too')
+        (_, same, _), _, _ = piece(run, imgid, inplace=mode)
+        check(same == after, f'{name}: nothing of it is left in the next preview', f'{mean(same, after):.6f}')
+        check(rough(sharp, w, h) > b, f'{name}: Sharpening shows', f'{rough(sharp, w, h):.5f} {b:.5f}')
+        print(f'       first {first:.2f} s, with another edit {again:.2f} s', flush=True)
+    run.ok({'cmd': 'close'})
+
+
+def preview(run):
+    previews(run, run.copy(apply.CR2), 'Bayer', (False, True))
+
+
+def xtrans(run):
+    apply.XTRANS = 'cut'
+    try:
+        cut = run.photos / 'xt.dng'
+        shutil.copyfile(apply.xtrans_source(), cut)
+        previews(run, cut, 'X-Trans', (False, True))
+    finally:
+        apply.XTRANS = None
+
+
+def jpeg(run):
+    if not (apply.MODELS / 'denoise-nind').is_dir():
+        print('  SKIP jpeg: build/ai-models has no denoise-nind')
+        return
+    previews(run, run.copy(apply.JPEG), 'JPEG', (True,))
+
+
+def shared(run, name, detail, strength=1.0):
+    photo = run.copy(apply.CR2, name)
+    imgid = run.open(photo)['imgid']
+    run.ok({'cmd': 'save'})
+    run.ok({'cmd': 'close'})
+    extra = {} if detail is None else {'detail': detail}
+    target = inplace.target_of(photo)
+    send = run.tagged
+
+    def tagged(request, **kw):
+        return send({**request, **extra} if request['cmd'] == 'enhance_apply' else request, **kw)
+    run.tagged = tagged
+    try:
+        reply = run.enhance(imgid, target, denoise=strength)
+    finally:
+        run.tagged = send
+    assert reply['ok'], reply
+    return target, run.cfa(target)
+
+
+def pixels(cfa):
+    return cfa[-1] if isinstance(cfa, tuple) else cfa
+
+
+def dng(run):
+    plain, a = shared(run, 'plain.CR2', None)
+    check('detail' not in apply.recipe_of(plain)['denoise'], 'no Detail, none in the recipe')
+    rich, b = shared(run, 'rich.CR2', 0.5)
+    check(apply.recipe_of(rich)['denoise'].get('detail') == 0.5, 'Detail is in the recipe')
+    check(run.tagged({'cmd': 'enhance_recipe', 'path': str(rich)})['detail'] == 0.5, 'and in the reply')
+    check(pixels(a) != pixels(b), 'Detail changes the pixels')
+    if inplace.RELEASE:
+        work = Path(tempfile.mkdtemp(dir=run.work, prefix='old-'))
+        old = inplace.Run(work, inplace.RELEASE)
+        try:
+            check(pixels(shared(old, 'plain.CR2', None)[1]) == pixels(a), 'no Detail: the pixels of the older engine')
+        finally:
+            old.stop()
+
+
+def based(run, photo, label):
+    """The preview of a shared DNG starts from its base: the raw's own."""
+    imgid = run.open(photo)['imgid']
+    run.ok({'cmd': 'save'})
+    raw, at, _ = piece(run, imgid)
+    w, h = at['width'], at['height']
+    run.ok({'cmd': 'close'})
+    target = inplace.target_of(photo)
+    reply = run.enhance(imgid, target, denoise=1.0)
+    assert reply['ok'], reply
+    shared = run.open(target)['imgid']
+    run.ok({'cmd': 'save'})
+    got, _, took = piece(run, shared)
+    for k, name in enumerate(('as it is', 'denoised', 'with Detail')):
+        check(mean(got[k], raw[k]) < 0.1 * mean(raw[0], raw[1]), f'{label}, its DNG: the piece {name} is the raw\'s',
+              f'{mean(got[k], raw[k]):.6f} of {mean(raw[0], raw[1]):.6f}')
+    sharp, _, _ = piece(run, shared, edits=[
+        {'op': 'sharpen', 'params': {'radius': 2.0, 'amount': 1.5, 'threshold': 0.5}, 'enabled': True}])
+    check(rough(sharp[1], w, h) > rough(got[1], w, h), f'{label}, its DNG: Sharpening shows')
+    run.ok({'cmd': 'close'})
+    before = target.read_bytes()
+    reply = run.enhance(shared, target, rects=[[0.495, 0.495, 0.01, 0.01]])
+    assert reply['ok'], reply
+    check(target.read_bytes() != before, f'{label}, its DNG: an area is removed')
+    run.open(target)
+    gone, _, _ = piece(run, shared)
+    for k, name in enumerate(('as it is', 'denoised', 'with Detail')):
+        check(mean(gone[k], got[k]) > 0, f'{label}, its DNG: the removal is in the piece {name}',
+              f'{mean(gone[k], got[k]):.6f}')
+    edge = 3 * w * 4
+    check(mean(gone[0][:edge], got[0][:edge]) < 1e-6, f'{label}, its DNG: and the rest is as it was', f"{mean(gone[0][:edge], got[0][:edge]):.8f}")
+    print(f'       first {took:.2f} s', flush=True)
+    run.ok({'cmd': 'close'})
+    photo.rename(photo.with_name('away' + photo.suffix))
+    reply = run.ask({'cmd': 'ai_denoise_preview', 'imgid': shared, 'u': 0.5, 'v': 0.5, 'size': 256,
+                     'out': str(run.work / 'piece')})
+    check(not reply['ok'] and 'enhance_base_missing' in reply['error'], f'{label}, its DNG: no base, no preview', reply)
+
+
+def base(run):
+    based(run, run.copy(apply.CR2), 'Bayer')
+
+
+def basext(run):
+    apply.XTRANS = 'cut'
+    try:
+        cut = run.photos / 'xt.dng'
+        shutil.copyfile(apply.xtrans_source(), cut)
+        based(run, cut, 'X-Trans')
+    finally:
+        apply.XTRANS = None
+
+
+GROUPS = {f.__name__: f for f in (preview, xtrans, jpeg, dng, base, basext)}
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser()
+    p.add_argument('groups', nargs='*')
+    p.add_argument('--release', type=Path)
+    args = p.parse_args()
+    inplace.RELEASE = args.release
+    folder = apply.ROOT / 'build/denoise-detail'
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in args.groups or GROUPS:
+        work = Path(tempfile.mkdtemp(dir=folder, prefix=f'{name}-'))
+        print(name, flush=True)
+        run = inplace.Run(work)
+        try:
+            GROUPS[name](run)
+        finally:
+            run.stop()
+        shutil.rmtree(work, ignore_errors=True)
+    print('FAILED: ' + ', '.join(apply.failures) if apply.failures else 'all ok')
+    sys.exit(bool(apply.failures))

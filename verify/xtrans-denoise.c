@@ -188,7 +188,7 @@ int main(int argc, char **argv)
   const long before_kb = peak_kb();
   const gint64 start = g_get_monotonic_time();
   char *err = NULL;
-  uint16_t *cfa = ai_denoise_cfa(&meta, strength, &err);
+  uint16_t *cfa = ai_denoise_cfa(&meta, strength, 0.0f, &err);
   const double seconds = (g_get_monotonic_time() - start) / 1e6;
   printf("  denoise %.1f s, resident before %ld kB, VmHWM %ld kB\n", seconds, before_kb, peak_kb());
 

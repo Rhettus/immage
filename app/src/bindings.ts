@@ -409,8 +409,8 @@ export const commands = {
 	aiFaces: () => __TAURI_INVOKE<([number, number, number, number])[]>("ai_faces"),
 	aiDepth: (size: number) => __TAURI_INVOKE<DepthMap>("ai_depth", { size }),
 	dtdataSweep: (imgid: number) => __TAURI_INVOKE<null>("dtdata_sweep", { imgid }),
-	aiDenoise: (path: string, strength: number, imgid: number) => __TAURI_INVOKE<GeneratedReply>("ai_denoise", { path, strength, imgid }),
-	aiDenoisePreview: (u: number, v: number, size: number, imgid: number, path: string | null) => __TAURI_INVOKE<ArrayBuffer>("ai_denoise_preview", { u, v, size, imgid, path }),
+	aiDenoise: (path: string, strength: number, detail: number, imgid: number) => __TAURI_INVOKE<GeneratedReply>("ai_denoise", { path, strength, detail, imgid }),
+	aiDenoisePreview: (u: number, v: number, size: number, imgid: number, path: string | null, inplace: boolean, edits: ModuleEdit[]) => __TAURI_INVOKE<ArrayBuffer>("ai_denoise_preview", { u, v, size, imgid, path, inplace, edits }),
 	aidenoisePrepare: (imgid: number) => __TAURI_INVOKE<DenoisePlaneReply>("aidenoise_prepare", { imgid }),
 	aidenoiseCancel: (imgid: number) => __TAURI_INVOKE<void>("aidenoise_cancel", { imgid }),
 	aidenoiseStatus: (imgids: number[], refresh: boolean) => __TAURI_INVOKE<DenoisePlaneStates>("aidenoise_status", { imgids, refresh }),
@@ -1531,10 +1531,11 @@ export type EnhanceApplyReply = {
 	current_hash: string,
 };
 
-export type EnhanceChange = { kind: "add"; denoise?: number | null; mask?: LamaRemoveMask | null } | { kind: "undoRemoval"; id: string } | { kind: "denoiseOff" };
+export type EnhanceChange = { kind: "add"; denoise?: number | null; detail?: number | null; mask?: LamaRemoveMask | null } | { kind: "undoRemoval"; id: string } | { kind: "denoiseOff" };
 
 export type EnhanceRecipe = {
 	denoise: number | null,
+	detail?: number | null,
 	removals: EnhanceRemoval[],
 	base_available: boolean,
 };

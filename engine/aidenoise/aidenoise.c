@@ -53,7 +53,7 @@ DT_MODULE_INTROSPECTION(1, dt_iop_aidenoise_params_t)
 typedef struct dt_iop_aidenoise_params_t
 {
   float amount; // $MIN: 0.0 $MAX: 100.0 $DEFAULT: 100.0 $DESCRIPTION: "amount"
-  float detail; // $MIN: 0.0 $MAX: 100.0 $DEFAULT: 50.0 $DESCRIPTION: "detail"
+  float detail; // $MIN: 0.0 $MAX: 100.0 $DEFAULT: 0.0 $DESCRIPTION: "detail"
 } dt_iop_aidenoise_params_t;
 
 typedef struct dt_iop_aidenoise_gui_data_t

@@ -235,7 +235,7 @@ static gboolean _source_path(const dt_imgid_t imgid, gchar **path, char **err)
 typedef struct _change_t
 {
   gboolean set, off, removal;
-  double strength;
+  double strength, detail;
   const char *undo; // a removal's id
 } _change_t;
 
@@ -401,8 +401,24 @@ static gboolean _find_base(const char *target, JsonObject *recipe, const gboolea
   return *path != NULL;
 }
 
+// the detail recovery of a recipe's denoise: a DNG made before there was one,
+// or with none, does not name it
+static double _detail_of(JsonObject *denoise)
+{
+  return CLAMP(json_object_get_double_member_with_default(denoise, "detail", 0.0), 0.0, 1.0);
+}
+
+static void _set_denoise(JsonObject *recipe, const double strength, const double detail)
+{
+  JsonObject *d = json_object_new();
+  json_object_set_string_member(d, "model", _DENOISE_MODEL);
+  json_object_set_double_member(d, "strength", strength);
+  if(detail > 0.0) json_object_set_double_member(d, "detail", detail);
+  json_object_set_object_member(recipe, "denoise", d);
+}
+
 // request: path, a photo. reply: shared, FALSE for a file without a recipe,
-// else denoise (the strength or null), removals (id, box, mask) and
+// else denoise (the strength or null), detail (0-1), removals (id, box, mask) and
 // base_available (a file of the base's name and size is there; a job checks
 // its bytes). it reads that file and its folder, nothing of the library, so it
 // runs on a thumbnail thread
@@ -433,6 +449,8 @@ gboolean enhance_recipe_run(JsonObject *req, JsonBuilder *b, char **err)
     json_builder_add_null_value(b);
   else
     json_builder_add_double_value(b, json_object_get_double_member(json_node_get_object(denoise), "strength"));
+  json_builder_set_member_name(b, "detail");
+  json_builder_add_double_value(b, JSON_NODE_HOLDS_NULL(denoise) ? 0.0 : _detail_of(json_node_get_object(denoise)));
   json_builder_set_member_name(b, "removals");
   json_builder_begin_array(b);
   JsonArray *removals = json_object_get_array_member(recipe, "removals");
@@ -733,7 +751,7 @@ static gboolean _add_removal(JsonObject *recipe, const uint8_t *mask, const int 
 }
 
 static JsonObject *_new_recipe(const char *source, const gboolean denoise, const double strength,
-                               const gint64 job, char **err)
+                               const double detail, const gint64 job, char **err)
 {
   gint64 size = 0;
   gchar *sha = _sha256_file(source, job, &size, err);
@@ -746,12 +764,7 @@ static JsonObject *_new_recipe(const char *source, const gboolean denoise, const
   json_object_set_string_member(base, "sha256", sha);
   json_object_set_object_member(recipe, "base", base);
   if(denoise)
-  {
-    JsonObject *d = json_object_new();
-    json_object_set_string_member(d, "model", _DENOISE_MODEL);
-    json_object_set_double_member(d, "strength", strength);
-    json_object_set_object_member(recipe, "denoise", d);
-  }
+    _set_denoise(recipe, strength, detail);
   else
     json_object_set_null_member(recipe, "denoise");
   json_object_set_array_member(recipe, "removals", json_array_new());
@@ -883,6 +896,49 @@ static _removal_t *_removals_load(JsonObject *recipe, const int undone, const in
   return r;
 }
 
+gboolean enhance_preview_base(const dt_imgid_t imgid, dt_imgid_t *base, JsonObject **recipe, char **err)
+{
+  *base = NO_IMGID;
+  *recipe = NULL;
+  gchar *path = NULL, *file = NULL;
+  if(!_source_path(imgid, &path, err)) return FALSE;
+  char *why = NULL;
+  const recipe_status_t status = _is_dng(path) ? recipe_read(path, recipe, &why) : RECIPE_NONE;
+  if(status != RECIPE_OK && status != RECIPE_NONE)
+    *err = g_strdup_printf("%s: %s", path, why);
+  // by name and size: the job that writes the DNG checks its bytes
+  else if(*recipe && _find_base(path, *recipe, FALSE, 0, &file, err))
+  {
+    *base = library_import(file);
+    if(dt_is_valid_imgid(*base))
+      library_refresh_changed(*base);
+    else
+      *err = g_strdup_printf("cannot import %s", file);
+  }
+  g_free(why);
+  g_free(file);
+  g_free(path);
+  if(!*err) return TRUE;
+  g_clear_pointer(recipe, json_object_unref);
+  return FALSE;
+}
+
+uint8_t *enhance_preview_fills(JsonObject *recipe, const int w, const int h, char **err)
+{
+  const int count = json_array_get_length(json_object_get_array_member(recipe, "removals"));
+  if(!count) return NULL;
+  _removal_t *r = _removals_load(recipe, -1, w, h, err);
+  if(!r) return NULL;
+  uint8_t *fills = g_try_malloc0((size_t)w * h);
+  if(!fills) *err = g_strdup("out of memory for the removals");
+  for(int i = 0; fills && i < count; i++)
+    for(int y = 0; y < r[i].h; y++)
+      for(int x = 0; x < r[i].w; x++)
+        fills[(size_t)(y + r[i].y) * w + x + r[i].x] |= r[i].alpha[(size_t)y * r[i].w + x];
+  _removals_free(r, count);
+  return fills;
+}
+
 // put the removals back on the baseline's (denoised) base, in their order
 static gboolean _replay(lama_baseline_t *baseline, const dt_imgid_t snap, const _removal_t *r, const int count,
                         const int undone, const uint16_t *current, _progress_t *progress, double *infer_ms,
@@ -950,7 +1006,7 @@ static gchar *_hex(const uint8_t *bytes, const int len)
 
 // request (export.c sets imgid to the hold-time snapshot, source_imgid to
 // the photo): out, target, reservation, job, tag, request, denoise (the
-// strength, absent or null to leave it), denoise_off, undo (a removal's id),
+// strength, absent or null to leave it), detail (0-1, with denoise), denoise_off, undo (a removal's id),
 // mask and rects (as lama_apply). the source file and the base are never
 // written. reply: path, original, image, updated, removal (the added one's
 // id), reinferred (ids), stale, snapshot_hash, current_hash. once published
@@ -966,6 +1022,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
   JsonNode *amount = json_object_get_member(req, "denoise");
   const gboolean set = amount && !JSON_NODE_HOLDS_NULL(amount);
   const double strength = set ? CLAMP(json_node_get_double(amount), 0.0, 1.0) : 0.0;
+  const double detail = set ? CLAMP(json_object_get_double_member_with_default(req, "detail", 0.0), 0.0, 1.0) : 0.0;
   JsonNode *mask_node = json_object_get_member(req, "mask");
   const gboolean removal = (mask_node && !JSON_NODE_HOLDS_NULL(mask_node))
     || (json_object_has_member(req, "rects")
@@ -975,6 +1032,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     .off = json_object_get_boolean_member_with_default(req, "denoise_off", FALSE),
     .removal = removal,
     .strength = strength,
+    .detail = detail,
     .undo = json_object_get_string_member_with_default(req, "undo", NULL),
   };
 
@@ -1099,9 +1157,9 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
   {
     if(!update && (opened == LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR || opened == LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE))
     {
-      char *detail = *err;
-      *err = g_strdup_printf("enhance_unsupported: %s", detail);
-      g_free(detail);
+      char *reason = *err;
+      *err = g_strdup_printf("enhance_unsupported: %s", reason);
+      g_free(reason);
     }
     goto done;
   }
@@ -1161,7 +1219,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
   }
   else
   {
-    recipe = _new_recipe(source, set, strength, job, err);
+    recipe = _new_recipe(source, set, strength, detail, job, err);
     if(!recipe) goto done;
   }
 
@@ -1179,12 +1237,7 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     if(undone >= 0) json_array_remove_element(list, undone);
     if(change.off) json_object_set_null_member(recipe, "denoise");
     if(change.set)
-    {
-      JsonObject *d = json_object_new();
-      json_object_set_string_member(d, "model", _DENOISE_MODEL);
-      json_object_set_double_member(d, "strength", strength);
-      json_object_set_object_member(recipe, "denoise", d);
-    }
+      _set_denoise(recipe, strength, detail);
   }
 
   // a new amount, or the recorded one again after an undo
@@ -1195,10 +1248,14 @@ gboolean enhance_apply_run(JsonObject *req, JsonBuilder *b, FILE *out, char **er
     const double amount_now = change.set
       ? strength
       : json_object_get_double_member(json_object_get_object_member(recipe, "denoise"), "strength");
+    const double detail_now = change.set
+      ? detail
+      : _detail_of(json_object_get_object_member(recipe, "denoise"));
 #ifdef HAVE_AI
-    denoised = ai_denoise_cfa(&meta, amount_now, err);
+    denoised = ai_denoise_cfa(&meta, amount_now, detail_now, err);
 #else
     (void)amount_now;
+    (void)detail_now;
     *err = g_strdup("this engine was built without AI (USE_AI=OFF)");
 #endif
     if(!denoised) goto done;

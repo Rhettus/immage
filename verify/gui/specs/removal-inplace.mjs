@@ -17,7 +17,6 @@ const REMOVE = `${SECTION} [data-heal-go="remove"]`;
 const PREVIEW = 'canvas.lama-remove-preview';
 const ROWS = `${SECTION} .heal-layers .heal-layer`;
 const BRUSH_LAYER = '[data-removal-shapes] svg.mask-svg.drawing';
-const DENOISE = '[data-panel-id="detail"] [data-control-id="aidn_on"] input';
 const SECOND = 'removal-second';
 const LONG = 600000;
 // two strokes, in the photo's own 0..1 coordinates, well apart
@@ -196,7 +195,9 @@ export async function removalInPlace(t) {
   const again = await shot(t);
   assertRemoved(t, 'removal made again', original, again, FIRST);
   await panel(t, 'detail');
-  await click(t, DENOISE);
+  await textButton(t, '[data-panel-id="detail"]', 'Denoise…');
+  await until(() => t.driver.observe(() => !!document.querySelector('.modal.denoise .nav-rect')), 'the loupe', LONG);
+  await textButton(t, '.modal.denoise .modal-foot', 'Denoise');
   await until(() => t.driver.observe(() => /Ready/.test(document.querySelector('.aidn-text')?.textContent ?? '')),
     'AI Denoise is ready', LONG);
   const denoised = await shot(t);

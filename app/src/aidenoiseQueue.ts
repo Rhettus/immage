@@ -208,10 +208,10 @@ export function forgetAll() {
 // X-Trans model, which the engine prefers there when it is installed (ai.c,
 // _plane_model). without RawForge (offline, a failed download) X-Trans falls
 // back to RawNIND's linear model
-async function models(imgid: number) {
-  if (raws.get(imgid) === false) return void await commands.aiModelEnsure("denoise-nind");
+export async function ensureModels(path: string, raw: boolean) {
+  if (!raw) return void await commands.aiModelEnsure("denoise-nind");
   await commands.aiModelEnsure("rawdenoise-nind");
-  if (/\.raf$/i.test(paths.get(imgid) ?? "")) {
+  if (/\.raf$/i.test(path)) {
     try {
       await commands.aiModelEnsure("rawforge-xtrans");
     } catch (e) {
@@ -236,7 +236,7 @@ async function prepare(imgid: number) {
   set(imgid, { kind: "preparing", done: 0 });
   const failed = await runInBackground(t("app.aidenoise.preparing"), async () => {
     try {
-      await models(imgid);
+      await ensureModels(paths.get(imgid) ?? "", raws.get(imgid) !== false);
       if (!ending) await commands.aidenoisePrepare(imgid);
       return null;
     } catch (e) {

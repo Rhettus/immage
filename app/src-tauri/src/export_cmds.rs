@@ -683,16 +683,16 @@ async fn enhance_new_target(tagged: &crate::engine::Tagged, dir: &Path, stem: &s
     }
 }
 
-// what the engine is told of an EnhanceChange: (denoise, denoise_off, undo, mask)
-type EnhanceParts = (Option<Number>, bool, Option<String>, Option<LamaRemoveMask>);
+// what the engine is told of an EnhanceChange: (denoise, detail, denoise_off, undo, mask)
+type EnhanceParts = (Option<Number>, Option<Number>, bool, Option<String>, Option<LamaRemoveMask>);
 
 fn enhance_parts(change: EnhanceChange) -> Result<EnhanceParts, String> {
     match change {
-        EnhanceChange::Add { denoise: None, mask: None } =>
+        EnhanceChange::Add { denoise: None, mask: None, .. } =>
             Err("nothing to do: no denoise and no removal asked for".into()),
-        EnhanceChange::Add { denoise, mask } => Ok((denoise, false, None, mask)),
-        EnhanceChange::UndoRemoval { id } => Ok((None, false, Some(id), None)),
-        EnhanceChange::DenoiseOff => Ok((None, true, None, None)),
+        EnhanceChange::Add { denoise, detail, mask } => Ok((denoise, detail, false, None, mask)),
+        EnhanceChange::UndoRemoval { id } => Ok((None, None, false, Some(id), None)),
+        EnhanceChange::DenoiseOff => Ok((None, None, true, None, None)),
     }
 }
 
@@ -713,7 +713,7 @@ pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, pl
                                   caches: State<'_, crate::cache::Caches>, job: u64, imgid: i64, path: String,
                                   change: EnhanceChange, request: u64)
                                   -> Result<EnhanceApplyReply, String> {
-    let (denoise, denoise_off, undo, mask) = enhance_parts(change)?;
+    let (denoise, detail, denoise_off, undo, mask) = enhance_parts(change)?;
     let source = Path::new(&path);
     let dir = source.parent().map(Path::to_path_buf)
         .ok_or_else(|| "the photo has no folder".to_string())?;
@@ -783,7 +783,8 @@ pub(crate) async fn enhance_apply(app: AppHandle, state: State<'_, AppState>, pl
         tauri::async_runtime::spawn_blocking(move || {
             let tag = t.tag();
             t.request_with_progress(tag, json!({
-                "cmd": "enhance_apply", "job": job, "imgid": imgid, "denoise": denoise, "denoise_off": denoise_off,
+                "cmd": "enhance_apply", "job": job, "imgid": imgid, "denoise": denoise,
+                "detail": detail.and_then(|d| d.as_f64()).unwrap_or(0.0), "denoise_off": denoise_off,
                 "undo": undo, "mask": mask,
                 "out": temp, "target": target, "reservation": reservation, "request": request,
             }), move |p| {
@@ -1553,8 +1554,10 @@ mod tests {
         let parts = |v: serde_json::Value| enhance_parts(serde_json::from_value(v).unwrap());
         assert!(parts(json!({ "kind": "add", "denoise": null, "mask": null })).is_err());
         assert_eq!(parts(json!({ "kind": "add", "denoise": 0.5 })).unwrap().0.and_then(|n| n.as_f64()), Some(0.5));
-        assert_eq!(parts(json!({ "kind": "undoRemoval", "id": "a" })).unwrap().2.as_deref(), Some("a"));
-        assert!(parts(json!({ "kind": "denoiseOff" })).unwrap().1);
+        let detailed = parts(json!({ "kind": "add", "denoise": 0.5, "detail": 0.25 })).unwrap();
+        assert_eq!(detailed.1.and_then(|n| n.as_f64()), Some(0.25));
+        assert_eq!(parts(json!({ "kind": "undoRemoval", "id": "a" })).unwrap().3.as_deref(), Some("a"));
+        assert!(parts(json!({ "kind": "denoiseOff" })).unwrap().2);
         assert!(enhance_recipe_reply(json!({ "ok": true, "shared": false })).unwrap().is_none());
         let recipe = enhance_recipe_reply(json!({ "ok": true, "tag": 1, "shared": true, "denoise": null,
             "removals": [{ "id": "a", "box": [1, 2, 3, 4], "mask": "m" }], "base_available": true })).unwrap().unwrap();

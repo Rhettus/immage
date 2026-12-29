@@ -143,9 +143,14 @@ Enable **Detail loupe** in **Preferences › General › Workspace** for 100% pr
 Reduce noise in a RAW photo and save the result beside the original.
 
 1. Open the RAW and choose **Denoise…** in **Detail**.
-2. Move the preview to a noisy area. Adjust **Amount**, then hold the
-   preview to compare it with the original.
-3. Click **Denoise**. Find the DNG beside the RAW or on top of its
+2. Drag on the small photo to preview a noisy area. Adjust **Amount**, then
+   hold the preview to compare it with the original.
+3. If fine texture looks too smooth, raise **Detail**. Very noisy photos look
+   best with **Detail** at or near 0, because it also brings back noise.
+4. Adjust **Sharpening** to finish. The new DNG has the same sharpening.
+   Sharpening you change here is also saved on the RAW. **Cancel** leaves the
+   photo as it was.
+5. Click **Denoise**. Find the DNG beside the RAW or on top of its
    [stack](library.md#rawjpeg-pairs). Denoising may wait for exports to finish.
 
 For Bayer and Fujifilm X-Trans RAWs, AI Denoise and
@@ -174,8 +179,9 @@ Use **Profiled Denoise** at any time. Zoom to 100% to judge it together with
 ### Change or undo AI Denoise
 
 1. Open the enhanced DNG and choose **Denoise…** in **Detail**. The dialog
-   shows the saved **Amount**.
-2. Set a new **Amount** and click **Denoise**, or click **Undo Denoise**.
+   shows the saved **Amount** and **Detail**, with the same preview. Hold the
+   preview to see the photo without the denoise.
+2. Set a new **Amount** or **Detail** and click **Denoise**, or click **Undo Denoise**.
    Immage updates the DNG and reapplies any existing removals. Keep the
    original beside the DNG for this step.
 3. If denoise is the last enhancement, Immage offers to move the DNG and
@@ -193,10 +199,13 @@ edits. Use a DNG file for a photo you share with other apps.
    remove** and select **In place**. Read the message, then select **Turn on in
    place**. This applies to all photos until you select **DNG file** again, and
    to [Generative remove](heal.md#remove-in-place) too.
-2. Open a photo. In **Detail › AI Denoise**, turn on **Enable**. Immage
-   prepares the photo in the background, and you can keep editing. If you are
+2. Open a photo and choose **Denoise…** in **Detail**. Set **Amount**,
+   **Detail** and **Sharpening** in the preview, as for a
+   [DNG file](#ai-denoise), and click **Denoise**.
+3. Immage prepares the photo in the background, and you can keep editing. If you are
    zoomed in, the part in view is denoised first. The line under the switch says **Ready** when the whole photo is done.
-3. Adjust **Amount** and **Detail**. The photo changes at once.
+4. To change the result later, move **Amount** and **Detail** in the panel. The
+   photo changes at once. To remove the denoise, turn off **Enable**.
 
 Preparing runs once for each photo. It can take several minutes on a computer
 without a fast graphics card. Select **Stop** to end it, and **Prepare** to start
@@ -206,13 +215,13 @@ one first.
 #### In-place controls
 
 - **Amount** (0–100, default 100): how much of the denoising to apply. Lower it to keep some grain.
-- **Detail** (0–100, default 50): gives back fine texture, such as fabric and hair, without its noise.
+- **Detail** (0–100, default 0): gives back fine texture, such as fabric and hair. In very noisy photos it also brings back noise.
 - **Profiled Denoise**: turn it off unless you want both.
 
 #### What to know about in place
 
 - The edit is saved, copied, pasted and undone like any other edit.
-- **AI Denoise…** on photos selected in the grid puts the edit on each photo.
+- **AI Denoise…** on photos selected in the grid opens the same preview, without **Sharpening**, and puts the edit on each photo.
 - An export or print prepares the photo first if needed, so the denoise is never left out.
 - While **DNG file** is selected, Immage asks before a paste or preset puts this
   edit on a photo. Select **Paste without it** to leave the edit out. A preset

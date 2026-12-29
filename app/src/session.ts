@@ -2004,17 +2004,23 @@ export class Session {
     this.pumpEdit();
   }
 
-  // a small render of the image with `values` changed and, when `look` is
-  // given, that look (a path, or null for none) in place of the current
-  // one. the edit itself is untouched
-  async preview(size: number, values: Values, look?: string | null): Promise<Frame> {
+  // what the engine is told to try `values` on top of the edit, which they
+  // leave as it is
+  trialEdits(values: Values) {
     const changed = Object.keys(values).filter((id) => mapOf.has(id));
     const merged = { ...this.sent(), ...values };
     const touched = new Set(changed.flatMap((id) => mapsWith(id)).filter((m) => !this.skipToneMapper(m.op)));
     const ops = [...new Set([...touched].map((m) => m.op))];
     // a named instance is made and placed as for an edit, if the preview
     // switches it on
-    const edits = ops.map((op) => this.moduleEdit(op, merged, (m) => this.foreign.has(m) && !touched.has(m)));
+    return ops.map((op) => this.moduleEdit(op, merged, (m) => this.foreign.has(m) && !touched.has(m)));
+  }
+
+  // a small render of the image with `values` changed and, when `look` is
+  // given, that look (a path, or null for none) in place of the current
+  // one. the edit itself is untouched
+  async preview(size: number, values: Values, look?: string | null): Promise<Frame> {
+    const edits = this.trialEdits(values);
     const t0 = performance.now();
     const buf = await traced("preview", () => commands.preview(size, edits, look !== undefined, look ?? null));
     const head = new DataView(buf, 0, 8);

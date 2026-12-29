@@ -630,6 +630,15 @@ export async function sharedEnhanceRaw(t) {
   await textButton(t, '.denoise-tools', 'Denoise…');
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
     '.modal.denoise #denoise-amount') === '40', 'the enhanced DNG displays its saved Amount of 40');
+  // the same loupe as a RAW's, made from the RAW the DNG came from
+  await until(() => t.driver.observe(() => {
+    const error = document.querySelector('.modal.denoise .denoise-state.error');
+    if (error) throw new Error(error.textContent);
+    const canvas = document.querySelector('.modal.denoise .denoise-view canvas');
+    return !!canvas && canvas.width > 100 && !document.querySelector('.modal.denoise .denoise-state')
+      && !!document.querySelector('.modal.denoise .nav-rect') && !!document.querySelector('.denoise-sharpening');
+  }), 'the enhanced DNG has the loupe and Sharpening', 120000);
+  await t.evidence('shared-dng-dialog');
   const savedAmount = await reveal(t, '.modal.denoise #denoise-amount');
   const updateAt = value => ({
     x: savedAmount.bounds.x + 8 + (savedAmount.bounds.width - 16) * (value - savedAmount.min) / (savedAmount.max - savedAmount.min),

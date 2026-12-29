@@ -678,19 +678,21 @@ pub(crate) fn denoise_destination(path: &str, cache: &Path) -> Result<(), String
     Ok(())
 }
 
-// AI Denoise of the selected raw at `strength` (0-1): a new DNG beside it with
+// AI Denoise of the selected raw at `strength`, with `detail` of its texture
+// given back (both 0-1): a new DNG beside it with
 // its edit, which the folder view then shows after it, as an Edit In
 // result. replies { path, original, image }; the engine takes the edit,
 // then denoises on a thread of its own
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn ai_denoise(state: State<'_, AppState>, plugins: State<'_, plugins::Plugins>,
-                               caches: State<'_, crate::cache::Caches>, path: String, strength: Number, imgid: i64)
+                               caches: State<'_, crate::cache::Caches>, path: String, strength: Number, detail: Number,
+                               imgid: i64)
     -> Result<GeneratedReply, String> {
     let cache = caches.immich_originals.dir().to_path_buf();
     tauri::async_runtime::spawn_blocking(move || denoise_destination(&path, &cache))
         .await.map_err(|e| e.to_string())??;
-    let reply = on_engine_thread(&state, json!({ "cmd": "ai_denoise", "strength": strength, "imgid": imgid })).await?;
+    let reply = on_engine_thread(&state, json!({ "cmd": "ai_denoise", "strength": strength, "detail": detail, "imgid": imgid })).await?;
     let (Some(original), Some(result)) = (reply["original"].as_str(), reply["path"].as_str()) else {
         return Err("the engine gave no DNG".into());
     };
@@ -857,11 +859,16 @@ pub(crate) async fn aidenoise_cache(state: State<'_, AppState>, clear: bool, lim
 // AI Denoise's preview: a crop about `size` pixels square centered on (u, v)
 // of the edited photo. replies a header (width, height as u32; the crop's
 // share of the photo across and down as f32), then the crop as float linear
-// RGB without and with the denoise, for the dialog to mix at its Amount
+// RGB three times, for the dialog to mix at its Amount and Detail: as it is,
+// denoised, and denoised with its texture given back. `inplace` previews the
+// edit in place rather than the DNG; `edits` are settings the dialog tries on
+// top of the photo's own, which stay out of the photo
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn ai_denoise_preview(state: State<'_, AppState>, caches: State<'_, crate::cache::Caches>,
-                                       u: Number, v: Number, size: u32, imgid: i64, path: Option<String>)
+                                       u: Number, v: Number, size: u32, imgid: i64, path: Option<String>,
+                                       inplace: bool, edits: Vec<crate::typed_session::ModuleEdit>)
     -> Result<bindings::Frame, String> {
     if let Some(path) = path {
         let cache = caches.immich_originals.dir().to_path_buf();
@@ -869,7 +876,8 @@ pub(crate) async fn ai_denoise_preview(state: State<'_, AppState>, caches: State
             .await.map_err(|e| e.to_string())??;
     }
     state.request_then("ai_denoise_preview", json!({
-        "cmd": "ai_denoise_preview", "u": u, "v": v, "size": size, "imgid": imgid, "out": state.denoise_path,
+        "cmd": "ai_denoise_preview", "u": u, "v": v, "size": size, "imgid": imgid,
+        "inplace": inplace, "edits": edits, "out": state.denoise_path,
     }), |reply| {
         let mut out = Vec::new();
         for k in ["width", "height"] {

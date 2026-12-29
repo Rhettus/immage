@@ -290,6 +290,9 @@ pub enum EnhanceChange {
     Add {
         #[serde(default)]
         denoise: Option<Number>,
+        // how much of the texture is given back, 0 to 1, with `denoise`
+        #[serde(default)]
+        detail: Option<Number>,
         #[serde(default)]
         mask: Option<LamaRemoveMask>,
     },
@@ -309,12 +312,15 @@ pub struct EnhanceRemoval {
     pub mask: String,
 }
 
-// what a shared DNG was made with. `denoise` is the strength.
+// what a shared DNG was made with. `denoise` is the strength, `detail` how
+// much of the texture was given back.
 // `base_available`: a file with the base's name and size is beside it, as an
 // undo or a changed amount needs; the job itself checks its contents
 #[derive(Serialize, Deserialize, Type)]
 pub struct EnhanceRecipe {
     pub denoise: Option<Number>,
+    #[serde(default)]
+    pub detail: Option<Number>,
     pub removals: Vec<EnhanceRemoval>,
     pub base_available: bool,
 }

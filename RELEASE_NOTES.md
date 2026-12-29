@@ -32,6 +32,10 @@ Improvements
   **darktable and other apps cannot show these edits**, and darktable drops them
   when it saves the photo. Removals in place need a Bayer or X-Trans RAW, and
   are not copied to other photos. AI Denoise in place by @ssarangi.
+- **AI Denoise preview:** Set **Amount**, the new **Detail** and your
+  **Sharpening** together in the preview, before you select **Denoise**.
+  **Detail** gives back fine texture. The preview is the same for DNG files and
+  in place.
 - **Look pad and main colors:** Set a photo's overall look with one dot in
   **Basic**'s new **Look** tab, under **Treatment**: up for **Bright**, down for
   **Dark**, right for **Sharp**, left for **Soft**. Below it, drag in a square to

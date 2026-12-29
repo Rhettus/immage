@@ -5,11 +5,13 @@
 // RAW the section has Denoise… and no switch. In place, in Preferences, opens a warning that
 // names darktable, with the focus on the safe answer; Escape changes nothing and
 // leaves Preferences open.
-// Accepting it shows the switch. Turned on, the photo is prepared; Stop ends
-// that and Prepare starts it again. Back on DNG files, a photo that has the edit
+// Accepting it keeps Denoise… and its dialog: the loupe, Amount, Detail and
+// Sharpening. Cancel changes nothing; Denoise puts the edit on the photo, whose
+// switch and sliders then show, and it is prepared; Stop ends that and Prepare
+// starts it again. Back on DNG files, a photo that has the edit
 // keeps its switch until it is turned off. On a RAW fixture; runs alone.
 import assert from 'node:assert/strict';
-import { click } from '../support/controls.mjs';
+import { click, reveal } from '../support/controls.mjs';
 import { until } from '../support/webdriver.mjs';
 import { Blocked, panel, textButton } from '../support/scenario.mjs';
 
@@ -40,6 +42,24 @@ const closePrefs = async t => {
   await until(async () => !(await look(t)).prefs, 'Preferences closed');
 };
 
+const dialogState = t => t.driver.observe(() => {
+  const q = s => document.querySelector(`.modal.denoise ${s}`), box = document.querySelector('.modal.denoise')?.getBoundingClientRect();
+  if (!box) return null;
+  const c = q('.denoise-view canvas');
+  return {
+    piece: !!c && c.width > 100 && !q('.denoise-state'), error: q('.denoise-state.error')?.textContent ?? null,
+    overview: !!q('.denoise-overview .nav-rect'), sharpening: document.querySelectorAll('.denoise-sharpening [data-control-id]').length,
+    sliders: ['#denoise-amount', '#denoise-detail'].map(q).filter(Boolean).map(e => Number(e.value)),
+    sum: c && c.width > 100 ? c.getContext('2d').getImageData(0, 0, c.width, c.height).data.reduce((h, v) => (h * 31 + v) | 0, 7) : 0,
+    fits: box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth,
+  };
+});
+const loupe = t => until(async () => {
+  const d = await dialogState(t);
+  assert(!d?.error, d?.error);
+  return d?.piece && d;
+}, 'the piece in the loupe', 120000);
+
 export async function aidenoiseMode(t) {
   if (!t.fixture.raw) throw new Blocked('aidenoise-mode needs a RAW as the configured fixture');
   await panel(t, 'detail');
@@ -66,15 +86,37 @@ export async function aidenoiseMode(t) {
 
   await choose(t, 2);
   await textButton(t, DIALOG, 'Turn on in place');
-  s = await until(async () => { const x = await look(t); return x.toggle === false && x; }, 'the switch, off');
-  assert.equal(chosen(s), 'In place');
-  assert(!s.buttons.includes('Denoise…'));
+  s = await until(async () => { const x = await look(t); return !x.dialog && chosen(x) === 'In place' && x; }, 'the choice made');
+  assert.equal(s.toggle, null, 'no switch before the photo has the edit');
+  assert(s.buttons.includes('Denoise…'), 'the same action as for a DNG');
   await until(async () => await mode(t) === 'inplace', 'the choice saved');
   await t.evidence('preference');
   await closePrefs(t);
   await t.evidence('in-place');
 
-  await click(t, `${TOGGLE} input`);
+  await textButton(t, P, 'Denoise…');
+  let d = await loupe(t);
+  assert.equal(d.sliders.length, 2, 'Amount and Detail');
+  assert.equal(d.sliders[1], 0, 'Detail starts at 0');
+  assert(d.sharpening > 0, 'the photo\'s Sharpening');
+  assert(d.overview && d.fits, 'the small photo to drag on, all in the window');
+  await t.evidence('in-place-dialog');
+  // a Sharpening drag shows in the loupe; the photo's own slider stays
+  const sharpenBefore = d.sum;
+  const amount = '.denoise-sharpening [data-control-id] input[type="range"]';
+  const slider = await reveal(t, amount);
+  await t.driver.drag({ x: slider.bounds.x + 8, y: slider.y }, { x: slider.bounds.x + slider.bounds.width * .8, y: slider.y });
+  await until(async () => (await loupe(t)).sum !== sharpenBefore, 'the sharpened piece in the loupe', 60000);
+  await t.evidence('in-place-sharpened');
+  await textButton(t, '.modal.denoise', 'Cancel');
+  await until(async () => !(await dialogState(t)), 'the dialog closed');
+  assert.equal((await look(t)).toggle, null, 'Cancel changes nothing');
+  assert.equal(await t.driver.observe(p => Number(document.querySelector(`${p} [data-control-id="usm_amount"] input[type="range"]`)?.value ?? NaN), P), 0,
+    'Cancel leaves the photo\'s Sharpening');
+  await textButton(t, P, 'Denoise…');
+  await loupe(t);
+  await textButton(t, '.modal.denoise .modal-foot', 'Denoise');
+  await until(async () => (await look(t)).toggle === true, 'the edit on the photo');
   await until(async () => /Preparing/.test((await look(t)).status), 'preparing');
   await textButton(t, P, 'Stop');
   await until(async () => /Stopped/.test((await look(t)).status), 'stopped', 60000);
