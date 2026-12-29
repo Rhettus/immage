@@ -590,7 +590,7 @@ export const commands = {
 	morfPhotoStatus: () => __TAURI_INVOKE<MorfPhotoStatus>("morf_photo_status"),
 	morfPhotoMetrics: () => __TAURI_INVOKE<Value | null>("morf_photo_metrics"),
 	morfPhotoRescan: () => __TAURI_INVOKE<boolean>("morf_photo_rescan"),
-	morfPhotoThumbnail: (path: string, edge: number | null) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path, edge }),
+	morfPhotoThumbnail: (path: string, edge: number | null, ask: ThumbnailAsk | null) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path, edge, ask }),
 	morfPhotoSetSyncThumbnails: (enabled: boolean) => __TAURI_INVOKE<null>("morf_photo_set_sync_thumbnails", { enabled }),
 	morfPhotoSave: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_save", { settings, key }),
 	morfPhotoTest: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_test", { settings, key }),
@@ -3974,6 +3974,8 @@ export type SubjectFocus =
 "all";
 
 export type ThumbRef = { kind: "cache"; id: string } | { kind: "none" };
+
+export type ThumbnailAsk = "saved" | "changed";
 
 export type TimeStats = {
 	known: number,

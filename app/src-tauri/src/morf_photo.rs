@@ -567,6 +567,42 @@ impl Config {
         self.thumbnail_cached_at_size(path, cache, &mut api, Some(edge))
     }
 
+    // the copy fetched before, without asking the server
+    pub(crate) fn thumbnail_saved(&self, path: &Path, cache: &DiskCache, edge: Option<u32>) -> Option<Vec<u8>> {
+        if !(self.covers(path) || (edge.is_some() && self.covers_local_copy(path))) {
+            return None;
+        }
+        self.saved_copy(path, cache, edge)
+    }
+
+    fn saved_copy(&self, path: &Path, cache: &DiskCache, edge: Option<u32>) -> Option<Vec<u8>> {
+        cache.read(&format!("{}.jpg", self.thumbnail_stem(path, edge)?))
+    }
+
+    // the server's thumbnail where it is not the copy fetched before, which it replaces
+    pub(crate) fn thumbnail_changed(&self, path: &Path, cache: &DiskCache, edge: Option<u32>) -> Option<Vec<u8>> {
+        if !(self.covers(path) || (edge.is_some() && self.covers_local_copy(path))) {
+            return None;
+        }
+        let mut api = self.client(None).ok()?;
+        self.changed_copy(path, cache, &mut api, edge)
+    }
+
+    fn changed_copy(&self, path: &Path, cache: &DiskCache, api: &mut Api, edge: Option<u32>) -> Option<Vec<u8>> {
+        let saved = self.saved_copy(path, cache, edge);
+        self.thumbnail_cached_at_size(path, cache, api, edge)
+            .filter(|jpeg| saved.as_ref() != Some(jpeg))
+    }
+
+    fn thumbnail_stem(&self, path: &Path, edge: Option<u32>) -> Option<String> {
+        let server_path = self.server_folder(path).ok()?;
+        let origin = self.origin().ok()?;
+        Some(match edge {
+            Some(edge) => sha256_hex(&format!("{origin}\0{server_path}\0{edge}")),
+            None => sha256_hex(&format!("{origin}\0{server_path}")),
+        })
+    }
+
     pub(crate) fn offline_thumbnail_scope(&self) -> Option<String> {
         let endpoint = self.endpoint().ok()?;
         Some(format!("{endpoint}\0{}", self.server_root()))
@@ -607,11 +643,7 @@ impl Config {
         edge: Option<u32>,
     ) -> Option<Vec<u8>> {
         let server_path = self.server_folder(path).ok()?;
-        let origin = self.origin().ok()?;
-        let stem = match edge {
-            Some(edge) => sha256_hex(&format!("{origin}\0{server_path}\0{edge}")),
-            None => sha256_hex(&format!("{origin}\0{server_path}")),
-        };
+        let stem = self.thumbnail_stem(path, edge)?;
         let jpg_name = format!("{stem}.jpg");
         let etag_name = format!("{stem}.etag");
         let cached_jpg = cache.read(&jpg_name);
@@ -3464,6 +3496,46 @@ mod tests {
             config.thumbnail_cached_with_api(&photo_path, &caches.morfphoto_thumbs, &mut api),
             Some(jpg2)
         );
+    }
+
+    #[test]
+    fn a_saved_thumbnail_needs_no_server_and_only_a_changed_one_comes_back() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = Caches::new(&temp.path().join("cache")).morfphoto_thumbs;
+        let mount = temp.path().join("mount");
+        let photo = mount.join("pano.jpg");
+        let old = vec![0xff, 0xd8, 1];
+        let new = vec![0xff, 0xd8, 2];
+        let (url, server) = mock_raw(vec![
+            (200, vec![("Content-Type", "image/jpeg".into()), ("ETag", "\"one\"".into())], old.clone()),
+            (304, vec![], vec![]),
+            (200, vec![("Content-Type", "image/jpeg".into()), ("ETag", "\"two\"".into())], new.clone()),
+        ]);
+        let config = Config {
+            url,
+            local_path: mount.to_string_lossy().into_owned(),
+            server_path: "/photos".into(),
+            enabled: true,
+            ..Config::default()
+        };
+        let mut api = config.client(Some("k")).unwrap();
+        let edge = Some(800);
+        assert_eq!(config.saved_copy(&photo, &cache, edge), None);
+        assert_eq!(config.changed_copy(&photo, &cache, &mut api, edge), Some(old.clone()));
+        assert_eq!(config.saved_copy(&photo, &cache, edge), Some(old.clone()));
+        // each size has a copy of its own
+        assert_eq!(config.saved_copy(&photo, &cache, None), None);
+        // not modified, then another picture
+        assert_eq!(config.changed_copy(&photo, &cache, &mut api, edge), None);
+        assert_eq!(config.saved_copy(&photo, &cache, edge), Some(old));
+        assert_eq!(config.changed_copy(&photo, &cache, &mut api, edge), Some(new.clone()));
+        // three requests in all: the saved copy needed none
+        assert_eq!(server.join().unwrap().len(), 3);
+        assert_eq!(config.saved_copy(&photo, &cache, edge), Some(new));
+        // the server gone, nothing has changed
+        assert_eq!(config.changed_copy(&photo, &cache, &mut api, edge), None);
+        // nothing is served for a folder that is not on the mapped share
+        assert_eq!(config.thumbnail_saved(&photo, &cache, edge), None);
     }
 
     #[test]

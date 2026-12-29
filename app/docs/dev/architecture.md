@@ -2084,7 +2084,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | Auto Cull learning | `cull/learning.sqlite` in the runtime folder | until **Forget** | yes |
 | Library Index | `catalog.sqlite` in the runtime folder (not the immporter's catalog; also holds variant metadata, warm folder cache, and Smart search embeddings) | rebuildable by a scan | no |
 | Accelerator mirror | `morfphoto-mirror.sqlite` in the runtime folder | synced again from the server | no |
-| Accelerator thumbnails | `morfphoto-thumbs/` (fetched while browsing, within the shared byte budget) and `morfphoto-offline/` (synced, no limit) in the app cache. | cache | no |
+| Accelerator thumbnails | `morfphoto-thumbs/` (fetched while browsing, within the shared byte budget) and `morfphoto-offline/` (synced, no limit) in the app cache. The grid shows the saved copy first (`morf_photo_thumbnail` with `ask: saved`), then `ThumbLoader.checkSaved` asks the server about the photos on screen, two at a time and once per folder opened (`ask: changed`) | cache | no |
 | Faces and People | `faces.sqlite` in the runtime folder; models in `models/faces/` and `models/faces-eyes/` | opened on first use | no |
 | Smart search model | `models/clip/` in the runtime folder; `clip-inputs/` holds working files | until deleted | no; download again |
 | Map tiles, Immich export staging | `map-tiles/`, `immich-export/` in the app cache | cache | no |

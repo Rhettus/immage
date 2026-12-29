@@ -68,7 +68,7 @@ export const commandsApi: StatsApi = {
     const buf = await commands.thumbKnown(photo.path, 0, CACHED_THUMB_SIZE, true);
     if (buf.byteLength) return URL.createObjectURL(new Blob([buf], { type: "image/jpeg" }));
     // a photo of the Accelerator's folder: its server has the picture (empty for any other photo)
-    const served = await commands.morfPhotoThumbnail(photo.path, null).catch(() => null);
+    const served = await commands.morfPhotoThumbnail(photo.path, null, null).catch(() => null);
     if (served?.byteLength) return URL.createObjectURL(new Blob([served], { type: "image/jpeg" }));
     // never shown before: the engine draws it, as the grid has it do, and keeps it for both. A drive that is
     // away makes this fail, and the card says it has no preview.

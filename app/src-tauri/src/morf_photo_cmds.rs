@@ -50,6 +50,15 @@ pub(crate) async fn morf_photo_rescan(
     .await
 }
 
+// what the grid asks of a thumbnail: the copy on this computer, without the
+// server, or the server's where it is another by now. empty when there is none
+#[derive(Clone, Copy, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum ThumbnailAsk {
+    Saved,
+    Changed,
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn morf_photo_thumbnail(
@@ -57,6 +66,7 @@ pub(crate) async fn morf_photo_thumbnail(
     caches: State<'_, crate::cache::Caches>,
     path: String,
     edge: Option<u32>,
+    ask: Option<ThumbnailAsk>,
 ) -> Result<crate::bindings::Frame, String> {
     // browsing: Smart search waits, as for thumb_cached
     state.tagged.mark_active();
@@ -66,9 +76,16 @@ pub(crate) async fn morf_photo_thumbnail(
     let jpeg = worker(move || {
         let config = morf_photo::load(&runtime);
         let path = Path::new(&path);
-        let jpeg = match edge {
-            Some(edge) => config.thumbnail_variant(path, &cache, edge),
-            None => config.offline_thumbnail(path, &offline)
+        let synced = || edge.is_none().then(|| config.offline_thumbnail(path, &offline)).flatten();
+        let jpeg = match (ask, edge) {
+            (Some(ThumbnailAsk::Saved), _) => synced().or_else(|| config.thumbnail_saved(path, &cache, edge)),
+            // the sync keeps its own up to date
+            (Some(ThumbnailAsk::Changed), _) => match synced() {
+                Some(_) => None,
+                None => config.thumbnail_changed(path, &cache, edge),
+            },
+            (None, Some(edge)) => config.thumbnail_variant(path, &cache, edge),
+            (None, None) => synced()
                 .or_else(|| config.thumbnail_cached(path, &cache)),
         };
         Ok(jpeg.unwrap_or_default())

@@ -443,6 +443,59 @@ test('a person\'s photo takes the Accelerator\'s thumbnail, else the disk\'s, el
   assert.deepEqual(await load(false), [false, ['thumb_cached', 'thumb', 'thumb_known']]);
 });
 
+test('a saved Accelerator thumbnail shows without the server, which is asked once, on screen, whether it has another', async () => {
+  const entries = new Map([1, 2, 3].map((id) => [id, entry(id, undefined, { morfphotoPreview: true })]));
+  const asked = [];
+  let answer;
+  const gate = new Promise((r) => { answer = r; });
+  globalThis.__invoke = async (cmd, args) => {
+    if (cmd !== 'morf_photo_thumbnail') throw new Error(`unexpected ${cmd}`);
+    asked.push(`${args.ask ?? 'server'}:${args.path.match(/\d/)[0]}:${args.edge}`);
+    if (args.ask === 'changed') { await gate; return args.path.includes('_1') ? jpegThumb(400, 200) : new ArrayBuffer(0); }
+    // the third has never been fetched
+    if (args.ask === 'saved' && args.path.includes('_3')) return new ArrayBuffer(0);
+    return jpegThumb(400, 300);
+  };
+  const loader = new ThumbLoader((id) => entries.get(id), () => 100_000_000);
+  loader.show([1], true);
+  loader.request([1, 2, 3]);
+  await flush(30);
+  assert.equal(loader.get(1)?.height, 300, 'the saved copy is up while the server has not answered');
+  assert.equal(loader.get(3)?.height, 300);
+  assert.deepEqual(asked.filter((a) => !a.startsWith('saved')).sort(), ['changed:1:null', 'server:3:null']);
+  answer();
+  await flush(20);
+  assert.equal(loader.get(1)?.height, 200, 'the server had another');
+  // coming on screen asks about it; one asked about, or fetched just now, is not asked about again
+  loader.show([1], false);
+  loader.show([1, 2, 3], true);
+  await flush(20);
+  assert.deepEqual(asked.filter((a) => a.startsWith('changed')), ['changed:1:null', 'changed:2:null']);
+  assert.equal(loader.get(2)?.height, 300);
+  loader.clear();
+});
+
+test('a late answer about a saved thumbnail changes neither another folder nor a photo edited since', async () => {
+  for (const spoil of ['clear', 'edit']) {
+    let photo = entry(1, undefined, { morfphotoPreview: true });
+    let answer;
+    const gate = new Promise((r) => { answer = r; });
+    globalThis.__invoke = async (cmd, args) => {
+      if (args.ask === 'changed') { await gate; return jpegThumb(400, 200); }
+      return jpegThumb(400, 300);
+    };
+    const loader = new ThumbLoader(() => photo, () => 100_000_000);
+    loader.show([1], true);
+    loader.request([1]);
+    await flush(20);
+    if (spoil === 'clear') loader.clear(); else photo = { ...photo, edited: true };
+    answer();
+    await flush(20);
+    assert.equal(loader.get(1)?.height, spoil === 'clear' ? undefined : 300, spoil);
+    loader.clear();
+  }
+});
+
 test('reorder(): what waits loads in the grid\'s order, on disk and in the engine, and the rest after it', async () => {
   const known = entry(9, 'IMG_9.RAF');
   const entries = new Map([1, 2, 3, 4].map((id) => [id, entry(id)]));

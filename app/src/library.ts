@@ -422,9 +422,11 @@ const serverThumb = (entry: Known) =>
   !!entry.morfphotoPreview && !entry.edited && !entry.copy && (entry.version ?? 0) === 0;
 
 // Prefer the offline copy, then the server thumbnail or its on-demand cache.
-async function fetchMorfPhotoThumb(path: string, edge: number | null = null): Promise<ImageBitmap | null> {
+// `ask` "saved": the copy on this computer or nothing, without the server;
+// "changed": the server's where it is another than that copy, else nothing
+async function fetchMorfPhotoThumb(path: string, edge: number | null = null, ask: "saved" | "changed" | null = null): Promise<ImageBitmap | null> {
   try {
-    const jpeg = await commands.morfPhotoThumbnail(path, edge);
+    const jpeg = await commands.morfPhotoThumbnail(path, edge, ask);
     return jpeg.byteLength ? await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" })) : null;
   } catch {
     return null;
@@ -479,6 +481,7 @@ export function storeThumbThreads(v: number) {
 // imgid, then stands in for it until checked (fetchKnownThumb)
 
 type Id = number | string;
+const CHECKS = 2;
 
 export class ThumbLoader {
   private cache = new Map<Id, ImageBitmap>();
@@ -547,6 +550,13 @@ export class ThumbLoader {
   // known thumbnails whose images have been read: theirs now go by imgid
   private adopted = new Set<string>();
   private knownServerThumbs = new Set<string>();
+  // Accelerator thumbnails shown from the copy saved here, each with its size
+  // (null: the standard one), until the server is asked whether it has
+  // another; and those asked about since the folder opened. only photos on
+  // screen are asked about, CHECKS at a time beside the thumbnails loading
+  private unchecked = new Map<number, number | null>();
+  private checked = new Set<string>();
+  private checking = 0;
   // the folder's thumbnails asked for since it opened, and those done
   // (loaded, or found to have none), for the progress shown
   private asked = new Set<number>();
@@ -719,6 +729,44 @@ export class ThumbLoader {
         if (typeof id === "number") this.visibleSizes.delete(id);
       }
     }
+    if (on) this.checkSaved();
+  }
+
+  // an Accelerator thumbnail: the copy saved here at once, to be checked
+  // once it is on screen (checkSaved), else the server's
+  private async fetchServer(id: number, path: string, edge: number | null = null): Promise<ImageBitmap | null> {
+    const generation = this.generation;
+    const saved = await fetchMorfPhotoThumb(path, edge, "saved");
+    if (!saved) return fetchMorfPhotoThumb(path, edge);
+    if (generation === this.generation && !this.checked.has(`${id}:${edge}`)) this.unchecked.set(id, edge);
+    return saved;
+  }
+
+  private checkSaved() {
+    if (!this.unchecked.size) return;
+    for (const id of this.visible) {
+      if (this.checking >= CHECKS) return;
+      if (typeof id !== "number" || !this.cache.has(id)) continue;
+      const edge = this.unchecked.get(id);
+      if (edge === undefined) continue;
+      this.unchecked.delete(id);
+      this.checked.add(`${id}:${edge}`);
+      const entry = this.entryOf(id);
+      if (!entry || !serverThumb(entry)) continue;
+      this.checking++;
+      const generation = this.generation;
+      void fetchMorfPhotoThumb(entry.path, edge, "changed").then((bitmap) => {
+        if (!bitmap) return;
+        const old = this.cache.get(id), now = this.entryOf(id);
+        // not over a larger one that came meanwhile, nor an edit's own
+        if (generation === this.generation && old && now && serverThumb(now) && !this.stale.has(id) && !this.refreshTimers.has(id)
+            && Math.max(bitmap.width, bitmap.height) >= Math.max(old.width, old.height)) this.keep(id, bitmap);
+        else bitmap.close();
+      }).finally(() => {
+        this.checking--;
+        this.checkSaved();
+      });
+    }
   }
 
   // Keep the standard thumbnail while a visible Justified tile upgrades.
@@ -800,6 +848,8 @@ export class ThumbLoader {
     this.unverified.clear();
     this.adopted.clear();
     this.knownServerThumbs.clear();
+    this.unchecked.clear();
+    this.checked.clear();
     this.refreshTimers.forEach((t) => window.clearTimeout(t));
     this.refreshTimers.clear();
     [...this.watchers.keys()].forEach((id) => this.changed(id));
@@ -858,6 +908,7 @@ export class ThumbLoader {
     if (typeof id === "number" && this.asked.has(id)) this.done.add(id);
     this.changed(id);
     this.trim();
+    this.checkSaved();
   }
 
   // the computer is short of memory: every bitmap off screen goes, whatever
@@ -917,7 +968,7 @@ export class ThumbLoader {
                   && await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, THUMB_SIZE).catch(() => false)) return SAME_THUMB;
               if (entry) {
                 return serverThumb(entry)
-                  ? await fetchMorfPhotoThumb(entry.path) ?? await fetchKnownThumb(knownKey(entry), THUMB_SIZE, false)
+                  ? await this.fetchServer(id as number, entry.path) ?? await fetchKnownThumb(knownKey(entry), THUMB_SIZE, false)
                   : await fetchCachedThumb(entry, THUMB_SIZE);
               }
               const key = id as string;
@@ -1005,7 +1056,7 @@ export class ThumbLoader {
     try {
       let bitmap: ImageBitmap | null;
       if (serverThumb(entry)) {
-        bitmap = await fetchMorfPhotoThumb(entry.path, size);
+        bitmap = await this.fetchServer(id, entry.path, size);
       } else {
         bitmap = await fetchCachedThumb(entry, size).catch(() => null);
         if (!bitmap && stillCurrent()) {
