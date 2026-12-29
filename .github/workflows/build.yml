@@ -125,6 +125,7 @@ jobs:
             verify/filled-sliders.test.mjs \
             verify/look-pad.test.mjs \
             verify/timeline.test.mjs \
+            verify/trip-model.test.mjs \
             verify/look-pad-map.test.mjs \
             verify/snapshots-state.test.mjs \
             verify/pending-auto-mix.test.mjs \
