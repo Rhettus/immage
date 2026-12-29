@@ -1799,8 +1799,8 @@ static gboolean _cmd_profilegamma_pick(JsonObject *req, JsonBuilder *b, char **e
 static gboolean _cmd_colorbalance_pick(JsonObject *req, JsonBuilder *b, char **err)
 {
   const char *field = json_object_get_string_member_with_default(req, "field", "");
-  if(strcmp(field, "global_H") && strcmp(field, "shadows_H") && strcmp(field, "midtones_H")
-     && strcmp(field, "highlights_H") && strcmp(field, "white_fulcrum") && strcmp(field, "grey_fulcrum"))
+  if(g_strcmp0(field, "global_H") && g_strcmp0(field, "shadows_H") && g_strcmp0(field, "midtones_H")
+     && g_strcmp0(field, "highlights_H") && g_strcmp0(field, "white_fulcrum") && g_strcmp0(field, "grey_fulcrum"))
   {
     *err = g_strdup("invalid color balance picker field");
     return FALSE;

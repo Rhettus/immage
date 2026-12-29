@@ -1380,7 +1380,8 @@ void library_keywords_json(JsonBuilder *b, const dt_imgid_t imgid)
 gboolean library_data_backup(JsonObject *req, char **err)
 {
   const char *path = json_object_get_string_member_with_default(req, "path", "");
-  if(!*path)
+  // a value that is not a string reads as NULL, not as the default
+  if(!path || !*path)
   {
     *err = g_strdup("no path supplied");
     return FALSE;

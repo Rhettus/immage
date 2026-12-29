@@ -42,10 +42,10 @@ static dt_ai_context_t *_clip_load(const char *root, const gboolean vision, char
 static gboolean _clip_do(JsonObject *req, JsonBuilder *reply, char **err)
 {
   const char *tower = json_object_get_string_member_with_default(req, "tower", "");
-  const gboolean vision = !strcmp(tower, "vision");
+  const gboolean vision = !g_strcmp0(tower, "vision");
   const char *root = json_object_get_string_member_with_default(req, "model_root", "");
   const char *path = json_object_get_string_member_with_default(req, "input", "");
-  if((strcmp(tower, "text") && !vision) || !g_path_is_absolute(root) || !g_path_is_absolute(path))
+  if((g_strcmp0(tower, "text") && !vision) || !root || !path || !g_path_is_absolute(root) || !g_path_is_absolute(path))
   { *err = g_strdup("Invalid CLIP tower or tensor paths"); return FALSE; }
   const size_t expected = vision ? 3*224*224*sizeof(float) : 2*77*sizeof(int64_t);
   FILE *file = g_fopen(path, "rb");

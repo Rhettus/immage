@@ -651,7 +651,7 @@ gboolean removals_masks_run(JsonObject *req, JsonBuilder *b, char **err)
   const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
   const char *text = json_object_get_string_member_with_default(req, "params", "");
   gsize size = 0;
-  guchar *blob = text[0] ? g_base64_decode(text, &size) : NULL;
+  guchar *blob = text && text[0] ? g_base64_decode(text, &size) : NULL;
   dt_airemove_params_t p = { 0 };
   const gboolean any = _take(blob, (int)size, &p);
   g_free(blob);
