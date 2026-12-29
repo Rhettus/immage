@@ -177,6 +177,7 @@ export const GLOBAL = {
   nr_luminance: { detail: true },
   nr_color: { detail: true },
   nr_detail: { with: { nr_luminance: 60 }, detail: true, raw: true },
+  cn_amount: { detail: true },
   // the raw passes through unchanged until its AI result is prepared
   ...Object.fromEntries(["aidn_on", "aidn_amount", "aidn_detail"].map((id) =>
     [id, { skip: "needs a prepared AI result: covered by aidenoise-inplace.py" }])),

@@ -913,7 +913,8 @@ void ai_denoise_release_jobs(void);
 uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, const float detail, char **err);
 void ai_forget_image(const dt_imgid_t imgid);
 gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size,
-                            const gboolean inplace, JsonArray *edits, const char *path, JsonBuilder *b, char **err);
+                            const gboolean inplace, JsonArray *edits, const char *mask, const char *path,
+                            JsonBuilder *b, char **err);
 extern GThreadPool *ai_denoise_pool;
 void ai_denoise_run(gpointer data, gpointer user_data);
 void ai_denoise_wait(void);

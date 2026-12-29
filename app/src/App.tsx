@@ -47,7 +47,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { choiceShows, controlById, controlUsable, routedControl, GUIDE_IDS, guidesOf, isExposureStart, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, moduleOpFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { choiceOn, choiceShows, colorNoiseEdit, controlById, mapOf, mapsWith, controlUsable, routedControl, GUIDE_IDS, guidesOf, isExposureStart, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, moduleOpFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
 import { robustBorder } from "./negRoll";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
@@ -123,7 +123,7 @@ import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTe
 
 import { ExportDialog } from "./ExportDialog";
 import { copiesModules, CopyDialog, loadCopyGroups, makeClip, type Clip } from "./CopySettings";
-import { DenoiseDialog, type DenoiseChoice, type DenoiseSharpening } from "./DenoiseDialog";
+import { DenoiseDialog, type DenoiseChoice, type DenoiseColor, type DenoiseSharpening } from "./DenoiseDialog";
 import { AiDenoiseStatus } from "./AiDenoiseStatus";
 import { InPlaceDialog, useDenoiseMode } from "./AiDenoiseMode";
 import * as aidenoiseQueue from "./aidenoiseQueue";
@@ -324,6 +324,9 @@ const openCulling = (imgid: number, compare = false) =>
 // <input> types with no text to copy or paste: the web view's menu is blocked on them
 const NO_TEXT_INPUTS = new Set(["range", "checkbox", "radio", "button", "submit", "reset", "color", "file", "image"]);
 
+// Color noise on photos of a selection, tried on the previewed one's saved edit.
+// what that has is not read, so every value is sent
+const BATCH_COLOR: DenoiseColor = { value: -1, edits: (v) => [colorNoiseEdit(v)] };
 // the Sharpening sliders AI Denoise's dialog shows too
 const SHARPENING = panels.find((p) => p.id === "detail")!.sections.find((s) => s.title === "Sharpening")!.controls;
 
@@ -12368,6 +12371,11 @@ export default function App() {
     controls: SHARPENING.filter((c) => choiceShows(c.id, s.values) && (s.raw || !c.rawOnly)),
     values: s.values, neutral: s.neutral,
     edits: (changed) => session.current === s ? s.trialEdits({ mod_sharpening: s.values.mod_sharpening, ...changed }) : [],
+    maskOp: (id) => (mapsWith(id).find((m) => choiceOn(m, s.values)) ?? mapOf.get(id)!).op,
+  });
+  const denoiseColor = (s: Session): DenoiseColor => ({
+    value: s.values.cn_amount ?? 0,
+    edits: (cn_amount) => session.current === s ? s.trialEdits({ cn_amount }) : [],
   });
   const canCrop = !videoSelected && (hasPhoto || !!gridEntry);
   const disabledMenuActions = useMemo(
@@ -14302,6 +14310,7 @@ export default function App() {
                        toneTools={p.id === "basic" ? toneToolsEl : undefined}
                        denoiseTools={p.id === "detail" ? denoiseToolsEl : undefined}
                        denoiseHidden={p.id === "detail" && !aidnEdit}
+                       colorNoise={p.id === "detail" && (aidnEdit || aidnDenoised || (values.cn_amount ?? 0) > 0)}
                        wbTools={p.id === "basic" ? wbToolsEl : undefined}
                        onOptionPreview={setOptPreview}
                        customHsl={p.id === "hsl" ? customHslProp : undefined}
@@ -14638,7 +14647,7 @@ export default function App() {
     {touring && <Tour onClose={endTour} />}
     {dropping && <div className="drop-target"><span>{t("app.dropTarget")}</span></div>}
     {copying && <CopyDialog onCopy={copySettings} readModules={readCopyModules}
-                            inPlace={denoiseMode === "inplace" || values.aidn_on === 1}
+                            inPlace={denoiseMode === "inplace" || values.aidn_on === 1 || (values.cn_amount ?? 0) > 0}
                             onClose={() => {
                               copyFromMenu.current = null;
                               setCopying(false);
@@ -14656,11 +14665,12 @@ export default function App() {
       center={viewCenter()} shared={denoising.recipe}
       inPlace={denoising.inPlace ? { on: values.aidn_on === 1, amount: values.aidn_amount, detail: values.aidn_detail } : undefined}
       sharpening={session.current?.imgid === denoising.imgid ? denoiseSharpening(session.current) : undefined}
+      colorNoise={session.current?.imgid === denoising.imgid ? denoiseColor(session.current) : undefined}
       onUndo={() => {
         const { inPlace, imgid } = denoising;
         setDenoising(null);
         if (!inPlace) void undoEnhancement({ kind: "denoiseOff" });
-        else if (session.current?.imgid === imgid) changeMany([["aidn_on", 0]], t("dialogs.denoise.title"));
+        else if (session.current?.imgid === imgid) changeMany([["aidn_on", 0], ["cn_amount", 0]], t("dialogs.denoise.title"));
       }}
       prepare={async () => {
         const s = session.current;
@@ -14670,6 +14680,8 @@ export default function App() {
       onRun={(choice) => {
         const open = session.current?.imgid === denoising.imgid;
         const edits = open ? Object.entries(choice.sharpening) : [];
+        if (open && choice.color !== undefined && choice.color !== (session.current!.values.cn_amount ?? 0))
+          edits.push(["cn_amount", choice.color]);
         // one step in History: the denoise in place with its sharpening
         if (denoising.inPlace && open)
           edits.push(["aidn_on", 1], ["aidn_amount", choice.amount], ["aidn_detail", choice.detail]);
@@ -14681,6 +14693,7 @@ export default function App() {
     {batchDenoise && <DenoiseDialog imgid={batchDenoise.preview.imgid} path={batchDenoise.preview.path} explain={(e) => String(enhanceError(e))} center={{ u: 0.5, v: 0.5 }}
       batch={{ preview: batchDenoise.preview, count: batchDenoise.photos.length, skipped: batchDenoise.skipped }}
       inPlace={batchDenoise.inPlace ? {} : undefined}
+      colorNoise={batchDenoise.inPlace ? BATCH_COLOR : undefined}
       prepare={async () => {
         if (session.current?.imgid === batchDenoise.preview.imgid) await session.current.saveForPreview();
         await denoiseModel(batchDenoise.inPlace
@@ -14689,7 +14702,8 @@ export default function App() {
       onRun={(choice) => {
         if (!batchDenoise.inPlace) return runDenoise(batchDenoise.photos, choice, true);
         // the edit goes on each photo as a paste does, and each is prepared when opened
-        void pasteSettings({ values: { aidn_on: 1, aidn_amount: choice.amount, aidn_detail: choice.detail } },
+        void pasteSettings({ values: { aidn_on: 1, aidn_amount: choice.amount, aidn_detail: choice.detail,
+                                          cn_amount: choice.color ?? 0 } },
                            { name: t("dialogs.denoise.title"), targets: batchDenoise.photos, grid, options: {} });
       }}
       onClose={() => setBatchDenoise(null)} />}

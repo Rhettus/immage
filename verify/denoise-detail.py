@@ -6,7 +6,8 @@
     cmake --build build --target darktable-engine immage-xtrans-dng-check
     python3 -I verify/denoise-detail.py [GROUP ...] [--release ENGINE]
 
-Groups: preview (a Bayer raw: three renders, the piece kept for another edit),
+Groups: preview (a Bayer raw: three renders, the piece kept for another
+edit, Color noise and a Masking slider's mask),
 xtrans (the same for X-Trans), jpeg (in place only; needs the denoise-nind
 model, else skipped), dng (Detail in the shared DNG and its recipe; with
 --release, a DNG without Detail has the pixels an older engine writes), base
@@ -78,7 +79,55 @@ def previews(run, photo, label, modes):
         check(same == after, f'{name}: nothing of it is left in the next preview', f'{mean(same, after):.6f}')
         check(rough(sharp, w, h) > b, f'{name}: Sharpening shows', f'{rough(sharp, w, h):.5f} {b:.5f}')
         print(f'       first {first:.2f} s, with another edit {again:.2f} s', flush=True)
+        color_noise(run, imgid, name, mode, after, w, h)
+        masking(run, imgid, label, name, mode, w, h, items)
     run.ok({'cmd': 'close'})
+
+
+def color_noise(run, imgid, name, mode, after, w, h):
+    """The dialog's Color noise (manifest.ts, COLOR_NOISE): its opacity is a real amount."""
+    def at(v):
+        flat = {f'y[4][{k}]': 0.0 for k in range(7)} | {f'y[5][{k}]': 0.5 * 2 ** 0.5 for k in range(7)}
+        return piece(run, imgid, inplace=mode, edits=[
+            {'op': 'denoiseprofile', 'instance': 'color', 'enabled': v > 0,
+             'params': {'strength': 1.0, **flat, 'blend.opacity': v or 100}}])[0][1]
+    off, half, full = at(0), at(50), at(100)
+    check(mean(off, after) < 1e-6, f'{name}: Color noise 0 changes nothing', mean(off, after))
+    a, b = mean(half, after), mean(full, after)
+    check(0 < a < b, f'{name}: Color noise 50 does less than 100', f'{a:.6f} {b:.6f}')
+    check(0.35 < a / b < 0.65, f'{name}: about half of it', f'{a / b:.3f}')
+
+
+def masking(run, imgid, label, name, mode, w, h, items):
+    """The mask of a Masking slider in the dialog, for both sharpening tools."""
+    def ask(op, instance, params, enabled=True):
+        edit = {'op': op, 'params': params, 'enabled': enabled, **({'instance': instance} if instance else {})}
+        got = run.ask({'cmd': 'ai_denoise_preview', 'imgid': imgid, 'u': 0.5, 'v': 0.5, 'size': 256, 'inplace': mode,
+                       'out': str(run.work / 'mask'), 'edits': [edit], 'mask': f'{op}#{instance}' if instance else op})
+        if not got['ok']:
+            return got['error']
+        data = array.array('f', (run.work / 'mask').read_bytes())
+        check((got['width'], got['height']) == (w, h), f'{name}: the mask of {op} lies on the piece', got)
+        return data[:3 * w * h]
+    for op, instance, params in (
+            ('sharpen', None, {'radius': 2.0, 'amount': 0.8, 'threshold': 0.5}),
+            ('diffuse', 'sharpen', {'iterations': 3, 'radius': 3, 'first': -0.25, 'second': 0.125, 'third': -0.25,
+                                    'fourth': 0.125, 'regularization': 2.94})):
+        low = ask(op, instance, {**params, 'blend.details': 0.1})
+        if isinstance(low, str):
+            check('denoise_mask_unsupported' in low, f'{name}: no mask here, and it says so', low)
+            return
+        high = ask(op, instance, {**params, 'blend.details': 0.6})
+        if label == 'JPEG':
+            # darktable makes the detail mask of a raw only, and the dialog has no Masking on others
+            check(min(low) == min(high) == 1, f'{name}: {op} has no detail mask on a JPEG')
+            continue
+        check(max(low) - min(low) > 0.2, f'{name}: {op} is masked by the detail', f'{min(low):.3f} {max(low):.3f}')
+        check(sum(high) < sum(low), f'{name}: more {op} Masking leaves less', f'{sum(low) / len(low):.3f} {sum(high) / len(high):.3f}')
+        check(all(0 <= x <= 1 for x in low), f'{name}: {op} mask in range')
+        check(min(ask(op, instance, {**params, 'blend.details': 0.0})) == 1, f'{name}: all of {op} without Masking')
+        check(max(ask(op, instance, params, False)) == 0, f'{name}: none of {op} when off')
+    check(run.ok({'cmd': 'history'})['items'] == items, f'{name}: and the mask leaves the edit alone')
 
 
 def preview(run):

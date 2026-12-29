@@ -934,6 +934,25 @@ static gboolean _write_details(dt_iop_module_t *mod, const double num, char **er
   return TRUE;
 }
 
+// "blend.opacity", besides the params: how much of the module's result is
+// mixed in, 0-100. below 100 it needs the blending on, uniformly when the
+// instance has no mask, and at 100 without a mask it is off again
+#define BLEND_OPACITY "blend.opacity"
+
+static gboolean _write_opacity(dt_iop_module_t *mod, const double num, char **err)
+{
+  dt_develop_blend_params_t *bp = mod->blend_params;
+  if(!bp || !(mod->flags() & IOP_FLAGS_SUPPORTS_BLENDING))
+  {
+    *err = g_strdup_printf("'%s' does not blend", mod->op);
+    return FALSE;
+  }
+  bp->opacity = CLAMP(num, 0.0, 100.0);
+  if(bp->mask_mode <= DEVELOP_MASK_ENABLED)
+    bp->mask_mode = bp->opacity < 100.0f ? DEVELOP_MASK_ENABLED : DEVELOP_MASK_DISABLED;
+  return TRUE;
+}
+
 // "lens_pick" of the lens module, besides its params: 0 for the lens
 // darktable matched from the EXIF (the default params'), else lenses_hash()
 // of the Lensfun lens chosen in its place. the params keep the lens's name
@@ -1123,6 +1142,7 @@ gboolean session_write_field(dt_iop_module_t *mod, const char *name, const doubl
      && (!g_strcmp0(name, "input_profile") || !g_strcmp0(name, "working_profile")))
     return _write_profile(mod, !strcmp(name, "working_profile"), num, err);
   if(!g_strcmp0(name, BLEND_DETAILS)) return _write_details(mod, num, err);
+  if(!g_strcmp0(name, BLEND_OPACITY)) return _write_opacity(mod, num, err);
   if(!g_strcmp0(name, LENS_PICK) && !g_strcmp0(mod->op, "lens")) return _write_lens_pick(mod, num, err);
   if(files_is_field(mod, name)) return files_write(mod, name, num, err);
   if(cmap_is_field(mod, name)) return cmap_write(mod, name, num, err);
@@ -1157,6 +1177,13 @@ gboolean session_read_field(dt_iop_module_t *mod, const char *name,
   {
     const dt_develop_blend_params_t *bp = from_defaults ? mod->default_blendop_params : mod->blend_params;
     *num = bp ? bp->details : 0.0;
+    return TRUE;
+  }
+  if(!g_strcmp0(name, BLEND_OPACITY))
+  {
+    const dt_develop_blend_params_t *bp = from_defaults ? mod->default_blendop_params : mod->blend_params;
+    // the opacity of a blending that is off has no effect
+    *num = bp && bp->mask_mode != DEVELOP_MASK_DISABLED ? bp->opacity : 100.0;
     return TRUE;
   }
   if((!g_strcmp0(name, WB_TEMP) || !g_strcmp0(name, WB_TINT)) && !g_strcmp0(mod->op, "temperature"))
@@ -1340,7 +1367,7 @@ gboolean session_set(const char *op, const char *field, JsonNode *value,
   // iop_gen for a new instance, which always gets its history item)
   void *was = gen == _s.iop_gen && !mask ? g_malloc(mod->params_size) : NULL;
   if(was) memcpy(was, mod->params, mod->params_size);
-  // and the blend params, which "blend.details" alone changes
+  // and the blend params, which "blend.details" and "blend.opacity" alone change
   dt_develop_blend_params_t was_blend = { 0 };
   if(mod->blend_params) memcpy(&was_blend, mod->blend_params, sizeof(was_blend));
   const gboolean was_enabled = mod->enabled;

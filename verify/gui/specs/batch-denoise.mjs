@@ -600,7 +600,18 @@ export async function sharedEnhanceRaw(t) {
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value, '.modal.denoise #denoise-amount') === '40',
     'AI Denoise Amount is 40');
   const denoiseLog = (await t.engineLog()).length;
+  // Color noise goes on the RAW's edit and with it into the DNG
+  const tint = await reveal(t, '.modal.denoise #denoise-color');
+  await t.driver.drag({ x: tint.bounds.x + 8, y: tint.y }, { x: tint.bounds.x + tint.bounds.width / 2, y: tint.y });
+  const tinted = Number(await until(() => t.driver.observe(() => {
+    const v = document.querySelector('.modal.denoise #denoise-color')?.value;
+    return v !== '0' && v;
+  }), 'Color noise moves in the dialog'));
   await click(t, '.modal.denoise button.primary');
+  const inDetail = () => t.driver.observe(() => ({
+    color: Number(document.querySelector('[data-control-id="cn_amount"] input[type="range"]')?.value ?? NaN),
+    action: [...document.querySelectorAll('.denoise-tools button')].some(b => b.textContent.trim() === 'Denoise…') }));
+  await until(async () => { const d = await inDetail(); return d.color === tinted && d.action; }, 'the RAW has Color noise in Detail, beside Denoise…');
   const creationRequest = await until(async () => requestAfter(await t.engineLog(), denoiseLog,
     request => request.cmd === 'enhance_apply'), 'the RAW enhance_apply denoise request', 60000);
   assert.equal(creationRequest.denoise, .4, 'the selected amount reaches enhance_apply as 40 percent');
@@ -627,10 +638,13 @@ export async function sharedEnhanceRaw(t) {
   assert.equal(sameDngIdentity.title, derivative, `the editor is on ${derivative}`);
 
   await panel(t, 'detail');
+  await until(async () => { const d = await inDetail(); return d.color === tinted && d.action; }, 'the DNG has the same Color noise in Detail');
   await textButton(t, '.denoise-tools', 'Denoise…');
   await until(async () => await t.driver.observe(selector => document.querySelector(selector)?.value,
     '.modal.denoise #denoise-amount') === '40', 'the enhanced DNG displays its saved Amount of 40');
   // the same loupe as a RAW's, made from the RAW the DNG came from
+  if (!await t.driver.observe(() => document.querySelector('.modal.denoise .denoise-more-head')?.getAttribute('aria-expanded') === 'true'))
+    await click(t, '.modal.denoise .denoise-more-head');
   await until(() => t.driver.observe(() => {
     const error = document.querySelector('.modal.denoise .denoise-state.error');
     if (error) throw new Error(error.textContent);

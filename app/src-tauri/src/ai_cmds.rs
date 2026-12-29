@@ -870,7 +870,7 @@ pub(crate) async fn aidenoise_cache(state: State<'_, AppState>, clear: bool, lim
 #[specta::specta]
 pub(crate) async fn ai_denoise_preview(state: State<'_, AppState>, caches: State<'_, crate::cache::Caches>,
                                        u: Number, v: Number, size: u32, imgid: i64, path: String,
-                                       inplace: bool, edits: Vec<crate::typed_session::ModuleEdit>)
+                                       inplace: bool, edits: Vec<crate::typed_session::ModuleEdit>, mask: Option<String>)
     -> Result<bindings::Frame, String> {
     // the engine may read the photo, and for a shared DNG the raw beside it, on
     // its main loop: a drive that hangs would hold up the open photo. an edit
@@ -881,7 +881,7 @@ pub(crate) async fn ai_denoise_preview(state: State<'_, AppState>, caches: State
     }).await.map_err(|e| e.to_string())??;
     state.request_then("ai_denoise_preview", json!({
         "cmd": "ai_denoise_preview", "u": u, "v": v, "size": size, "imgid": imgid,
-        "inplace": inplace, "edits": edits, "out": state.denoise_path,
+        "inplace": inplace, "edits": edits, "mask": mask, "out": state.denoise_path,
     }), |reply| {
         let mut out = Vec::new();
         for k in ["width", "height"] {

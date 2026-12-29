@@ -49,7 +49,9 @@ const dialogState = t => t.driver.observe(() => {
   return {
     piece: !!c && c.width > 100 && !q('.denoise-state'), error: q('.denoise-state.error')?.textContent ?? null,
     overview: !!q('.denoise-overview .nav-rect'), sharpening: document.querySelectorAll('.denoise-sharpening [data-control-id]').length,
-    sliders: ['#denoise-amount', '#denoise-detail'].map(q).filter(Boolean).map(e => Number(e.value)),
+    sliders: ['#denoise-amount', '#denoise-color', '#denoise-detail'].map(q).filter(Boolean).map(e => Number(e.value)),
+    more: q('.denoise-more-head')?.getAttribute('aria-expanded') ?? null, tag: q('.denoise-tag')?.textContent ?? null,
+    gray: !!c && c.width > 100 && (px => { for (let i = 0; i < px.length; i += 4) if (px[i] !== px[i + 1] || px[i] !== px[i + 2]) return false; return true; })(c.getContext('2d').getImageData(0, 0, c.width, c.height).data),
     sum: c && c.width > 100 ? c.getContext('2d').getImageData(0, 0, c.width, c.height).data.reduce((h, v) => (h * 31 + v) | 0, 7) : 0,
     fits: box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth,
   };
@@ -96,11 +98,21 @@ export async function aidenoiseMode(t) {
 
   await textButton(t, P, 'Denoise…');
   let d = await loupe(t);
-  assert.equal(d.sliders.length, 2, 'Amount and Detail');
-  assert.equal(d.sliders[1], 0, 'Detail starts at 0');
-  assert(d.sharpening > 0, 'the photo\'s Sharpening');
+  assert.deepEqual([d.sliders, d.more, d.sharpening], [[100, 0], 'false', 0], 'Amount and Color noise, the rest folded');
   assert(d.overview && d.fits, 'the small photo to drag on, all in the window');
   await t.evidence('in-place-dialog');
+  // Color noise shows in the loupe
+  const colorBefore = d.sum, color = await reveal(t, '.modal.denoise #denoise-color');
+  await t.driver.drag({ x: color.bounds.x + 8, y: color.y }, { x: color.bounds.x + color.bounds.width * .9, y: color.y });
+  await until(async () => (await loupe(t)).sum !== colorBefore, 'the piece with less color noise', 60000);
+  await t.evidence('in-place-color-noise');
+  await click(t, '.modal.denoise .denoise-more-head');
+  d = await until(async () => { const x = await dialogState(t); return x.sharpening > 0 && x; }, 'More controls open');
+  assert.deepEqual([d.more, d.sliders[2]], ['true', 0], 'Detail starts at 0');
+  await new Promise(r => setTimeout(r, 400));
+  d = await loupe(t);
+  assert(d.fits, 'the open dialog fits in the window');
+  await t.evidence('in-place-more-controls');
   // a Sharpening drag shows in the loupe; the photo's own slider stays
   const sharpenBefore = d.sum;
   const amount = '.denoise-sharpening [data-control-id] input[type="range"]';
@@ -108,13 +120,26 @@ export async function aidenoiseMode(t) {
   await t.driver.drag({ x: slider.bounds.x + 8, y: slider.y }, { x: slider.bounds.x + slider.bounds.width * .8, y: slider.y });
   await until(async () => (await loupe(t)).sum !== sharpenBefore, 'the sharpened piece in the loupe', 60000);
   await t.evidence('in-place-sharpened');
+  // Masking with Alt held shows its mask, and the photo again when let go
+  const sharpened = (await loupe(t)).sum;
+  const mask = await reveal(t, '.denoise-sharpening [data-control-id="sharp_masking"] input[type="range"]');
+  const at = f => ({ type: 'pointerMove', duration: 80, origin: 'viewport', x: Math.round(mask.bounds.x + mask.bounds.width * f), y: Math.round(mask.y) });
+  try {
+    await t.driver.command('POST', '/actions', { actions: [
+      { type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [at(.05), { type: 'pointerDown', button: 0 }, at(.2), at(.4)] },
+      { type: 'key', id: 'keyboard', actions: [{ type: 'pause', duration: 80 }, { type: 'pause', duration: 0 }, { type: 'keyDown', value: '\uE00A' }] }] });
+    d = await until(async () => { const x = await loupe(t); return x.gray && x.sum !== sharpened && x; }, 'the mask in the loupe', 60000);
+    assert.equal(d.tag, null, 'a mask, not a note that there is none');
+    await t.evidence('in-place-mask');
+  } finally { await t.driver.command('DELETE', '/actions'); }
+  await until(async () => !(await loupe(t)).gray, 'the photo again', 60000);
   await textButton(t, '.modal.denoise', 'Cancel');
   await until(async () => !(await dialogState(t)), 'the dialog closed');
   assert.equal((await look(t)).toggle, null, 'Cancel changes nothing');
   assert.equal(await t.driver.observe(p => Number(document.querySelector(`${p} [data-control-id="usm_amount"] input[type="range"]`)?.value ?? NaN), P), 0,
     'Cancel leaves the photo\'s Sharpening');
   await textButton(t, P, 'Denoise…');
-  await loupe(t);
+  assert.equal((await loupe(t)).more, 'true', 'More controls stays as it was left');
   await textButton(t, '.modal.denoise .modal-foot', 'Denoise');
   await until(async () => (await look(t)).toggle === true, 'the edit on the photo');
   await until(async () => /Preparing/.test((await look(t)).status), 'preparing');

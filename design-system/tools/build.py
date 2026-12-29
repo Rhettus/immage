@@ -1869,7 +1869,8 @@ AUDIT_DIALOGS = [
         + '<details><summary>Advanced comparisons</summary>'+check('Include draft previews',True)+'</details>'
         + '<details><summary>Measurements and reports</summary><p>Run the tuner to compare preview settings.</p></details>',width='tuner')),
     ('Denoise',dialog('audit-denoise','AI Denoise','Denoise','<div class="denoise-example">'+preview('Previewing…')
-        + '<div><p>Drag on the photo to preview another area.</p>'+sl('Amount',0,100,100,100)
+        + '<div><p>Drag on the photo to preview another area.</p>'+sl('Amount',0,100,100,100)+sl('Color noise',0,100,50,0)
+        + '<details><summary>More controls</summary>'+sl('Detail',0,100,0,0)+sl('Masking',0,100,25,0)+'</details>'
         + '<p>Denoise one RAW photo and save a new DNG beside it.</p></div></div>',width='wide')),
     ('Film Negative warning',dialog('audit-negative','Film Negative','Continue','<p>Convert this photo from a film negative to a positive? '
         'Immage will set up the profiles and tools for negative conversion.</p>'+check('Don’t show this confirmation again'))),

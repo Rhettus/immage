@@ -45,6 +45,9 @@ registerHooks({
     if (spec === './Controls' && ctx.parentURL === component) {
       return { url: 'data:text/javascript,export const Slider=()=>null;', shortCircuit: true };
     }
+    if (spec === './Collapse' && ctx.parentURL === component) {
+      return { url: 'data:text/javascript,export const Collapse=()=>null,Chevron=()=>null;', shortCircuit: true };
+    }
     if (spec === '@tauri-apps/api/core') {
       return { url: 'data:text/javascript,export const invoke=(c,a)=>globalThis.__invoke(c,a);export class Channel{}', shortCircuit: true };
     }
@@ -137,7 +140,7 @@ test('loads persisted amount, fetches preview at DPR-scaled size, and persists n
   assert.equal(ui.slider().props.value, 65);
   const previewCall = calls.find(([cmd]) => cmd === 'ai_denoise_preview');
   assert.ok(previewCall, 'expected ai_denoise_preview invocation');
-  assert.deepEqual(previewCall[1], { u: 0.5, v: 0.4, size: 960, imgid: 42, path: '/raws/a.cr2', inplace: false, edits: [] });
+  assert.deepEqual(previewCall[1], { u: 0.5, v: 0.4, size: 960, imgid: 42, path: '/raws/a.cr2', inplace: false, edits: [], mask: null });
   assert.equal(ui.stateText(), '', 'busy overlay clears after preview arrives');
 
   // Change slider and click primary Denoise button
@@ -367,4 +370,86 @@ test('a photo still being prepared is waited out, with no error, and not after t
   const before = asked();
   await new Promise((r) => setTimeout(r, 700));
   assert.equal(asked(), before, 'a closed dialog asks no more');
+});
+
+test('Color noise is tried in the engine, More controls remembers its state, and Masking shows its mask while held', async () => {
+  calls.length = 0;
+  listeners.clear();
+  settings.set('immage.denoiseColor', '40');
+  settings.set('immage.denoiseMore', '0');
+  let refuse = false;
+  invokeHandler = async (cmd, args) => {
+    if (refuse && args.mask) throw 'denoise_mask_unsupported';
+    return cmd === 'ai_denoise_preview' ? fakePiece() : {};
+  };
+  const ran = [];
+  const masking = { id: 'sharp_masking', label: 'Masking', min: 0, max: 100, step: 1, neutral: 0, optionPreview: 'mask' };
+  const radius = { id: 'sharp_radius', label: 'Radius', min: 0, max: 8, step: 1, neutral: 2, optionPreview: 'gray' };
+  const ui = mount({
+    imgid: 5, center: { u: 0.5, v: 0.5 }, prepare: async () => {}, onClose: () => {}, onRun: (choice) => ran.push(choice),
+    sharpening: { controls: [masking, radius], values: { sharp_masking: 25, sharp_radius: 2 }, neutral: { sharp_masking: 0, sharp_radius: 2 },
+                  edits: (changed) => [{ op: 'diffuse', params: { m: changed.sharp_masking }, enabled: true }],
+                  maskOp: () => 'diffuse#sharpen' },
+    colorNoise: { value: 0, edits: (v) => [{ op: 'denoiseprofile', params: { v }, enabled: v > 0 }] },
+  });
+  await flush();
+  const previews = () => calls.filter(([c]) => c === 'ai_denoise_preview').map(([, a]) => a);
+  assert.deepEqual(previews()[0].edits, [{ op: 'denoiseprofile', params: { v: 40 }, enabled: true }], 'the last Color noise is offered');
+  const color = () => ui.all().find((n) => n.props?.id === 'denoise-color');
+  color().props.onChange({ target: { value: '50' } });
+  await new Promise((r) => setTimeout(r, 200));
+  await flush();
+  assert.equal(previews().at(-1).edits[0].params.v, 50);
+
+  const head = () => ui.buttons().find((b) => 'aria-expanded' in b.props);
+  assert.equal(head().props['aria-expanded'], false);
+  head().props.onClick();
+  assert.equal(head().props['aria-expanded'], true);
+  assert.equal(settings.get('immage.denoiseMore'), '1');
+
+  const slider = (c) => ui.all().find((n) => n.props?.control === c);
+  slider(masking).props.onOption(true);
+  await flush();
+  assert.equal(previews().at(-1).mask, 'diffuse#sharpen');
+  slider(masking).props.onChange(60);
+  await flush();
+  assert.equal(previews().at(-1).mask, 'diffuse#sharpen');
+  assert.equal(previews().at(-1).edits.at(-1).params.m, 60, 'the mask follows the drag');
+  slider(masking).props.onOption(false);
+  await new Promise((r) => setTimeout(r, 200));
+  await flush();
+  assert.equal(previews().at(-1).mask, null);
+
+  const asked = previews().length;
+  slider(radius).props.onOption(true);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(previews().length, asked, 'gray is made here');
+  slider(radius).props.onOption(false);
+
+  refuse = true;
+  slider(masking).props.onOption(true);
+  await flush();
+  assert.equal(ui.stateText(), '', 'a photo without a mask keeps its picture');
+  assert.ok(ui.all().some((n) => n.props?.className === 'denoise-tag'), 'and says so');
+  slider(masking).props.onOption(false);
+
+  ui.buttons().find((b) => b.props.className === 'btn primary').props.onClick();
+  assert.deepEqual(ran.map((c) => [c.color, c.sharpening]), [[50, { sharp_masking: 60 }]]);
+  assert.equal(settings.get('immage.denoiseColor'), '50');
+  ui.unmount();
+});
+
+test('a photo already denoised keeps its own Color noise, and one without a place for it has no slider', async () => {
+  listeners.clear();
+  settings.set('immage.denoiseColor', '40');
+  invokeHandler = async (cmd) => cmd === 'ai_denoise_preview' ? fakePiece() : {};
+  const base = { imgid: 5, center: { u: 0.5, v: 0.5 }, prepare: async () => {}, onClose: () => {}, onRun: () => {} };
+  const color = (ui) => ui.all().find((n) => n.props?.id === 'denoise-color')?.props.value;
+  const done = mount({ ...base, inPlace: { on: true, amount: 100, detail: 0 }, colorNoise: { value: 0, edits: () => [] } });
+  assert.equal(color(done), 0);
+  done.unmount();
+  const batch = mount(base);
+  assert.equal(color(batch), undefined);
+  batch.unmount();
+  await flush();
 });

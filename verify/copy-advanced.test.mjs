@@ -184,3 +184,40 @@ test('one group of a shared module leaves the other group\'s settings', { timeou
   assert.ok(near(got.shadows_C, mine.shadows_C) && near(got.global_C, mine.global_C), 'Color Grading stays');
   await commands.closeImage(); await batch('release', r.token, null);
 }));
+
+// Color noise is a slider for the opacity of an instance of its own
+test('Color noise is pasted with what Advanced changed in it, over another, and undone', { timeout: 120000 }, async () => fixture(async ({ dir }) => {
+  const source = await rawPhoto(dir, 'source.dng'), target = await rawPhoto(dir, 'target.dng');
+  const own = (await import('../app/src/advancedEdits.ts')).simpleShows;
+  const read = async () => (await commands.getParams({ 'denoiseprofile#color': ['y[4][2]', 'y[5][2]', 'strength', 'blend.opacity'],
+                                                       denoiseprofile: ['strength'] })).modules;
+  const state = (m) => [m['denoiseprofile#color'].enabled, ...Object.values(m['denoiseprofile#color'].params).map((v) => Number(v.toFixed(4)))];
+  let s = await open(target); s.endBaseline(); s.setMany([['cn_amount', 20], ['nr_color', 30]]); await s.settled();
+  const before = state(await read());
+  assert.equal(before[0], true);
+  assert.equal(before.includes(20), true, `the slider is the opacity: ${before}`);
+  await s.close();
+  s = await open(target);
+  assert.deepEqual([s.values.cn_amount, s.values.nr_color], [20, 30], 'both read back, each its own');
+  await s.close();
+
+  s = await open(source); s.endBaseline(); s.setMany([['cn_amount', 50]]); await s.settled();
+  assert.deepEqual((await s.copyAdvanced()).map((c) => c.op), [], 'the slider alone needs no Advanced settings');
+  const mine = (await commands.instances()).find((i) => i.op === 'denoiseprofile' && i.name === 'color');
+  assert.ok(mine && own(mine), 'Basic shows the instance');
+  s.setFields('denoiseprofile', mine.priority, { strength: 1.4, 'y[5][2]': 0.3 }); await s.settled();
+  const want = state(await read());
+  const clip = await clipOf(s);
+  await s.close(); await commands.closeImage();
+  const r = await runPaste([target], clip, () => {}, () => {});
+  assert.equal(r.error, null);
+  s = await open(target);
+  assert.deepEqual(state(await read()), want);
+  await s.close(); await commands.closeImage();
+  await restorePaste(r.token, 'undo');
+  s = await open(target);
+  assert.deepEqual(state(await read()), before);
+  s.setMany([['cn_amount', 0]]); await s.settled();
+  assert.equal((await read())['denoiseprofile#color'].enabled, false);
+  await s.close(); await batch('release', r.token, null);
+}));

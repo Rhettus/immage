@@ -4065,7 +4065,8 @@ gboolean ai_plane_cache(const gboolean clear, const gint64 limit_mb, JsonBuilder
 // denoised with all of its texture given back. the client mixes them at the
 // Amount and Detail. `inplace` takes the models the edit in place does, and
 // photos that are not raws; without it, those of the DNG. `edits`, or NULL,
-// are settings to try on top of the photo's own (_preview_edit). a shared
+// are settings to try on top of the photo's own (_preview_edit). with `mask`,
+// a module, all three are where that module acts (_preview_mask). a shared
 // DNG's pixels are denoised already, so the piece is its base's, with the
 // DNG's removals and through the DNG's edit, as a new amount rebuilds it.
 //
@@ -4448,6 +4449,109 @@ static gboolean _preview_render(const dt_image_t *meta, const _fills_t *fills, c
   return ok;
 }
 
+// where the module `op` ("sharpen", or "diffuse#sharpen" for the instance so
+// named) acts in that piece, denoised: its own mask, all of it for a module
+// without one, or none for one that is off. it is found in a pipe of its own,
+// set up as dt_restore_run_user_pipe_roi() (restore.c) sets up the renders,
+// which keeps no mask, at the same place and size (`w`, `h`). `out` is gray and
+// linear, so that the client shows it as it shows a render
+static float *_preview_mask(const dt_image_t *meta, const _fills_t *fills, const dt_imgid_t edit, const char *op,
+                            const int x, const int y, const int cw, const int ch, int *w, int *h)
+{
+  void *native = _preview_native(meta, fills), *buf = native ? _preview_native(meta, fills) : NULL;
+  if(!buf || !_preview_patch(meta, native, buf, FALSE))
+  {
+    dt_free_align(buf);
+    dt_free_align(native);
+    return NULL;
+  }
+  dt_free_align(native);
+
+  float *out = NULL;
+  const char *hash = strchr(op, '#');
+  gchar *base = hash ? g_strndup(op, hash - op) : g_strdup(op);
+  dt_develop_t dev;
+  dt_dev_init(&dev, FALSE);
+  dt_dev_load_image(&dev, edit);
+  dt_dev_pixelpipe_t pipe;
+  if(!dt_dev_pixelpipe_init_export(&pipe, meta->width, meta->height, IMAGEIO_FLOAT, FALSE)) goto done;
+  removals_hide(fills->inplace.count > 0);
+  dt_dev_pixelpipe_set_icc(&pipe, DT_COLORSPACE_LIN_REC709, NULL, DT_INTENT_PERCEPTUAL);
+  dt_ioppr_resync_modules_order(&dev);
+  dt_dev_pixelpipe_set_input(&pipe, &dev, buf, meta->width, meta->height, 1.0f);
+  dt_dev_pixelpipe_create_nodes(&pipe, &dev);
+  dt_dev_pixelpipe_synch_all(&pipe, &dev);
+  pipe.store_all_raster_masks = TRUE;
+  dt_dev_pixelpipe_iop_t *piece = NULL;
+  for(GList *n = pipe.nodes; n; n = g_list_next(n))
+  {
+    dt_dev_pixelpipe_iop_t *pc = n->data;
+    if(dt_iop_module_is(pc->module, "rawdenoise")) pc->enabled = FALSE;
+    if(!piece && !g_strcmp0(pc->module->op, base)
+       && (hash ? pc->module->multi_name_hand_edited && !g_strcmp0(pc->module->multi_name, hash + 1)
+                : pc->module->multi_priority == 0))
+      piece = pc;
+  }
+  int pw = 0, ph = 0;
+  dt_dev_pixelpipe_get_dimensions(&pipe, &dev, meta->width, meta->height, &pw, &ph);
+  pipe.processed_width = pw;
+  pipe.processed_height = ph;
+  float c[8] = { x, y, x + cw, y, x, y + ch, x + cw, y + ch };
+  dt_dev_distort_transform_plus(&dev, &pipe, 0, DT_DEV_TRANSFORM_DIR_ALL_GEOMETRY, c, 4);
+  float xs[4] = { c[0], c[2], c[4], c[6] }, ys[4] = { c[1], c[3], c[5], c[7] };
+  qsort(xs, 4, sizeof(float), _float_order);
+  qsort(ys, 4, sizeof(float), _float_order);
+  const int rx = MAX(0, (int)ceilf(xs[1])), ry = MAX(0, (int)ceilf(ys[1]));
+  const int rw = MIN(pw, (int)floorf(xs[2])) - rx, rh = MIN(ph, (int)floorf(ys[2])) - ry;
+  const size_t n = rw > 0 && rh > 0 ? (size_t)rw * rh : 0;
+  const gboolean on = piece && piece->enabled;
+  const dt_develop_blend_params_t *bp = on ? piece->blendop_data : NULL;
+  const gboolean masked = bp && bp->mask_mode > DEVELOP_MASK_ENABLED;
+  float *mask = NULL, *pts = NULL;
+  if(n && masked)
+  {
+    dt_dev_pixelpipe_process_no_gamma(&pipe, &dev, rx, ry, rw, rh, 1.0f);
+    mask = piece->raster_masks ? g_hash_table_lookup(piece->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID)) : NULL;
+    // the output's pixels as the module's, which a later lens or crop moves
+    if(mask && (pts = g_try_malloc(2 * n * sizeof(float))))
+    {
+      for(size_t k = 0; k < n; k++)
+      {
+        pts[2 * k] = rx + k % rw + 0.5f;
+        pts[2 * k + 1] = ry + k / rw + 0.5f;
+      }
+      dt_dev_distort_backtransform_plus(&dev, &pipe, piece->module->iop_order, DT_DEV_TRANSFORM_DIR_FORW_EXCL, pts, n);
+    }
+  }
+  if(n && (!masked || pts)) out = g_try_malloc(3 * n * sizeof(float));
+  if(out)
+  {
+    const dt_iop_roi_t roi = piece ? piece->processed_roi_out : (dt_iop_roi_t){ 0 };
+    const float opacity = bp ? fmaxf(1e-3f, bp->opacity / 100.0f) : 1.0f;
+    for(size_t k = 0; k < n; k++)
+    {
+      float v = on ? 1.0f : 0.0f;
+      if(masked)
+      {
+        const int mx = CLAMP((int)floorf(pts[2 * k]) - roi.x, 0, roi.width - 1);
+        const int my = CLAMP((int)floorf(pts[2 * k + 1]) - roi.y, 0, roi.height - 1);
+        v = CLAMP(mask[(size_t)my * roi.width + mx] / opacity, 0.0f, 1.0f);
+      }
+      out[3 * k] = out[3 * k + 1] = out[3 * k + 2] = _srgb_decode(v);
+    }
+    *w = rw;
+    *h = rh;
+  }
+  g_free(pts);
+  removals_hide(FALSE);
+  dt_dev_pixelpipe_cleanup(&pipe);
+done:
+  dt_dev_cleanup(&dev);
+  dt_free_align(buf);
+  g_free(base);
+  return out;
+}
+
 // a sensor of the linear model for the DNG: darktable's own preview, and the
 // texture taken from its two renders
 static gboolean _preview_linear(const dt_image_t *meta, const _fills_t *fills, const dt_imgid_t edit, const float u, const float v, const int size, float *out[3],
@@ -4528,7 +4632,8 @@ static gboolean _preview_linear(const dt_image_t *meta, const _fills_t *fills, c
 }
 
 gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size,
-                            const gboolean inplace, JsonArray *edits, const char *path, JsonBuilder *b, char **err)
+                            const gboolean inplace, JsonArray *edits, const char *mask, const char *path,
+                            JsonBuilder *b, char **err)
 {
   if(!path)
   {
@@ -4603,7 +4708,11 @@ gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v
   gboolean ok = FALSE;
   // the photo's own denoise in place would come on top of this one
   ai_planes_hide(TRUE);
-  if(kind == _PV_LINEAR)
+  if(kind == _PV_LINEAR && mask)
+    // its denoised piece stays inside darktable's preview, and the noise of
+    // the raw as it is would be a mask of its own
+    *err = g_strdup("denoise_mask_unsupported");
+  else if(kind == _PV_LINEAR)
     ok = _preview_linear(&meta, &fills, edit, u, v, size, out, &w, &h, err);
   else
   {
@@ -4624,7 +4733,15 @@ gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v
       const int ax = MAX(0, x - _PREVIEW_SLOP), ay = MAX(0, y - _PREVIEW_SLOP);
       const int aw = MIN(fw, x + cw + _PREVIEW_SLOP) - ax, ah = MIN(fh, y + ch + _PREVIEW_SLOP) - ay;
       ok = _preview_infer(&meta, &fills, kind, fw, fh, ax, ay, aw, ah, err);
-      ok = ok && _preview_render(&meta, &fills, edit, x + cx, y + cy, cw, ch, out, &w, &h);
+      if(ok && mask)
+      {
+        out[0] = _preview_mask(&meta, &fills, edit, mask, x + cx, y + cy, cw, ch, &w, &h);
+        ok = out[0] != NULL;
+        const size_t bytes = (size_t)w * h * 3 * sizeof(float);
+        for(int k = 1; ok && k < 3; k++) ok = (out[k] = g_try_malloc(bytes)) && memcpy(out[k], out[0], bytes);
+      }
+      else
+        ok = ok && _preview_render(&meta, &fills, edit, x + cx, y + cy, cw, ch, out, &w, &h);
     }
   }
   ai_planes_hide(FALSE);

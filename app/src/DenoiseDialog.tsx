@@ -6,7 +6,9 @@
 // result: the engine renders it as it is, denoised, and denoised with its
 // texture given back (ai_denoise_preview), and Amount and Detail mix the three
 // here, at once. Sharpening is the photo's own, tried on a copy of its edit in
-// the engine, which keeps the denoised piece and only renders it again. the
+// the engine, which keeps the denoised piece and only renders it again, and so
+// is Color noise. Amount and Color noise show, the rest folds under More
+// controls. ⌥ held on a slider shows what it affects, as in Detail. the
 // small photo beside it moves the piece, as the Navigator moves the view
 import { useEffect, useRef, useState } from "react";
 import type { EnhanceRecipe, ModuleEdit } from "./bindings";
@@ -14,12 +16,15 @@ import { commands } from "./commands";
 import { fetchThumb, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
 import type { Control } from "./manifest";
+import { Chevron, Collapse } from "./Collapse";
 import { Slider } from "./Controls";
 import { settings } from "./settings";
 import { useDialogFocus } from "./useDialogFocus";
 
 const AMOUNT_KEY = "immage.denoiseAmount";
 const DETAIL_KEY = "immage.denoiseDetail";
+const COLOR_KEY = "immage.denoiseColor";
+const MORE_KEY = "immage.denoiseMore";
 function load(key: string, least: number, otherwise: number): number {
   try {
     const stored = settings.get(key);
@@ -28,13 +33,18 @@ function load(key: string, least: number, otherwise: number): number {
   } catch { return otherwise; }
 }
 
-export type DenoiseChoice = { amount: number; detail: number; sharpening: Record<string, number> };
+export type DenoiseChoice = { amount: number; detail: number; color?: number; sharpening: Record<string, number> };
 export type DenoiseSharpening = {
   controls: Control[];
   values: Record<string, number>;
   neutral: Record<string, number>;
   edits: (changed: Record<string, number>) => ModuleEdit[];
+  maskOp: (id: string) => string;   // the module whose mask a Masking slider shows
 };
+// Color noise: what the previewed photo has, and the edit to try another
+export type DenoiseColor = { value: number; edits: (value: number) => ModuleEdit[] };
+// what ⌥ on a slider shows: the piece in gray, or where a module acts
+type Peek = { kind: "gray" } | { kind: "mask"; op: string };
 // a pause in a Sharpening drag this long shows it
 const SHARPEN_WAIT = 150;
 // the engine's answers while its one denoise is taken (ai.c,
@@ -46,6 +56,8 @@ const BUSY_WAIT = 300;
 // up to what the model takes in one tile
 const BOX = 480;
 
+// the piece asked for: its place, the settings to try, and the module whose mask it is instead
+type Want = { u: number; v: number; sharp: Record<string, number>; color: number; mask: string | null };
 type Piece = { width: number; height: number; rectW: number; rectH: number; before: Float32Array; after: Float32Array; rich: Float32Array };
 
 // linear to sRGB 8-bit, for the mix: the engine's pixels are linear Rec.709
@@ -59,9 +71,10 @@ const TO_SRGB = (() => {
   return t;
 })();
 
-export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, center, prepare, onRun, onClose, shared, inPlace, sharpening, onUndo }: {
+export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, center, prepare, onRun, onClose, shared, inPlace, sharpening, colorNoise, onUndo }: {
   inPlace?: { on?: boolean; amount?: number; detail?: number };   // the edit in place, as the photo has it
   sharpening?: DenoiseSharpening;   // the open photo's
+  colorNoise?: DenoiseColor;        // none for several DNGs, which have no edit to hold it
   explain?: (error: unknown) => string;   // a refusal in words
   path: string;   // the previewed photo's
   shared?: EnhanceRecipe | null;
@@ -81,7 +94,14 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
     : inPlace?.on ? Math.max(1, inPlace.amount ?? 100) : load(AMOUNT_KEY, 1, 100));
   const [detail, setDetail] = useState(() => saved !== null ? Math.round((shared?.detail ?? 0) * 100)
     : inPlace?.on ? inPlace.detail ?? 0 : load(DETAIL_KEY, 0, 0));
+  // a photo denoised before keeps its own Color noise
+  const [color, setColor] = useState(() => !colorNoise ? 0
+    : colorNoise.value > 0 || saved !== null || inPlace?.on ? colorNoise.value : load(COLOR_KEY, 0, 0));
   const [sharp, setSharp] = useState<Record<string, number>>({});
+  const [more, setMore] = useState(() => settings.get(MORE_KEY) === "1");
+  const [peek, setPeek] = useState<Peek | null>(null);
+  const [maskPiece, setMaskPiece] = useState<Piece | null>(null);
+  const [noMask, setNoMask] = useState(false);
   const [piece, setPiece] = useState<Piece | null>(null);
   const [at, setAt] = useState(center);
   const [busy, setBusy] = useState(true);
@@ -94,12 +114,12 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
   const seq = useRef(0);
   // what the next piece is of, and whether one is on its way: the engine is
   // asked for one at a time, so a drag never queues renders behind it
-  const want = useRef<{ u: number; v: number; sharp: Record<string, number> }>({ ...center, sharp: {} });
+  const want = useRef<Want>({ ...center, sharp: {}, color, mask: null });
   const running = useRef(false);
 
   // the wanted piece, until nothing newer is wanted; a newer request
   // overtakes an older one's reply
-  const fetchPiece = async (next: Partial<{ u: number; v: number; sharp: Record<string, number> }>) => {
+  const fetchPiece = async (next: Partial<Want>) => {
     want.current = { ...want.current, ...next };
     ++seq.current;
     if (next.u !== undefined || error) setBusy(true);
@@ -109,20 +129,22 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
     let n = -1;
     while (n !== seq.current && seq.current >= 0) {
       n = seq.current;
-      const { u, v, sharp: tried } = want.current;
+      const { u, v, sharp: tried, color: tint, mask } = want.current;
       try {
         ready.current ??= prepare();
         await ready.current;
         if (n !== seq.current) continue;
         const size = Math.round(BOX * (window.devicePixelRatio || 1));
-        const edits = Object.keys(tried).length ? sharpening?.edits(tried) ?? [] : [];
-        const buf = await commands.aiDenoisePreview(u, v, size, imgid, path, !!inPlace, edits);
-        if (n !== seq.current) continue;
+        const edits = [...(colorNoise && tint !== colorNoise.value ? colorNoise.edits(tint) : []),
+                       ...(Object.keys(tried).length ? sharpening?.edits(tried) ?? [] : [])];
+        const buf = await commands.aiDenoisePreview(u, v, size, imgid, path, !!inPlace, edits, mask);
+        // a mask already overtaken still shows, so that it follows a drag
+        if (n !== seq.current && !(mask && seq.current >= 0 && want.current.mask === mask)) continue;
         const head = new DataView(buf, 0, 16);
         const width = head.getUint32(0, true), height = head.getUint32(4, true);
         const count = width * height * 3;
         const part = (k: number) => new Float32Array(buf, 16 + 4 * count * k, count);
-        setPiece({
+        (mask ? setMaskPiece : setPiece)({
           width, height, rectW: head.getFloat32(8, true), rectH: head.getFloat32(12, true),
           before: part(0), after: part(1), rich: part(2),
         });
@@ -133,6 +155,11 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
         if (BUSY.test(String(e))) {
           await new Promise((r) => window.setTimeout(r, BUSY_WAIT));
           if (seq.current >= 0) n = -1;
+          continue;
+        }
+        // the piece on screen stands, and a line says why there is no mask
+        if (mask) {
+          if (n === seq.current) setNoMask(true);
           continue;
         }
         ready.current = null;
@@ -149,13 +176,23 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
     // closed: no reply is wanted, and no other piece
     return () => { seq.current = -1; };
   }, []);
-  const tried = useRef(sharp);
+  const maskOp = peek?.kind === "mask" ? peek.op : null;
+  const tried = useRef({ sharp, color, maskOp });
   useEffect(() => {
-    if (tried.current === sharp || !canPreview) return;
-    tried.current = sharp;
-    const timer = window.setTimeout(() => void fetchPiece({ sharp }), SHARPEN_WAIT);
+    const was = tried.current;
+    if ((was.sharp === sharp && was.color === color && was.maskOp === maskOp) || !canPreview) return;
+    tried.current = { sharp, color, maskOp };
+    // the mask follows the drag, one at a time (fetchPiece)
+    if (maskOp) return void fetchPiece({ sharp, color, mask: maskOp });
+    setMaskPiece(null);
+    setNoMask(false);
+    const timer = window.setTimeout(() => void fetchPiece({ sharp, color, mask: null }), SHARPEN_WAIT);
     return () => window.clearTimeout(timer);
-  }, [sharp]);
+  }, [sharp, color, maskOp]);
+  const peekOf = (c: Control) => c.optionPreview && canPreview
+    ? (on: boolean) => setPeek(!on ? null : c.optionPreview === "gray" ? { kind: "gray" }
+                                         : { kind: "mask", op: sharpening!.maskOp(c.id) })
+    : undefined;
 
   const previewPhoto = batch?.preview;
   // Use the Navigator image in the editor or a thumbnail of the selected RAW.
@@ -181,9 +218,11 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
   // the mix, redrawn as Amount moves; held, the piece without the denoise
   useEffect(() => {
     const c = view.current;
-    if (!c || !piece) return;
+    const mask = maskOp ? maskPiece : null;
+    const shown = mask ?? piece;
+    if (!c || !shown) return;
     const raf = requestAnimationFrame(() => {
-      const { width, height, before, after, rich } = piece;
+      const { width, height, before, after, rich } = shown;
       c.width = width;
       c.height = height;
       const dpr = window.devicePixelRatio || 1;
@@ -199,21 +238,27 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
           const x = b * before[i + k] + a * (after[i + k] + d * (rich[i + k] - after[i + k]));
           px[o + k] = TO_SRGB[x <= 0 ? 0 : x >= 1 ? LUT_SIZE : (x * LUT_SIZE) | 0];
         }
+        if (peek?.kind === "gray") px[o] = px[o + 1] = px[o + 2] = 0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2];
         px[o + 3] = 255;
       }
       ctx.putImageData(img, 0, 0);
     });
     return () => cancelAnimationFrame(raf);
-  }, [piece, amount, detail, holding]);
+  }, [piece, maskPiece, peek, amount, detail, holding]);
 
   // the denoise is made again from its base file, which is gone
   const blocked = shared?.base_available === false;
+  const toggleMore = () => {
+    try { settings.set(MORE_KEY, more ? "0" : "1"); } catch { /* not kept */ }
+    setMore(!more);
+  };
   const run = () => {
     try {
       settings.set(AMOUNT_KEY, String(amount));
       settings.set(DETAIL_KEY, String(detail));
+      if (colorNoise) settings.set(COLOR_KEY, String(color));
     } catch { /* not kept */ }
-    onRun({ amount, detail, sharpening: sharp });
+    onRun({ amount, detail, ...(colorNoise ? { color } : {}), sharpening: sharp });
     onClose();
   };
   useEffect(() => {
@@ -250,6 +295,7 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
             {(busy || error) && (
               <div className={`denoise-state${error ? " error" : ""}`}>{error ?? t("dialogs.denoise.previewing")}</div>
             )}
+            {noMask && <div className="denoise-tag">{t("dialogs.denoise.noMask")}</div>}
             {holding && piece && <div className="denoise-tag">{t("dialogs.common.before")}</div>}
           </div>}
           <div className="denoise-side">
@@ -284,20 +330,33 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
                      onChange={(e) => setAmount(Number(e.target.value))} />
               <span className="num">{formatNumber(amount)}</span>
             </div>
-            <div className="row" title={t("dialogs.denoise.detailHint")}>
-              <label className="k" htmlFor="denoise-detail">{t("dialogs.denoise.detail")}</label>
-              <input id="denoise-detail" type="range" disabled={blocked} min={0} max={100} step={1} value={detail}
-                     onChange={(e) => setDetail(Number(e.target.value))} />
-              <span className="num">{formatNumber(detail)}</span>
-            </div>
-            {canPreview && !!sharpening?.controls.length && <section className="denoise-sharpening">
-              <h3>{t("dialogs.denoise.sharpening")}</h3>
-              {sharpening.controls.map((c) => (
-                <Slider key={c.id} control={c} value={sharp[c.id] ?? sharpening.values[c.id]} neutral={sharpening.neutral[c.id]}
-                        values={{ ...sharpening.values, ...sharp }} disabled={false}
-                        onChange={(v) => setSharp((old) => ({ ...old, [c.id]: v }))} />
-              ))}
-            </section>}
+            {colorNoise && <div className="row" title={t("dialogs.denoise.colorHint")}>
+              <label className="k" htmlFor="denoise-color">{t("dialogs.denoise.color")}</label>
+              <input id="denoise-color" type="range" disabled={blocked} min={0} max={100} step={1} value={color}
+                     onChange={(e) => setColor(Number(e.target.value))} />
+              <span className="num">{formatNumber(color)}</span>
+            </div>}
+            <section className="denoise-more">
+              <button className="denoise-more-head" aria-expanded={more} onClick={toggleMore}>
+                <Chevron open={more} />{t("dialogs.denoise.more")}
+              </button>
+              <Collapse open={more}>
+                <div className="row" title={t("dialogs.denoise.detailHint")}>
+                  <label className="k" htmlFor="denoise-detail">{t("dialogs.denoise.detail")}</label>
+                  <input id="denoise-detail" type="range" disabled={blocked} min={0} max={100} step={1} value={detail}
+                         onChange={(e) => setDetail(Number(e.target.value))} />
+                  <span className="num">{formatNumber(detail)}</span>
+                </div>
+                {canPreview && !!sharpening?.controls.length && <section className="denoise-sharpening">
+                  <h3>{t("dialogs.denoise.sharpening")}</h3>
+                  {sharpening.controls.map((c) => (
+                    <Slider key={c.id} control={c} value={sharp[c.id] ?? sharpening.values[c.id]} neutral={sharpening.neutral[c.id]}
+                            values={{ ...sharpening.values, ...sharp }} disabled={false} onOption={peekOf(c)}
+                            onChange={(v) => setSharp((old) => ({ ...old, [c.id]: v }))} />
+                  ))}
+                </section>}
+              </Collapse>
+            </section>
             {batch ? <>
               <p className="note-plain">{t(inPlace ? "dialogs.denoise.inplaceCount" : "dialogs.denoise.batchCount", {
                 n: batch.count, count: formatNumber(batch.count),

@@ -12,6 +12,7 @@
 // defaults for this image read back as, so Temp resets to "as shot"
 
 import type { LucideIcon } from "lucide-react";
+import type { ModuleEdit } from "./bindings";
 import { Contrast, Sun } from "lucide-react";
 import { localIlluminant, readLocalIlluminant, readWB, writeWB, ILLUMINANT_CUSTOM, TEMP_MAX, TEMP_MIN, NEGATIVE_WB_RANGE } from "./wb";
 import { channelPointsFromLinear, channelPointsToLinear, fromParams as readCurve, isIdentity, MAX_NODES,
@@ -241,6 +242,8 @@ export const blacksFromLinear = (v: number, ev = 0) => bend(v * 2 ** ev, 1 / BLA
 
 // the engine's name for a module's details threshold (blend params)
 export const BLEND_DETAILS = "blend.details";
+// how much of a module's result is mixed in, 0-100 (session.c)
+const BLEND_OPACITY = "blend.opacity";
 
 // denoiseprofile's band curves (denoiseprofile.c): channels Y0 and U0V0
 // of y[channel][band], over its 7 bands
@@ -1372,6 +1375,33 @@ const lookMaps: ModuleMap[] = [
   },
 ];
 
+// AI Denoise's Color noise: the color half of darktable's profiled denoise, on
+// an instance of its own, so Profiled Denoise's sliders stay the photo's. on a
+// photo the network has denoised, the module's thresholds come from what little
+// noise is left, and any force at all takes all of it out: how much is
+// set by the module's opacity instead. it runs after the network, which was
+// trained on noise as the sensor makes it and leaves grain in a raw whose
+// colors were smoothed first
+const colorNoiseParams = (amount: number): Params => ({
+  strength: 1,
+  ...Object.fromEntries(NR_BANDS.map((k) => [`y[${NR_Y0}][${k}]`, 0])),
+  ...Object.fromEntries(NR_BANDS.map((k) => [`y[${NR_U0V0}][${k}]`, nrForce(100)])),
+  [BLEND_OPACITY]: amount > 0 ? amount : 100,
+});
+const COLOR_NOISE: ModuleMap = {
+  op: "denoiseprofile#color", keepOn: false,
+  controls: ["cn_amount"],
+  fields: ["strength", ...NR_BANDS.map((k) => `y[${NR_Y0}][${k}]`), ...NR_BANDS.map((k) => `y[${NR_U0V0}][${k}]`),
+           BLEND_OPACITY],
+  read: (p) => ({ cn_amount: p[BLEND_OPACITY] }),
+  write: (v) => colorNoiseParams(v.cn_amount),
+  enabled: (v) => v.cn_amount > 0,
+};
+// its edit without a session, to try on a photo that is not open
+export const colorNoiseEdit = (amount: number): ModuleEdit => ({
+  op: "denoiseprofile", instance: "color", params: colorNoiseParams(amount), enabled: amount > 0,
+});
+
 export const modules: ModuleMap[] = [
   {
     op: "channelmixerrgb", keepOn: true,
@@ -1770,6 +1800,7 @@ export const modules: ModuleMap[] = [
     write: (v) => ({ amount: v.aidn_amount, detail: v.aidn_detail }),
     enabled: (v) => v.aidn_on === 1,
   },
+  COLOR_NOISE,
   {
     op: "lens", keepOn: false,
     controls: ["lens_profile", "lens_ca", "lens_pick", "lens_method"],
@@ -2143,6 +2174,8 @@ export const panels: Panel[] = [
           toggle("aidn_on", "Enable", 0),
           { id: "aidn_amount", label: "Amount", min: 0, max: 100, step: 1, neutral: 100, format: plain(0) },
           { id: "aidn_detail", label: "Detail", min: 0, max: 100, step: 1, neutral: 0, format: plain(0) },
+          { id: "cn_amount", label: "Color noise", min: 0, max: 100, step: 1, neutral: 0, format: plain(0),
+            note: "evens out the color blotches a denoise leaves" },
         ],
       },
       {

@@ -145,19 +145,34 @@ Reduce noise in a RAW photo and save the result beside the original.
 1. Open the RAW and choose **Denoise…** in **Detail**.
 2. Drag on the small photo to preview a noisy area. Adjust **Amount**, then
    hold the preview to compare it with the original.
-3. If fine texture looks too smooth, raise **Detail**. Very noisy photos look
-   best with **Detail** at or near 0, because it also brings back noise.
-4. Adjust **Sharpening** to finish. The new DNG has the same sharpening.
-   Sharpening you change here is also saved on the RAW. **Cancel** leaves the
-   photo as it was.
+3. If you see blotches of color, raise **Color noise** until they fade.
+4. To adjust texture and sharpening, select **More controls**. Immage
+   remembers if it is open. See [More controls](#more-controls).
 5. Click **Denoise**. Find the DNG beside the RAW or on top of its
    [stack](library.md#rawjpeg-pairs). Denoising may wait for exports to finish.
 
 For Bayer and Fujifilm X-Trans RAWs, AI Denoise and
 [generative removal](heal.md#generative-removal) use the same
 `<name>-enhanced.dng`. The first enhancement copies the RAW’s
-edits to the DNG. Later enhancements keep the DNG’s own edits, masks and
+edits to the DNG, with the **Color noise** and **Sharpening** you set here. Both
+are also saved on the RAW. **Cancel** leaves the photo as it was. Later
+enhancements keep the DNG’s own edits, masks and
 rating. Other supported RAWs keep their separate denoised DNGs.
+
+For a very noisy photo, such as ISO 12800 and up, start with **Amount** 100,
+**Color noise** 50 and **Detail** 0. Lower **Amount** only if you want to keep
+some grain.
+
+#### More controls
+
+- **Detail** (0–100, default 0): gives back fine texture, such as fabric and
+  hair. It also brings back noise, so keep it at or below 15 in very noisy
+  photos.
+- **Sharpening**: the same sliders as in the **Detail** panel. Hold ⌥ (Alt on
+  Windows and Linux) while you drag **Masking** to see where the photo is sharpened. White
+  areas are sharpened, and black areas are not. With the other sliders, ⌥ shows
+  the preview in gray. Some cameras have no mask preview for a DNG file, and
+  the dialog says so.
 
 ### When to denoise
 
@@ -179,7 +194,7 @@ Use **Profiled Denoise** at any time. Zoom to 100% to judge it together with
 ### Change or undo AI Denoise
 
 1. Open the enhanced DNG and choose **Denoise…** in **Detail**. The dialog
-   shows the saved **Amount** and **Detail**, with the same preview. Hold the
+   shows the saved **Amount**, **Detail** and **Color noise**, with the same preview. Hold the
    preview to see the photo without the denoise.
 2. Set a new **Amount** or **Detail** and click **Denoise**, or click **Undo Denoise**.
    Immage updates the DNG and reapplies any existing removals. Keep the
@@ -200,11 +215,11 @@ edits. Use a DNG file for a photo you share with other apps.
    place**. This applies to all photos until you select **DNG file** again, and
    to [Generative remove](heal.md#remove-in-place) too.
 2. Open a photo and choose **Denoise…** in **Detail**. Set **Amount**,
-   **Detail** and **Sharpening** in the preview, as for a
+   **Color noise** and the other sliders in the preview, as for a
    [DNG file](#ai-denoise), and click **Denoise**.
 3. Immage prepares the photo in the background, and you can keep editing. If you are
    zoomed in, the part in view is denoised first. The line under the switch says **Ready** when the whole photo is done.
-4. To change the result later, move **Amount** and **Detail** in the panel. The
+4. To change the result later, move **Amount**, **Detail** and **Color noise** in the panel. The
    photo changes at once. To remove the denoise, turn off **Enable**.
 
 Preparing runs once for each photo. It can take several minutes on a computer
@@ -216,6 +231,7 @@ one first.
 
 - **Amount** (0–100, default 100): how much of the denoising to apply. Lower it to keep some grain.
 - **Detail** (0–100, default 0): gives back fine texture, such as fabric and hair. In very noisy photos it also brings back noise.
+- **Color noise** (0–100, default 0): evens out the color blotches left after the denoise. A denoised DNG has this slider in **Detail** too. darktable and other apps based on it show this part of the edit.
 - **Profiled Denoise**: turn it off unless you want both.
 
 #### What to know about in place

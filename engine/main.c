@@ -2096,6 +2096,7 @@ static gboolean _cmd_ai_denoise_preview(JsonObject *req, JsonBuilder *b, char **
                           json_object_get_int_member_with_default(req, "size", 512),
                           json_object_get_boolean_member_with_default(req, "inplace", FALSE),
                           json_object_has_member(req, "edits") ? json_object_get_array_member(req, "edits") : NULL,
+                          json_object_get_string_member_with_default(req, "mask", NULL),
                           json_object_get_string_member_with_default(req, "out", NULL), b, err))
     return FALSE;
 #else

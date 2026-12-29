@@ -549,6 +549,12 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 }
 .denoise-side { flex: 1; min-width: 0; }
 .denoise-overview { cursor: crosshair; }
+.denoise-more { margin: 6px 0 10px; padding: 0; }
+.denoise-more-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 0; border: none;
+  background: none; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-align: start; }
+.denoise-more-head:hover { color: var(--text); }
+.denoise-more-head .chevron { width: 13px; height: 13px; transform: rotate(90deg); }
+.denoise-more-head .chevron.open { transform: rotate(180deg); }
 .denoise-side .denoise-sharpening { margin: 14px 0 10px; padding: 0; }
 .denoise-sharpening h3 { margin: 0 0 6px; font-size: var(--fs-small); color: var(--text-2); }
 
