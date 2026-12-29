@@ -33,13 +33,6 @@ for driver in /sys/class/drm/card*/device/driver; do
     fi
 done
 [ ! -r /proc/driver/nvidia/version ] || nvidia=yes
-# NVIDIA's eglWaitSync leaks a sync_file descriptor on WebKit's DMA-BUF path
-# with each redraw, until the web process runs out and the window hangs. An
-# explicit value, 0 included, takes precedence over this default.
-if [ "$backend" = x11 ] && [ "$nvidia" = yes ] && \
-   [ "${WEBKIT_DISABLE_DMABUF_RENDERER+x}" != x ]; then
-    export WEBKIT_DISABLE_DMABUF_RENDERER=1
-fi
 selected=$mode
 if [ "$mode" = auto ]; then
     selected=bundled
@@ -89,7 +82,7 @@ if [ "$selected" = system ]; then
                [ "${WEBKIT_DMABUF_RENDERER_DISABLE_GBM+x}" != x ]; then
                 export WEBKIT_DMABUF_RENDERER_DISABLE_GBM=1
             fi
-            echo "Immage: WebKit=system backend=$backend NVIDIA=$nvidia library=$webkit GBM-disable=${WEBKIT_DMABUF_RENDERER_DISABLE_GBM-unset} DMABUF-disable=${WEBKIT_DISABLE_DMABUF_RENDERER-unset}" >&2
+            echo "Immage: WebKit=system backend=$backend NVIDIA=$nvidia library=$webkit GBM-disable=${WEBKIT_DMABUF_RENDERER_DISABLE_GBM-unset}" >&2
             export IMMAGE_WEBKIT_SELECTED=system
             # Freeze a detected backend so GTK cannot silently choose another.
             case "$backend" in x11|wayland) export GDK_BACKEND=$backend;; esac
@@ -117,5 +110,5 @@ if [ -d "$gst" ]; then
     export GST_REGISTRY_1_0="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/immage/gstreamer-1.0-$(uname -m).bin"
 fi
 case "$backend" in x11|wayland) export GDK_BACKEND=$backend;; esac
-[ "$cli" = yes ] || echo "Immage: WebKit=bundled backend=$backend NVIDIA=$nvidia DMABUF-disable=${WEBKIT_DISABLE_DMABUF_RENDERER-unset}" >&2
+[ "$cli" = yes ] || echo "Immage: WebKit=bundled backend=$backend NVIDIA=$nvidia" >&2
 exec "$appdir/AppRun.bundled" "$@"

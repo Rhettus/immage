@@ -88,12 +88,12 @@ the message that appears.
 
 ### The window stops responding on Linux with NVIDIA
 
-On X11 with an NVIDIA graphics card, Immage's window could stop responding
-after a long session, though it could still be closed. The AppImage now turns
-off WebKit's DMA-BUF renderer on these systems, which avoids it. To turn the
-DMA-BUF renderer back on, start Immage with
-`WEBKIT_DISABLE_DMABUF_RENDERER=0 ./Immage.AppImage`. If the window still stops
-responding, create a [support bundle](#support-bundle) and report it.
+With an NVIDIA graphics card, Immage's window could stop responding after a
+long session, though it could still be closed. Immage now draws the window's
+pictures on the processor on these systems, which avoids it. To draw them on
+the graphics card again, start Immage with
+`WEBKIT_SKIA_ENABLE_CPU_RENDERING=0`. If the window still stops responding,
+create a [support bundle](#support-bundle) and report it.
 
 ## An edit is not saved
 

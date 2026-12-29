@@ -153,6 +153,10 @@ To save or restore backups in a script, see [Use Immage from the command line](c
   [The engine keeps restarting](troubleshooting.md#the-engine-keeps-restarting).
 - **AI upscaling** and **Device**: Choose card for export AI upscaling (**Automatic** default). Linux runs AI on CPU.
 - **Window renderer** (Linux): Choose **Automatic**, **Mesa**, or **NVIDIA** (relaunch required).
+  With the NVIDIA driver (unless you choose **Mesa**), Immage draws the window's pictures on the
+  processor and composes them on the graphics card: drawn on the card, each picture left a file
+  open in the driver until the window stopped responding. If you set
+  `WEBKIT_SKIA_ENABLE_CPU_RENDERING` yourself, Immage leaves it as you set it.
 
 ### Choose a preview profile
 
