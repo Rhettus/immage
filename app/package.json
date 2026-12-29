@@ -13,7 +13,7 @@
     "check:harness": "tsc --noEmit -p tsconfig.harness.json"
   },
   "dependencies": {
-    "@fontsource/instrument-serif": "^5.3.1",
+    "@fontsource/instrument-serif": "^6.0.0",
     "@fontsource/jetbrains-mono": "^6.0.0",
     "@fontsource/poppins": "^6.0.0",
     "@tanstack/react-virtual": "^3.15.4",
