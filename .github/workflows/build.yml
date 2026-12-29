@@ -208,6 +208,7 @@ jobs:
             verify/find-facets.test.mjs \
             verify/find-range.test.mjs \
             verify/people-model.test.mjs \
+            verify/people-store.test.mjs \
             verify/face-overlay.test.mjs \
             verify/backup-choice.test.mjs \
             verify/saved-filters.test.mjs \

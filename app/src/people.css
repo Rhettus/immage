@@ -1,28 +1,28 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 the Immage authors */
 
-/* People: the workspace in the grid's place (notes/faces-ux-spec.md). Every box has a size that follows from
-   constants and counts, never from a string or a picture: the scan strip is 28px, the toolbar 40px, the
-   selection bar 36px and the Undo line 28px, each always laid out and empty when idle; a tile is its
-   crop (the size slider) over a caption of two fixed lines; the rail's counts sit in a 5ch slot.
-   Hover, focus, selection and suggestions only paint: outline, box-shadow, opacity, background. */
+/* People: the workspace in the grid's place. Every box has a size that follows from constants and counts, never from a
+   string or a picture: the toolbar is 52px; a tile is its round crop (the size slider) over a caption of the name field
+   and one line; the "Same person?" row and the block headings are fixed (peopleModel.ts ASKS, HEAD). The selection bar
+   and the Undo line float over the grid's foot. Hover, focus and selection only paint. */
 
 .people-host { position: absolute; inset: 0; display: flex; flex-direction: column; z-index: 1; }
 .people-view {
-  display: grid; grid-template-rows: 28px 40px 36px minmax(0, 1fr) 28px; flex: 1; min-height: 0; margin: 8px; border-radius: var(--radius-card);
-  background: color-mix(in srgb, var(--window) 72%, black); box-shadow: inset 0 0 0 1px var(--inset); color: var(--text); overflow: hidden;
+  display: grid; grid-template-rows: 52px minmax(0, 1fr); flex: 1; min-height: 0; background: var(--window); color: var(--text); overflow: hidden;
   container-type: inline-size; font-size: var(--fs-small);
 }
-html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--window) 94%, black); }
-.people-view :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.people-view :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .people-view button { font-family: inherit; }
 
-/* the scan strip, the toolbar, the selection bar and the Undo line: fixed rows */
-.people-strip, .people-bar, .people-selbar, .people-undo { display: flex; align-items: center; gap: 12px; padding-inline: 16px; min-width: 0; white-space: nowrap; }
-.people-strip { color: var(--text-2); font-variant-numeric: tabular-nums; border-block-end: 1px solid var(--inset); }
+/* the toolbar: the scan's words take what is left, so they never push a control */
+.people-bar { display: flex; align-items: center; gap: 12px; padding-inline: 16px 12px; min-width: 0; white-space: nowrap; }
+.people-tabs { flex: none; }
+.people-tabs button, .person-tabs .segmented button { flex: none; padding-inline: 12px; }
+.people-tab-count { display: inline-block; min-width: 3ch; margin-inline-start: 4px; text-align: start; font-variant-numeric: tabular-nums; opacity: .7; }
+.people-strip { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; height: 32px; min-width: 0; overflow: hidden; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .people-strip[data-tone="warn"] { color: var(--warn); }
 .people-strip[data-tone="bad"] { color: var(--error); }
-.people-strip-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.people-strip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .people-btn {
   flex: none; height: 22px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--inset); color: var(--text); font-size: var(--fs-small); cursor: pointer;
 }
@@ -30,70 +30,86 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 .people-btn:disabled { color: var(--text-3); cursor: default; }
 .people-btn.primary { background: var(--accent); color: var(--window); }
 .people-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, var(--window)); }
-.people-bar { border-block-end: 1px solid var(--inset); }
-.people-scope { flex: 0 1 auto; min-width: 0; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 11px; background: var(--inset); color: var(--text-2); }
-.people-find { flex: 0 1 220px; min-width: 0; height: 26px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--inset); border-radius: var(--radius-ctl); background: var(--card); color: var(--text); font-size: var(--fs-small); }
-.people-size { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
-.people-size input { width: 120px; }
-.people-selbar { border-block-end: 1px solid var(--inset); min-height: 0; }
-.people-sel-count { flex: none; min-width: 14ch; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.people-undo { border-block-start: 1px solid var(--inset); }
-.people-undo-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.people-error { color: var(--error); }
-
-/* rail, centre, inspector */
-.people-body { display: grid; grid-template-columns: 232px minmax(0, 1fr) 280px; min-height: 0; min-width: 0; }
-@container (max-width: 1099px) { .people-body { grid-template-columns: 232px minmax(0, 1fr); } .people-inspector { display: none; } }
-@container (max-width: 640px) { .people-body { grid-template-columns: 56px minmax(0, 1fr); } .people-rail-label { display: none; } }
-.people-rail { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; border-inline-end: 1px solid var(--inset); overflow: hidden auto; }
-.people-rail-item {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px;
-  background: none; color: var(--text-2); font-size: var(--fs-body); text-align: start; cursor: pointer;
-}
-.people-rail-item:hover { background: var(--hover); color: var(--text); }
-.people-rail-item[aria-selected="true"] { background: var(--inset); color: var(--text); box-shadow: inset 0 0 0 1px var(--hover); }
-.people-rail-count { flex: none; min-width: 5ch; text-align: end; font-variant-numeric: tabular-nums; color: var(--text-2); }
-.people-rail-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); opacity: 0; }
-.people-rail-dot[data-on] { opacity: 1; }
-.people-rail-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people-find { flex: 0 1 200px; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: var(--radius-ctl); background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-small); }
+.people-size { flex: none; display: inline-flex; align-items: center; }
+.people-size input { width: 96px; }
+.people-icon { position: relative; flex: none; width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-ctl); background: none; color: var(--text-2); cursor: pointer; }
+.people-icon:hover, .people-icon[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.people-options[data-noted]::after { content: ""; position: absolute; inset-block-start: 4px; inset-inline-end: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+@container (max-width: 900px) { .people-size, .people-view .plugin-pill { display: none; } }
+@container (max-width: 640px) { .people-strip-text { display: none; } .people-tab-count { display: none; } }
 
 .people-main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .people-crumb[hidden] { display: none; }
-.people-crumb { flex: none; height: 32px; display: flex; align-items: center; gap: 8px; padding-inline: 16px; border-block-end: 1px solid var(--inset); color: var(--text-2); }
+.people-crumb { flex: none; height: 36px; display: flex; align-items: center; gap: 8px; padding-inline: 22px; color: var(--text-2); }
+
+/* the selection bar and the Undo line, over the grid's foot */
+.people-float { position: absolute; inset-inline: 12px; bottom: 14px; height: 92px; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; pointer-events: none; }
+.people-undo { max-width: 100%; }
+.people-pill { max-width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 6px; padding-inline-start: 14px; border-radius: 12px; background: var(--inset); box-shadow: 0 0 0 1px var(--border), 0 8px 28px rgba(0, 0, 0, .5); white-space: nowrap; pointer-events: auto; }
+.people-pill .people-btn { height: 28px; background: var(--panel); }
+.people-pill .people-btn:hover:not(:disabled) { background: var(--hover); }
+/* wide enough for any of its buttons: it stays where it is while the selection changes */
+.people-selbar { min-width: min(420px, 100%); }
+.people-selbar > .people-icon { margin-inline-start: auto; }
+.people-sel-count { flex: none; min-width: 11ch; margin-inline-end: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.people-undo-text { min-width: 0; margin-inline-end: 8px; overflow: hidden; text-overflow: ellipsis; line-height: 28px; }
+.people-error { color: var(--error); }
+
 .people-scroll { position: relative; flex: 1; min-height: 0; overflow-y: scroll; overflow-x: hidden; outline-offset: -2px; user-select: none; }
 .people-canvas { position: relative; width: 100%; }
 
-/* a tile: the crop over two caption lines. Outline states only. */
-.ptile { position: absolute; display: flex; flex-direction: column; box-sizing: border-box; border-radius: var(--radius-ctl); cursor: default; }
-.pcrop {
-  position: relative; flex: none; width: 100%; border-radius: var(--radius-ctl); overflow: hidden; background: var(--inset);
-  box-shadow: 0 0 0 1px var(--inset);
-}
-.pcrop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.ptile[data-kind="group"] .pcrop { box-shadow: 0 0 0 1px var(--hover), 4px 4px 0 -1px var(--card), 4px 4px 0 0 var(--hover); }
-.ptile:hover .pcrop { box-shadow: 0 0 0 1px var(--text-2); }
-.ptile[data-active] .pcrop { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
-.ptile[aria-selected="true"] .pcrop { box-shadow: 0 0 0 2px var(--accent); }
+/* a block's heading, the row over the first one, and what stands under the last */
+.people-block-head, .people-asks-head { margin: 0; font-size: var(--fs-body); font-weight: 600; line-height: 20px; }
+.people-block-head { position: absolute; inset-inline: 22px; height: 20px; }
+.people-block-head span, .people-asks-head span { display: inline-block; min-width: 3ch; margin-inline-start: 8px; color: var(--text-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+.people-lead { position: absolute; inset-inline: 0; }
+.people-foot { position: absolute; inset-inline: 22px; }
+
+/* a tile: the round crop over its name field and one line. A selected tile's ground is a pseudo-element: it only paints. */
+.ptile { position: absolute; display: flex; flex-direction: column; box-sizing: border-box; cursor: default; }
+.ptile::before { content: ""; position: absolute; z-index: -1; inset: -8px -9px; border-radius: 14px; }
+.ptile { isolation: isolate; }
+.ptile:hover::before { background: var(--card); }
+.ptile[aria-selected="true"]::before { background: var(--hover); }
+/* the active tile shows the keyboard focus; a ring round the whole grid would only be more lines */
+.people-view .people-scroll[aria-activedescendant]:focus-visible { outline: none; }
+.people-scroll:focus-visible .ptile[data-active]::before { box-shadow: inset 0 0 0 2px var(--focus); }
+.pcrop { position: relative; flex: none; width: 100%; border-radius: 50%; overflow: hidden; background: var(--inset); }
+.pcrop canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .ptile[data-maybe] .pcrop { outline: 2px dashed var(--text-2); outline-offset: 1px; }
-.ptile[data-dim] .pcrop img, .ptile[data-dim] .pcrop > .pph { opacity: .6; }
+.ptile[data-dim] .pcrop canvas, .ptile[data-dim] .pcrop > .pph { opacity: .55; }
+.pph { opacity: .6; }
 .pph { position: absolute; inset: 0; }
-.ptile-badge {
-  position: absolute; inset-block-start: 6px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; display: grid; place-items: center;
-  border-radius: 9px; background: color-mix(in srgb, var(--window) 85%, transparent); color: var(--text); font-size: var(--fs-micro); font-weight: 600; font-variant-numeric: tabular-nums;
-}
-.ptile-check { inset-inline-start: 6px; opacity: 0; background: var(--accent); color: var(--window); }
-.ptile[aria-selected="true"] .ptile-check { opacity: 1; }
-.ptile-count { inset-inline-end: 6px; }
-.ptile-flag { inset-inline-end: 6px; inset-block-start: auto; inset-block-end: 6px; background: var(--accent); color: var(--window); }
-.pcap { flex: none; height: 36px; padding-top: 4px; box-sizing: border-box; display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 15px; }
-.pcap b { font-size: var(--fs-small); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 15px; }
-.pcap span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 15px; font-variant-numeric: tabular-nums; }
-.pcap input { height: 15px; width: 100%; box-sizing: border-box; padding: 0 2px; border: 0; border-radius: 3px; background: var(--card); color: var(--text); font: 600 var(--fs-small)/15px inherit; outline: 1px solid var(--accent); }
+.ptile-corner { position: absolute; inset-block-start: -2px; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; opacity: 0;
+  background: color-mix(in srgb, var(--window) 82%, transparent); color: var(--text); cursor: pointer; }
+.ptile:hover .ptile-corner, .ptile[aria-selected="true"] .ptile-check { opacity: 1; }
+.ptile[aria-selected="true"] .ptile-check { background: var(--accent); color: var(--on-accent); }
+.ptile-check { inset-inline-start: -2px; }
+.ptile-more { inset-inline-end: -2px; }
+.pcap { flex: none; height: 56px; padding-top: 6px; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: center; }
+.pname { display: block; width: 100%; height: 26px; box-sizing: border-box; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--text); font-size: var(--fs-body); font-weight: 600; line-height: 26px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.pname { cursor: text; }
+button.pname:hover { background: var(--inset); }
+button.pname[data-add] { background: var(--card); color: var(--text-2); font-weight: 500; }
+button.pname[data-add]:hover { background: var(--inset); color: var(--text); }
+.ptile:hover button.pname[data-add], .ptile[aria-selected="true"] button.pname[data-add] { background: var(--inset); }
+.pname-input { display: block; width: 100%; height: 26px; box-sizing: border-box; padding: 0 6px; border: 0; border-radius: 8px; background: var(--inset); color: var(--text); font: 600 var(--fs-body)/26px inherit; font-family: inherit; text-align: center; outline: 2px solid var(--focus); outline-offset: 0; }
+.psub { height: 17px; color: var(--text-2); line-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* the name field over a tile's caption, and the people it matches */
+.people-inline { position: absolute; z-index: 3; padding-top: 2px; }
+.people-inline ul { position: absolute; margin: 0; padding: 5px; list-style: none; box-sizing: border-box; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgba(0, 0, 0, .45); }
+.people-inline li { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px; border-radius: 6px; cursor: pointer; }
+.people-inline li[aria-selected="true"] { background: var(--inset); }
+.people-inline li .pcrop { width: 24px; height: 24px; }
+.people-inline li b { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people-inline li span { color: var(--text-2); white-space: nowrap; }
 .pmarquee { position: absolute; z-index: 2; pointer-events: none; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
 /* skeleton and the states in the centre */
-.people-skel { position: absolute; inset: 0; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, 112px); gap: 12px; align-content: start; }
-.people-skel i { display: block; width: 112px; height: 148px; border-radius: var(--radius-ctl); background: var(--inset); animation: people-pulse 1.2s ease-in-out infinite alternate; }
+.people-skel { position: absolute; inset: 0; padding: 22px; display: grid; grid-template-columns: repeat(auto-fill, 124px); gap: 78px 22px; align-content: start; overflow: hidden; }
+.people-skel i { display: block; width: 124px; height: 124px; border-radius: 50%; background: var(--inset); animation: people-pulse 1.2s ease-in-out infinite alternate; }
 @keyframes people-pulse { from { opacity: .55; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .people-skel i { animation: none; } }
 .people-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; color: var(--text-2); pointer-events: none; }
@@ -112,15 +128,6 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 .people-name li[aria-selected="true"] { background: var(--inset); box-shadow: inset 0 0 0 1px var(--hover); }
 .people-name li span { color: var(--text-2); font-size: var(--fs-small); white-space: nowrap; }
 .people-name li b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* the inspector: the same rows whatever is selected */
-.people-inspector { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-inline-start: 1px solid var(--inset); overflow: hidden auto; min-width: 0; }
-.people-inspector h3 { margin: 0; height: 40px; font-size: var(--fs-card); font-weight: 600; line-height: 20px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.people-facts { margin: 0; height: 36px; color: var(--text-2); font-variant-numeric: tabular-nums; line-height: 18px; overflow: hidden; }
-.people-actions { display: grid; gap: 6px; }
-.people-actions .people-btn { height: 28px; text-align: start; width: 100%; }
-.people-inspector hr { width: 100%; border: 0; border-block-start: 1px solid var(--inset); margin: 4px 0; }
-.people-inspector .note { color: var(--text-2); margin: 0; line-height: 16px; }
 
 /* consent */
 .people-consent-wrap { position: relative; min-height: 0; display: flex; align-items: flex-start; justify-content: center; padding: 24px 16px; overflow: auto; }
@@ -155,35 +162,37 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 .people-cover-grid .pcrop { width: 56px; height: 56px; }
 .people-cover-grid button[aria-pressed="true"] .pcrop { box-shadow: 0 0 0 2px var(--accent); }
 
-/* a group's tile: up to four of its faces in a 2 x 2 collage, one crop when it has one */
-.pcollage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; background: var(--hover); }
-.pcell { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--inset); }
-.pcell img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.people-strip-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
-.people-strip-note[data-tone="warn"] { color: var(--warn); }
 .people-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: none; color: var(--text-2); font-size: var(--fs-small); text-decoration: underline; cursor: pointer; }
 .people-link:hover { color: var(--text); }
 .people-failed { margin: 8px 0 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; font-size: var(--fs-small); color: var(--text-2); }
 .people-failed li { height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* the suggestions row: fixed height, always laid out in To review; the list of the rest floats over the grid */
-.people-suggest {
-  position: relative; flex: none; height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding-inline: 16px;
-  border-block-end: 1px solid var(--inset); white-space: nowrap; outline-offset: -2px;
-}
-.people-suggest-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
-.people-suggest-text[data-confidence="high"] { color: var(--text); }
-.people-suggest-list {
-  position: absolute; z-index: 6; inset-inline: 8px; top: 100%; margin: 0; padding: 6px; list-style: none; max-height: 280px; overflow-y: auto;
-  border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--hover), 0 8px 24px rgba(0, 0, 0, .45);
-}
-.people-suggest-list li { display: flex; align-items: center; gap: 8px; height: 32px; padding-inline: 6px; }
-/* a group that looks like someone named: a dashed chip with the name, over the foot of the crop */
-.ptile-look {
-  position: absolute; inset-inline: 6px; bottom: 6px; max-width: calc(100% - 12px); height: 18px; box-sizing: border-box; padding: 0 6px; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; border-radius: 9px; outline: 1px dashed var(--text); outline-offset: -1px;
-  background: color-mix(in srgb, var(--window) 82%, transparent); color: var(--text); font-size: var(--fs-micro); line-height: 18px; width: fit-content;
-}
+/* the "Same person?" cards: one row of a fixed height that scrolls sideways */
+.people-asks { margin: 0; padding: 0; }
+.people-asks-head { padding-inline: 22px; }
+.people-asks-row { display: flex; gap: 10px; height: 84px; margin-top: 10px; padding-inline: 22px; overflow: auto hidden; scrollbar-width: none; }
+.people-asks-row::-webkit-scrollbar { display: none; }
+.people-asks-none { margin: 0; color: var(--text-2); line-height: 84px; }
+.people-ask { position: relative; flex: none; height: 84px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 30px 0 14px; border-radius: var(--radius-card); background: var(--card); }
+.people-ask-faces { display: flex; padding: 0; border: 0; border-radius: 26px; background: none; cursor: pointer; }
+.people-ask-faces .pcrop { width: 52px; height: 52px; box-shadow: 0 0 0 2px var(--card); }
+.people-ask-faces .pcrop + .pcrop { margin-inline-start: -12px; }
+.people-ask-body p { margin: 0 0 8px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); }
+.people-ask-body > div { display: flex; gap: 6px; }
+.people-ask-x { position: absolute; inset-block-start: 6px; inset-inline-end: 6px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); cursor: pointer; }
+.people-ask-x:hover { background: var(--hover); color: var(--text); }
+
+/* the menu's quiet lines, and the picker */
+.people-menu { max-width: 320px; }
+.people-menu-note { margin: 0; padding: 4px 10px; color: var(--text-2); font-size: var(--fs-small); }
+.people-pick-find { width: 100%; background: var(--inset); }
+.people-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; height: 320px; margin-top: 12px; align-content: start; overflow-y: auto; }
+.people-pick button { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 8px 4px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; font-size: var(--fs-small); cursor: pointer; }
+.people-pick button:hover, .people-pick button:focus-visible { background: var(--hover); }
+.people-pick .pcrop { width: 72px; height: 72px; }
+.people-pick b { max-width: 100%; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people-pick span, .people-pick p { color: var(--text-2); }
+.people-pick .people-pick-new, .people-pick p { grid-column: 1 / -1; align-items: flex-start; margin: 0; padding: 8px 10px; }
 
 /* Find's People row editor */
 .ff { display: flex; flex-direction: column; gap: 8px; }
@@ -198,20 +207,19 @@ html[data-scheme="light"] .people-view { background: color-mix(in srgb, var(--wi
 .ff-pick [role="listbox"] li[aria-selected="true"] { background: var(--inset); }
 .ff-n { color: var(--text-2); font-size: var(--fs-small); }
 
-/* a person's page: a fixed head (breadcrumb 28, top 72 + padding, tabs 32), then the photos or the faces */
-.person-head { flex: none; display: flex; flex-direction: column; border-block-end: 1px solid var(--inset); }
-.person-crumb { height: 28px; display: flex; align-items: center; gap: 6px; padding-inline: 16px; color: var(--text-2); }
-.person-top { display: flex; align-items: center; gap: 14px; height: 88px; padding-inline: 16px; }
+/* a person's page: a fixed head (top 96, tabs 40), then the photos or the faces */
+.person-head { flex: none; display: flex; flex-direction: column; }
+.person-top { display: flex; align-items: center; gap: 14px; height: 96px; padding-inline: 12px 16px; }
 .person-cover { width: 72px; height: 72px; flex: none; }
 .person-info { flex: 1 1 auto; min-width: 0; }
-.person-name { margin: 0; height: 26px; font-size: var(--fs-title); font-weight: 700; line-height: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.person-name-input { width: 100%; box-sizing: border-box; height: 26px; padding: 0 4px; border: 0; border-radius: 4px; background: var(--card); color: var(--text); font: 700 var(--fs-title)/26px inherit; outline: 1px solid var(--accent); }
-.person-facts { margin: 4px 0 0; height: 18px; color: var(--text-2); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.person-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 360px; }
-.person-tabs { height: 32px; display: flex; align-items: flex-end; gap: 4px; padding-inline: 12px; }
-.person-tab { height: 30px; padding: 0 12px; border: 0; border-radius: 8px 8px 0 0; background: none; color: var(--text-2); font-size: var(--fs-body); cursor: pointer; box-shadow: inset 0 -2px 0 transparent; }
-.person-tab:hover { color: var(--text); }
-.person-tab[aria-selected="true"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.person-name { margin: 0; height: 30px; font-size: var(--fs-title); font-weight: 700; line-height: 30px; }
+.person-name button { max-width: 100%; margin-inline-start: -8px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; line-height: 30px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+.person-name button:hover { background: var(--inset); }
+.person-name-input { display: block; width: min(320px, 100%); box-sizing: border-box; height: 30px; margin-inline-start: -8px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--inset); color: var(--text); font: inherit; font-size: var(--fs-title); font-weight: 700; outline: 2px solid var(--focus); }
+.person-facts { margin: 2px 0 0; height: 18px; color: var(--text-2); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.person-actions .people-btn { height: 30px; }
+.person-tabs { height: 40px; display: flex; align-items: flex-start; padding-inline: 22px; }
 .person-photos { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .people-state-line { margin: 16px; color: var(--text-2); }
 

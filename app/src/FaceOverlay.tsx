@@ -41,9 +41,9 @@ export function FaceOverlay({ path, frame, selected, onSelect }: { path: string;
         <div className="face-pop" onPointerDown={(e) => e.stopPropagation()} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 60 }}>
           <div style={{ pointerEvents: "auto" }}
                onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setPick(null); refs.current.get(pick.face.face)?.focus(); } }}>
-            <NamePopover o={{ pos: () => ({ x: pick.rect.left, y: pick.rect.top }), scrollTop: 0, width: window.innerWidth, height: window.innerHeight,
-                              g: { cols: 1, tile: Math.max(0, pick.rect.height - 36), rowH: 0, pad: 0, gap: 0 } }}
-                         index={0} count={1} group={false} seed="" people={people} onPick={(to) => act(pick.face, to)} onClose={() => setPick(null)}
+            <NamePopover o={{ pos: () => ({ x: pick.rect.left, y: pick.rect.top }), width: window.innerWidth, height: window.innerHeight,
+                              tile: Math.max(0, pick.rect.height - 36) }}
+                         count={1} group={false} seed="" people={people} onPick={(to) => act(pick.face, to)} onClose={() => setPick(null)}
                          extra={<div className="face-pop-actions">
                            {pick.face.person !== null && pick.face.name && (
                              <button type="button" className="people-btn" onClick={() => { setPick(null); void notPerson([`f:${pick.face.face}`], new Map([[`f:${pick.face.face}`, pick.face.person]]), new Map([[pick.face.person!, pick.face.name!]])); }}>

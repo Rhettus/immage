@@ -30,7 +30,7 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
 - `faces_doubt.rs`: unlikely faces (on animals, statues, wheels), judged only for grouping. A grouping sets a face
   aside (`faces.doubt`) when the detector score is under 0.80, the photo's `person_share` (synced from Immage
   Accelerator in schema v7 `photos.person_share`) or stored Smart search vector reads as other than people, and no
-  named person, joined pair or restore speaks for it. It is listed in Ignored and left out of the counts; the open
+  named person, joined pair or restore speaks for it. It is listed in Hidden and left out of the counts; the open
   photo still shows it. A short SFace embedding (`faces.strength`) may join a group but not start one.
 - `morf_faces.rs`: delta sync of NAS faces from Immage Accelerator (`/api/v1/faces/changes`) into `faces.sqlite`
   via `put_scan_with_share_at` and `delete_photo_at`. Runs as a single-flight `"faces:accelerator"` job on
@@ -74,7 +74,13 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   the page as bytes (`faces_crop_bytes`). Backup's `faces` component copies the live database with SQLite's
   online backup (`faces_store::snapshot_to`) and restores into it (`check_backup`, `restore_into`).
 - The page: `peopleStore.ts` is the one door to the `faces_*` commands (`PeopleApi`, so the harness
-  `app/harness/people.html` runs on fixtures); see People in [code-map.md](code-map.md).
+  `app/harness/people.html` runs on fixtures); see People in [code-map.md](code-map.md). Changes and Undo run one at a
+  time, in order (`inTurn`): a job must not wait for another `inTurn`, and its backend calls are bounded. The tiles a
+  change takes away leave at once (`leaving`), are put back when it is refused (`putBack`), and a read that a change overtook is thrown away
+  (`verify/people-store.test.mjs`).
+- Group ids: `set_analysis_at` keeps a group's id only when it has exactly the faces it had, and gives any other a
+  number never used before (`cluster_next` in `meta`). So an id the page still shows finds those faces or none, and
+  none is said to the user. The name field asks for a group's faces when it opens (`facesOf`), not when it saves.
 - `analysis_image.rs`: a small decoded picture of a photo without the pixel pipeline (the JPEG, or a RAW's
   embedded preview turned to the displayed orientation). It reads RAW headers with `catalog_meta*.rs`, the
   bounded, read-only EXIF/TIFF/ISO-BMFF extractor, which has no other user here.

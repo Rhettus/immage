@@ -4,7 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NO_SEL, GAP, PAD, CAPTION, folderNeedsRescan, geometry, gridKey, keepSelected, mergeUndo, nameOptions, needsReview, scanView, sectionCounts,
-  scanNotes, scanJob, topPeople, joinPlan, undoMs, suggestRows, capRows, lookAlikes, sectionTiles, select, stableOrder, tilePos, tilesInRect, totalHeight, viewKind, visibleRange } from '../app/src/peopleModel.ts';
+  scanNotes, scanJob, topPeople, joinPlan, undoMs, suggestRows, capRows, lookAlikes, sectionTiles, select, stableOrder, tilePos, tilesInRect, viewKind, visibleRange,
+  FOOT, layoutOf, peopleBlocks, rowStep, typedOption } from '../app/src/peopleModel.ts';
 
 const person = (id, name, o = {}) => ({ id, name, state: 'active', faces: 5, photos: 10, cover_face_id: null, cover_manual: false, suggestions: 0, ...o });
 const data = (o = {}) => ({ people: [], groups: [], unknown: [], unknownMore: false, ignoredFaces: [], ignoredMore: false, ...o });
@@ -13,18 +14,16 @@ const face = (id, o = {}) => ({ id, path: `/p/${id}.jpg`, x: 0, y: 0, w: 1, h: 1
 const status = (o = {}) => ({ enabled: true, installed: true, eyes_available: false, scanned: 0, faces_found: 0, pending: null, folders_waiting: 0,
   infer_ms: null, health: 'ok', failure: null, undo: null, offline_folders: 0, totals: { photos: 0, faces: 0, people: 0, unreviewed: 0, groups: 0, suggestions: 0, unknown: 0, ignored_faces: 0, ignored_people: 0, failed_photos: 0 }, ...o });
 
-test('sections: people by photos, ignored apart, review lists "maybe" tiles then groups by size', () => {
+test('sections: people by photos, ignored apart, then the unnamed groups by size', () => {
   const d = data({ people: [person(1, 'Zed', { photos: 3 }), person(2, 'Amy', { photos: 30, suggestions: 4 }), person(3, 'Old', { state: 'ignored' })],
     groups: [{ id: 7, rep_face_id: 70, size: 3, members: [70, 71, 72] }, { id: 8, rep_face_id: 80, size: 9, members: [80] }], unknown: [face(1), face(2)], unknownMore: true, ignoredFaces: [face(9)] });
-  assert.deepEqual(sectionTiles('people', d).map((t) => t.key), ['p:2', 'p:1']);
+  assert.deepEqual(sectionTiles('people', d).map((t) => t.key), ['p:2', 'p:1', 'g:8', 'g:7']);
   assert.deepEqual(sectionTiles('ignored', d).map((t) => t.key), ['p:3', 'f:9']);
-  assert.deepEqual(sectionTiles('review', d).find((t) => t.key === 'g:7').members, [70, 71, 72]);
   assert.equal(sectionTiles('ignored', d)[1].ignored, true);
-  assert.deepEqual(sectionTiles('review', d).map((t) => t.key), ['s:2', 'g:8', 'g:7']);
   assert.deepEqual(sectionTiles('unassigned', d).map((t) => t.key), ['f:1', 'f:2']);
-  assert.deepEqual(sectionCounts(d), { people: 2, review: 3, unassigned: 2, ignored: 2 });
+  assert.deepEqual(sectionCounts(d), { people: 4, unassigned: 2, ignored: 2 });
   const totals = { photos: 9, faces: 9, people: 2, unreviewed: 5, groups: 2, suggestions: 4, unknown: 1820, ignored_faces: 40, ignored_people: 3, failed_photos: 0 };
-  assert.deepEqual(sectionCounts(d, totals), { people: 2, review: 3, unassigned: 1820, ignored: 43 });
+  assert.deepEqual(sectionCounts(d, totals), { people: 4, unassigned: 1820, ignored: 43 });
 });
 
 test('a doubtful ignored face is an ignored and doubtful face tile, in no other section', () => {
@@ -32,7 +31,7 @@ test('a doubtful ignored face is an ignored and doubtful face tile, in no other 
   const tile = sectionTiles('ignored', d).find((t) => t.key === 'f:9');
   assert.equal(tile.ignored, true);
   assert.equal(tile.doubtful, true);
-  for (const s of ['people', 'review', 'unassigned']) assert.equal(sectionTiles(s, d).some((t) => t.key === 'f:9'), false);
+  for (const s of ['people', 'unassigned']) assert.equal(sectionTiles(s, d).some((t) => t.key === 'f:9'), false);
 });
 
 test('stable order: kept tiles stay, gone ones drop, new ones append', () => {
@@ -68,47 +67,98 @@ test('geometry: columns follow the width, rows are fixed, the window is bounded'
   assert.equal(g.cols, Math.floor((1000 - 2 * PAD + GAP) / (112 + GAP)));
   assert.equal(g.rowH, 112 + CAPTION + GAP);
   assert.equal(geometry(10, 112).cols, 1);
-  assert.equal(geometry(1000, 500).tile, 160);
-  const r = visibleRange(0, 600, 5000, g);
+  assert.equal(geometry(1000, 500).tile, 180);
+  const l = layoutOf(g, [5000]);
+  const r = visibleRange(0, 600, l);
   assert.equal(r.from, 0);
   assert.ok(r.to < 200, `mounts ${r.to}`);
-  const far = visibleRange(totalHeight(5000, g) - 600, 600, 5000, g);
+  const far = visibleRange(l.height - 600, 600, l);
   assert.equal(far.to, 5000);
   assert.ok(far.to - far.from < 200);
-  assert.deepEqual(tilePos(g.cols + 1, g), { x: PAD + (112 + GAP), y: PAD + g.rowH });
+  assert.deepEqual(tilePos(g.cols + 1, l), { x: PAD + (112 + GAP), y: PAD + g.rowH });
 });
 
 test('marquee: tiles that are not mounted still count, gaps do not', () => {
-  const g = geometry(560, 100);      // 4 columns
+  const g = geometry(560, 100), l = layoutOf(g, [100]);      // 4 columns
   assert.equal(g.cols, 4);
-  const a = tilePos(0, g), b = tilePos(5, g);
-  const hit = tilesInRect({ x: a.x + 50, y: a.y + 50, w: b.x - a.x, h: b.y - a.y }, 100, g);
+  const a = tilePos(0, l), b = tilePos(5, l);
+  const hit = tilesInRect({ x: a.x + 50, y: a.y + 50, w: b.x - a.x, h: b.y - a.y }, l);
   assert.deepEqual(hit.sort((x, y) => x - y), [0, 1, 4, 5]);
-  assert.deepEqual(tilesInRect({ x: a.x + 100 + 1, y: a.y + 1, w: 5, h: 5 }, 100, g), []);          // in the gap
-  assert.deepEqual(tilesInRect({ x: a.x, y: a.y + 100 + CAPTION - 1, w: 5, h: 2 }, 100, g), [0]);   // the caption belongs to the tile
-  assert.deepEqual(tilesInRect({ x: 0, y: 100000, w: 500, h: 50 }, 8, g), []);
+  assert.deepEqual(tilesInRect({ x: a.x + 100 + 1, y: a.y + 1, w: 5, h: 5 }, l), []);          // in the gap
+  assert.deepEqual(tilesInRect({ x: a.x, y: a.y + 100 + CAPTION - 1, w: 5, h: 2 }, l), [0]);   // the caption belongs to the tile
+  assert.deepEqual(tilesInRect({ x: 0, y: 100000, w: 500, h: 50 }, layoutOf(g, [8])), []);
 });
 
-test('keys: arrows move, letters name in review, M and I are People shortcuts', () => {
+test('blocks: the second starts a row under its heading, and everything follows from the counts', () => {
+  const g = geometry(560, 100), l = layoutOf(g, [6, 5], { lead: 50, head: 30 });   // rows of 4: 2 and 2
+  const [a, b] = l.blocks;
+  assert.deepEqual([a.head, a.top], [PAD + 50, PAD + 80]);
+  assert.deepEqual([b.from, b.head, b.top], [6, a.top + 2 * g.rowH, a.top + 2 * g.rowH + 30]);
+  assert.equal(l.height, b.top + 2 * g.rowH + FOOT);
+  assert.deepEqual(tilePos(6, l), { x: PAD, y: b.top });
+  assert.deepEqual(visibleRange(b.top, 10, l, 0), { from: 6, to: 10 });
+  assert.deepEqual(visibleRange(0, l.height, l), { from: 0, to: 11 });
+  assert.deepEqual(tilesInRect({ x: 0, y: a.top + g.rowH, w: 120, h: g.rowH + 60 }, l), [4, 6]);   // across the heading
+  assert.deepEqual(layoutOf(g, [0, 3], { head: 30 }).blocks, [{ from: 0, count: 3, head: PAD, top: PAD + 30 }]);   // an empty block has no heading
+  assert.deepEqual(layoutOf(g, []).blocks, []);
+  // up and down keep the column, across blocks and onto a short row's last tile
+  assert.equal(rowStep(1, 1, l), 5);
+  assert.equal(rowStep(3, 1, l), 5);
+  assert.equal(rowStep(5, 1, l), 7);
+  assert.equal(rowStep(9, 1, l), 10);
+  assert.equal(rowStep(7, -1, l), 5);
+  assert.equal(rowStep(2, -1, l), 0);
+  assert.equal(rowStep(10, 4, l), 10);
+});
+
+test('people blocks: a new person joins the named ones, and groups of two wait while there are bigger ones', () => {
+  const p = (id) => ({ key: `p:${id}`, kind: 'person' }), gr = (id, size) => ({ key: `g:${id}`, kind: 'group', id, size });
+  const few = peopleBlocks([p(1), gr(1, 5), gr(2, 2), p(2)], false);
+  assert.deepEqual([few.tiles.map((t) => t.key), few.named, few.unnamed, few.hidden], [['p:1', 'p:2', 'g:1', 'g:2'], 2, 2, 0]);
+  const many = [p(1), gr(1, 5), ...Array.from({ length: 20 }, (_, i) => gr(i + 2, 2))];
+  assert.deepEqual([peopleBlocks(many, false).unnamed, peopleBlocks(many, false).hidden], [1, 20]);
+  assert.deepEqual([peopleBlocks(many, true).unnamed, peopleBlocks(many, true).hidden], [21, 0]);
+  assert.equal(peopleBlocks(many.slice(2), false).hidden, 0);   // nothing bigger: all are shown
+});
+
+test('selection: the active tile and the anchor follow their tile when one is added ahead of them', () => {
+  const s = keepSelected({ keys: new Set(['b']), anchor: 1, active: 1 }, ['a', 'n', 'b', 'c'], ['a', 'b', 'c']);
+  assert.deepEqual([[...s.keys], s.anchor, s.active], [['b'], 2, 2]);
+});
+
+test('keys: arrows move, letters name what has no name, M, H and C are for a person', () => {
   const k = (key, o = {}) => ({ key, shift: false, meta: false, alt: false, ...o });
-  const c = (o = {}) => ({ section: 'review', open: false, count: 20, cols: 5, active: 7, dir: 'ltr', ...o });
+  const l = layoutOf({ cols: 5, tile: 100, rowH: 100, pad: 0, gap: 0 }, [20]);
+  const c = (o = {}) => { const x = { section: 'people', person: false, count: 20, active: 7, dir: 'ltr', ...o }; return { ...x, row: (n) => rowStep(x.active, n, l) }; };
   assert.deepEqual(gridKey(k('ArrowRight'), c()), { kind: 'move', index: 8, extend: false });
   assert.deepEqual(gridKey(k('ArrowDown', { shift: true }), c()), { kind: 'move', index: 12, extend: true });
   assert.deepEqual(gridKey(k('ArrowRight'), c({ dir: 'rtl' })), { kind: 'move', index: 6, extend: false });
   assert.deepEqual(gridKey(k('ArrowUp'), c({ active: 2 })), { kind: 'move', index: 0, extend: false });
   assert.deepEqual(gridKey(k('End'), c()), { kind: 'move', index: 19, extend: false });
   assert.deepEqual(gridKey(k('n'), c()), { kind: 'name', seed: '' });
+  assert.deepEqual(gridKey(k('F2'), c()), { kind: 'name', seed: '' });
   assert.deepEqual(gridKey(k('d'), c()), { kind: 'name', seed: 'd' });
   assert.equal(gridKey(k('m'), c()).kind, 'name');
-  assert.deepEqual(gridKey(k('m'), c({ section: 'people' })), { kind: 'merge' });
-  assert.deepEqual(gridKey(k('i'), c({ section: 'people' })), { kind: 'ignore' });
-  assert.equal(gridKey(k('d'), c({ section: 'people' })), null);
+  assert.deepEqual(gridKey(k('m'), c({ person: true })), { kind: 'merge' });
+  assert.deepEqual(gridKey(k('h'), c({ person: true })), { kind: 'ignore' });
+  assert.deepEqual(gridKey(k('F2'), c({ person: true })), { kind: 'rename' });
+  assert.equal(gridKey(k('d'), c({ person: true })), null);
+  assert.deepEqual(gridKey(k('h'), c({ section: 'ignored' })), { kind: 'ignore' });
+  assert.equal(gridKey(k('d'), c({ section: 'ignored' })), null);
   assert.deepEqual(gridKey(k('a', { meta: true }), c()), { kind: 'all' });
   assert.deepEqual(gridKey(k('Escape'), c()), { kind: 'clear' });
   assert.deepEqual(gridKey(k('Enter'), c()), { kind: 'open' });
-  assert.equal(gridKey(k('Backspace'), c({ section: 'people' })), null);
+  assert.equal(gridKey(k('Backspace'), c({ person: true })), null);
   assert.equal(gridKey(k('1'), c()), null);
   assert.equal(gridKey(k('ArrowRight'), c({ count: 0 })), null);
+});
+
+test('a typed name is that person or a new one, never the nearest match', () => {
+  const people = [person(1, 'Maya'), person(2, 'Old', { state: 'ignored' })];
+  assert.deepEqual(typedOption('Ma', people), { kind: 'create', name: 'Ma' });
+  assert.deepEqual(typedOption(' maya ', people), { kind: 'person', id: 1, name: 'Maya', photos: 10 });
+  assert.deepEqual(typedOption('old', people), { kind: 'create', name: 'old' });
+  assert.equal(typedOption('  ', people), null);
 });
 
 test('name options: prefix before contains, existing before create, no second Maya', () => {

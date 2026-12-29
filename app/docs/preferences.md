@@ -276,7 +276,7 @@ Preferences > Faces (between Tethering and Plugins) holds everything about [Peop
     ArcFace has a non-commercial licence and is not part of Immage releases. Switching asks first, re-processes all photos and
     keeps the names and groups you made. Without the ArcFace file the row is a plain line saying SFace is in use.
   - **Reprocess all faces...** re-scans every photo with the current settings after a confirmation: names are kept where the same
-    face is found again, and a face the scan no longer finds loses its name. The scan strip in People shows the progress.
+    face is found again, and a face the scan no longer finds loses its name. The People toolbar shows the progress.
 - **Model**: the Faces model's own card, with the same download (and its consent), check and remove states as under AI models.
 - **Data**: photos scanned, faces, people, groups to review, photos that could not be read (**Show** lists them), the size of
   the face database and of the face picture cache, refreshed while the page is open. **Delete all face data...** says how

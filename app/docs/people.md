@@ -10,7 +10,7 @@ still change. A **Preview** tag beside it in the People view and in
 **Preferences › Faces** says so.
 
 Open it with the **People** button on the rail at the right, **View > People (Preview)**, or **Shift+P**. It takes the
-grid's place; press Shift+P again, Esc or G to go back to the grid.
+grid's place; press Shift+P again, G, or Esc from the main page to go back to the grid.
 
 ## Turning it on
 
@@ -26,76 +26,109 @@ Until it is on, the People view is one card with three steps.
 
 ## The view
 
-A strip at the top shows the scan: *Finding faces: 1,204 of 48,210 photos - about 2 h left* (the time appears once photos have been timed; for a folder scan the total is the folder's photo count),
-with **Pause** (and **Resume**). The same line is in the activity area under the photo, where
-**Stop** pauses it. The scan slows down while you open or edit photos, and speeds up again when you stop.
-Names and groups are renewed from time to time during a long scan. Only People pauses: Smart search and other background work carry on. What has been found is kept. A folder you ask for while the scan is paused waits for **Resume**.
-Turning People off and on again also ends the pause. A problem shows in the strip with **Try again**. Quiet notes sit beside it: *N photos could
-not be read - Show* (a list of the photos, with **Try again**), *N folders offline* (their
-faces are kept and scanning resumes when the drive is back) and *N network folders not
-scanned*, because network folders are left out of the scan.
-The strip, the toolbar, the selection bar and the Undo line at the bottom always have their
-place, so nothing jumps when they fill.
-
-The chip at the left of the toolbar says what the scan covers: *Library* or *Folder: name*. A group tile
-reads *Unnamed group* (hover for "Looks like one person"). On the left, four sections with counts:
+The toolbar has three sections, a search, the scan's progress, the face size and the options button.
 
 | Section | What it holds |
 |---|---|
-| **People** | the people you named, most photos first |
-| **To review** | groups of faces that look alike ("Looks like one person", shown as a 2 x 2 collage of up to four of its faces), and the faces suggested for a person you named ("Maybe Maya", with a dashed outline until you confirm) |
-| **Unassigned** | single faces with no group |
-| **Ignored** | people you ignored, faces you marked "not a face", and unlikely faces, dimmed; **Restore** brings them back |
+| **People** | everyone found in your photos: the people you named first, then the groups with no name yet, largest first |
+| **Single faces** | faces that match no other face |
+| **Hidden** | people you hid, faces you marked **Not a face**, and unlikely faces, dimmed |
+
+A group is a set of faces that look alike. While there are many larger groups, groups of two faces wait behind
+**Show N small groups** at the end of People. New people are added at the end while you look at the grid, and
+nothing moves under your pointer: updates wait until the pointer leaves the grid.
+
+The size slider sets the face size, and *Find a person* filters the names. The People button on the rail shows a dot
+while there are faces to look at.
+
+### The scan
+
+The toolbar shows the scan: *Finding faces: 1,204 of 48,210 photos - about 2 h left* (the time appears once photos have been timed; for a folder scan the total is the folder's photo count).
+The scan slows down while you open or edit photos, and speeds up again when you stop. Names and groups are renewed from time to time during a long scan.
+
+Open the options button at the end of the toolbar for the rest. A dot on the button means there is a note to read.
+
+- What the scan covers: *Library* or *Folder: name*.
+- **Pause the scan** and **Resume the scan**. Only People pauses: Smart search and other background work carry on, and what has been found is kept. **Stop** in the activity area under the photo also pauses the scan. A folder you ask for while the scan is paused waits until you resume. Turning People off and on again also ends the pause.
+- *N photos could not be read - Show* lists the photos, with **Try again**.
+- *N folders offline*: their faces are kept, and scanning resumes when the drive is back.
+- *N network folders not scanned*: network folders are left out until you allow them.
+- **Turn off People...** and **Delete all face data...** ([Turning off and deleting](#turning-off-and-deleting)).
+
+A problem that stops the scan shows in the toolbar with **Try again**.
+
+### Unlikely faces
 
 Immage sets a face aside as an **Unlikely face** when it is not sure of the face and Smart search sees
 few signs of people in the photo, for example an animal, a statue or a wheel. Photos that Smart search
-has not analyzed are not affected. Select the face in **Ignored** and choose **Restore** to bring it
+has not analyzed are not affected. Select the face in **Hidden** and choose **Unhide** to bring it
 back. Immage does not set that face aside again. A face that looks like someone you named is never set aside.
 
-At the top of To review, a **Suggestions** row offers the strongest pair the analysis thinks is one
-person (nothing is ever done for you): *These groups may be the same person* (**Merge** joins
-them at once, no name needed, and **Not the same** is remembered), *This group looks like Maya*
-(**Add to Maya** names its faces Maya, **Not them** is remembered and the pair is not offered
-again) or *Maya and Sam may be the same person* (**Merge** opens the merge dialog, **Not the same** is remembered). **Show N more**
-lists the others. The row is one fixed line: focus it with Tab and press **Enter** to take the
-first action or **Esc** to dismiss the suggestion for this session. A group that looks like someone
-named wears a dashed chip with that name on its tile. In To review you can also select two or more groups and press **Merge groups**: the biggest takes the others in. Naming or confirming faces makes the
-analysis suggest the alike faces and groups again within about a second.
+## Name a person
 
-The first time faces appear, the view opens on To review when there is something there. The
-People button on the rail shows a dot while faces need review. New items are added at the end of a grid while you
-look at it, and the view does not change under your pointer: updates wait until the pointer
-leaves the grid. The size slider sets the face size, and *Find a person* filters the names.
+Give a group a name to see all of that person's photos together.
 
-The right side shows details and the actions for what is selected, plus *Pause*, *Turn off
-People...* and *Delete all face data...*. It is hidden when the view is narrower than about
-1,100 px; the selection bar above the grid has the main actions then.
+1. Click **Add a name** under the face.
+2. Type the name. People you already named appear below the field: choose one with **Up** and **Down**, or click it.
+3. Press **Enter**. The person moves to **Named**. Press **Tab** instead to go straight on to the next group.
 
-## Selecting
+**Esc** closes the field and changes nothing. A name that exists is used, never made twice. Typing part of a name
+makes a new person unless you choose one from the list.
 
-As in the grid: click selects one, **Cmd/Ctrl-click** adds or removes, **Shift-click** selects
-a run, drag on empty space for a rectangle (it scrolls at the edges), **Cmd/Ctrl+A** selects
-all, **Esc** clears. The arrow keys, Home, End and Page Up and Down move; hold **Shift** to
-extend. Selection is kept while you scroll.
+You can also select a group and just start typing, or press **N** or **F2**. To use only the keyboard, press
+**Shift+P**, **Tab** to the grid, the arrow keys to a group, type *Dad*, then **Enter**.
 
-## Naming
+To name only some faces of a group, double-click the group. Its faces open, and **Back** returns.
 
-Select a group (or a face, or several) and press **N**, or just **start typing a name**, or
-use **Name...**. A box opens under the tile: type to filter the people you already named,
-**Up** and **Down** choose, **Enter** names every selected face (they become confirmed) and
-**Esc** closes the box with nothing changed. **Tab** names and goes straight on to the next
-group. A name that exists is offered, never duplicated; *Create "..." as a new person* is
-the last row. Without touching the pointer: **Shift+P**, **Tab** to the grid, arrows to a
-group, type *Dad*, **Enter**.
+### Rename a person
 
-**Enter** (or a double-click) on a group opens its faces, so you can name only some of them;
-**Back** returns.
+Click the name under the face, type the new name and press **Enter**. If the name belongs to someone else, Immage
+offers to merge the two people.
 
-In **To review**, a "Maybe ..." tile has **Confirm** and **Not them**; a face or group can be
-marked **Not a face** (the key is Backspace). In **People**: **Rename** (F2 or the button; a
-name that exists offers to merge), **Merge...** (two or more people, with a dialog showing
-who keeps the name; the default is the person with more photos), **Cover...** (pick the
-picture shown for the person), **Ignore** (key I; Restore in Ignored).
+## Answer "Same person?"
+
+At the top of People, cards ask about faces that look alike. Nothing is done until you answer.
+
+- **Are these 12 faces Maya?** **Yes** names the faces Maya.
+- **Is this Maya?** **Yes** gives the whole group to Maya.
+- **Are these two the same?** **Yes** makes two groups one.
+- **Are Maya and Sam the same?** **Yes** opens the merge window.
+
+**No** is remembered, and the pair is not offered again. Click the faces on a card to look closer first. The
+**X** puts the card away until you start Immage again. After you name or confirm faces, new cards can appear within about a second.
+
+## Merge people
+
+1. Right-click a person and choose **Merge with...**.
+2. Choose the other person. The list shows up to 60 people. Type a name to find anyone else.
+3. Check who keeps the name, then confirm. The person with more photos is offered first.
+
+To merge several at once, select them and choose **Merge...** in the bar at the bottom. Groups with no name merge at
+once: the largest takes the others in.
+
+## Hide a person
+
+Right-click a person or group you do not want to see and choose **Hide**. To bring one back, open **Hidden**, right-click it and
+choose **Unhide**. For something that is not a face, such as a pattern, select the face and choose **Not a face**.
+
+## Selecting, menus and Undo
+
+Click a face to select it and double-click to open it. The round check in a tile's corner adds the tile to the selection.
+**Cmd/Ctrl-click** adds or removes, **Shift-click** selects a run, and a drag on empty space draws a rectangle.
+**Cmd/Ctrl+A** selects all. **Esc** clears the selection, then goes back one step. The arrow keys, Home, End, Page Up and Page Down move; hold
+**Shift** to extend. A bar at the bottom shows how many are selected and what you can do with them.
+
+Right-click a tile, or click its **...** button, for its actions. With several selected, the menu acts on all of them.
+
+| Key | Action |
+|---|---|
+| Enter | Open the person or group |
+| N, F2 or a letter | Name a group or face |
+| F2 | Rename a person |
+| M | Merge a person |
+| C | Change a person's cover |
+| H | Hide a person; in **Hidden**, unhide |
+| Backspace | Mark a group or face as not a face |
 
 Every change shows **Undo** for five seconds (eight when it touched more than 20 faces) at the bottom ("Named 12 faces Dad."). Further
 changes of the same kind join the line; Undo takes all of them back. The line waits while the
@@ -118,13 +151,15 @@ turns the boxes on.
 
 ## A person's page
 
-Press **Enter** or double-click a person to open their page: a fixed head with the cover, the name (double-click to
-rename), what is known about them, and **Open in Grid**, **Rename**, **Cover...**, **Merge...** and **Ignore**.
-The **Photos** tab is the app's own grid of their photos (a thumbnail comes from the disk cache; a click opens the
-photo in the editor). **Open in Grid** returns to the Grid with Find's People filter set to this person, shown as
-a chip you can remove. The **Faces** tab lists their faces, the suggested ones dashed: select faces and **Confirm**
-a suggestion, say **Not Maya** (remembered), **Not a face**, or **Use as cover**. **Esc** or the breadcrumb goes
-back to People.
+Double-click a person, or press **Enter**, to open their page. Click the name at the top to rename them. The **...** button
+has **Rename**, **Change cover...**, **Merge with...** and **Hide**.
+
+The **Photos** tab shows their photos; a click opens the photo in the editor. **Open in Grid** returns to the Grid with
+Find's People filter set to this person, shown as a chip you can remove.
+
+The **Faces** tab lists their faces, the suggested ones with a dashed outline. Select faces and choose **Confirm** for a suggestion,
+**Move to another person...**, **Not Maya** (remembered) or **Not a face**. Right-click one face and choose **Use as cover** to
+make it the person's picture. **Esc** or the back arrow returns to People.
 
 ## Finding photos by person
 

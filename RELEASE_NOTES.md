@@ -40,10 +40,11 @@ Improvements
   who they look like, and name them. Open it from the People button on the
   right-hand rail, **View > People** or ⇧P. It is off until you turn it on and
   choose to scan the open folder or your whole library, and the face data
-  stays on your computer. Name a group with N or by typing, merge people,
-  confirm or turn down suggestions, and undo any change. With Smart search on,
+  stays on your computer. Click under a face to name it, right-click for more
+  such as merge, hide and change cover, answer "Same person?" cards about
+  faces that look alike, and undo any change. With Smart search on,
   faces that are probably not people, such as animals and statues, can move to
-  **Ignored**, where **Restore** brings them back. Each person has a page with
+  **Hidden**, where **Unhide** brings them back. Each person has a page with
   their photos. Find gains a **People** row to keep or leave out photos of
   chosen people, the **People** card in the left column lists the open photo's
   faces, ⇧F draws named boxes over them that follow the crop and rotation,

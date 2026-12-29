@@ -41,10 +41,9 @@ document.documentElement.dir = q.get("dir") === "rtl" ? "rtl" : "ltr";
 document.body.style.cssText = "margin:0;background:var(--window)";
 if (q.get("break") === "1") {   // a deliberately bad style: the shift test must catch it (negative control)
   const st = document.createElement("style");
-  st.textContent = `.people-undo:not(:has(*)) { height: 0; padding: 0; border: 0; overflow: hidden; }
-    .people-strip:not(:has(button)) { height: 0; padding: 0; border: 0; overflow: hidden; }
-    .ptile[aria-selected="true"] { margin: 5px; } .ptile:hover .pcap { height: 50px; } .people-selbar { min-height: 0; }
-    .people-rail-item[aria-selected="true"] { height: 44px; }`;
+  st.textContent = `.people-strip:not(:has(button)) { height: 0; padding: 0; border: 0; overflow: hidden; }
+    .ptile[aria-selected="true"] { margin: 5px; } .ptile:hover .pcap { height: 50px; }
+    .people-tabs [aria-selected="true"] { height: 44px; }`;
   document.head.append(st);
 }
 
@@ -112,7 +111,7 @@ const status = (): FacesStatus => {
   const groups = new Set(unrev.filter((f) => f.cluster !== null).map((f) => f.cluster)).size;
   return { enabled: scan.enabled, installed: scan.installed, eyes_available: false, scanned: scan.scanned, faces_found: db.faces.length, pending: scan.pending, folders_waiting: scan.fw,
     infer_ms: scan.pending && !scan.fw ? 300 : null, health: scan.health, failure: scan.failure, undo: undoStack.length ? "change" : null, offline_folders: scan.offline, recognizer: "sface",
-    skipped_network_sources: scan.net, paused: scan.paused, instance: "harness",
+    skipped_network_sources: scan.net, accelerator: null, paused: scan.paused, instance: "harness",
     totals: { photos: scan.photos ?? db.faces.length, failed_photos: scan.failed, ignored_faces: db.faces.filter((f) => f.state === "rejected").length, ignored_people: db.people.filter((p) => p.state === "ignored").length,
               unknown: db.faces.filter((f) => isUnknown(f)).length, faces: db.faces.filter((f) => f.state !== "rejected").length, people: db.people.filter((p) => p.state === "active").length,
               unreviewed: unrev.length, groups, suggestions: unrev.filter((f) => f.maybe !== null).length } };

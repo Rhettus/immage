@@ -1,69 +1,54 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 
-// The quiet row at the top of To review: pairs the analysis thinks are one person, strongest first. It is one fixed
-// row (36 px, always laid out in that section), so a suggestion arriving or leaving moves nothing; "Show N more"
-// opens the rest in a list that floats over the grid. A suggestion is never acted on by itself: Merge, Add to and
-// Not them are buttons, Enter on the row does the first, Escape dismisses it for this session.
+// The "Same person?" row over People's grid: cards that ask one question each, strongest first. Faces suggested for
+// someone named, a group that looks like someone, two groups, or two people. Yes and No are both remembered; the X
+// (or Escape) puts a card away for this session. Nothing is ever joined without an answer. A card's faces open to be
+// looked at one by one.
 import { X } from "lucide-react";
-import { useState } from "react";
-import type { PersonRow } from "./bindings";
+import type { ClusterRow, PersonRow } from "./bindings";
 import { formatNumber, t } from "./i18n";
+import { Crop } from "./PeopleGrid";
 import { capRows, type SuggestRow } from "./peopleModel";
 
-export type SuggestAct = "merge" | "addTo" | "notThem" | "notSame";
+export type Ask = { key: string; kind: "maybe"; person: number; n: number } | SuggestRow;
+const MAX_CARDS = 24;
 
-export function PeopleSuggest({ rows, people, sizes, onAct, onDismiss }: {
-  rows: SuggestRow[]; people: readonly PersonRow[]; sizes: ReadonlyMap<number, number>;
-  onAct: (r: SuggestRow, a: SuggestAct) => void; onDismiss: (r: SuggestRow) => void;
+export function PeopleSuggest({ asks, people, groups, onYes, onNo, onLook, onDismiss }: {
+  asks: Ask[]; people: readonly PersonRow[]; groups: readonly ClusterRow[];
+  onYes: (a: Ask) => void; onNo: (a: Ask) => void; onLook: (a: Ask) => void; onDismiss: (a: Ask) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const name = (id: number) => people.find((p) => p.id === id)?.name ?? "";
-  const rest = capRows(rows.slice(1), 8);
-  const line = (r: SuggestRow) => {
-    const sa = sizes.get(r.a) ?? 0, sb = sizes.get(r.b) ?? 0;
-    return r.kind === "groups" ? t("people.suggest.groups", { a: formatNumber(sa), b: formatNumber(sb) })
-      : r.kind === "group_person" ? t("people.suggest.groupPerson", { name: name(r.b), n: sa, count: formatNumber(sa) })
-      : t("people.suggest.people", { a: name(r.a), b: name(r.b) });
-  };
-  const buttons = (r: SuggestRow) => r.kind === "group_person" ? (
-    <>
-      <button type="button" className="people-btn" onClick={() => onAct(r, "addTo")}>{t("people.suggest.addTo", { name: name(r.b) })}</button>
-      <button type="button" className="people-btn" onClick={() => onAct(r, "notThem")}>{t("people.act.notThem")}</button>
-    </>
-  ) : (
-    <>
-      <button type="button" className="people-btn" onClick={() => onAct(r, "merge")}>{t("people.suggest.merge")}</button>
-      <button type="button" className="people-btn" onClick={() => onAct(r, "notSame")}>{t("people.suggest.notSame")}</button>
-    </>
-  );
-  const top = rows[0];
-  const keyDown = (e: React.KeyboardEvent) => {
-    if (!top || e.target !== e.currentTarget) return;
-    if (e.key === "Enter") { e.preventDefault(); onAct(top, top.kind === "group_person" ? "addTo" : "merge"); }
-    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDismiss(top); }
-  };
+  const person = (id: number) => people.find((p) => p.id === id);
+  const group = (id: number) => groups.find((g) => g.id === id);
+  const { shown } = capRows(asks, MAX_CARDS);
+  const text = (a: Ask) => a.kind === "maybe" ? t("people.ask.faces", { name: person(a.person)?.name ?? "", n: a.n, count: formatNumber(a.n) })
+    : a.kind === "group_person" ? t("people.ask.person", { name: person(a.b)?.name ?? "" })
+    : a.kind === "people" ? t("people.ask.people", { a: person(a.a)?.name ?? "", b: person(a.b)?.name ?? "" }) : t("people.ask.groups");
+  const covers = (a: Ask): (number | null)[] => a.kind === "maybe" ? [person(a.person)?.cover_face_id ?? null]
+    : a.kind === "group_person" ? [person(a.b)?.cover_face_id ?? null, group(a.a)?.rep_face_id ?? null]
+    : a.kind === "people" ? [person(a.a)?.cover_face_id ?? null, person(a.b)?.cover_face_id ?? null] : [group(a.a)?.rep_face_id ?? null, group(a.b)?.rep_face_id ?? null];
   return (
-    <div className="people-suggest" role="group" tabIndex={top ? 0 : -1} aria-label={t("people.suggest.label")} onKeyDown={keyDown}>
-      {top && <>
-        <span className="people-suggest-text" title={line(top)} data-confidence={top.confidence}>{line(top)}</span>
-        {buttons(top)}
-        <button type="button" className="people-btn" aria-label={t("people.suggest.dismiss")} title={t("people.suggest.dismiss")} onClick={() => onDismiss(top)}><X size={12} aria-hidden="true" /></button>
-        {rest.shown.length > 0 && <button type="button" className="people-link" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {t("people.suggest.more", { n: rows.length - 1, count: formatNumber(rows.length - 1) })}</button>}
-      </>}
-      {open && top && rest.shown.length > 0 && (
-        <ul className="people-suggest-list" aria-label={t("people.suggest.label")}>
-          {rest.shown.map((r) => (
-            <li key={r.key}>
-              <span className="people-suggest-text" title={line(r)}>{line(r)}</span>
-              {buttons(r)}
-              <button type="button" className="people-btn" aria-label={t("people.suggest.dismiss")} onClick={() => onDismiss(r)}><X size={12} aria-hidden="true" /></button>
-            </li>
-          ))}
-          {rest.more > 0 && <li><span className="people-suggest-text">{t("people.suggest.moreLeft", { n: rest.more, count: formatNumber(rest.more) })}</span></li>}
-        </ul>
-      )}
-    </div>
+    <section className="people-asks" aria-label={t("people.ask.title")}>
+      <h2 className="people-asks-head">{t("people.ask.title")}<span>{formatNumber(asks.length)}</span></h2>
+      <div className="people-asks-row">
+        {shown.map((a) => (
+          <div key={a.key} className="people-ask" role="group" aria-label={text(a)} data-ask={a.kind}
+               onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDismiss(a); } }}>
+            <button type="button" className="people-ask-faces" title={t("people.ask.look")} aria-label={t("people.ask.look")} onClick={() => onLook(a)}>
+              {covers(a).map((f, i) => <Crop key={i} face={f} tile={52} />)}
+            </button>
+            <div className="people-ask-body">
+              <p title={text(a)}>{text(a)}</p>
+              <div>
+                <button type="button" className="people-btn primary" onClick={() => onYes(a)}>{t("people.ask.yes")}</button>
+                <button type="button" className="people-btn" onClick={() => onNo(a)}>{t("people.ask.no")}</button>
+              </div>
+            </div>
+            <button type="button" className="people-ask-x" aria-label={t("people.suggest.dismiss")} title={t("people.suggest.dismiss")} onClick={() => onDismiss(a)}><X size={12} aria-hidden="true" /></button>
+          </div>
+        ))}
+        {!asks.length && <p className="people-asks-none">{t("people.ask.none")}</p>}
+      </div>
+    </section>
   );
 }
