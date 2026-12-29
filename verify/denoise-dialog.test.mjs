@@ -125,7 +125,7 @@ test('loads persisted amount, fetches preview at DPR-scaled size, and persists n
   const ran = [];
   let closed = 0;
   const ui = mount({
-    imgid: 42,
+    imgid: 42, path: '/raws/a.cr2',
     center: { u: 0.5, v: 0.4 },
     prepare: async () => { prepared++; },
     onRun: (choice) => ran.push(choice),
@@ -137,7 +137,7 @@ test('loads persisted amount, fetches preview at DPR-scaled size, and persists n
   assert.equal(ui.slider().props.value, 65);
   const previewCall = calls.find(([cmd]) => cmd === 'ai_denoise_preview');
   assert.ok(previewCall, 'expected ai_denoise_preview invocation');
-  assert.deepEqual(previewCall[1], { u: 0.5, v: 0.4, size: 960, imgid: 42, path: null, inplace: false, edits: [] });
+  assert.deepEqual(previewCall[1], { u: 0.5, v: 0.4, size: 960, imgid: 42, path: '/raws/a.cr2', inplace: false, edits: [] });
   assert.equal(ui.stateText(), '', 'busy overlay clears after preview arrives');
 
   // Change slider and click primary Denoise button
@@ -253,6 +253,7 @@ test('batch mode passes preview path and renders count and skipped notes', async
 
   const ui = mount({
     imgid: 99,
+    path: '/raws/DSC0001.ARW',
     batch: { preview: { imgid: 99, path: '/raws/DSC0001.ARW' }, count: 5, skipped: 2 },
     center: { u: 0.3, v: 0.7 },
     prepare: async () => {},
@@ -334,4 +335,36 @@ test('in place: the same loupe, with Detail, the photo\'s Sharpening tried in th
   ui.buttons().find((b) => b.props.className === 'btn primary').props.onClick();
   assert.deepEqual(ran, [{ amount: 70, detail: 35, sharpening: { usm_amount: 55 } }]);
   ui.unmount();
+});
+
+test('a photo still being prepared is waited out, with no error, and not after the dialog closes', async () => {
+  calls.length = 0;
+  listeners.clear();
+  let busy = 2;
+  invokeHandler = async (cmd) => {
+    if (cmd !== 'ai_denoise_preview') return {};
+    if (busy-- > 0) throw 'AI Denoise is still preparing a photo';
+    return fakePiece();
+  };
+  const open = () => mount({ imgid: 5, path: '/raws/b.cr2', center: { u: 0.5, v: 0.5 }, prepare: async () => {},
+                             onClose: () => {}, onRun: () => {}, inPlace: {} });
+  const asked = () => calls.filter(([c]) => c === 'ai_denoise_preview').length;
+  const errors = (ui) => ui.all().filter((n) => String(n.props?.className ?? '').includes('denoise-state error')).length;
+  const ui = open();
+  await flush();
+  assert.equal(asked(), 1);
+  assert.equal(errors(ui), 0, 'busy is not an error');
+  await new Promise((r) => setTimeout(r, 750));
+  await flush();
+  assert.equal(asked(), 3, 'asked again until the engine is free, and then no more');
+  assert.equal(errors(ui), 0);
+  ui.unmount();
+
+  busy = 100;
+  const closed = open();
+  await flush();
+  closed.unmount();
+  const before = asked();
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(asked(), before, 'a closed dialog asks no more');
 });

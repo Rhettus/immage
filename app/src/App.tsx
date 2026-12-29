@@ -14652,7 +14652,7 @@ export default function App() {
     {panoMerging && <PanoDialog photos={panoMerging}
                                 onRun={(projection, crop) => runPanoMerge(panoMerging, projection, crop)}
                                 onClose={() => setPanoMerging(null)} />}
-    {denoising && <DenoiseDialog thumb={navThumb} imgid={denoising.imgid}
+    {denoising && <DenoiseDialog thumb={navThumb} imgid={denoising.imgid} path={denoising.path} explain={(e) => String(enhanceError(e))}
       center={viewCenter()} shared={denoising.recipe}
       inPlace={denoising.inPlace ? { on: values.aidn_on === 1, amount: values.aidn_amount, detail: values.aidn_detail } : undefined}
       sharpening={session.current?.imgid === denoising.imgid ? denoiseSharpening(session.current) : undefined}
@@ -14678,7 +14678,7 @@ export default function App() {
         if (!denoising.inPlace) runDenoise([denoising], choice);
       }}
       onClose={() => setDenoising(null)} />}
-    {batchDenoise && <DenoiseDialog imgid={batchDenoise.preview.imgid} center={{ u: 0.5, v: 0.5 }}
+    {batchDenoise && <DenoiseDialog imgid={batchDenoise.preview.imgid} path={batchDenoise.preview.path} explain={(e) => String(enhanceError(e))} center={{ u: 0.5, v: 0.5 }}
       batch={{ preview: batchDenoise.preview, count: batchDenoise.photos.length, skipped: batchDenoise.skipped }}
       inPlace={batchDenoise.inPlace ? {} : undefined}
       prepare={async () => {

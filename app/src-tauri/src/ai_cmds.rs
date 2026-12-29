@@ -670,12 +670,14 @@ pub(crate) fn denoise_destination(path: &str, cache: &Path) -> Result<(), String
     if path.starts_with(cache) {
         return Err("cached-original".into());
     }
-    if let Some(dir) = path.parent() {
-        if !crate::volumes::answering(dir) {
-            return Err(format!("not-answering:{}", dir.display()));
-        }
+    folder_answers(path)
+}
+
+fn folder_answers(path: &Path) -> Result<(), String> {
+    match path.parent() {
+        Some(dir) if !crate::volumes::answering(dir) => Err(format!("not-answering:{}", dir.display())),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 // AI Denoise of the selected raw at `strength`, with `detail` of its texture
@@ -867,14 +869,16 @@ pub(crate) async fn aidenoise_cache(state: State<'_, AppState>, clear: bool, lim
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn ai_denoise_preview(state: State<'_, AppState>, caches: State<'_, crate::cache::Caches>,
-                                       u: Number, v: Number, size: u32, imgid: i64, path: Option<String>,
+                                       u: Number, v: Number, size: u32, imgid: i64, path: String,
                                        inplace: bool, edits: Vec<crate::typed_session::ModuleEdit>)
     -> Result<bindings::Frame, String> {
-    if let Some(path) = path {
-        let cache = caches.immich_originals.dir().to_path_buf();
-        tauri::async_runtime::spawn_blocking(move || denoise_destination(&path, &cache))
-            .await.map_err(|e| e.to_string())??;
-    }
+    // the engine may read the photo, and for a shared DNG the raw beside it, on
+    // its main loop: a drive that hangs would hold up the open photo. an edit
+    // in place writes nothing beside it, so a downloaded original will do
+    let cache = caches.immich_originals.dir().to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || {
+        if inplace { folder_answers(Path::new(&path)) } else { denoise_destination(&path, &cache) }
+    }).await.map_err(|e| e.to_string())??;
     state.request_then("ai_denoise_preview", json!({
         "cmd": "ai_denoise_preview", "u": u, "v": v, "size": size, "imgid": imgid,
         "inplace": inplace, "edits": edits, "out": state.denoise_path,

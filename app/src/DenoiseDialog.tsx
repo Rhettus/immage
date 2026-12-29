@@ -37,6 +37,10 @@ export type DenoiseSharpening = {
 };
 // a pause in a Sharpening drag this long shows it
 const SHARPEN_WAIT = 150;
+// the engine's answers while its one denoise is taken (ai.c,
+// ai_denoise_busy_error), and how long before it is asked again
+const BUSY = /AI Denoise is still (preparing|writing)/;
+const BUSY_WAIT = 300;
 
 // the preview box, in CSS pixels; the piece fills it at 1:1 device pixels,
 // up to what the model takes in one tile
@@ -55,9 +59,11 @@ const TO_SRGB = (() => {
   return t;
 })();
 
-export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onClose, shared, inPlace, sharpening, onUndo }: {
+export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, center, prepare, onRun, onClose, shared, inPlace, sharpening, onUndo }: {
   inPlace?: { on?: boolean; amount?: number; detail?: number };   // the edit in place, as the photo has it
   sharpening?: DenoiseSharpening;   // the open photo's
+  explain?: (error: unknown) => string;   // a refusal in words
+  path: string;   // the previewed photo's
   shared?: EnhanceRecipe | null;
   onUndo?: () => void;
   thumb?: React.RefObject<HTMLCanvasElement | null>;
@@ -110,7 +116,7 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
         if (n !== seq.current) continue;
         const size = Math.round(BOX * (window.devicePixelRatio || 1));
         const edits = Object.keys(tried).length ? sharpening?.edits(tried) ?? [] : [];
-        const buf = await commands.aiDenoisePreview(u, v, size, imgid, inPlace ? null : batch?.preview.path ?? null, !!inPlace, edits);
+        const buf = await commands.aiDenoisePreview(u, v, size, imgid, path, !!inPlace, edits);
         if (n !== seq.current) continue;
         const head = new DataView(buf, 0, 16);
         const width = head.getUint32(0, true), height = head.getUint32(4, true);
@@ -122,9 +128,16 @@ export function DenoiseDialog({ thumb, imgid, batch, center, prepare, onRun, onC
         });
         setBusy(false);
       } catch (e) {
+        // the photo's prepare stops for this dialog (aidenoiseQueue.ts, hold),
+        // but only at the model's next tile
+        if (BUSY.test(String(e))) {
+          await new Promise((r) => window.setTimeout(r, BUSY_WAIT));
+          if (seq.current >= 0) n = -1;
+          continue;
+        }
         ready.current = null;
         if (n === seq.current) {
-          setError(String(e));
+          setError(explain(e));
           setBusy(false);
         }
       }
