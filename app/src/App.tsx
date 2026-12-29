@@ -11867,6 +11867,14 @@ export default function App() {
     return { ...view, oldestFirst: view.shown, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
   }, [newest, knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.sets, cull.numbers, cull.plan?.session.state, cull.blurChecked, cull.eyesChecked, cullSort]);
   partnersRef.current = partners;
+  // the folder's other thumbnails load from the newest too: they are asked for oldest first, which left those
+  // the timeline puts at the top for last. turned back once when it goes off
+  const thumbsTurned = useRef(false);
+  useEffect(() => {
+    if (!newest && !thumbsTurned.current) return;
+    thumbsTurned.current = newest;
+    loader.current?.reorder(allCells.map((i) => "imgid" in i ? i.imgid : knownKey(i)));
+  }, [newest, allCells]);
   const toggleStack = (badge: StackBadge) => {
     if (badge.expanded) {
       const next = selectionAfterCollapse(selectionRef.current, pickAnchor.current, badge.memberIds, badge.headId);

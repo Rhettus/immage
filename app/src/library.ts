@@ -651,6 +651,25 @@ export class ThumbLoader {
     void this.run();
   }
 
+  // what waits goes in this order, the grid's when it is turned newest first,
+  // and what is not in `ids` after it. a large folder takes so long to load
+  // that the end of the queue may not be reached before the folder is left
+  reorder(ids: Iterable<Id>) {
+    if (this.toDisk.size + this.toEngine.size < 2) return;
+    const turn = <T extends Id>(queue: Set<T>, order: Iterable<Id>) => {
+      const first = new Set<T>();
+      for (const id of order) if (queue.has(id as T)) first.add(id as T);
+      for (const id of first) queue.delete(id);
+      const rest = [...queue];
+      queue.clear();
+      for (const id of first) queue.add(id);
+      for (const id of rest) queue.add(id);
+    };
+    const order = [...ids];
+    turn(this.toDisk, order);
+    turn(this.toEngine, order);
+  }
+
   // these go before the rest of their stage, the first of them first
   private hurry(ids: Id[]) {
     const first = new Set(ids);

@@ -442,3 +442,32 @@ test('a person\'s photo takes the Accelerator\'s thumbnail, else the disk\'s, el
   assert.deepEqual(await load(false, 'thumb_known'), [true, ['thumb_cached', 'thumb', 'thumb_known']]);
   assert.deepEqual(await load(false), [false, ['thumb_cached', 'thumb', 'thumb_known']]);
 });
+
+test('reorder(): what waits loads in the grid\'s order, on disk and in the engine, and the rest after it', async () => {
+  const known = entry(9, 'IMG_9.RAF');
+  const entries = new Map([1, 2, 3, 4].map((id) => [id, entry(id)]));
+  const disk = [], engine = [];
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  globalThis.__invoke = async (cmd, args) => {
+    if (cmd === 'thumb_cached') { disk.push(args.path); await gate; return new ArrayBuffer(0); }
+    if (cmd === 'thumb_known') { disk.push(args.path); return jpegThumb(240, 160); }
+    if (cmd === 'thumb') { engine.push(args.imgid); await flush(2); return rawThumb(240, 160); }
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const filler = Array.from({ length: 8 }, (_, k) => 101 + k);
+  for (const id of filler) entries.set(id, entry(id));
+  const loader = new ThumbLoader((id) => entries.get(id), () => 10_000_000);
+  // the first eight are on their way before the grid turns
+  loader.request(filler);
+  loader.request([1, 2, 3, 4]);
+  loader.requestKnown([known]);
+  loader.reorder([knownKey(known), 4, 3, 2]);
+  open();
+  await flush(150);
+  assert.deepEqual(disk.slice(8), [9, 4, 3, 2, 1].map((n) => `/photos/IMG_${n}.RAF`));
+  assert.deepEqual(engine.filter((id) => id < 100), [4, 3, 2, 1]);
+  assert.equal(new Set(engine).size, engine.length, 'nothing is made twice');
+  assert.deepEqual(loader.progress(), { done: 12, total: 12 });
+  loader.clear();
+});
