@@ -8,6 +8,7 @@
 // lists of the shown photos (filter.ts `facets`).
 import { useEffect, useRef, useState } from "react";
 import { commands, type FacetReply } from "./commands";
+import { peopleOnFilter } from "./facesFilter";
 import type { Facets, Filter } from "./filter";
 import type { CategoryKey } from "./findModel";
 import { localSearchArgs, type ImmichSearch } from "./immich";
@@ -26,13 +27,15 @@ const DEBOUNCE_MS = 250;
 // The library's lists for the open editor, while Search in is All folders and
 // `on`. A newer request cancels the one it replaces; the lists of the last
 // reply stay until the next arrives, and `busy` says one is on its way.
-export function useLibraryFacets(on: boolean, open: CategoryKey | null, f: Filter, s: ImmichSearch) {
+// `faces` (useFaceSetsVersion) changes with the faces, which a People filter's lists follow.
+export function useLibraryFacets(on: boolean, open: CategoryKey | null, f: Filter, s: ImmichSearch, faces = 0) {
   const [lists, setLists] = useState<LibraryFacets | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(0);
   const wanted = on && open ? LISTS[open] : undefined;
   // what a request depends on: not the words typed, which do not narrow the lists
-  const args = wanted ? JSON.stringify([wanted, f, { ...localSearchArgs(s), text: "", next: null, size: null }]) : "";
+  const args = wanted ? JSON.stringify([wanted, f, { ...localSearchArgs(s), text: "", next: null, size: null },
+    peopleOnFilter(f.people) ? faces : 0]) : "";
   useEffect(() => {
     if (!wanted) {
       setBusy(false);

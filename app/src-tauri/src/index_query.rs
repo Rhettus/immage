@@ -614,12 +614,16 @@ mod tests {
     fn the_lists_count_the_index_with_the_cache() {
         let l = library(&[("a.jpg", 1, 5, 1), ("b.jpg", 1, 2, 2), ("c.jpg", 0, 0, 3)]);
         let args = crate::find_facets::FindFacetsArgs::default();
-        let reply = crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &args, &|| false).unwrap();
+        let reply = crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &args, None, &|| false).unwrap();
         assert_eq!(reply.kinds, [("JPG".to_owned(), 3)]);
         assert_eq!(reply.iso, [("400".to_owned(), 2)]);
         assert_eq!(reply.months, [("2024-05".to_owned(), 2)]);
         assert_eq!(reply.keywords, [("places".to_owned(), 1), ("places|lake".to_owned(), 1)]);
         assert_eq!(reply.cameras.iter().map(|c| c.1).collect::<Vec<_>>(), [2]);
+        // only the photos with the chosen person count
+        let ann = crate::faces_store::PathSets { allow: Some(["/pics/a.jpg".to_owned()].into()), deny: Default::default() };
+        let hers = crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &args, Some(&ann), &|| false).unwrap();
+        assert_eq!((hers.kinds, hers.cameras[0].1), (vec![("JPG".to_owned(), 1)], 1));
         // a camera from the list finds its photos
         let camera = reply.cameras[0].0.clone();
         assert_eq!(names(&l, &find(GridFilter { cameras: vec![camera], ..Default::default() })), ["a.jpg", "b.jpg"]);
@@ -668,7 +672,7 @@ mod tests {
         time("no match, by name", &|| names(&l, &LocalSearchArgs { text: "nowhere".into(), ..find(GridFilter::default()) }).len());
         time("no match, by iso", &|| names(&l, &find(GridFilter { iso: vec!["123".into()], ..Default::default() })).len());
         time("every list", &|| {
-            crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &Default::default(), &|| false).unwrap().kinds.len()
+            crate::find_facets::facets(Some(&l.cache), l.dir.path(), &Default::default(), &Default::default(), None, &|| false).unwrap().kinds.len()
         });
     }
 }

@@ -397,6 +397,35 @@ test('a People filter on the photos of each source: local by its paths, Immich b
   assert.deepEqual(sent(who({ include: [bobThere] })), { personIds: ['p1'], personAny: false });
 });
 
+test("a People filter's photos and Find's lists follow a change to the faces", async () => {
+  const F = await import('../app/src/facesFilter.ts');
+  const { facetWithin, passes } = await import('../app/src/filter.ts');
+  const people = { ...F.NO_PEOPLE, include: [{ source: 'local', id: 'follows' }] };
+  const f = { ...NO_FILTER, people };
+  const asked = [];
+  F.setFaceSource(() => ({ filterPaths: () => new Promise((answer) => asked.push((allow) => answer({ allow, deny: [] }))) }));
+  const img = (path, lens) => ({ imgid: 1, path, filename: 'a.jpg', rating: 0, rejected: false, labels: 0, edited: false, width: 1, height: 1, exif: { datetime: '', lens } });
+  const list = [img('/a.jpg', 'Lens A'), img('/b.jpg', 'Lens B')];
+  const lenses = () => facetWithin(list, f, {}, 'lenses');
+  const settle = () => new Promise((r) => setTimeout(r));
+
+  F.wantFaceSets(people);
+  assert.deepEqual(lenses(), [], 'no paths yet');
+  // someone is named while the paths are on their way: these are from before that
+  F.dropFaceSets();
+  asked[0](['/a.jpg']);
+  await settle();
+  assert.deepEqual(lenses(), [['Lens A', 1]], 'the lists are counted again when the paths arrive');
+  F.wantFaceSets(people);
+  assert.equal(asked.length, 2, 'and the paths are asked for again');
+  asked[1](['/a.jpg', '/b.jpg']);
+  await settle();
+  assert.ok(list.every((i) => passes(i, f)));
+  assert.deepEqual(lenses(), [['Lens A', 1], ['Lens B', 1]]);
+  F.wantFaceSets(people);
+  assert.equal(asked.length, 2, 'up to date: not asked for again');
+});
+
 test("Immich's people in the last search and in older saved filters come back as the People filter", () => {
   const refs = (...ids) => ids.map((id) => ({ source: 'immich', id }));
   for (const together of [true, false]) {

@@ -23,6 +23,7 @@
 //! server path and version order; the facets count it the same way.
 
 use crate::{
+    faces_store::PathSets,
     find_facets::{List, Tallies},
     immich_search::SearchArgs,
     mirror_overrides::Overrides,
@@ -131,6 +132,9 @@ impl Where {
     // the photos with an override are read on their own
     fn exclude_paths(&mut self, json: &str) {
         self.and("p.server_path NOT IN (SELECT value FROM json_each(?))", [Value::Text(json.into())]);
+    }
+    fn only_paths(&mut self, json: &str) {
+        self.and("p.server_path IN (SELECT value FROM json_each(?))", [Value::Text(json.into())]);
     }
     fn one_of(&mut self, column: &str, values: &[String], recorded: bool) {
         if values.is_empty() {
@@ -623,12 +627,14 @@ impl Source {
     /// `tallies`, each list over the photos every filter but its own admits. The
     /// lists are counted on up to `THREADS` threads, each with a read connection
     /// of its own (readers share no lock), polling `cancelled` as they go.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn facets(
         &self,
         filter: &GridFilter,
         remote: &SearchArgs,
         hidden: &[PathBuf],
         lists: &[List],
+        people: Option<&PathSets>,
         tallies: &mut Tallies,
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), String> {
@@ -636,6 +642,13 @@ impl Source {
         let hidden_dirs = self.hidden_dirs(hidden);
         let root = self.config.server_root();
         let exclude = self.overrides.json_paths();
+        // the SQL knows nothing of faces: who is in a photo comes as the paths to keep and to leave out
+        let server_paths = |set: &std::collections::HashSet<String>| -> String {
+            let paths: Vec<String> = set.iter().filter_map(|p| self.config.server_folder(Path::new(p)).ok()).collect();
+            serde_json::to_string(&paths).unwrap_or_else(|_| "[]".into())
+        };
+        let only = people.and_then(|p| p.allow.as_ref()).map(server_paths);
+        let without = people.filter(|p| !p.deny.is_empty()).map(|p| server_paths(&p.deny));
         // keywords are the slow list: give them a thread of their own
         let mut groups: Vec<Vec<List>> = vec![Vec::new(); THREADS.min(lists.len().max(1))];
         let mut ordered: Vec<List> = lists.to_vec();
@@ -651,6 +664,7 @@ impl Source {
                 .filter(|g| !g.is_empty())
                 .map(|group| {
                     let (scopes, hidden, root, exclude) = (&scopes, &hidden_dirs, &root, &exclude);
+                    let (only, without) = (&only, &without);
                     scope.spawn(move || -> Result<Tallies, String> {
                         let mut conn = self.open()?;
                         let tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -661,8 +675,11 @@ impl Source {
                             }
                             let (f, r) = crate::find_facets::without(list, filter, remote);
                             let Some(mut w) = compile(root, scopes, hidden, &f, &r, mm::FOLD_CASE) else { continue };
-                            if let Some(json) = exclude {
+                            for json in [exclude, without].into_iter().flatten() {
                                 w.exclude_paths(json);
+                            }
+                            if let Some(json) = only {
+                                w.only_paths(json);
                             }
                             tally(&tx, list, &w, &mut mine, cancelled)?;
                         }
@@ -689,7 +706,7 @@ impl Source {
                     continue;
                 }
                 for (_, image) in &images {
-                    if sf::passes(image, None, &f, &r) {
+                    if sf::passes(image, None, &f, &r) && people.is_none_or(|p| p.passes(&image.path)) {
                         crate::find_facets::tally_image(tallies, list, image, None);
                     }
                 }
@@ -1382,7 +1399,7 @@ pub(crate) mod tests {
         let mut checked = 0;
         for (n, (filter, remote)) in cases.iter().enumerate().step_by(7) {
             let mut sql = Tallies::new();
-            f.source.facets(&filter.canonical(), remote, &[], &lists, &mut sql, &|| false).unwrap();
+            f.source.facets(&filter.canonical(), remote, &[], &lists, None, &mut sql, &|| false).unwrap();
             let reference = counted_by_passes(&f, filter, remote, &lists);
             for list in lists {
                 assert_eq!(sql.snapshot(list), reference.snapshot(list), "vector {n} list {list:?}");
@@ -1390,6 +1407,29 @@ pub(crate) mod tests {
             checked += 1;
         }
         assert!(checked > 70);
+    }
+
+    #[test]
+    fn facet_counts_follow_who_is_in_the_photos() {
+        use crate::find_facets::List::*;
+        let f = fixture(photos(200, 0xface));
+        let some: std::collections::HashSet<String> = f.all.iter().step_by(3).map(|i| i.path.clone()).collect();
+        let none = Default::default();
+        for people in [
+            PathSets { allow: Some(some.clone()), deny: Default::default() },
+            PathSets { allow: None, deny: some.clone() },
+            PathSets { allow: Some(none), deny: Default::default() },
+        ] {
+            for list in [Cameras, Lenses, Keywords, Kinds] {
+                let mut sql = Tallies::new();
+                f.source.facets(&GridFilter::default(), &SearchArgs::default(), &[], &[list], Some(&people), &mut sql, &|| false).unwrap();
+                let mut expect = Tallies::new();
+                for image in f.all.iter().filter(|i| people.passes(&i.path)) {
+                    tally_image(&mut expect, list, image, None);
+                }
+                assert_eq!(sql.snapshot(list), expect.snapshot(list), "{list:?}");
+            }
+        }
     }
 
     // ---- overrides ----
@@ -1621,7 +1661,7 @@ pub(crate) mod tests {
         let mut checked = 0;
         for (n, (filter, remote)) in vectors(&f).iter().enumerate().step_by(7) {
             let mut sql = Tallies::new();
-            f.source.facets(&filter.canonical(), remote, &[], &lists, &mut sql, &|| false).unwrap();
+            f.source.facets(&filter.canonical(), remote, &[], &lists, None, &mut sql, &|| false).unwrap();
             let mut expect = Tallies::new();
             let canonical = filter.canonical();
             for &list in &lists {
@@ -1671,12 +1711,12 @@ pub(crate) mod tests {
         for (name, filter) in [("no filter", GridFilter::default()), ("narrowed by camera and rating", narrow.clone())] {
             let t = Instant::now();
             let mut tallies = Tallies::new();
-            f.facets(&filter.canonical(), &remote, &[], &all, &mut tallies, &|| false).unwrap();
+            f.facets(&filter.canonical(), &remote, &[], &all, None, &mut tallies, &|| false).unwrap();
             eprintln!("(c) every list, {name}: {:?}", t.elapsed());
             for list in all {
                 let t = Instant::now();
                 let mut tallies = Tallies::new();
-                f.facets(&filter.canonical(), &remote, &[], &[list], &mut tallies, &|| false).unwrap();
+                f.facets(&filter.canonical(), &remote, &[], &[list], None, &mut tallies, &|| false).unwrap();
                 eprintln!("      {list:?}: {:?}", t.elapsed());
             }
         }

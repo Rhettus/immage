@@ -6,7 +6,7 @@
 // narrowed by the server instead (immich.ts), all but the stars and type
 import { shutter } from "./exportTokens";
 import { inRange, roundAs } from "./rangeModel";
-import { NO_PEOPLE, faceAllows, faceSets, immichAnswers, peopleOnFilter, type PeopleFilter } from "./facesFilter";
+import { NO_PEOPLE, faceAllows, faceSets, faceSetsVersion, immichAnswers, peopleOnFilter, type PeopleFilter } from "./facesFilter";
 import { PICK_KEYWORD, fileExt, fileKind, kindsInclude, isVideo, takenAt, type ImageEntry, type Known } from "./library";
 
 export const EXPOSURE = ["iso", "aperture", "focal", "shutter"] as const;
@@ -308,7 +308,8 @@ export function facetWithin<K extends keyof Facets>(
   let byKey = facetWithinCache.get(images);
   if (!byKey) { byKey = new Map(); facetWithinCache.set(images, byKey); }
   const merged = { ...f, ...clear };
-  const cacheKey = `${key}\0${JSON.stringify(merged)}`;
+  // who is in the photos arrives, and changes, with the photos and the filter as they were
+  const cacheKey = `${key}\0${peopleOnFilter(merged.people) ? faceSetsVersion() : ""}\0${JSON.stringify(merged)}`;
   const cached = byKey.get(cacheKey);
   if (cached) return cached as Facets[K];
 

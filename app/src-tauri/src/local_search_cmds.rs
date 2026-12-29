@@ -396,6 +396,32 @@ fn immich_client_for(
     Some((client, cov))
 }
 
+/// Which local photos a filter's People row and Closed eyes flag admit; None when it asks for neither. Search and
+/// Find's value lists (`find_facets`) both ask here, so the lists count the photos the search shows. Reads faces.sqlite.
+pub(crate) fn people_sets(app: &AppHandle, filters: &crate::search_filters::GridFilter) -> Result<Option<crate::faces_store::PathSets>, String> {
+    let Some(ai) = app.try_state::<crate::pack_cmds::AiState>() else { return Ok(None) };
+    let mut found = None;
+    // Find's People row: this computer's people while People is on. With People off nobody is known here, so a
+    // filter that includes people shows no local photo (the rest of it is not asked of this source)
+    if let Some(people) = filters.people.as_ref() {
+        if ai.faces.enabled() {
+            found = Some(ai.people.store()?.filter_paths(people)?);
+        } else if !people.include.is_empty() {
+            found = Some(crate::faces_store::PathSets { allow: Some(Default::default()), deny: Default::default() });
+        }
+    }
+    // Find's Closed eyes flag: only with the eye model, and it narrows what the People row allows
+    if filters.closed_eyes && ai.faces.enabled() && ai.faces.eyes().is_some() {
+        let closed = ai.people.store()?.closed_eye_paths(crate::faces_culling::EyeMode::MainSubject)?;
+        let sets = found.get_or_insert_with(Default::default);
+        sets.allow = Some(match sets.allow.take() {
+            Some(allowed) => allowed.intersection(&closed).cloned().collect(),
+            None => closed,
+        });
+    }
+    Ok(found)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_local_query(
     app: &AppHandle,
@@ -422,26 +448,7 @@ fn run_local_query(
         return Err("Search cancelled".into());
     }
     let mut provider = ProviderMetadata::default();
-    // Find's People row: this computer's people while People is on. With People off nobody is known here, so a
-    // filter that includes people shows no local photo (the rest of it is not asked of this source)
-    if let (Some(people), Some(ai)) = (args.filters.people.as_ref(), app.try_state::<crate::pack_cmds::AiState>()) {
-        if ai.faces.enabled() {
-            provider.people = Some(ai.people.store()?.filter_paths(people)?);
-        } else if !people.include.is_empty() {
-            provider.people = Some(crate::faces_store::PathSets { allow: Some(Default::default()), deny: Default::default() });
-        }
-    }
-    // Find's Closed eyes flag: only with the eye model, and it narrows what the People row allows
-    if let (true, Some(ai)) = (args.filters.closed_eyes, app.try_state::<crate::pack_cmds::AiState>()) {
-        if ai.faces.enabled() && ai.faces.eyes().is_some() {
-            let closed = ai.people.store()?.closed_eye_paths(crate::faces_culling::EyeMode::MainSubject)?;
-            let sets = provider.people.get_or_insert_with(Default::default);
-            sets.allow = Some(match sets.allow.take() {
-                Some(allowed) => allowed.intersection(&closed).cloned().collect(),
-                None => closed,
-            });
-        }
-    }
+    provider.people = people_sets(app, &args.filters)?;
     if !excluded_vector_scopes.is_empty() {
         provider.exclude_vector_scopes(excluded_vector_scopes);
     }

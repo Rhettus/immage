@@ -81,7 +81,8 @@ export function faceAllows(path: string, f: PeopleFilter, sets: FaceSets): boole
 let cache = new Map<string, FacePaths>();
 // sets kept after a change to the faces: still used until their filter's fresh paths arrive, so the grid does not empty
 let stale = new Set<string>();
-let version = 0, unavailable = false;
+// `changes` counts the changes to the faces: paths asked for before the last one arrive out of date
+let version = 0, changes = 0, unavailable = false;
 const inflight = new Set<string>();
 const listeners = new Set<() => void>();
 const bump = () => { version++; listeners.forEach((l) => l()); };
@@ -96,11 +97,14 @@ export function wantFaceSets(f: PeopleFilter | undefined) {
   const key = filterKey(f);
   if ((cache.has(key) && !stale.has(key)) || inflight.has(key)) return;
   inflight.add(key);
+  const at = changes;
+  // out of date on arrival: shown for now, and asked for again (the version changes below)
+  const arrived = () => { if (at === changes) stale.delete(key); else stale.add(key); };
   source().filterPaths(f).then((r) => {
     cache = new Map(cache).set(key, { allow: r.allow ? new Set(r.allow) : null, deny: new Set(r.deny) });
-    stale.delete(key);
+    arrived();
   }, () => {
-    stale.delete(key);
+    arrived();
     unavailable = true;
     cache = new Map(cache).set(key, { allow: new Set(), deny: new Set() });
   }).finally(() => { inflight.delete(key); bump(); });
@@ -109,6 +113,7 @@ export function wantFaceSets(f: PeopleFilter | undefined) {
 // a change to the faces (naming, merging) makes every set stale: each is asked for again by the next wantFaceSets
 export function dropFaceSets() {
   const had = cache.size > 0 || unavailable;
+  changes++;
   stale = new Set(cache.keys()); unavailable = false;
   if (had) bump();
 }

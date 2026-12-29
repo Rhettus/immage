@@ -16,7 +16,7 @@ const mocks={
  './tunerWorkload':'export const timeTunerWork=(_,f)=>f();',
  '@immporter/api':'export const api={};',
  // FindPanel's hooks run as plain calls: state is its initial value, effects are collected for the test to run
- react:'export const useState=v=>[typeof v==="function"?v():v,()=>{}];export const useEffect=f=>globalThis.__searchUI.effects.push(f);export const useLayoutEffect=useEffect;export const useRef=v=>({current:v});export const useMemo=f=>f();export const useCallback=f=>f;export const useId=()=>"id";',
+ react:'export const useState=v=>[typeof v==="function"?v():v,()=>{}];export const useEffect=f=>globalThis.__searchUI.effects.push(f);export const useLayoutEffect=useEffect;export const useRef=v=>({current:v});export const useMemo=f=>f();export const useCallback=f=>f;export const useSyncExternalStore=(_s,get)=>get();export const useId=()=>"id";',
  'react-dom':'export const createPortal=c=>c;',
  './peopleStore':'export const useFacesOn=()=>false;export const usePeople=()=>({data:{people:[]}});export const peopleState=()=>({data:{people:[]}});',
  './FindFaces':'export const PeopleEditor=()=>null;',

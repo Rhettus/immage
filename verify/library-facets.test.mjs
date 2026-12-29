@@ -144,6 +144,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const EMPTY_FILTER = { rating: 0 };
 const EMPTY_SEARCH = { text: "" };
 
+test("useLibraryFacets counts again when the faces change, only under a People filter", async () => {
+  const calls = [];
+  globalThis.__facetsMock = {
+    findFacets: (req) => { calls.push(req); return Promise.resolve({ cameras: [] }); },
+    localSearchCancel: () => Promise.resolve(null),
+  };
+  const h = mountHook(useLibraryFacets);
+  const people = { include: [{ source: "local", id: "ann" }], exclude: [], together: false, none: false, unnamed: false };
+  for (const [filter, faces, want] of [[EMPTY_FILTER, 1, 1], [EMPTY_FILTER, 2, 1], [{ ...EMPTY_FILTER, people }, 2, 2], [{ ...EMPTY_FILTER, people }, 3, 3]]) {
+    h.render(true, "cameras", filter, EMPTY_SEARCH, faces);
+    await wait(280);
+    assert.equal(calls.length, want);
+  }
+  h.unmount();
+});
+
 test("useLibraryFacets debounces, merges replies, and ignores text-only changes", async () => {
   const calls = [];
   const cancels = [];

@@ -55,6 +55,9 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
 - Find's `people` filter is answered by each source for itself. Immich gets its own people as `personIds` with
   `personAny` (`facesFilter.ts` `immichPeople`), and its results are not checked against the local path sets
   (`filter.ts` `passes`). Local searches never get Immich's ids (`immich.ts` `localSearchArgs`).
+- Find's value lists follow the People filter: `find_facets` applies the same path sets as the search
+  (`local_search_cmds::people_sets`), and the page counts again when the sets change (`faceSetsVersion`). Paths asked for
+  before a change to the faces are shown when they arrive and asked for again (`facesFilter.ts` `wantFaceSets`).
 - A RAW and its JPEG (same folder and name, same shape within 1 %) are one picture: the second file scanned copies the
   first's faces and mirrors it (`photos.companion_of`), and an answer about a face goes to the same face (IoU >= 0.5)
   in the other file. Two photos are scanned at a time, so both files of a pair can miss each other and find their own

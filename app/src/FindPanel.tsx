@@ -23,6 +23,7 @@ import { FilterEditor } from "./FindEditors";
 import { SegmentedControl } from "./SegmentedControl";
 import { useLibraryFacets } from "./libraryFacets";
 import { useFacesOn, usePeople } from "./peopleStore";
+import { useFaceSetsVersion } from "./useFaceSets";
 import { categoryTitle, editorId, FilterGroup, FilterRow, GROUP_TITLE, rowId, summarize } from "./FindFilters";
 
 export function FindPanel({ state, onChange, images, immichAvailable, count, total, busy, notes, saved, savedLine,
@@ -156,7 +157,7 @@ export function FindPanel({ state, onChange, images, immichAvailable, count, tot
 
   const where = searchIn(s);
   // Search in = All folders: the lists count the whole library, not the loaded pages
-  const library = useLibraryFacets(where === "library" && r.local, openKey, f, s);
+  const library = useLibraryFacets(where === "library" && r.local, openKey, f, s, useFaceSetsVersion());
   // without Smart search the segmented control shows Filename; the stored mode is left alone
   const modeShown = smart ? s.mode : "filename";
   const countText = <>
