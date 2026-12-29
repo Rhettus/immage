@@ -7,7 +7,12 @@ import { until } from '../support/webdriver.mjs';
 import { waitSetting } from '../support/settings.mjs';
 import { dismissTour } from './smoke.mjs';
 
-// enough copies for the grid to scroll; they share one date
+// enough copies for the grid to scroll. they have no capture time, so the
+// file's stands in: four photos in each of three years, then 48 over four days,
+// where the years alone would leave most of the timeline blank
+export const timelineDate = i => i < 12
+  ? new Date(2023 + Math.floor(i / 4), (i % 4) * 3 + 1, 5, 10)
+  : new Date(2026, 11, 10 + Math.floor((i - 12) / 12), 8 + (i - 12) % 12, 15);
 export const timelineFixtures = Array.from({ length: 60 }, (_, i) => `timeline-${String(i + 1).padStart(2, '0')}`);
 const button = '.right > .panel-head .library-timeline';
 const strip = '.grid-timeline';
@@ -40,6 +45,15 @@ export async function gridTimeline(t) {
   assert.equal(on.pressed, 'true');
   assert(on.line.left >= on.grid.right - 1, 'the timeline is beside the photos, not over them');
   assert(on.dots > 0 && on.now, 'the timeline names the dates of the photos');
+  const marks = await t.driver.observe(() => {
+    const strip = document.querySelector('.grid-timeline').getBoundingClientRect();
+    return { height: strip.height, labels: [...document.querySelectorAll('.grid-timeline-label')]
+      .map(e => { const r = e.getBoundingClientRect(); return { text: e.textContent, y: (r.top + r.bottom) / 2 - strip.top }; })
+      .sort((a, b) => a.y - b.y) };
+  });
+  const ys = [0, ...marks.labels.map(l => l.y), marks.height];
+  assert(Math.max(...ys.slice(1).map((y, k) => y - ys[k])) < marks.height / 5, `no long stretch is blank: ${JSON.stringify(marks)}`);
+  assert(marks.labels.some(l => l.text === '2024') && marks.labels.some(l => /Dec 1\d/.test(l.text)), `years and days: ${JSON.stringify(marks)}`);
   await t.evidence('grid-timeline');
 
   // a press in the middle of the strip scrolls to the middle of the photos

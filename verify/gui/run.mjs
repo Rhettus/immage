@@ -4,7 +4,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
-import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link, symlink, truncate } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, copyFile, stat, access, realpath, readdir, chmod, rename, mkdtemp, rm, link, symlink, truncate, utimes } from 'node:fs/promises';
 import { constants, rmSync, readFileSync, existsSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, resolve, join, basename, extname } from 'node:path';
@@ -693,8 +693,14 @@ try {
     report.justifiedFixtures = justifiedFixtures.length;
   }
   if (selectedCases.includes('grid-timeline')) {
-    const { timelineFixtures } = await import('./specs/grid-timeline.mjs');
-    for (const name of timelineFixtures) await link(copiedFixture, join(fixtures, name + extname(copiedFixture)));
+    const { timelineFixtures, timelineDate } = await import('./specs/grid-timeline.mjs');
+    // the photo the app opens is the oldest, so the dated ones keep their order
+    await utimes(copiedFixture, timelineDate(0), new Date(2022, 5, 1));
+    for (const [i, name] of timelineFixtures.entries()) {
+      const file = join(fixtures, name + extname(copiedFixture));
+      await copyFile(copiedFixture, file);
+      await utimes(file, timelineDate(i), timelineDate(i));
+    }
   }
   if (selectedCases.includes('fit-preview')) {
     const { fitPreviewFixtures } = await import('./specs/fit-preview.mjs');
