@@ -408,8 +408,11 @@ pub fn retrieve_with_provider(
             Some(c) => c.mirror.clone().map(Some),
         };
         if let Some(resume) = resume {
+            // the SQL knows nothing of faces, so who is in a photo is asked here: left to the
+            // page, a first page without the person would show nothing and never ask for more
             let accept = |image: &LibraryImage| {
-                in_scope(Path::new(&image.path), args, roots, hidden)
+                provider.people.as_ref().is_none_or(|p| p.passes(&image.path))
+                    && in_scope(Path::new(&image.path), args, roots, hidden)
                     && filename_query
                         .as_ref()
                         .is_none_or(|needle| image.filename.to_lowercase().contains(needle))
@@ -674,6 +677,44 @@ pub fn retrieve_with_provider(
 mod tests {
     use super::*;
     use crate::catalog_index::Variant;
+
+    // the page asks for more only once something is shown: the people's photos must fill the
+    // first page however far into the catalog they are
+    #[test]
+    fn the_people_filter_reaches_the_local_copy_of_the_accelerator_catalog() {
+        let (source, dir) = crate::mirror_query::tests::fixture_without_reference(
+            crate::mirror_query::tests::photos(400, 7));
+        let roots = vec![PathBuf::from("/mnt/photos")];
+        let args = LocalSearchArgs { mode: "filename".into(), scope: "library".into(), size: 5, ..Default::default() };
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
+        let mut provider = ProviderMetadata::default();
+        provider.add_mirror(source);
+        let search = |provider: &ProviderMetadata, size: u32, next: Option<String>| {
+            let args = LocalSearchArgs { size, next, ..args.clone() };
+            retrieve_with_provider(&cache, &args, &roots, &[], None, provider, || false).unwrap()
+        };
+        let mut paths: Vec<String> = search(&provider, 250, None).items.into_iter().map(|h| h.image.path).collect();
+        paths.dedup();
+        let wanted: std::collections::HashSet<String> = paths[paths.len() - 3..].iter().cloned().collect();
+        let first = paths[0].clone();
+        let named = |allow, deny| Some(crate::faces_store::PathSets { allow, deny });
+
+        provider.people = named(Some(wanted.clone()), Default::default());
+        let (mut found, mut next) = (std::collections::HashSet::new(), None);
+        loop {
+            let page = search(&provider, 1, next);
+            assert_eq!(page.items.len(), 1, "a page is never empty while photos remain");
+            found.extend(page.items.into_iter().map(|h| h.image.path));
+            next = page.next;
+            if next.is_none() { break; }
+        }
+        assert_eq!(found, wanted);
+
+        provider.people = named(None, [first.clone()].into());
+        assert!(search(&provider, 250, None).items.iter().all(|h| h.image.path != first), "an excluded person's photo");
+        provider.people = named(Some(Default::default()), Default::default());
+        assert!(search(&provider, 250, None).items.is_empty());
+    }
 
     #[test]
     fn a_seed_is_a_smart_image_query_without_text() {
