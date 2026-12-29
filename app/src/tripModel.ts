@@ -145,3 +145,61 @@ export function moment(stops: readonly Stop[], times: Timeline, seconds: number)
   const ahead = progress < 0.99 ? heading(at, along(from, to, progress + 0.01)) : heading(along(from, to, progress - 0.01), at);
   return { stop, moving: true, progress, at, heading: ahead };
 }
+
+const FADE_S = 0.3;
+
+/** How strongly a stop's photo shows, 0 to 1: it comes and goes while the map rests there, and stays at the last. */
+export function photoShown(times: Timeline, m: Moment, seconds: number): number {
+  if (m.moving) return 0;
+  const from = m.stop ? times.legs[m.stop - 1].end : 0, to = times.legs[m.stop]?.start ?? Infinity;
+  return Math.max(0, Math.min(1, (seconds - from) / FADE_S, (to - seconds) / FADE_S));
+}
+
+// ---- the camera
+
+export interface View { center: LngLat; zoom: number }
+
+const TILE = 512;                  // MapLibre's world is this wide at zoom 0
+const FILL = 0.4;                  // of the shorter side, from the middle of the view to the farthest point
+const MIN_ZOOM = -0.5, MAX_REST = 13;
+const HALF = Math.PI / 2;
+
+const middle = (points: readonly LngLat[]): LngLat => {
+  const sum: Vec = [0, 0, 0];
+  for (const p of points) vec(p).forEach((n, i) => { sum[i] += n; });
+  return Math.hypot(...sum) < 1e-9 ? points[0] : lngLat(sum);
+};
+
+/** The view that shows every point on a map whose shorter side is `side` pixels. On the globe, points past its
+ *  edge cannot be shown together: the whole globe is, then. */
+export function overview(points: readonly LngLat[], side: number): View {
+  if (!points.length) return { center: [0, 20], zoom: Math.max(MIN_ZOOM, zoomFor(HALF, 20, side)) };
+  const center = middle(points), c = vec(center);
+  const reach = points.reduce((far, p) => Math.max(far, angle(c, vec(p))), 0);
+  return { center, zoom: Math.min(MAX_REST, Math.max(MIN_ZOOM, zoomFor(reach, center[1], side))) };
+}
+
+// a zoom is a scale at the map's center, where a globe is drawn 1 / cos(latitude) larger, as a flat map is
+const zoomFor = (reach: number, latitude: number, side: number) =>
+  Math.log2((FILL * side * 2 * Math.PI * Math.cos(Math.min(85, Math.abs(latitude)) * RAD))
+            / (TILE * Math.max(1e-5, Math.sin(Math.min(HALF, reach)))));
+
+/** The zoom at each stop and for each leg, worked out once for a trip and a size of map. */
+export interface Flight { rest: number[]; leg: number[] }
+
+export function flight(stops: readonly Stop[], side: number): Flight {
+  const leg = stops.slice(1).map((s, i) => overview([stops[i].at, s.at], side).zoom);
+  // close enough at a stop to see the way on: the nearest neighbor decides
+  const rest = stops.map((_, i) => {
+    const near = Math.max(leg[i - 1] ?? -Infinity, leg[i] ?? -Infinity);
+    return Number.isFinite(near) ? Math.min(MAX_REST, Math.max(near + 1.2, Math.log2(side / 300) + 3)) : Math.log2(side / 300) + 8;
+  });
+  return { rest, leg };
+}
+
+/** How the map looks at a moment: it rises until both ends of the leg are in view and comes down on the next stop. */
+export function camera(plan: Flight, m: Moment): { zoom: number; pitch: number } {
+  const from = plan.rest[m.stop], to = plan.rest[m.stop + 1] ?? from, hump = m.moving ? Math.sin(Math.PI * m.progress) : 0;
+  const rise = m.moving ? Math.max(0, (from + to) / 2 - plan.leg[m.stop]) : 0;
+  return { zoom: from + (to - from) * m.progress - rise * hump, pitch: 40 - 30 * hump };
+}

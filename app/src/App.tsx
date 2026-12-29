@@ -64,7 +64,7 @@ import { applyProof, cellsLayout, defaultPrintSettings, hasPrintSettings, LABEL_
 import { PositiveFooter } from "./PositiveFooter";
 import { filmChanges, paperChanges, presetValues as sfPresetValues, packIdentityValues, SF_PACK_FIELDS, SF_PRESETS, sfId, type FetchStatus,
          type Stocks } from "./spektrafilm";
-import { Camera, ChevronDown, Pipette, SlidersHorizontal, Users } from "lucide-react";
+import { Camera, ChevronDown, Globe, Pipette, SlidersHorizontal, Users } from "lucide-react";
 import { COARSE_FACTOR, FINE_FACTOR, adjustIdForCode, adjustStep, isTypedKey, parseTyped, typedAfter } from "./adjustMode";
 import { AdjustBar } from "./AdjustBar";
 
@@ -87,6 +87,7 @@ import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
 import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, newestFirst, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
+import { setTrip, tripState, useTrip } from "./tripStore";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
 import { buildStackView, movedCompanions, selectionAfterCollapse, splitStacks, stackGroupKey, toggleStackKey, type StackBadge } from "./stacking";
@@ -226,6 +227,7 @@ import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
 import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon, FilmSimIcon, FlipIcon, FoldIcon, FolderIcon, GearIcon, HealIcon, HelpIcon, ImportIcon, KeyboardIcon, LayersIcon, LibraryIcon, ModulesIcon, PipetteIcon, NetworkIcon, PinIcon, PresetsIcon, PrintIcon, RefreshIcon, RotateIcon, RulerIcon, SlidersIcon, StackPairsIcon, StatsIcon, TimelineIcon, ZonesIcon } from "./icons";
 // Statistics and its styles load with the view, not with the shell
 const Statistics = lazy(() => import("./Statistics"));
+const MapPanel = lazy(() => import("./MapPanel").then((m) => ({ default: m.MapPanel })));
 import { PeoplePane } from "./PeoplePane";
 import { FaceOverlay } from "./FaceOverlay";
 import { PeopleCard } from "./PeopleCard";
@@ -566,13 +568,13 @@ export default function App() {
   // a rail button: switch the right-hand panel to its mode, or, already
   // showing it, slide the panel shut
   const showRight = (mode: RightMode, forceOpen = false) => {
-    if (mode !== "tether" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
+    if (mode !== "tether" && mode !== "map" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
     cropRequestRef.current++;
     // leaving the crop tool for the mode it was opened over is not a second click
     const wasCropping = croppingRef.current;
     if (wasCropping) leaveCrop(true);
     // Photo editing tools leave the grid for the selected or open photo.
-    const leaving = gridRef.current && mode !== "print" && mode !== "tether";
+    const leaving = gridRef.current && mode !== "print" && mode !== "map" && mode !== "tether";
     if (leaving) leaveGridRef.current();
     const rightVisible = layoutRef.current.right;
     if (!forceOpen && rightVisible && rightMode === mode && !wasCropping && !leaving) { toggleSide("right"); return; }
@@ -1043,7 +1045,7 @@ export default function App() {
   const tetherPanelRef = useRef(tetherPanel);
   tetherPanelRef.current = tetherPanel;
   // Only tools that work with the grid can open alongside it.
-  const rightOpen = layout.right && (!grid || rightMode === "print" || tetherPanel);
+  const rightOpen = layout.right && (!grid || rightMode === "print" || rightMode === "map" || tetherPanel);
   const cameraPanelVisible = tetherPanel && rightOpen;
   const gphotoActive = otherCamerasSupported && cameraSource === "gphoto";
   const gphotoDevice = gphotoStatus === "ready"
@@ -1089,11 +1091,22 @@ export default function App() {
     };
   }, [activeUsbCamera]);
   // in the grid the right-hand column holds Find, locked in place, in the tools' stead
-  const findLocked = grid && rightMode !== "print" && !tetherPanel;
+  const findLocked = grid && rightMode !== "print" && rightMode !== "map" && !tetherPanel;
   const rightPanel = findLocked ? "find" : "right";
   const rightWidth = layout.rightWidth;
   // Statistics and People have their own filters and use the panel's width: Find would filter the grid they cover
   const rightPanelOpen = layout[rightPanel] && !statsOpen && !peopleOn;
+  // the Map panel is on show. only then does the place picked on it narrow the grid: closed, nothing would say why
+  const mapOpen = rightPanelOpen && rightMode === "map" && !cropping;
+  // tethering and the map are not about the open photo: without its histogram, edit buttons and Copy and Paste
+  const photoTools = !tetherPanel && !mapOpen;
+  const trip = useTrip();
+  const [mapSlot, setMapSlot] = useState<HTMLElement | null>(null);
+  const [mapThumbs] = useState(() => ({
+    get: (id: number) => loader.current?.get(id),
+    request: (ids: number[]) => loader.current?.request(ids, true),
+    watch: (id: number, on: () => void) => loader.current?.watch(id, on) ?? (() => {}),
+  }));
   const rightPanelRef = useRef<"find" | "right">(rightPanel);
   rightPanelRef.current = rightPanel;
   const [zonesAdvanced, toggleZonesAdvanced] = useAdvanced("zones");
@@ -5706,7 +5719,7 @@ export default function App() {
     if (statsOpenRef.current) return;
     statsFromPhoto.current = !gridRef.current;
     setPeopleOn(false);
-    if (rightMode === "print") setRightMode("adjust");
+    if (rightMode === "print" || rightMode === "map") setRightMode("adjust");
     cropRequestRef.current++;
     gridRef.current = true;
     statsOpenRef.current = true;
@@ -11796,7 +11809,7 @@ export default function App() {
   // file of a photo can match alone (a face, a rating). The file types and
   // rejects chosen in the filter still leave files out
   const splitting = grid && stackPairs && gridStackOverride === false && !originalHeaded;
-  const passing = useMemo(() => {
+  const filtered = useMemo(() => {
     if (!splitting) return passingAlone;
     const matching = new Set(passingAlone);
     const wanted = { ...NO_FILTER, kinds: filter.kinds, rejected: filter.rejected };
@@ -11804,9 +11817,24 @@ export default function App() {
   }, [splitting, passingAlone, images, filter.kinds, filter.rejected]);
   const allPartners = useMemo(() => {
     if (originalHeaded) return originalPartners(versionGroups);
-    const shownFiles = new Set(passing);
+    const shownFiles = new Set(filtered);
     return coverPartners(versionGroups, (i) => shownFiles.has(i));
-  }, [versionGroups, passing, originalHeaded]);
+  }, [versionGroups, filtered, originalHeaded]);
+  // the Map's photos: the filtered ones, a stack as its cover alone, whatever place is picked on the map
+  const mapImages = useMemo(() => {
+    if (!mapOpen) return [];
+    const behind = new Set([...allPartners.values()].flat().map((i) => i.imgid));
+    return filtered.filter((i) => !behind.has(i.imgid));
+  }, [mapOpen, filtered, allPartners]);
+  // the place picked on it, and the files stacked under its photos. an Auto Cull shows its own choice of photos
+  const mapPick = mapOpen && !originalHeaded ? trip.pick : null;
+  const passing = useMemo(() => {
+    if (!mapPick) return filtered;
+    const ids = new Set(mapPick);
+    for (const [head, companions] of allPartners) if (mapPick.has(head)) for (const i of companions) ids.add(i.imgid);
+    return filtered.filter((i) => ids.has(i.imgid));
+  }, [filtered, mapPick, allPartners]);
+  useEffect(() => { if (tripState().pick) setTrip({ pick: null }); }, [folder, filter, immich, statsResult]);
   // the photos the folder's last read found that this one has not reached:
   // shown as they were, through the filters, until they are read. once the
   // folder is listed, those no longer in it go
@@ -11828,7 +11856,7 @@ export default function App() {
   const [cullSort, setCullSort] = useState<"quality" | "time">("quality");
   const { shown, oldestFirst, collapsedPartners: partners, badges: stackBadges, allCells, blocks, reviewList } = useMemo(() => {
     const readPaths = knownPaths && new Set(images.map((i) => i.path));
-    const unread = !readPaths ? []
+    const unread = !readPaths || mapPick ? []
       : reading!.known.filter((k) => !readPaths.has(k.path) && (!listedPaths || listedPaths.has(k.path)) && passes(k, filter));
     // what a stack's cover hides, over the photos read and unread together, so
     // tiles don't show up only to disappear when their DNG is read
@@ -11872,7 +11900,7 @@ export default function App() {
         blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
     }
     return { ...view, oldestFirst: view.shown, allCells, blocks: null as Row[] | null, reviewList: null as ImageEntry[] | null };
-  }, [newest, knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.sets, cull.numbers, cull.plan?.session.state, cull.blurChecked, cull.eyesChecked, cullSort]);
+  }, [newest, knownPaths, listedPaths, images, reading, filter, stackViewEnabled, passing, allPartners, viewExpandedStacks, mapPick, reviewing, filling, cull.fill?.ids, bySet, cull.decisions, cull.chip, cull.collapsed, cull.open, cull.sets, cull.numbers, cull.plan?.session.state, cull.blurChecked, cull.eyesChecked, cullSort]);
   partnersRef.current = partners;
   // the folder's other thumbnails load from the newest too: they are asked for oldest first, which left those
   // the timeline puts at the top for last. turned back once when it goes off
@@ -13157,7 +13185,7 @@ export default function App() {
 
       <Splitter axis="x" value={layout.leftWidth} min={220} max={560} hidden={!docked.left}
                 onChange={(v) => setLayout((l) => ({ ...l, leftWidth: v }))} />
-      <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}${peopleOn ? " people-open" : ""}`}>
+      <section className={`center${grid ? " library-grid" : ""}${statsOpen ? " stats-open" : ""}${peopleOn ? " people-open" : ""}${mapOpen && trip.large ? " map-open" : ""}`}>
         <main data-tour="viewer" className={`viewer zoom-${centeredZoom(zoom) ? "fit" : "in"}${picking || loupePicking || wbPicking ? " picking" : ""}${picking ? " wb-picking" : ""}${wbPointer && spotPick && !spaceHeld && !spaceDragging ? " spot-pointer-active" : ""}${wbPointer && picking && !spaceHeld && !spaceDragging ? " wb-pointer-active" : ""}${aiBusy ? " busy" : ""}${(spaceHeld || spaceDragging) && current && !centeredZoom(zoom) ? (spaceDragging ? " space-pan space-dragging" : " space-pan") : ""}${straightening || line || (shiftHeld && !rotateShown && !(compare !== null && spaceHeld) && !guiding && current && !grid && (cropping || (!masksMode && !healMode)) && !preview) ? " straightening" : ""}${cropping && cropReady && !preview && !guiding && !straightening && rotateUsable && (rotateShown || (!shiftHeld && !spaceHeld)) ? " crop-rotate" : ""}${canvasColor !== "dark" ? ` canvas-${canvasColor}` : ""}${baMode === "overlay" ? " hold-view" : ""}${optPreview?.kind === "gray" ? " gray-view" : ""}${sheet ? " print-view" : ""}`} ref={viewer}
               onPointerDownCapture={(e) => {
                 // no second button starts anything while the photo is being turned
@@ -13719,6 +13747,7 @@ export default function App() {
             {arranged ? <ReviewOverlays /> : grid && <ToastOverlay />}
           </div>
         </div>
+        {mapOpen && trip.large && <div className="map-large" ref={setMapSlot} />}
         {peopleOn && <div className="people-pane-slot"><div className="people-host">
           <PeoplePane folder={folder}
             onOpenPhoto={(p) => { setPeopleOn(false); setGrid(false); void openLaunched(p); }}
@@ -13785,7 +13814,7 @@ export default function App() {
           ? t(manageEditingPresets ? "editingPresets.manageTitle" : "editingPresets.looks") : RIGHT_TITLES[rightMode]}</h1>
           <div className="head-tools">
             {pinButton("right")}
-            {!tetherPanel && <button className={`tool edit-mode${editMode === "advanced" ? " on" : ""}`} aria-pressed={editMode === "advanced"}
+            {photoTools && <button className={`tool edit-mode${editMode === "advanced" ? " on" : ""}`} aria-pressed={editMode === "advanced"}
                       onClick={() => chooseEditMode(editMode === "advanced" ? "simple" : "advanced")}
                       data-tour="advanced-mode"
                       aria-label={modeLabel}
@@ -13805,17 +13834,17 @@ export default function App() {
                   </span>
                 </>}
             </button>}
-            <button className="tool" onClick={toggleAllPanels} disabled={!canFoldPanels}
+            {!mapOpen && <button className="tool" onClick={toggleAllPanels} disabled={!canFoldPanels}
                     title={anyOpen ? keys(t("app.panels.collapseAll")) : t("app.panels.expandAll")}>
               <FoldIcon open={anyOpen} />
-            </button>
-            {!tetherPanel && editMode === "simple" && <button className={`tool${adjust.on ? " on" : ""}`}
+            </button>}
+            {photoTools && editMode === "simple" && <button className={`tool${adjust.on ? " on" : ""}`}
                       disabled={!adjust.on && adjustBlocked} aria-pressed={adjust.on} aria-label={t("app.adjustMode.toggleLabel")}
                       title={t("app.adjustMode.toggle")}
                       onClick={() => setAdjust({ ...adjust, on: !adjust.on, typed: null })}><SlidersHorizontal size={16} /></button>}
-            {!tetherPanel && <ResetAll disabled={!current || grid} onReset={requestResetAll} />}
+            {photoTools && <ResetAll disabled={!current || grid} onReset={requestResetAll} />}
           </div></div>
-        {!tetherPanel && <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current || grid} exif={currentEntry?.exif ?? null}
+        {photoTools && <Profiler id="histogram" onRender={perf.reactCommit}><HistogramView histograms={histograms} values={values} disabled={!current || grid} exif={currentEntry?.exif ?? null}
                        neutral={(id) => session.current?.neutral[id] ?? controlById.get(id)?.neutral ?? 0}
                        onChange={change} clip={clipOn} onClip={(end) => setClipOn((o) => ({ ...o, [end]: !o[end] }))}
                        onClipPeek={setClipPeek} scope={scope} onScope={setScope} /></Profiler>}
@@ -14112,6 +14141,7 @@ export default function App() {
                            : c.kind === "toggle" ? <Toggle key={id} {...props} /> : <Slider key={id} {...props} />;
                        }} />
           )}
+          {mapOpen && <Suspense fallback={null}><MapPanel images={mapImages} thumbs={mapThumbs} largeSlot={mapSlot} folder={folder ? baseName(folder) : ""} /></Suspense>}
           {rightMode === "print" && !cropping && (
             <PrintPanel settings={printSettings} onSettings={setPrintSettings} available={printAvailable}
                         printers={printers} info={printInfo?.name === printSettings.printer ? printInfo.info : null}
@@ -14334,7 +14364,7 @@ export default function App() {
         {tetherPanel && <div className="right-foot tethering-footer" ref={setTetheringFooter}>
           {!gphotoActive && !tetherCaptureReady && <ShutterButton disabled capturing={omShooting} />}
         </div>}
-        {!tetherPanel && <div className="right-foot">
+        {photoTools && <div className="right-foot">
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping} onClick={() => setCopying(true)}
                   data-action="copy-settings" title={keys(t("app.action.copyHint"))}>{t("app.action.copy")}</button>
           <button className="btn small" disabled={videoSelected || (!current && inspectedId === undefined) || cropping || !hasClip} onClick={() => void pasteSettings()}
@@ -14359,9 +14389,9 @@ export default function App() {
                   if (wasCropping) leaveCrop(false);
                   if (statsOpen) setStatsOpen(false);
                   else if (peopleOn) setPeopleOn(false);
-                  else if (!wasCropping && grid && rightMode !== "print") leaveGridRef.current();
+                  else if (!wasCropping && grid && rightMode !== "print" && rightMode !== "map") leaveGridRef.current();
                   else {
-                    if (rightMode === "print") setRightMode("adjust");
+                    if (rightMode === "print" || rightMode === "map") setRightMode("adjust");
                     setGrid(true);
                   }
                 }}>
@@ -14371,6 +14401,16 @@ export default function App() {
         <button className={`tool${peopleOn ? " on" : ""}`} title={keys(t("app.rail.people"))} aria-pressed={peopleOn}
                 onClick={() => menuActionsRef.current["people"]?.()}>
           <Users className="icon" size={20} strokeWidth={1.7} />{peopleBadge && <span className="rail-dot" aria-hidden="true" />}
+        </button>
+        {/* Map: where the photos in the grid were taken, beside it. People and Statistics have the panel's place */}
+        <button className={`tool${mapOpen ? " on" : ""}`} title={t("app.rail.map")} aria-label={t("app.rail.map")} aria-pressed={mapOpen} data-tool="map"
+                onClick={() => {
+                  const covered = peopleOn || statsOpen;
+                  if (peopleOn) setPeopleOn(false);
+                  if (statsOpen) setStatsOpen(false);
+                  showRight("map", covered);
+                }}>
+          <Globe className="icon" size={20} strokeWidth={1.7} />
         </button>
         <div className="rail-sep" />
         <div className="rail-group" data-tour="edit">
@@ -14780,7 +14820,7 @@ type Opened = { path: string; imgid: number | null };
 
 
 
-type RightMode = "adjust" | "presets" | "masks" | "heal" | "zones" | "film" | "negative" | "print" | "tether";
+type RightMode = "adjust" | "presets" | "masks" | "heal" | "zones" | "film" | "negative" | "print" | "map" | "tether";
 // the photo area a film border pick reads before one is picked: darktable's
 // default picker box
 const NEG_AREA: [number, number, number, number] = [0.02, 0.02, 0.98, 0.98];
@@ -14797,5 +14837,5 @@ const LEFT_CARDS = ["editingPresets", "metadata", "keywording", "people", "folde
 type LeftCard = typeof LEFT_CARDS[number];
 const RIGHT_TITLES: Record<RightMode, string> = { adjust: t("app.panel.adjustments"), presets: t("app.panel.presets"), masks: t("app.panel.masks"), heal: t("app.panel.heal"),
                                                   zones: t("app.panel.zoneSystem"), film: t("app.panel.filmSimulation"), negative: t("app.panel.negative"),
-                                                  print: t("app.panel.print"), tether: t("app.rail.tethering") };
+                                                  print: t("app.panel.print"), map: t("app.panel.map"), tether: t("app.rail.tethering") };
 

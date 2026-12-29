@@ -1479,6 +1479,10 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                       Map tiles provided by the OpenStreetMap Foundation.</p>
                     <p>Interactive maps use Leaflet, Copyright © 2010–2023 Volodymyr Agafonkin
                       and © 2010–2011 CloudMade, under the BSD 2-Clause license.</p>
+                    <p>The Map panel uses MapLibre GL JS, Copyright © 2023 MapLibre contributors, under the BSD 3-Clause license,
+                      with maps from OpenFreeMap © OpenMapTiles and Sentinel-2 cloudless by EOX IT Services GmbH (contains modified
+                      Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0. Place names from GeoNames, CC BY 4.0, shortened.</p>
+                    <p>Trip videos are encoded with OpenH264, Copyright © 2013 Cisco Systems, under the BSD 2-Clause license.</p>
                     <button className="btn" onClick={() => void openUrl("https://www.openstreetmap.org/copyright")}>{t("prefs.about.osm")}</button>{" "}
                     <button className="btn" onClick={() => void openUrl("https://github.com/Leaflet/Leaflet/blob/main/LICENSE")}>{t("prefs.about.leaflet")}</button>
                   </div>

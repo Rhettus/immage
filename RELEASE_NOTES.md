@@ -3,6 +3,19 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.55.0
+
+Improvements
+
+- **Map:** See where the photos in the open folder were taken, on a globe or a
+  flat map, in dark, light or satellite style. Open it from the Map button under
+  People. Select a place to show only its photos in the grid.
+- **Play your trip:** The map flies from place to place in the order you took
+  the photos, with a plane, a route line and a photo at each stop.
+- **Export the trip as a video:** Save it as an MP4 for your own videos, wide,
+  square or vertical, in 1080p or 4K, with or without the plane, route, photos
+  and place names. See [Map](app/docs/map.md).
+
 ## 0.54.0
 
 **Some RAW photos will open darker or brighter than before.** Immage now keeps

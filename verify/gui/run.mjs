@@ -702,6 +702,10 @@ try {
       await utimes(file, timelineDate(i), timelineDate(i));
     }
   }
+  if (selectedCases.includes('map-view')) {
+    const { mapFixtures } = await import('./specs/map-view.mjs');
+    report.mapFixtures = await mapFixtures(fixtures, copiedFixture);
+  }
   if (selectedCases.includes('fit-preview')) {
     const { fitPreviewFixtures } = await import('./specs/fit-preview.mjs');
     for (const name of fitPreviewFixtures) await copyFile(copiedFixture, join(fixtures, name + extname(copiedFixture)));

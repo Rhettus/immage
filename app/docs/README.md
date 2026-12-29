@@ -24,6 +24,7 @@ add to it, so they can be browsed while their drive is away.
 - [Shoot with a tethered camera (Experimental)](tethering.md)
 - [Keep folders in the Library Index](library-index.md)
 - [Find and name the people in your photos](people.md)
+- [See your photos on a map and export the trip as a video](map.md)
 - [See how you shoot in Statistics](statistics.md)
 - [Browse a network library with Immage Accelerator](immage-accelerator.md)
 - [Connect to your Immich library](immich.md)

@@ -25,6 +25,7 @@
     "@tauri-apps/plugin-updater": "^2.14.1",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.96.0",
+    "maplibre-gl": "^6.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.1"

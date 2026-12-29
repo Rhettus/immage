@@ -240,6 +240,17 @@ export const commands = {
 	build: () => __TAURI_INVOKE<BuildInfo>("build"),
 	about: () => __TAURI_INVOKE<AboutInfo>("about"),
 	mapTile: (z: number, x: number, y: number) => __TAURI_INVOKE<ArrayBuffer>("map_tile", { z, x, y }),
+	/**  A tile for the map view: from disk while a week old at most, else downloaded, else the old one. */
+	mapSourceTile: (source: MapSource, z: number, x: number, y: number) => __TAURI_INVOKE<ArrayBuffer>("map_source_tile", { source, z, x, y }),
+	/**  Asks where to save, and starts. None when the dialog is cancelled. */
+	tripExportBegin: (title: string, name: string, width: number, height: number, fps: number) => __TAURI_INVOKE<TripVideo | null>("trip_export_begin", { title, name, width, height, fps }),
+	/**  Frame `n`, from 0, as a base64 JPEG. Returns when there is room for the next one. */
+	tripExportFrame: (id: number, n: number, jpeg: string) => __TAURI_INVOKE<null>("trip_export_frame", { id, n, jpeg }),
+	/**  The last frame was sent: finishes the file and gives it its name. */
+	tripExportFinish: (id: number) => __TAURI_INVOKE<null>("trip_export_finish", { id }),
+	/**  Stops the video and deletes what was written. */
+	tripExportCancel: (id: number) => __TAURI_INVOKE<void>("trip_export_cancel", { id }),
+	placeNames: (points: ([number | null, number | null])[]) => __TAURI_INVOKE<PlaceName[]>("place_names", { points }),
 	openImage: (path: string, imgid: number | null, editOnly: string | null) => __TAURI_INVOKE<OpenReply>("open_image", { path, imgid, editOnly }),
 	closeImage: () => __TAURI_INVOKE<null>("close_image"),
 	history: (saved: boolean | null) => __TAURI_INVOKE<HistoryItem[]>("history", { saved }),
@@ -2399,6 +2410,13 @@ export type MakerRow = {
 	bodies: number,
 };
 
+/**  The map view's tiles (tripScene.ts). The page names a source and never an address: the addresses are only here. */
+export type MapSource = 
+/**  OpenFreeMap's vector tiles: free without a key, by OpenStreetMap contributors and OpenMapTiles */
+"vector" | 
+/**  EOX Sentinel-2 cloudless of 2016, CC BY 4.0. The layers of 2018 and later are for non-commercial use only */
+"satellite";
+
 export type MapView = {
 	x: number,
 	y: number,
@@ -3132,6 +3150,12 @@ export type PlaceDetail = {
 	modalFocalMm: number | null,
 	months: number[],
 	photos: PhotoRef[],
+};
+
+/**  A place's name and its country's ISO code, for each point; both missing out at sea. */
+export type PlaceName = {
+	name: string | null,
+	country: string | null,
 };
 
 export type Places = {
@@ -4060,6 +4084,11 @@ export type TreeReply = {
 	root: TreeNode | null,
 	/**  The children of each asked folder, each in name order. */
 	nodes: TreeNode[],
+};
+
+export type TripVideo = {
+	id: number,
+	path: string,
 };
 
 export type UprightReply = {

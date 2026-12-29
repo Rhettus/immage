@@ -13,6 +13,7 @@ Select a tool to open its panel. Select it again to close it (or apply a crop).
 | --- | --- |
 | **Import** | the importer (⇧⌘I). See [Import](import.md). |
 | **Library view** | the grid (G); click again to return to the filmstrip. See [Library](library.md). |
+| **Map** | where your photos were taken, and the trip they make. See [Map](map.md). |
 | **Adjustments** | the develop panels. See [Adjustments](adjustments.md). |
 | **Crop & Geometry** | the crop tool (R); second click applies. See [Crop & Geometry](crop.md). |
 | **Masks** | local adjustments. See [Masks](masks.md). |

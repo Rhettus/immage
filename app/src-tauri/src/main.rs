@@ -51,6 +51,9 @@ mod mirror_notes;
 mod mirror_overrides;
 mod mirror_query;
 mod map_tiles;
+mod place_names;
+mod trip_export;
+mod trip_mp4;
 mod map_search;
 mod engine;
 mod immich_search;
@@ -770,6 +773,7 @@ fn main() {
             if let Some(state) = _app.try_state::<AppState>() {
                 state.engine_link.quit_within(quit::ENGINE_WAIT);
             }
+            trip_export::quit();
             om_capture::begin_shutdown();
             camera::stop_gphoto_preview();
             om_capture::release_parked();

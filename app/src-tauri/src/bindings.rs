@@ -119,6 +119,12 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::app_cmds::build,
         crate::app_cmds::about,
         crate::map_tiles::map_tile,
+        crate::map_tiles::map_source_tile,
+        crate::trip_export::trip_export_begin,
+        crate::trip_export::trip_export_frame,
+        crate::trip_export::trip_export_finish,
+        crate::trip_export::trip_export_cancel,
+        crate::map_tiles::place_names,
         // the open-photo path
         crate::session_cmds::open_image,
         crate::session_cmds::close_image,

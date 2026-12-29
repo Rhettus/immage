@@ -382,7 +382,10 @@ Grid’s bottom toolbar can override the saved pair-stacking preference for the 
 | [PhotoMarkControls.tsx](../../src/PhotoMarkControls.tsx) | The rating, flag and color label controls over `PhotoMark` and `MarkState` (photoMarks.ts, with `mixed` for a selection that differs). `MarkSelection` is the toolbar's menu (App.tsx); `ThumbnailMarks`, with `compact`, is the strip on a filmstrip cell (Filmstrip.tsx). Menus use cardMenu.ts (`useCardMenu`, `menuKeys`). |
 | [FrameImage.tsx](../../src/FrameImage.tsx) | `FrameImage`: one photo on a canvas at the size shown, from the thumbnail on disk else a render. Keeps the last picture until the next arrives, and never sizes its box. Used by the cull merge dialog and the move menu (CullEditDialogs.tsx, CullMenus.tsx). |
 | [timeline.ts](../../src/timeline.ts), [GridTimeline.tsx](../../src/GridTimeline.tsx) | The dates at the Library grid's edge. `timeline.ts` is pure: `timelineDays` (each photo's date to the minute, made to never get newer down the list, as derived files sit beside their sources), `runs` and `timelineMarks` (year, month or day labels by the span of the dates, then `filled` puts months, days, hours and minutes in the stretches left without a mark, for folders mostly from one month or day; a label names the coarsest part of its date that differs from the label above; the tag names days once they have 4 px each), and `fixedPlace`/`justifiedPlace`, which match a photo and a height of the grid's content in each layout. Pointing at a fraction of the strip scrolls the grid to that fraction of its range, so the photo pointed at is always in view. `GridTimeline` draws it, follows the grid's scroll and takes the pointer and its own arrow keys. Filmstrip.tsx mounts it beside the grid (`.timed` hides the scrollbar) and keeps the first photo in view in place when it comes or goes. App.tsx offers it only for a folder (`inDateOrder`): a search is ranked, and a review and Statistics' photos have their own order. While it is on, `newestFirst` (library.ts) turns the list the grid, filmstrip and arrow keys share, keeping pairs, copies, derived files and open stacks in their order; `images` stays oldest first, and `oldestFirst` gives Rename and Export their numbering. The choice is `getGridTimeline`/`setGridTimeline` in settings.ts, off by default. Tests: `verify/timeline.test.mjs`, GUI case `grid-timeline`. |
-| [tripModel.ts](../../src/tripModel.ts) | A trip on the map without its drawing, for the Map view (nothing shows it yet). Pure: `tripStops` groups dated photos into stops in the order of their capture times, by a radius that follows the size of the trip and grows until at most `MAX_STOPS` are left; `along`, `path` and `heading` follow the shortest path over the globe, with lines that run on past the date line; `timeline` and `moment` say where the trip is at a given second, so playback, the slider and a video's frames give the same picture |
+| [tripModel.ts](../../src/tripModel.ts) | A trip on the map without its drawing, for the Map view. Pure: `tripStops` groups dated photos into stops in the order of their capture times, by a radius that follows the size of the trip and grows until at most `MAX_STOPS` are left; `along`, `path` and `heading` follow the shortest path over the globe, with lines that run on past the date line; `timeline` and `moment` say where the trip is at a given second, so playback, the slider and a video's frames give the same picture; `photoShown` fades a stop's photo, and `overview`, `flight` and `camera` say how near the map is |
+| [MapPanel.tsx](../../src/MapPanel.tsx), [map.css](../../src/map.css), [tripStore.ts](../../src/tripStore.ts) | The Map panel: its map, looks, playback, and the list of places, which is the map's keyboard form and works without WebGL 2. `tripStore` holds what outlives the panel: the picked photos, whether the map is large, its look and shape. The map lives in one element that moves between the panel and the middle of the window, so it never reloads. See [Map view](#map-view) |
+| [tripScene.ts](../../src/tripScene.ts), [mapStyles.ts](../../src/mapStyles.ts) | The one file that imports MapLibre, loaded on first use. `browse`/`look` show the photos as clustered pins, `showMoment` the trip at a second, `frame` the same drawn whole for a video. `mapStyles` holds the dark, light and satellite styles and the credit each must show |
+| [tripVideo.ts](../../src/tripVideo.ts), [TripVideoDialog.tsx](../../src/TripVideoDialog.tsx), [tripOverlay.ts](../../src/tripOverlay.ts) | A trip's video: the dialog, the frame loop on a second map out of sight, and the photo card and credit, drawn by the same code in the panel and the video |
 | [LibraryLayoutToggle.tsx](../../src/LibraryLayoutToggle.tsx) | The Grid / Justified switch of the library view (`LibraryLayoutToggle`, over `LibraryLayoutMode`); the choice is kept by `getLibraryLayout` and `setLibraryLayout` in settings.ts. Mounted by App.tsx. |
 | [FolderMoveDialog.tsx](../../src/FolderMoveDialog.tsx) | The confirmation for moving or copying a whole folder: shows the `FolderMovePlan` (counts, bytes, whether the move is instant on one volume, free space, clashes to overwrite one by one) with a Move or Copy choice. App.tsx builds the plan with `folderMovePlan` and runs `folderMove` on confirm; the Rust side is move_cmds.rs. |
 | [RenameDialog.tsx](../../src/RenameDialog.tsx) | Photo > Rename: a filename pattern with the export tokens plus `{originalname}` and metadata tokens (title, caption, creator, copyright), a preview of every new name and the engine's refusals mapped to messages (`renameErrors`, `dialogs.rename.*`). Confirmed in App.tsx through `renameFiles`. |
@@ -2432,6 +2435,43 @@ the last batch for confirmed restoration. Rust `capture_times` forwards to
 engine `library_capture_times`, which checks expected times before writing sidecars.
 [LocationEditor.tsx](../../src/LocationEditor.tsx) saves GPS through `meta_set`;
 [map_tiles.rs](../../src-tauri/src/map_tiles.rs) supplies the optional map tiles from a seven-day disk cache, with one shared HTTP client, a lock per tile (so a tile asked for twice is fetched once) and at most two downloads at a time.
+
+### Map view
+
+App.tsx gives [MapPanel.tsx](../../src/MapPanel.tsx) `mapImages`: the grid's
+photos after its filters, a stack as its cover. A place picked on the map is
+`tripStore`'s `pick`, a set of photo ids beside the filters and never in them,
+so the map keeps its other pins. `mapPick` applies it to the grid, with the
+files stacked under a picked cover, only while the panel is open and no Auto
+Cull shows its own photos. A new folder, filter or search clears it.
+
+The page's CSP lets it reach no server, so MapLibre asks for `immage-map://`
+addresses, which `tripScene.ts` answers through `map_source_tile` in
+[map_tiles.rs](../../src-tauri/src/map_tiles.rs). The command takes a source and
+numbers, never an address. It reads the disk first (four at a time), downloads
+at most six at a time, and gives an outdated copy when a server does not answer.
+A server that lets a request time out is left alone for 30 seconds. A tile's lock
+is taken before the index's, never after.
+Each source keeps 256 MB on disk. Vector tiles are OpenFreeMap's; Satellite is
+EOX's 2016 layer, as the later ones are not free to use. Labels are drawn from
+the app's own font, so there is no font server.
+[place_names.rs](../../src-tauri/src/place_names.rs) finds the nearest town in
+`data/places.tsv`, a cut of GeoNames that `app/scripts/places/build_places.py`
+makes.
+
+A video is drawn by the page and encoded by Rust, as WebKitGTK has no encoder.
+[tripVideo.ts](../../src/tripVideo.ts) redraws its map itself in place of
+waiting for animation frames, which stop in a hidden window, and sends each
+frame as a JPEG. [trip_export.rs](../../src-tauri/src/trip_export.rs) has one
+worker thread, which owns the encoder (OpenH264) and a temporary file beside the
+chosen name. Its one lock, `RUNNING`, is held only to take or clone what is in
+it. Frames wait in a channel of two, so a slow encoder slows the page and memory
+stays flat. The file gets its name only when whole; Stop, an error, 30 seconds
+without a frame, a reloaded page and a quit all delete it.
+The page waits for the map's style before it asks for the file, as a hidden window
+would never load it, and hears Stop whatever it is waiting for. Four frames in a
+row without their map end the video.
+[trip_mp4.rs](../../src-tauri/src/trip_mp4.rs) writes the MP4.
 
 In the Library grid, App passes MetadataPanel the selected local photos as
 `batch` (more than one; none when a video is selected). Every text field then

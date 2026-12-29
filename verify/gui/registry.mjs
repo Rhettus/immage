@@ -166,6 +166,7 @@ import { snapshots } from './specs/snapshots.mjs';
 import { autoCullResume } from './specs/auto-cull-resume.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { gridTimeline } from './specs/grid-timeline.mjs';
+import { mapView } from './specs/map-view.mjs';
 import { statistics } from './specs/statistics.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
@@ -243,6 +244,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'shooting-sessions': shootingSessions,
   'justified-layout': justifiedLayout,
   'grid-timeline': gridTimeline,
+  'map-view': mapView,
   statistics,
   'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,

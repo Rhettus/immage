@@ -25,7 +25,7 @@ export type Job = {
   done: number;
   total: number;           // 0 for work with no count, as a denoise
   stage: string | null;    // past the count, as a panorama's "blending"
-  cancel: "export" | "merge" | "move" | "cull" | "faces" | null;   // the kind of command that stops it, if any
+  cancel: "export" | "merge" | "move" | "cull" | "faces" | "trip" | null;   // the kind of command that stops it, if any
   stopping: boolean;
   summary: string | null;  // set once it is over
   failed: boolean;
@@ -339,11 +339,19 @@ export function runPhotoBatch<R>(what: string, total: number, run: (advance: (do
   return track(id, () => run((done) => update(id, { done })), summarize, what);
 }
 
+// a trip's video, which the page itself draws frame by frame; `stopping` says whether Stop was pressed
+export function runTripVideo<R>(what: string, run: (advance: (done: number, total: number) => void, stopping: () => boolean) => Promise<R>,
+                                summarize: (r: R) => Outcome | null): Promise<R | null> {
+  const id = start(what, 0, "trip");
+  return track(id, () => run((done, total) => update(id, { done, total }), () => !!jobs.find((j) => j.id === id)?.stopping), summarize, t("map.video.failed"));
+}
+
 // stops an export before its next image, a merge before its next photo, a
 // move at once (the photo being copied stays where it was)
 export function stopJob(job: Job) {
   if (!job.cancel) return;
   update(job.id, { stopping: true });
+  if (job.cancel === "trip") return;   // its maker looks before each frame (tripVideo.ts)
   // the face scan's Stop is People's own (faces_pause): Smart search and the rest carry on
   void (job.cancel === "faces" ? commands.facesPause(true)
     : job.cancel === "export" ? commands.exportCancel(job.id)

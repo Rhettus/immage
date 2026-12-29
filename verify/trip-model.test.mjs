@@ -5,7 +5,7 @@
 // the map shows at each moment.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_STOPS, along, distanceKm, heading, moment, path, timeline, tripStops } from '../app/src/tripModel.ts';
+import { MAX_STOPS, along, camera, distanceKm, flight, heading, moment, overview, path, photoShown, timeline, tripStops } from '../app/src/tripModel.ts';
 
 const LISBON = [-9.14, 38.72], CAIRO = [31.24, 30.04], FIJI = [178.4, -18.1], SAMOA = [-171.8, -13.8];
 let next = 0;
@@ -112,4 +112,38 @@ test('a trip of one stop, or of two stops in one place, still has a picture', ()
   assert.equal(moment(one, times, 1).moving, false);
   const same = [one[0], one[0]], m = moment(same, timeline(same), 2);
   assert.ok(m.at.every(Number.isFinite) && Number.isFinite(m.heading));
+});
+
+test('an overview is centered on the photos and closer for a smaller trip', () => {
+  const wide = overview([LISBON, CAIRO], 400), city = overview([LISBON, [-9.10, 38.74]], 400);
+  near(wide.center, along(LISBON, CAIRO, 0.5), 1);
+  assert.ok(wide.zoom > 1 && wide.zoom < 4, String(wide.zoom));
+  assert.ok(city.zoom > 10, String(city.zoom));
+  assert.ok(Math.abs(overview([LISBON, CAIRO], 800).zoom - wide.zoom - 1) < 1e-9);   // twice the size, one zoom more
+  near(overview([FIJI, SAMOA], 400).center, along(FIJI, SAMOA, 0.5), 1);
+  for (const points of [[], [LISBON], [LISBON, LISBON], [[0, 0], [180, 0]], [[0, 90], [0, -90]]]) {
+    const v = overview(points, 400);
+    assert.ok([...v.center, v.zoom].every(Number.isFinite), JSON.stringify([points, v]));
+  }
+});
+
+test('the camera shows both ends of a leg halfway and never jumps', () => {
+  const stops = tripStops([shot(LISBON, day(1)), shot([-9.10, 38.80], day(1, 15)), shot(CAIRO, day(2)), shot(FIJI, day(3))]);
+  const times = timeline(stops), plan = flight(stops, 400);
+  let last = camera(plan, moment(stops, times, 0));
+  for (let i = 1; i <= times.duration * 60; i++) {
+    const m = moment(stops, times, i / 60), now = camera(plan, m);
+    assert.ok(Math.abs(now.zoom - last.zoom) < 0.5, `zoom jumped at ${i / 60} s`);
+    if (m.moving && Math.abs(m.progress - 0.5) < 0.05) assert.ok(now.zoom <= plan.leg[m.stop] + 0.3);
+    last = now;
+  }
+  const one = tripStops([shot(LISBON, day(1))]);
+  assert.ok(Number.isFinite(camera(flight(one, 400), moment(one, timeline(one), 1)).zoom));
+});
+
+test('a photo shows only while the map rests at its stop', () => {
+  const stops = tripStops([shot(LISBON, day(1)), shot(CAIRO, day(2))]), times = timeline(stops), [leg] = times.legs;
+  const at = (s) => photoShown(times, moment(stops, times, s), s);
+  assert.deepEqual([at(0), at(leg.start / 2), at((leg.start + leg.end) / 2), at(leg.end), at(times.duration)], [0, 1, 0, 0, 1]);
+  assert.ok(at(0.15) > 0.4 && at(0.15) < 0.6);
 });

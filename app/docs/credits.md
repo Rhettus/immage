@@ -87,6 +87,19 @@ license terms and full notices, see [License](#license).
   laurinml: the idea for two of Statistics' charts, the hours of the week and
   every week of every year, and for naming charts by the question they answer.
   None of its code is used. MIT.
+- [**MapLibre GL JS**](https://maplibre.org/): draws the map of the Map panel
+  and of trip videos. BSD-3-Clause.
+- [**OpenFreeMap**](https://openfreemap.org/) and
+  [**OpenMapTiles**](https://openmaptiles.org/): the map itself, made from
+  OpenStreetMap data. Its design is CC BY 4.0.
+- [**Sentinel-2 cloudless**](https://s2maps.eu) by
+  [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel
+  data 2016 & 2017): the Satellite map. CC BY 4.0.
+- [**GeoNames**](https://www.geonames.org/): the names of the places in the Map
+  panel. Immage includes a shortened copy of its list of towns. CC BY 4.0.
+- [**OpenH264**](https://www.openh264.org/) by Cisco Systems, through
+  [openh264-rs](https://github.com/ralfbiedert/openh264-rs): encodes trip
+  videos, built from source. BSD-2-Clause.
 - [**Homebrew**](https://brew.sh/) on the Mac,
   [**MSYS2**](https://www.msys2.org/) on Windows and
   [**Ubuntu**](https://ubuntu.com/) on Linux: the libraries darktable
