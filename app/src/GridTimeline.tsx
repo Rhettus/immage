@@ -11,9 +11,11 @@ import { dayDate, runAt, timelineDays, timelineMarks, type GridPlace, type Preci
 const EDGE = 14;       // above the first mark and below the last
 const REST = 900;      // ms the date stays after a scroll
 
+const TIME: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
+const DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
 const NAMES: Record<"label" | "tag", Record<Precision, Intl.DateTimeFormatOptions>> = {
-  label: { 4: { year: "numeric" }, 7: { month: "short" }, 10: { month: "short", day: "numeric" } },
-  tag: { 4: { year: "numeric" }, 7: { month: "short", year: "numeric" }, 10: { month: "short", day: "numeric", year: "numeric" } },
+  label: { 4: { year: "numeric" }, 7: { month: "short" }, 10: { month: "short", day: "numeric" }, 13: TIME, 16: TIME },
+  tag: { 4: { year: "numeric" }, 7: { month: "short", year: "numeric" }, 10: DAY, 13: DAY, 16: DAY },
 };
 const name = (day: string, kind: "label" | "tag", precision: Precision) =>
   day ? formatDate(dayDate(day), { ...NAMES[kind][precision], timeZone: "UTC" }) : t("library.timeline.noDate");
@@ -105,13 +107,14 @@ export function GridTimeline({ images, scroller, place, layout }: {
   const step = marks?.steps.length && shown !== null ? marks.steps[stepAt(shown)] : null;
   const current = marks?.steps.length ? marks.steps[stepAt(scroll)] : null;
   // the label and the dot the date shown belongs to
-  const lit = (list: { run: { day: string; start: number } }[], precision: Precision | null) => {
+  const lit = (list: { run: { day: string; start: number }; precision?: Precision }[]) => {
     if (!step) return -1;
     let k = -1;
     for (let i = 0; i < list.length && list[i].run.start <= step.start; i++) k = i;
-    return k >= 0 && (precision === null || list[k].run.day.slice(0, precision) === step.day.slice(0, precision)) ? k : -1;
+    const precision = list[k]?.precision;
+    return k >= 0 && (!precision || list[k].run.day.slice(0, precision) === step.day.slice(0, precision)) ? k : -1;
   };
-  const labelLit = marks ? lit(marks.labels, marks.label) : -1, dotLit = marks ? lit(marks.dots, null) : -1;
+  const labelLit = marks ? lit(marks.labels) : -1, dotLit = marks ? lit(marks.dots) : -1;
   const tagY = shown === null ? 0 : EDGE + shown * room;
 
   return <div className="grid-timeline" ref={strip} role="slider" tabIndex={0} aria-orientation="vertical"
@@ -132,7 +135,7 @@ export function GridTimeline({ images, scroller, place, layout }: {
               onKeyDown={onKeyDown}>
     {marks?.dots.map((m, i) => <span key={m.run.start} className={`grid-timeline-dot${i === dotLit ? " lit" : ""}`} style={{ top: m.y }} />)}
     {marks?.labels.map((m, i) => <span key={m.run.start} className={`grid-timeline-label${i === labelLit ? " lit" : ""}`} style={{ top: m.y }}>
-      {name(m.run.day, "label", marks.label)}</span>)}
+      {name(m.run.day, "label", m.precision)}</span>)}
     {marks && <span className="grid-timeline-now" style={{ top: EDGE + scroll * room }} />}
     {step && marks && <span className={`grid-timeline-tag${tagY < 56 ? " below" : ""}`} style={{ top: tagY }}>
       {name(step.day, "tag", marks.tag)}

@@ -48,6 +48,7 @@ button { font: inherit; color: inherit; }
 .tool .icon { width: 17px; height: 17px; }
 .tool:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .tool.on { color: var(--text); }
+.tool.library-timeline.on { background: var(--inset); color: var(--accent); }
 .tool.reject.on { color: #ff6b6b; }
 .tool:disabled { color: var(--text-3); cursor: default; }
 .rail .tool { width: 34px; height: 34px; border-radius: 9px; }

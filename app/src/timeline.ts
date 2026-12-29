@@ -16,7 +16,9 @@ import { isDerived, takenAt, type Known } from "./library";
 
 const DATED = /^[12]\d{3}:(0[1-9]|1[0-2]):(0[1-9]|[12]\d|3[01])/;
 
-// each photo's day, "YYYY:MM:DD" or "" without one, never getting newer down the
+const TIMED = /^.{10} ([01]\d|2[0-3]):[0-5]\d/;
+
+// each photo's date to the minute, "YYYY:MM:DD HH:MM", "YYYY:MM:DD" without a time or "" without a date, never getting newer down the
 // newest-first list: a derived file sits beside its source whatever its own date
 // is (library.ts newestFirst), and takes the date of its neighbors here
 export function timelineDays(images: readonly Known[]): string[] {
@@ -24,7 +26,7 @@ export function timelineDays(images: readonly Known[]): string[] {
   let last = "";
   for (let i = 0; i < images.length; i++) {
     const taken = takenAt(images[i]);
-    let day = DATED.test(taken) ? taken.slice(0, 10) : "";
+    let day = DATED.test(taken) ? taken.slice(0, TIMED.test(taken) ? 16 : 10) : "";
     if (day && last && day > last && isDerived(images[i])) day = last;
     if (day) last = day;
     days[i] = day;
@@ -38,13 +40,15 @@ export function timelineDays(images: readonly Known[]): string[] {
   return days;
 }
 
-export const dayDate = (day: string) => new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)));
+export const dayDate = (day: string) =>
+  new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10), +day.slice(11, 13), +day.slice(14, 16)));
 
-// how much of "YYYY:MM:DD" names a year, a month or a day
-export type Precision = 4 | 7 | 10;
+// how much of "YYYY:MM:DD HH:MM" names a year, a month, a day, an hour or a minute
+export type Precision = 4 | 7 | 10 | 13 | 16;
+const PRECISIONS: readonly Precision[] = [4, 7, 10, 13, 16];
 export type Run = { day: string; start: number; count: number };
 
-// the photos in a row that share a year, a month or a day; `day` is the first's
+// the photos in a row that share a year, a month, a day or a time; `day` is the first's
 export function runs(days: readonly string[], precision: Precision): Run[] {
   const out: Run[] = [];
   let key: string | null = null;
@@ -69,14 +73,16 @@ export function runAt(list: readonly Run[], index: number): number {
 const DAY = 86_400_000;
 const LABEL_GAP = 16;  // pixels between labels, or the later one is left out
 const DOT_GAP = 8;
+const LABEL_FILL = 36; // pixels a finer date keeps from the labels around it: only long stretches get one
+const DOT_FILL = 16;
 const DAY_ROOM = 4;    // pixels a day needs, on average, to be pointed at
 
-// what the strip names for a span of dates: years with a dot a month, months
+// what the strip names first for a span of dates: years with a dot a month, months
 // with a dot a day, or days
 export function timelineScale(days: readonly string[]): { label: Precision; dot: Precision } {
   let first = "", last = "";
   for (const day of days) if (day) { first ||= day; last = day; }
-  const span = first ? (dayDate(first).getTime() - dayDate(last).getTime()) / DAY : 0;
+  const span = first ? (dayDate(first.slice(0, 10)).getTime() - dayDate(last.slice(0, 10)).getTime()) / DAY : 0;
   return span > 548 ? { label: 4, dot: 7 } : span > 45 ? { label: 7, dot: 10 } : { label: 10, dot: 10 };
 }
 
@@ -98,16 +104,48 @@ export function spaced(list: readonly Run[], yOf: (index: number) => number, gap
   return out;
 }
 
-export type TimelineMarks = { labels: Mark[]; dots: Mark[]; steps: Run[]; label: Precision; tag: Precision };
+// `marks` with the runs of `list` that stand at least `gap` from the marks on both sides, or from the strip's end
+export function filled(marks: readonly Mark[], list: readonly Run[], yOf: (index: number) => number, gap: number, bottom: number): Mark[] {
+  const out: Mark[] = [];
+  let next = 0, last = -Infinity;
+  for (const run of list) {
+    const y = yOf(run.start);
+    for (; next < marks.length && marks[next].y <= y; next++) { out.push(marks[next]); last = marks[next].y; }
+    if (y - last < gap || (marks[next]?.y ?? bottom) - y < gap) continue;
+    out.push({ y, run });
+    last = y;
+  }
+  return out.concat(marks.slice(next));
+}
+
+export type Label = Mark & { precision: Precision };  // how much of its date the label names
+export type TimelineMarks = { labels: Label[]; dots: Mark[]; steps: Run[]; tag: Precision };
 
 export function timelineMarks(days: readonly string[], yOf: (index: number) => number, room: number): TimelineMarks {
   const scale = timelineScale(days);
   const byDay = runs(days, 10);
   const tag = tagPrecision(byDay.length, room);
+  let labels = spaced(runs(days, scale.label).filter((r) => r.day), yOf, LABEL_GAP);
+  let dots = spaced(scale.dot === 10 ? byDay : runs(days, scale.dot), yOf, DOT_GAP);
+  // most of a folder can be from one month, or one day: a long stretch without
+  // a mark is filled with months, then days, then times
+  const bottom = yOf(0) + room;
+  const open = (marks: readonly Mark[], gap: number) =>
+    marks.some((m, i) => (marks[i + 1]?.y ?? bottom) - m.y >= gap * 2);
+  for (const precision of PRECISIONS) {
+    if (precision <= scale.label) continue;
+    const fillLabels = open(labels, LABEL_FILL), fillDots = precision > scale.dot && open(dots, DOT_FILL);
+    if (!fillLabels && !fillDots) continue;
+    // a date without a time has no hour to name
+    const finer = (precision === 10 ? byDay : runs(days, precision)).filter((r) => r.day.length >= precision);
+    if (fillLabels) labels = filled(labels, finer, yOf, LABEL_FILL, bottom);
+    if (fillDots) dots = filled(dots, finer, yOf, DOT_FILL, bottom);
+  }
   return {
-    labels: spaced(runs(days, scale.label).filter((r) => r.day), yOf, LABEL_GAP),
-    dots: spaced(scale.dot === 10 ? byDay : runs(days, scale.dot), yOf, DOT_GAP),
-    steps: tag === 10 ? byDay : runs(days, tag), label: scale.label, tag,
+    // a label names what changed since the one above it: the day, not the hour, where a day begins
+    labels: labels.map((m, i) => ({ ...m, precision: PRECISIONS.find((p) => p >= scale.label
+      && (i ? m.run.day.slice(0, p) !== labels[i - 1].run.day.slice(0, p) : true)) ?? scale.label })),
+    dots, steps: tag === 10 ? byDay : runs(days, tag), tag,
   };
 }
 

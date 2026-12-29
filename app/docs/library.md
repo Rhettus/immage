@@ -90,14 +90,14 @@ Drag folders in **Folders** (hold Alt to copy). Merges matching folder names; ch
 <a id="timeline"></a>
 ## Jump to a date in the grid
 
-Use the timeline to go straight to the photos of a year, a month or a day.
+Use the timeline to go straight to the photos of a year, a month, a day or a time.
 
 1. Open a folder in the grid. To see fewer photos, set filters in **Find**.
 2. Select the **Timeline** button at the top of the **Library** panel, beside **Statistics**. The dates of your photos appear at the right edge of the grid, and the newest photos move to the top.
 3. Point at the timeline. The date and its number of photos appear in bold.
 4. Click to go to that date, or drag to move through the photos.
 
-The timeline takes the place of the grid's scrollbar. A short line marks where you are, and the date also appears while you scroll. A date with many photos takes more space than a date with few photos.
+The timeline takes the place of the grid's scrollbar. A short line marks where you are, and the date also appears while you scroll. A date with many photos takes more space than a date with few photos. The timeline first names the years. Where one year fills a long part of the timeline, it also names months, days and times.
 
 - **Order:** With the timeline on, the grid, the filmstrip and the ← → keys go from the newest photo to the oldest. With the timeline off, they go from the oldest to the newest. **Rename** and **Export** always number photos from the oldest.
 - **Years, months or days:** The labels follow your photos. A folder with many years shows years. A folder with a few days shows days. The bold date names the day when there is enough room, and the month when there is not.

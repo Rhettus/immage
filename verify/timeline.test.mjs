@@ -47,8 +47,8 @@ const { byCaptureTime, newestFirst } = await import('../app/src/library.ts');
 const photo = (datetime, more = {}) => ({ path: `/p/${datetime}.orf`, exif: { datetime }, ...more });
 
 test('a photo without a date, or with a camera\'s blank one, has no day', () => {
-  assert.deepEqual(timelineDays([photo('0000:00:00 00:00:00'), photo('2020:03:04 10:00:00'), photo('')]), ['', '2020:03:04', '']);
-  assert.deepEqual(timelineDays([{ path: '/a.tif', exif: { file_datetime: '2021:01:02 03:04:05' } }]), ['2021:01:02']);
+  assert.deepEqual(timelineDays([photo('0000:00:00 00:00:00'), photo('2020:03:04 10:00:00'), photo('')]), ['', '2020:03:04 10:00', '']);
+  assert.deepEqual(timelineDays([{ path: '/a.tif', exif: { file_datetime: '2021:01:02 03:04:05' } }]), ['2021:01:02 03:04']);
 });
 
 test('a derived file beside its source does not move the dates of the photos around it', () => {
@@ -88,6 +88,29 @@ test('labels never overlap, and undated photos get none', () => {
   assert.equal(spaced(runs(days, 4), () => 5, 8).length, 1);
 });
 
+test('a month or a day that fills the strip is marked with days and times', () => {
+  // twelve years, nearly all of them one December and most of that one day
+  const days = [], add = (day, n) => { for (let i = 0; i < n; i++) days.push(day(i)); };
+  add(() => '2026:12:28 09:00', 3); add(() => '2026:12:22 09:00', 90);
+  add((i) => `2026:12:13 ${String(18 - Math.floor(i / 100)).padStart(2, '0')}:00`, 880);
+  add(() => '2026:12:10', 600); add(() => '2026:04:26 10:00', 60); add(() => '2025:11:30 10:00', 18); add(() => '2014:06:01 10:00', 10);
+  const { labels, dots } = timelineMarks(days, (i) => 14 + i / days.length * 960, 960);
+  assert.deepEqual([labels[0].run.day.slice(0, 4), labels[0].precision], ['2026', 4]);
+  const at = (day) => labels.filter((l) => l.run.day.startsWith(day));
+  // the day begins with its date, and goes on with its hours
+  assert.deepEqual(at('2026:12:13').map((l) => l.precision), [10, ...Array(8).fill(13)]);
+  // a date without a time gets no hours
+  assert.deepEqual(at('2026:12:10').map((l) => l.precision), [10]);
+  assert.ok(at('2025').length && at('2025')[0].precision === 4);
+  for (const [list, gap] of [[labels, 16], [dots, 8]])
+    for (let i = 1; i < list.length; i++) assert.ok(list[i].y - list[i - 1].y >= gap);
+});
+
+test('years with room for no more stay years', () => {
+  const days = Array.from({ length: 2000 }, (_, i) => `${2025 - Math.floor(i / 100)}:0${9 - Math.floor(i % 100 / 12)}:01 10:00`);
+  assert.ok(timelineMarks(days, (i) => i / days.length * 900, 900).labels.every((l) => l.precision === 4));
+});
+
 const places = {
   fixed: (n) => fixedPlace(filmGeometry(true, 200, 230, 6, 6, 6, 1200), n),
   justified: (n) => justifiedPlace(calculateJustifiedLayout(
@@ -120,6 +143,7 @@ for (const [layout, make] of Object.entries(places)) {
 
 test('days are read without the computer\'s time zone', () => {
   assert.equal(dayDate('2020:03:04').toISOString(), '2020-03-04T00:00:00.000Z');
+  assert.equal(dayDate('2020:03:04 15:06').toISOString(), '2020-03-04T15:06:00.000Z');
 });
 
 const file = (path, datetime, more = {}) => ({ path: `/p/${path}`, exif: { datetime }, ...more });

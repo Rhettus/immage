@@ -1059,6 +1059,7 @@ button.thumb-type.thumb-stack-toggle:focus-visible {
 .tool .icon { width: 17px; height: 17px; }
 .tool:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .tool.on { color: var(--text); }
+.tool.library-timeline.on { background: var(--inset); color: var(--accent); }
 .tool.edit-mode { position: relative; }
 .tool.edit-mode .advanced-dot { inset: auto; inset-block-start: 3px; inset-inline-end: 3px; }
 .edit-mode-tooltip {

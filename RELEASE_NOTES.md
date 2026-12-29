@@ -57,7 +57,8 @@ Improvements
 - **Editing Presets:** Click a preset to apply it at once. Star your favorites to
   keep them at the top, and drag presets to reorder them.
 - **Timeline in the grid:** Select **Timeline** in the **Library** panel to jump
-  to any date in a folder. Photos then show newest first.
+  to any date in a folder. Photos then show newest first. Busy years, months and
+  days are marked in more detail.
 - **Copy Settings:** Each group now also copies what you changed on its modules in
   Advanced mode. **Advanced modules** lists the other changed modules, so you can
   leave one out. Suggested by @fourdogslong (#176).
