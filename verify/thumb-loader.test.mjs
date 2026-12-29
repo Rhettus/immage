@@ -16,7 +16,7 @@ const { transformSync } = await import(require.resolve('rolldown/experimental'))
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec === '@tauri-apps/api/core') return { url: 'data:text/javascript,export const invoke=(c,a)=>globalThis.__invoke(c,a);', shortCircuit: true };
-    if (spec === '@tauri-apps/api/event') return { url: 'data:text/javascript,export const listen=async()=>()=>{};', shortCircuit: true };
+    if (spec === '@tauri-apps/api/event') return { url: 'data:text/javascript,export const listen=async(n,f)=>{globalThis.__listeners?.set(n,f);return ()=>{};};', shortCircuit: true };
     if (spec === '@immporter/api') return { url: 'data:text/javascript,export const api={};', shortCircuit: true };
     if (spec.startsWith('./') || spec.startsWith('../')) {
       for (const ext of ['.ts', '.tsx']) {
@@ -60,7 +60,7 @@ globalThis.window = {
 };
 globalThis.__invoke = async () => { throw new Error('unscripted invoke'); };
 
-const { ThumbLoader, fetchListedThumb, knownKey } = await import('../app/src/library.ts');
+const { ThumbLoader, fetchListedThumb, knownKey, openFolder } = await import('../app/src/library.ts');
 
 function rawThumb(w, h) {
   const buf = new ArrayBuffer(8 + w * h * 4);
@@ -523,4 +523,20 @@ test('reorder(): what waits loads in the grid\'s order, on disk and in the engin
   assert.equal(new Set(engine).size, engine.length, 'nothing is made twice');
   assert.deepEqual(loader.progress(), { done: 12, total: 12 });
   loader.clear();
+});
+
+test('openFolder(): the rows arrive as JSON in a string, and another read\'s are left out', async () => {
+  globalThis.__listeners = new Map();
+  const batches = [];
+  const send = (progress) => globalThis.__listeners.get('folder-progress')({ payload: JSON.stringify(progress) });
+  globalThis.__invoke = async (cmd, { token }) => {
+    assert.equal(cmd, 'open_folder');
+    send({ token: token + 1, done: 1, total: 1, images: [entry(9)] });
+    send({ token, done: 1, total: 2, images: [entry(1)], files: ['/photos/it\u2028s "one".RAF'] });
+    return { images: [entry(1)], unanswered: [] };
+  };
+  const images = await openFolder('/photos', false, [], (rows, done, total, files) => batches.push([rows.length, done, total, files]));
+  delete globalThis.__listeners;
+  assert.deepEqual(batches, [[1, 1, 2, ['/photos/it\u2028s "one".RAF']]]);
+  assert.equal(images[0].imgid, 1);
 });

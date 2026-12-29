@@ -98,8 +98,10 @@ export async function openFolder(path: string, recursive = false, skip: string[]
 ): Promise<ImageEntry[]> {
   const token = ++folderToken;
   type Progress = { token: number; done: number; total: number; images: ImageEntry[]; files?: string[]; known?: Known[]; syncedThumbnails?: boolean };
-  const off = await listen<Progress>("folder-progress", (e) => {
-    const p = e.payload;
+  // as JSON in a string: an event runs as script in the page, and rows written
+  // out in it take many times longer to read than JSON.parse does
+  const off = await listen<string>("folder-progress", (e) => {
+    const p = JSON.parse(e.payload) as Progress;
     if (p.token === token && token === folderToken) onBatch?.(p.images, p.done, p.total, p.files, p.known, p.syncedThumbnails);
   });
   const offSource = await listen<FolderSource & { token: number }>("folder-source", (e) => {

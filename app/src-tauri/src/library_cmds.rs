@@ -92,7 +92,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     };
     let Early { known, listing, scope, config } = early;
     if let Some(known) = known {
-        let _ = app.emit("folder-progress", json!({ "token": token, "done": 0, "total": 0, "images": [],
+        emit_progress(&app, &json!({ "token": token, "done": 0, "total": 0, "images": [],
                                                     "known": known, "syncedThumbnails": config.sync_thumbnails }));
     }
     // the copy served this read, or will stand in for it: have the sync catch up
@@ -161,9 +161,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                         streamed_images.push(image);
                     }
                     if !batch.is_empty() && !cancelled() {
-                        let _ = handle.emit(
-                            "folder-progress",
-                            json!({
+                        emit_progress(&handle, &json!({
                                 "token": token,
                                 "done": seen_files,
                                 "total": total_files.unwrap_or(seen_files),
@@ -190,7 +188,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                         }
                         if !batch.is_empty() && !cancelled() {
                             let count = streamed_files.len();
-                            let _ = handle.emit("folder-progress", json!({
+                            emit_progress(&handle, &json!({
                                 "token": token, "done": count, "total": count, "images": batch }));
                         }
                         Ok(Some(Supplied { mapped, images: streamed_images, files: Some(streamed_files), cache_write, streamed: true, note }))
@@ -236,7 +234,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             publish_listing(&app.state::<Caches>().listed, cache::Listed::default(),
                 || state.folder_token.load(Ordering::SeqCst) == token);
             let count = files.len();
-            let _ = app.emit("folder-progress", json!({ "token": token, "done": count, "total": count,
+            emit_progress(&app, &json!({ "token": token, "done": count, "total": count,
                 "images": [], "files": files }));
             if let Some(write) = cache_write {
                 tauri::async_runtime::spawn_blocking(move || write.persist());
@@ -255,7 +253,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             publish_listing(&app.state::<Caches>().listed, cache::Listed::default(),
                 || state.folder_token.load(Ordering::SeqCst) == token);
             let count = supplied_files.len();
-            let _ = app.emit("folder-progress", json!({ "token": token, "done": count, "total": count,
+            emit_progress(&app, &json!({ "token": token, "done": count, "total": count,
                 "images": supplied_images, "files": supplied_files }));
             if let Some(write) = cache_write {
                 tauri::async_runtime::spawn_blocking(move || write.persist());
@@ -264,7 +262,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             return serde_json::from_value(json!({ "images": supplied_images }))
                 .map_err(|e| format!("open_folder: unexpected reply: {e}"));
         }
-        let _ = app.emit("folder-progress", json!({ "token": token, "done": 0, "total": 0,
+        emit_progress(&app, &json!({ "token": token, "done": 0, "total": 0,
             "images": supplied_images }));
         if let Some(write) = cache_write {
             tauri::async_runtime::spawn_blocking(move || write.persist());
@@ -320,7 +318,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     let total = files.len();
     let supplied_count = supplied_files.len();
     supplied_files.extend(files.iter().map(|p| p.to_string_lossy().into_owned()));
-    let _ = app.emit("folder-progress", json!({ "token": token, "done": supplied_count, "total": total + supplied_count, "images": [],
+    emit_progress(&app, &json!({ "token": token, "done": supplied_count, "total": total + supplied_count, "images": [],
                                                 "files": supplied_files }));
     // stamps the listing could not give (Linux) are read side by side, for
     // a few seconds at most, before the cached rows are checked against
@@ -450,7 +448,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         }
         images.extend(got.iter().cloned());
         if let Some(got) = progress.add(got, Instant::now(), done == total) {
-            let _ = app.emit("folder-progress", json!({ "token": token, "done": done + supplied_count, "total": total + supplied_count, "images": got }));
+            emit_progress(&app, &json!({ "token": token, "done": done + supplied_count, "total": total + supplied_count, "images": got }));
         }
     }
     // Keep the last filesystem snapshot for fallback. A mixed listing can
@@ -980,6 +978,14 @@ fn write_snapshot(path: &Path, images: &[Value]) {
 const IMPORT_BATCH: (usize, usize, usize) = (8, 1, 64);
 
 const IMPORT_TARGET: Duration = Duration::from_millis(150);
+
+// one folder-progress event. its rows go as JSON in a string: an event reaches
+// the page as script, and a large folder's rows written out in it held the
+// page for seconds, where JSON.parse reads them in a fraction of one
+// (library.ts, openFolder)
+fn emit_progress(app: &AppHandle, progress: &Value) {
+    let _ = app.emit("folder-progress", progress.to_string());
+}
 
 // a folder's batches, reported as a folder-progress event at most every
 // PROGRESS_EVERY: each event redraws the filmstrip, a cell for every file
