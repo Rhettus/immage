@@ -763,7 +763,12 @@ impl Service {
         }
         let version = self.model_version();
         // stored photos to scan again are counted from the store (the library loop above leaves out the ones it knows)
-        total = total.saturating_add(self.store.stale_total(&version).ok()?);
+        // the Accelerator's count while it is still sending them; after that no scan here will ever read what is left
+        let stale = match self.accel.settled_root() {
+            Some(root) => self.store.stale_total_outside(&version, &root),
+            None => self.store.stale_total(&version),
+        };
+        total = total.saturating_add(stale.ok()?);
         // a folder still to be looked at counts one: its new photos are only found by walking it (its stale ones are counted above)
         total = total.saturating_add(self.folders.lock().unwrap().len() as u32);
         Some(total)

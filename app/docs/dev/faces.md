@@ -37,6 +37,10 @@ Preferences > General > AI models (`AiModelsPrefs.tsx`), the Select Subject mode
   `AnalysisQueue`, verifies recognizer-family compatibility (`sface` vs `arcface`), skips local scanning under
   the Accelerator root while active, and lets `faces_cmds::crop_file` fetch NAS face crops from
   `/api/v1/faces/crop` and Auto Cull (`cull_cmds::cached_face_reading`) reuse stored or Accelerator faces.
+  Its place in the changes is `meta.accel_faces_seq`. It starts from 0 when the server, its catalog, the recognizer or
+  the local model version changes, and when the key is missing: `mark_all_stale` (Reprocess) deletes
+  it. `advance_accel_seq_at` moves it only from where the pass read it, so a reprocess during a pass is not lost. Stale photos under the Accelerator's folder
+  count as pending only until the sync has caught up (`State::settled_root`).
 - `faces_feed.rs`: what the scan does next. A pass (`Service::scan`, every 4 s, or sooner when the list runs low) lists up
   to 1024 photos; each photo that finishes starts the next one, never more than two at a time. While the user opened,
   rendered or browsed photos in the last 2 s, only the regular pass starts photos. Its locks are leaves, and a slot is

@@ -462,6 +462,9 @@ pub struct Undo {
     people_not_same_added: Vec<(i64, i64)>,
 }
 
+/// The `meta` key of how far the Accelerator's changes were read (`morf_faces.rs`). Missing: read them all again.
+pub const ACCEL_SEQ: &str = "accel_faces_seq";
+
 /// A photo whose file Immage moved: its old and new path, and the new file's stamp (`cache::stamp`).
 #[derive(Debug, Clone)]
 pub struct PhotoMove {
@@ -1186,6 +1189,20 @@ impl FaceStore {
     pub fn stale_total(&self, model: &str) -> Result<u32, String> {
         self.db()?.query_row("SELECT COUNT(*) FROM photos WHERE model<>?1 OR fingerprint=''", [model], |r| r.get(0)).map_err(|e| e.to_string())
     }
+    /// `stale_total` without the photos under `root`: those the Accelerator answers for, which no scan here reads.
+    pub fn stale_total_outside(&self, model: &str, root: &Path) -> Result<u32, String> {
+        let mut prefix = root.to_string_lossy().into_owned();
+        if !prefix.ends_with(std::path::MAIN_SEPARATOR) {
+            prefix.push(std::path::MAIN_SEPARATOR);
+        }
+        self.db()?
+            .query_row(
+                "SELECT COUNT(*) FROM photos WHERE (model<>?1 OR fingerprint='') AND NOT (path>=?2 AND path<?3)",
+                params![model, prefix, format!("{prefix}\u{10FFFF}")],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())
+    }
     /// Whether the photo has a row (it was scanned, or given up on).
     pub fn knows(&self, path: &str) -> Result<bool, String> {
         self.db()?.query_row("SELECT 1 FROM photos WHERE path=?1", [path], |_| Ok(())).optional().map(|r| r.is_some()).map_err(|e| e.to_string())
@@ -1278,10 +1295,23 @@ impl FaceStore {
 
     /// Marks every scanned photo stale (its file fingerprint is cleared), so the scan reads them all again. People,
     /// review decisions, covers and pair answers stay: a re-scan matches new faces to old ones by where they are in the
-    /// photo. Returns how many photos were marked.
+    /// photo. The Accelerator's photos are not scanned here, so its place in the changes is forgotten with them and it
+    /// sends them all again. Returns how many photos were marked.
     pub fn mark_all_stale(&self) -> Result<u32, String> {
+        let mut db = self.db()?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        let marked = tx.execute("UPDATE photos SET fingerprint='' WHERE fingerprint<>''", []).map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM meta WHERE key=?1", [ACCEL_SEQ]).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(marked as u32)
+    }
+
+    /// Moves the Accelerator sync's place from `from` to `to`. False, and nothing written, when it is no longer at `from`:
+    /// a reprocess asked for everything again while the pass ran, and must not be overwritten.
+    pub fn advance_accel_seq_at(&self, epoch: u64, from: i64, to: i64) -> Result<bool, String> {
         let db = self.db()?;
-        db.execute("UPDATE photos SET fingerprint='' WHERE fingerprint<>''", []).map(|n| n as u32).map_err(|e| e.to_string())
+        self.same_epoch(epoch)?;
+        db.execute("UPDATE meta SET value=?3 WHERE key=?1 AND value=?2", params![ACCEL_SEQ, from.to_string(), to.to_string()]).map(|n| n > 0).map_err(|e| e.to_string())
     }
 
     /// A photo the scan could not process: remembered so it is not retried at every pass.

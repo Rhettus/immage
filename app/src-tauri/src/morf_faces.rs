@@ -15,7 +15,7 @@
 
 use crate::faces_detect as det;
 use crate::faces_models as fm;
-use crate::faces_store::{FaceStore, NewFace};
+use crate::faces_store::{FaceStore, NewFace, ACCEL_SEQ as META_SEQ};
 use crate::morf_photo::{self, AccelFaceItem, Api, Config, FacesCapability};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -31,7 +31,8 @@ const MAX_PAGES_PER_PASS: usize = 4;
 const META_ORIGIN: &str = "accel_faces_origin";
 const META_CATALOG: &str = "accel_faces_catalog_id";
 const META_RECOGNIZER: &str = "accel_faces_recognizer";
-const META_SEQ: &str = "accel_faces_seq";
+/// The local model version the synced rows were written as: a change makes them all stale.
+const META_MODEL: &str = "accel_faces_model";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +57,8 @@ struct Inner {
     next_try: Option<Instant>,
     backoff: Duration,
     synced_session: u64,
+    /// the last pass read every change there was, and nothing has asked for another since
+    caught_up: bool,
 }
 
 #[derive(Default)]
@@ -72,6 +75,12 @@ impl State {
         self.inner.lock().unwrap().active_root.clone()
     }
 
+    /// The root, once every change under it has been read: what is still stale there is not waiting for anything.
+    pub fn settled_root(&self) -> Option<PathBuf> {
+        let g = self.inner.lock().unwrap();
+        g.active_root.clone().filter(|_| g.caught_up)
+    }
+
     pub fn due(&self) -> bool {
         let g = self.inner.lock().unwrap();
         g.next_try.is_none_or(|t| Instant::now() >= t)
@@ -81,6 +90,7 @@ impl State {
         let mut g = self.inner.lock().unwrap();
         g.next_try = None;
         g.backoff = Duration::ZERO;
+        g.caught_up = false;
     }
 
     pub fn clear(&self) {
@@ -116,6 +126,7 @@ impl State {
     fn set_active(&self, root: Option<PathBuf>, cap: &FacesCapability, accel_rec: String, applied: u64, has_more: bool) {
         let mut g = self.inner.lock().unwrap();
         g.active_root = root;
+        g.caught_up = !has_more;
         g.backoff = Duration::ZERO;
         g.synced_session = g.synced_session.saturating_add(applied);
         g.next_try = Some(Instant::now() + if has_more { MORE_DELAY } else { SYNC_EVERY });
@@ -222,17 +233,26 @@ pub(crate) fn sync_with_api(
     let stored_origin = store.meta_get(META_ORIGIN).ok().flatten().unwrap_or_default();
     let stored_catalog = store.meta_get(META_CATALOG).ok().flatten().unwrap_or_default();
     let stored_rec = store.meta_get(META_RECOGNIZER).ok().flatten().unwrap_or_default();
-    let mut since = store
-        .meta_get(META_SEQ)
-        .ok()
-        .flatten()
-        .and_then(|s| s.parse::<i64>().ok())
-        .unwrap_or(0);
+    let stored_model = store.meta_get(META_MODEL).ok().flatten().unwrap_or_default();
+    // missing when a reprocess asked for every photo again
+    let stored_seq = store.meta_get(META_SEQ).ok().flatten().and_then(|s| s.parse::<i64>().ok());
 
     let mut active_catalog = cap.catalog_id.clone();
-    if stored_origin != origin || stored_catalog != active_catalog || stored_rec != accel_rec {
-        since = 0;
-        if let Err(e) = persist_cursor(store, epoch, &origin, &active_catalog, &accel_rec, 0) {
+    let cursor = |catalog: &str| -> Result<(), String> {
+        // the place first and the model last: a write cut short is seen as a change again
+        store.meta_set_at(epoch, META_SEQ, "0")?;
+        store.meta_set_at(epoch, META_ORIGIN, &origin)?;
+        store.meta_set_at(epoch, META_CATALOG, catalog)?;
+        store.meta_set_at(epoch, META_RECOGNIZER, &accel_rec)?;
+        store.meta_set_at(epoch, META_MODEL, local_model)
+    };
+    let same = stored_origin == origin
+        && stored_catalog == active_catalog
+        && stored_rec == accel_rec
+        && stored_model == local_model;
+    let mut since = stored_seq.filter(|_| same).unwrap_or(0);
+    if !same || stored_seq.is_none() {
+        if let Err(e) = cursor(&active_catalog) {
             state.set_error();
             return SyncOutcome::Error(e);
         }
@@ -261,7 +281,7 @@ pub(crate) fn sync_with_api(
         };
         if !page.catalog_id.is_empty() && page.catalog_id != active_catalog {
             active_catalog = page.catalog_id.clone();
-            if let Err(e) = persist_cursor(store, epoch, &origin, &active_catalog, &accel_rec, 0) {
+            if let Err(e) = cursor(&active_catalog) {
                 state.set_error();
                 return SyncOutcome::Error(e);
             }
@@ -270,9 +290,7 @@ pub(crate) fn sync_with_api(
         }
 
         if page.items.is_empty() {
-            since = since.max(page.high_water);
-            let _ = store.meta_set_at(epoch, META_SEQ, &since.to_string());
-            has_more = false;
+            has_more = !matches!(store.advance_accel_seq_at(epoch, since, since.max(page.high_water)), Ok(true));
             break;
         }
 
@@ -332,14 +350,22 @@ pub(crate) fn sync_with_api(
             }
         }
 
-        since = if page.has_more {
+        let next = if page.has_more {
             max_seq
         } else {
             max_seq.max(page.high_water)
         };
-        if let Err(e) = store.meta_set_at(epoch, META_SEQ, &since.to_string()) {
-            state.set_error();
-            return SyncOutcome::Error(e);
+        match store.advance_accel_seq_at(epoch, since, next) {
+            Ok(true) => since = next,
+            // a reprocess asked for every photo again meanwhile: the next pass starts from the beginning
+            Ok(false) => {
+                has_more = true;
+                break;
+            }
+            Err(e) => {
+                state.set_error();
+                return SyncOutcome::Error(e);
+            }
         }
 
         has_more = page.has_more;
@@ -358,20 +384,6 @@ pub(crate) fn sync_with_api(
             has_more,
         }
     }
-}
-
-fn persist_cursor(
-    store: &FaceStore,
-    epoch: u64,
-    origin: &str,
-    catalog_id: &str,
-    recognizer: &str,
-    seq: i64,
-) -> Result<(), String> {
-    store.meta_set_at(epoch, META_ORIGIN, origin)?;
-    store.meta_set_at(epoch, META_CATALOG, catalog_id)?;
-    store.meta_set_at(epoch, META_RECOGNIZER, recognizer)?;
-    store.meta_set_at(epoch, META_SEQ, &seq.to_string())
 }
 
 fn decode_face(f: &AccelFaceItem, expected_dims: usize) -> Option<NewFace> {
@@ -596,6 +608,89 @@ mod tests {
         assert_eq!(store.meta_get(META_SEQ).unwrap().as_deref(), Some("1"));
         assert_eq!(state.active_root(), Some(PathBuf::from("/mnt/nas")));
         assert!(!state.status().unwrap().mismatch);
+    }
+
+    const MODEL: &str = "yunet-2023mar+sface-2021dec";
+
+    fn status(high_water: i64) -> (String, String) {
+        let faces = serde_json::json!({ "state": "idle", "enabled": true, "recognizer": "sface", "indexed": 1, "high_water": high_water, "catalog_id": "cat-1" });
+        ("/api/v1/index/status".into(), serde_json::json!({ "state": "idle", "faces": faces }).to_string())
+    }
+    /// One page of changes from `since`: (server path, seq, deleted), each photo with one face.
+    fn changes(since: i64, items: &[(&str, i64, bool)]) -> (String, String) {
+        let high = items.iter().map(|i| i.1).max().unwrap_or(since);
+        let items: Vec<_> = items
+            .iter()
+            .map(|(path, seq, deleted)| {
+                let face = serde_json::json!({ "x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3, "score": 0.9, "lm": [0.3, 0.3, 0.4, 0.3, 0.35, 0.38, 0.31, 0.44, 0.39, 0.44],
+                    "frontal": 0.9, "roll": 2.0, "aligned": true, "strength": 6.2, "emb_b64": emb_b64(128, 0.25) });
+                serde_json::json!({ "path": path, "mtime": 1700000000, "size": path.len(), "width": 1600, "height": 1200, "model": MODEL, "companion_of": null,
+                    "seq": seq, "deleted": deleted, "faces": if *deleted { vec![] } else { vec![face] } })
+            })
+            .collect();
+        (format!("/api/v1/faces/changes?since={since}"), serde_json::json!({ "catalog_id": "cat-1", "high_water": high, "has_more": false, "items": items }).to_string())
+    }
+    /// One pass with this mapping and local model, against the replies in order.
+    fn pass(store: &FaceStore, state: &State, server: &str, local: &str, model: &str, routes: Vec<(String, String)>) -> SyncOutcome {
+        let (url, handle) = spawn_mock(routes);
+        // the mock's port changes with every pass; the server is the same one
+        let cfg = Config { enabled: true, sync_thumbnails: false, url, server_path: server.into(), local_path: local.into() };
+        if store.meta_get(META_ORIGIN).unwrap().is_some() {
+            store.meta_set(META_ORIGIN, &cfg.origin().unwrap()).unwrap();
+        }
+        let mut api = cfg.client(Some("test-key")).unwrap();
+        let r = sync_with_api(state, &cfg, &mut api, store, fm::Recognizer::Sface, model, &|| false);
+        handle.join().unwrap();
+        r
+    }
+    fn new_store() -> FaceStore {
+        FaceStore::from_connection(rusqlite::Connection::open_in_memory().unwrap()).unwrap()
+    }
+    fn name_of(store: &FaceStore, path: &str) -> Option<i64> {
+        let id = store.photo_faces(path).unwrap().first()?.face;
+        store.face(id).unwrap().unwrap().person_id
+    }
+
+    #[test]
+    fn a_reprocess_reads_every_accelerator_photo_again_and_ends() {
+        let (store, state) = (new_store(), State::default());
+        let all = [("/photos/a.jpg", 1, false), ("/photos/b.jpg", 2, false)];
+        pass(&store, &state, "/photos", "/mnt/nas", MODEL, vec![status(2), changes(0, &all)]);
+        assert_eq!(store.stale_total(MODEL).unwrap(), 0);
+        assert_eq!(pass(&store, &state, "/photos", "/mnt/nas", MODEL, vec![status(2)]), SyncOutcome::UpToDate);
+        let ann = store.create_person("Ann", &[store.photo_faces("/mnt/nas/a.jpg").unwrap()[0].face]).unwrap();
+        // a photo of that folder the Accelerator does not list
+        store.put_scan("/mnt/nas/only-here.jpg", "fp", MODEL, 100, 100, &[], None).unwrap();
+
+        assert_eq!(store.mark_all_stale().unwrap(), 3);
+        state.reset_schedule();
+        assert_eq!(state.settled_root(), None, "what is stale there is on its way");
+        let r = pass(&store, &state, "/photos", "/mnt/nas", MODEL, vec![status(2), changes(0, &all)]);
+        assert_eq!(r, SyncOutcome::Synced { applied: 2, faces_synced: 2, has_more: false });
+        assert_eq!(name_of(&store, "/mnt/nas/a.jpg"), Some(ann));
+        // the one left is nobody's to scan, so nothing is pending
+        assert_eq!(store.stale_total(MODEL).unwrap(), 1);
+        assert_eq!(store.stale_total_outside(MODEL, &state.settled_root().unwrap()).unwrap(), 0);
+        assert_eq!(store.stale_total_outside(MODEL, Path::new("/mnt/na")).unwrap(), 1, "a folder name is not a prefix match");
+    }
+
+    #[test]
+    fn a_reprocess_asked_for_during_a_pass_is_not_lost() {
+        let store = new_store();
+        store.meta_set(META_SEQ, "0").unwrap();
+        // the pass read its page from 0, then the reprocess came, also before the first page was done
+        store.mark_all_stale().unwrap();
+        assert!(!store.advance_accel_seq_at(store.epoch(), 0, 500).unwrap());
+        assert_eq!(store.meta_get(META_SEQ).unwrap(), None, "the next pass starts from the beginning");
+    }
+
+    #[test]
+    fn another_local_model_version_reads_every_photo_again() {
+        let (store, state) = (new_store(), State::default());
+        let all = [("/photos/a.jpg", 1, false)];
+        pass(&store, &state, "/photos", "/mnt/nas", MODEL, vec![status(1), changes(0, &all)]);
+        pass(&store, &state, "/photos", "/mnt/nas", "other", vec![status(1), changes(0, &all)]);
+        assert_eq!(store.stale_total("other").unwrap(), 0);
     }
 
     #[test]
