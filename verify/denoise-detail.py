@@ -10,7 +10,8 @@ Groups: preview (a Bayer raw: three renders, the piece kept for another edit),
 xtrans (the same for X-Trans), jpeg (in place only; needs the denoise-nind
 model, else skipped), dng (Detail in the shared DNG and its recipe; with
 --release, a DNG without Detail has the pixels an older engine writes), base
-and basext (the preview of a shared DNG, from its base, with its removals).
+and basext (the preview of a shared DNG, from its base, with its removals), fills and
+fillsxt (the preview in place of a photo with a removal in place).
 No group given runs them one by one. No GUI.
 """
 import argparse
@@ -24,6 +25,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 inplace = __import__('aidenoise-inplace')
+removals = __import__('removal-inplace')
 apply = inplace.apply
 check = apply.check
 
@@ -58,7 +60,10 @@ def previews(run, photo, label, modes):
         w, h = got['width'], got['height']
         a, b, c = (rough(x, w, h) for x in (before, after, rich))
         check(b < a, f'{name}: the denoised piece is smoother', f'{a:.5f} {b:.5f}')
-        check(b < c < a, f'{name}: Detail gives back some of it, not all', f'{a:.5f} {c:.5f} {b:.5f}')
+        # not by roughness: a mosaic's texture is averaged over 3x3, which can smooth a little (_cfa_texture)
+        near, far = mean(before, rich), mean(before, after)
+        check(0 < near < far, f'{name}: Detail brings it nearer to the photo', f'{near:.5f} {far:.5f}')
+        check(c < a, f'{name}: and gives back less than all', f'{c:.5f} {a:.5f}')
         check(0 < got['rect_w'] <= 1 and 0 < got['rect_h'] <= 1, f'{name}: its place', got)
         items = run.ok({'cmd': 'history'})['items']
         (_, sharp, _), _, again = piece(run, imgid, inplace=mode, edits=[
@@ -190,7 +195,44 @@ def basext(run):
         apply.XTRANS = None
 
 
-GROUPS = {f.__name__: f for f in (preview, xtrans, jpeg, dng, base, basext)}
+def middle(a, w, h, half=40):
+    return [a[3 * (y * w + x) + c] for y in range(h // 2 - half, h // 2 + half)
+            for x in range(w // 2 - half, w // 2 + half) for c in range(3)]
+
+
+def filled(run, photo, label):
+    """A removal in place is in the piece, and denoised with it."""
+    imgid = run.open(photo)['imgid']
+    run.ok({'cmd': 'save'})
+    plain, _, _ = piece(run, imgid, inplace=True)
+    run.ok({'cmd': 'close'})
+    removals.Run.add(run, photo, [[0.44, 0.44, 0.12, 0.12]])
+    run.open(photo)
+    (before, after, _), got, _ = piece(run, imgid, inplace=True)
+    w, h = got['width'], got['height']
+    check(mean(before, plain[0]) > 0.001, f'{label}: the removal is in the piece', f'{mean(before, plain[0]):.5f}')
+    # a fill put back over the denoise would be the same in both
+    here, all_of_it = mean(middle(before, w, h), middle(after, w, h)), mean(before, after)
+    check(here > 0.4 * all_of_it, f'{label}: its fill is denoised too', f'{here:.5f} {all_of_it:.5f}')
+    print(f'       changed by {here:.5f} in the fill, {all_of_it:.5f} in all', flush=True)
+    run.ok({'cmd': 'close'})
+
+
+def fills(run):
+    filled(run, run.copy(apply.CR2), 'Bayer, a removal in place')
+
+
+def fillsxt(run):
+    apply.XTRANS = 'cut'
+    try:
+        cut = run.photos / 'xt.dng'
+        shutil.copyfile(apply.xtrans_source(), cut)
+        filled(run, cut, 'X-Trans, a removal in place')
+    finally:
+        apply.XTRANS = None
+
+
+GROUPS = {f.__name__: f for f in (preview, xtrans, jpeg, dng, base, basext, fills, fillsxt)}
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
@@ -203,7 +245,7 @@ if __name__ == '__main__':
     for name in args.groups or GROUPS:
         work = Path(tempfile.mkdtemp(dir=folder, prefix=f'{name}-'))
         print(name, flush=True)
-        run = inplace.Run(work)
+        run = removals.Run(work)
         try:
             GROUPS[name](run)
         finally:

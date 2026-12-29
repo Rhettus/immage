@@ -1808,9 +1808,11 @@ uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, const flo
 }
 
 // texture given back to `rgb`, a photo denoised at full strength, from the
-// brightness difference to `raw`, and the two mixed by `strength`
+// brightness difference to `raw`, and the two mixed by `strength`. `mosaic`
+// averages it as a mosaic's is (_cfa_texture). `share` is the photo's noise to
+// that of this part of it, 1 for a whole photo
 static gboolean _rgb_detail(const float *raw, float *rgb, const int w, const int h, const float strength,
-                            const float detail)
+                            const float detail, const gboolean mosaic, const float share)
 {
   const size_t n = (size_t)w * h;
   float *t = dt_alloc_align_float(n);
@@ -1822,10 +1824,18 @@ static gboolean _rgb_detail(const float *raw, float *rgb, const int w, const int
     const float b = (rgb[k * 3] + rgb[k * 3 + 1] + rgb[k * 3 + 2]) / 3.0f;
     t[k] = dt_aidenoise_vst(a) - dt_aidenoise_vst(b);
   }
-  float threshold[DT_AIDENOISE_BANDS];
-  const float sigma = _spread(t, n);
-  for(int k = 0; k < DT_AIDENOISE_BANDS; k++) threshold[k] = sigma * dt_aidenoise_band_mul[k];
-  dwt_denoise(t, w, h, DT_AIDENOISE_BANDS, threshold);
+  const float sigma = _spread(t, n) * share;
+  if(!mosaic)
+  {
+    float threshold[DT_AIDENOISE_BANDS];
+    for(int k = 0; k < DT_AIDENOISE_BANDS; k++) threshold[k] = sigma * dt_aidenoise_band_mul[k];
+    dwt_denoise(t, w, h, DT_AIDENOISE_BANDS, threshold);
+  }
+  else if(!_cfa_texture(&t, w, h, sigma))
+  {
+    dt_free_align(t);
+    return FALSE;
+  }
   DT_OMP_FOR()
   for(size_t k = 0; k < n; k++)
   {
@@ -1847,7 +1857,7 @@ static gboolean _linear_detail(const dt_imgid_t edit, float *rgb, const int w, c
   float *raw = NULL;
   int rw = 0, rh = 0;
   const gboolean ok = !dt_restore_raw_linear(_dn.ctx, edit, &raw, &rw, &rh, 0.0f, NULL) && raw && rw == w && rh == h
-                      && _rgb_detail(raw, rgb, w, h, strength, detail);
+                      && _rgb_detail(raw, rgb, w, h, strength, detail, FALSE, 1.0f);
   dt_free_align(raw);
   return ok;
 }
@@ -4073,20 +4083,45 @@ static struct
   _preview_kind_t kind;
   int x, y, w, h;      // the area, in the plane's full size
   uint16_t *data;      // as a plane's
-  gchar *recipe;       // of the shared DNG previewed, NULL for another photo
+  gchar *filled;       // names the removals in it (_fills_t), NULL for none
 } _pv = { .imgid = NO_IMGID };
 
-// the removals of a shared DNG, whose preview starts from its base: their
-// fills are the DNG's own samples, put onto the base's
+// the removals the model is to see. a shared DNG's preview starts from its
+// base, and their fills are the DNG's own samples, put onto the base's. those
+// in place are denoised with the photo, as _plane_patch does, so the module
+// that would put them back undenoised is hidden from the renders
 typedef struct
 {
   dt_imgid_t dng;
   uint8_t *at;   // enhance_preview_fills(), NULL for none
+  dt_airemove_params_t inplace;   // count 0 for none
 } _fills_t;
+
+static gboolean _fills_any(const _fills_t *fills)
+{
+  return fills->at || fills->inplace.count > 0;
+}
 
 // `native`, the raw's samples as its file has them, with the fills
 static gboolean _fills_native(const _fills_t *fills, const dt_image_t *meta, void *native)
 {
+  if(fills->inplace.count > 0)
+  {
+    if(meta->buf_dsc.channels != 1) return FALSE;
+    if(meta->buf_dsc.datatype != TYPE_UINT16)
+      return removals_put(meta->id, &fills->inplace, native, meta->width, meta->height);
+    const size_t n = (size_t)meta->width * meta->height;
+    uint16_t *const u = native;
+    float *f = dt_alloc_align_float(n);
+    if(!f) return FALSE;
+    DT_OMP_FOR()
+    for(size_t i = 0; i < n; i++) f[i] = u[i];
+    const gboolean put = removals_put(meta->id, &fills->inplace, f, meta->width, meta->height);
+    DT_OMP_FOR()
+    for(size_t i = 0; i < n; i++) u[i] = (uint16_t)f[i];
+    dt_free_align(f);
+    return put;
+  }
   if(!fills->at) return TRUE;
   dt_mipmap_buffer_t mbuf;
   dt_mipmap_cache_get(&mbuf, fills->dng, DT_MIPMAP_FULL, DT_MIPMAP_BLOCKING, 'r');
@@ -4166,10 +4201,15 @@ static gboolean _preview_infer(const dt_image_t *meta, const _fills_t *fills, co
   else
   {
     float *src = _denoise_cfa(meta);
-    void *filled = src && fills->at ? _preview_native(meta, fills) : NULL;
-    if(filled)
-      for(size_t i = 0; i < (size_t)meta->width * meta->height; i++) src[i] = ((const uint16_t *)filled)[i];
-    dt_free_align(filled);
+    if(src && _fills_any(fills))
+    {
+      void *filled = _preview_native(meta, fills);
+      const gboolean u16 = meta->buf_dsc.datatype == TYPE_UINT16;
+      for(size_t i = 0; filled && i < (size_t)meta->width * meta->height; i++)
+        src[i] = u16 ? ((const uint16_t *)filled)[i] : ((const float *)filled)[i];
+      if(!filled) g_clear_pointer(&src, g_free);
+      dt_free_align(filled);
+    }
     if(src && kind == _PV_BAYER)
       data = _plane_area_bayer(meta, src, meta->width, fw, fh, ax, ay, aw, ah);
     else if(src)
@@ -4207,6 +4247,61 @@ static gboolean _preview_infer(const dt_image_t *meta, const _fills_t *fills, co
   return TRUE;
 }
 
+static int _float_order(const void *a, const void *b)
+{
+  const float x = *(const float *)a, y = *(const float *)b;
+  return (x > y) - (x < y);
+}
+
+// the noise of an area of the file's pixels, after the square root: from the
+// differences between neighbors of one color, by blocks, whose medians leave
+// edges out. every `step`th block each way
+static float _noise_level(const dt_image_t *meta, const void *native, const int x0, const int y0, const int w,
+                          const int h, const int step)
+{
+  const gboolean rgb = meta->buf_dsc.channels == 4, u16 = meta->buf_dsc.datatype == TYPE_UINT16;
+  const int gap = rgb ? 1 : meta->buf_dsc.filters == 9u ? 6 : 2, block = 32;
+  double sum = 0.0;
+  size_t count = 0;
+  DT_OMP_FOR(reduction(+ : sum, count))
+  for(int by = y0; by <= y0 + h - block; by += block * step)
+    for(int bx = x0; bx <= x0 + w - block; bx += block * step)
+    {
+      float d[32 * 32];
+      int n = 0;
+      for(int y = by; y < by + block; y++)
+        for(int x = bx; x < bx + block - 2 * gap; x++)
+        {
+          float v[3];
+          for(int k = 0; k < 3; k++)
+          {
+            const size_t at = (size_t)y * meta->width + x + k * gap;
+            const float *p = (const float *)native + (rgb ? at * 4 : at);
+            v[k] = dt_aidenoise_vst(rgb ? (p[0] + p[1] + p[2]) / 3.0f
+                                        : _plane_norm(meta, x + k * gap, y, u16 ? ((const uint16_t *)native)[at] : p[0]));
+          }
+          d[n++] = fabsf(v[0] - 2.0f * v[1] + v[2]);
+        }
+      qsort(d, n, sizeof(float), _float_order);
+      sum += (double)d[n / 2] * d[n / 2];
+      count++;
+    }
+  return count ? (float)sqrt(sum / count) : 0.0f;
+}
+
+// how much noisier the whole photo is than the area. a denoise takes its
+// Detail thresholds from the whole photo's noise (_cfa_detail, the planes),
+// and the preview has only the piece to measure what the model takes out
+static float _noise_share(const dt_image_t *meta, const void *native, const int x, const int y, const int w, const int h)
+{
+  const gboolean rgb = meta->buf_dsc.channels == 4;
+  const int cx = rgb ? 0 : meta->crop_x, cy = rgb ? 0 : meta->crop_y;
+  const int fw = rgb ? meta->width : meta->width - cx - meta->crop_right;
+  const int fh = rgb ? meta->height : meta->height - cy - meta->crop_bottom;
+  const float piece = _noise_level(meta, native, x, y, w, h, 1), whole = _noise_level(meta, native, cx, cy, fw, fh, 3);
+  return piece > 0.0f && whole > 0.0f ? CLAMP(whole / piece, 0.2f, 5.0f) : 1.0f;
+}
+
 // _pv's area put into `buf`, a copy of the file's pixels `native`, with its
 // texture given back or not
 static gboolean _preview_patch(const dt_image_t *meta, const void *native, void *buf, const gboolean detail)
@@ -4237,7 +4332,7 @@ static gboolean _preview_patch(const dt_image_t *meta, const void *native, void 
           t[i] = dt_aidenoise_vst(_plane_norm(meta, x + ox, y + oy, raw)) - dt_aidenoise_vst(data[i] * scale);
         }
       }
-    const float sigma = _spread(t, (size_t)w * h);
+    const float sigma = _spread(t, (size_t)w * h) * _noise_share(meta, native, ox, oy, w, h);
     if(rgb)
     {
       float threshold[DT_AIDENOISE_BANDS];
@@ -4336,6 +4431,8 @@ static gboolean _preview_render(const dt_image_t *meta, const _fills_t *fills, c
 {
   void *native = _preview_native(meta, fills), *buf = native ? _preview_native(meta, fills) : NULL;
   gboolean ok = buf != NULL;
+  // only now: the samples above come through the same door (removals_acquire)
+  removals_hide(fills->inplace.count > 0);
   for(int k = 0; ok && k < 3; k++)
   {
     int rw = 0, rh = 0;
@@ -4345,6 +4442,7 @@ static gboolean _preview_render(const dt_image_t *meta, const _fills_t *fills, c
     *w = rw;
     *h = rh;
   }
+  removals_hide(FALSE);
   dt_free_align(buf);
   dt_free_align(native);
   return ok;
@@ -4393,28 +4491,40 @@ static gboolean _preview_linear(const dt_image_t *meta, const _fills_t *fills, c
   // the linear buffer starts at rawprepare's crop
   x = CLAMP(x - meta->crop_x, 0, _dn.fw - cw);
   y = CLAMP(y - meta->crop_y, 0, _dn.fh - ch);
-  if(dt_restore_raw_linear_preview_piped(_dn.ctx, meta, edit, _dn.full, _dn.fw, _dn.fh, x, y, cw, ch,
-                                         &out[0], &out[1], w, h)
-     || !out[0] || !out[1] || *w <= 0 || *h <= 0)
+  // the full buffer has the removals in place: its own pipe put them in
+  removals_hide(fills->inplace.count > 0);
+  const gboolean failed = dt_restore_raw_linear_preview_piped(_dn.ctx, meta, edit, _dn.full, _dn.fw, _dn.fh, x, y,
+                                                              cw, ch, &out[0], &out[1], w, h);
+  removals_hide(FALSE);
+  if(failed || !out[0] || !out[1] || *w <= 0 || *h <= 0)
     return FALSE;
-  // that one takes the photo as it is from `edit`'s file, which for a shared
-  // DNG is the DNG, denoised already
-  if(fills->dng != meta->id)
+  void *native = _preview_native(meta, fills);
+  if(!native) return FALSE;
+  const float share = _noise_share(meta, native, x + meta->crop_x, y + meta->crop_y, cw, ch);
+  // that one takes the photo as it is from `edit`'s file: for a shared DNG the
+  // DNG, denoised already, and without the removals in place
+  if(fills->dng != meta->id || _fills_any(fills))
   {
     int rw = 0, rh = 0;
-    void *native = _preview_native(meta, fills);
     g_clear_pointer(&out[0], g_free);
-    const gboolean ok = native
-      && !dt_restore_run_user_pipe_roi(edit, native, meta->width, meta->height, x + meta->crop_x, y + meta->crop_y,
+    removals_hide(fills->inplace.count > 0);
+    const gboolean ok =
+      !dt_restore_run_user_pipe_roi(edit, native, meta->width, meta->height, x + meta->crop_x, y + meta->crop_y,
                                        cw, ch, &rw, &rh, &out[0])
       && rw == *w && rh == *h;
-    dt_free_align(native);
-    if(!ok) return FALSE;
+    removals_hide(FALSE);
+    if(!ok)
+    {
+      dt_free_align(native);
+      return FALSE;
+    }
   }
+  dt_free_align(native);
   const size_t bytes = (size_t)*w * *h * 3 * sizeof(float);
   if(!(out[2] = g_try_malloc(bytes))) return FALSE;
   memcpy(out[2], out[1], bytes);
-  return _rgb_detail(out[0], out[2], *w, *h, 1.0f, 1.0f);
+  // an X-Trans DNG is a mosaic again, and its texture is taken from that
+  return _rgb_detail(out[0], out[2], *w, *h, 1.0f, 1.0f, meta->buf_dsc.filters == 9u, share);
 }
 
 gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size,
@@ -4472,10 +4582,13 @@ gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v
     json_node_free(node);
     json_object_unref(recipe);
   }
-  // what is kept of the base has that DNG's removals in it
-  if(g_strcmp0(tag, _pv.recipe)) ai_denoise_forget();
-  g_free(_pv.recipe);
-  _pv.recipe = tag;
+  else if(inplace && kind != _PV_RGB
+          && (_s.open && shown == _s.imgid ? removals_of_open(&fills.inplace) : removals_of_image(shown, &fills.inplace)))
+    tag = g_strdup(fills.inplace.entry);
+  // what is kept has those removals in it
+  if(g_strcmp0(tag, _pv.filled)) ai_denoise_forget();
+  g_free(_pv.filled);
+  _pv.filled = tag;
 
   const gboolean tried = !*err && edits && json_array_get_length(edits) > 0;
   const dt_imgid_t edit = tried ? _preview_edit(shown, edits, err) : shown;
@@ -4510,8 +4623,8 @@ gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v
       // the geometry may read a little beyond the piece
       const int ax = MAX(0, x - _PREVIEW_SLOP), ay = MAX(0, y - _PREVIEW_SLOP);
       const int aw = MIN(fw, x + cw + _PREVIEW_SLOP) - ax, ah = MIN(fh, y + ch + _PREVIEW_SLOP) - ay;
-      ok = _preview_infer(&meta, &fills, kind, fw, fh, ax, ay, aw, ah, err)
-           && _preview_render(&meta, &fills, edit, x + cx, y + cy, cw, ch, out, &w, &h);
+      ok = _preview_infer(&meta, &fills, kind, fw, fh, ax, ay, aw, ah, err);
+      ok = ok && _preview_render(&meta, &fills, edit, x + cx, y + cy, cw, ch, out, &w, &h);
     }
   }
   ai_planes_hide(FALSE);
