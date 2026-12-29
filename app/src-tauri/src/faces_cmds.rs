@@ -561,13 +561,40 @@ pub async fn faces_merge_suggestions(app: AppHandle) -> Result<Vec<crate::faces_
     .await
 }
 
+/// A photo on a person's page: what its thumbnail needs.
+#[derive(serde::Serialize, specta::Type)]
+pub struct PersonPhoto {
+    pub path: String,
+    /// The session's handle; the engine reads the file only if it has to make a thumbnail.
+    pub imgid: i64,
+    /// Immage Accelerator has the photo, unedited: its thumbnail is the one to show.
+    pub served: bool,
+}
+#[derive(serde::Serialize, specta::Type)]
+pub struct PersonPhotoPage {
+    pub photos: Vec<PersonPhoto>,
+    /// Shots, not files (see `person_photos`).
+    pub total: u32,
+}
+
 /// The photos of a person, one page: confirmed first, then those with a suggested face of theirs.
 #[tauri::command]
 #[specta::specta]
-pub async fn faces_person_photos(app: AppHandle, person: i64, offset: u32, limit: u32) -> Result<crate::faces_store::PersonPhotos, String> {
+pub async fn faces_person_photos(app: AppHandle, person: i64, offset: u32, limit: u32) -> Result<PersonPhotoPage, String> {
     blocking(app, move |app| {
         let ai = app.state::<AiState>();
-        ai.people.store()?.person_photos(person, offset, limit.clamp(1, 5000))
+        let page = ai.people.store()?.person_photos(person, offset, limit.clamp(1, 5000))?;
+        let state = app.state::<AppState>();
+        let served = crate::mirror_query::served(
+            &state.runtime,
+            &crate::morf_photo::load(&state.runtime),
+            &state.mirror.snapshot(),
+            &page.paths.iter().map(Path::new).collect::<Vec<_>>(),
+        );
+        let photos = page.paths.into_iter().zip(served)
+            .map(|(path, served)| PersonPhoto { imgid: state.tagged.cached_photo(&path, 0), path, served })
+            .collect();
+        Ok(PersonPhotoPage { photos, total: page.total })
     })
     .await
 }

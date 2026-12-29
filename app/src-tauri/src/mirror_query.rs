@@ -65,31 +65,45 @@ pub(crate) fn mark_served<'a>(
     overrides: &Overrides,
     images: impl Iterator<Item = &'a mut LibraryImage>,
 ) {
-    if config.configured_root().is_none() {
-        return;
-    }
-    let mut unmarked = images
+    let unmarked: Vec<&mut LibraryImage> = images
         .filter(|i| i.morfphoto_preview.is_none() && !i.edited && !i.copy && i.version == 0)
-        .filter_map(|i| config.server_folder(Path::new(&i.path)).ok().map(|server| (server, i)))
-        .peekable();
-    if unmarked.peek().is_none() {
-        return;
-    }
-    let Some(mut conn) = mm::open_reader(runtime) else { return };
-    let Ok(tx) = conn.transaction() else { return };
-    if !mm::read_identity(&tx, config).is_some_and(|identity| identity.complete) {
-        return;
-    }
-    for (server, image) in unmarked {
-        let Ok(row) = mm::read_photo(&tx, &server) else { return };
-        let unedited = overrides
-            .effective(&server, row)
-            .and_then(|photo| photo.versions.into_iter().find(|v| v.version == 0))
-            .is_some_and(|v| !v.copy && v.edited != Some(true));
-        if unedited {
+        .collect();
+    let served = served(runtime, config, overrides, &unmarked.iter().map(|i| Path::new(&i.path)).collect::<Vec<_>>());
+    for (image, served) in unmarked.into_iter().zip(served) {
+        if served {
             image.morfphoto_preview = Some(true);
         }
     }
+}
+
+/// For each original, whether the server's thumbnail shows it as it is: the
+/// catalog's local copy has it, unedited there and here.
+pub(crate) fn served(runtime: &Path, config: &Config, overrides: &Overrides, paths: &[&Path]) -> Vec<bool> {
+    let mut out = vec![false; paths.len()];
+    if config.configured_root().is_none() {
+        return out;
+    }
+    let mapped: Vec<(usize, String)> = paths
+        .iter()
+        .enumerate()
+        .filter_map(|(n, path)| config.server_folder(path).ok().map(|server| (n, server)))
+        .collect();
+    if mapped.is_empty() {
+        return out;
+    }
+    let Some(mut conn) = mm::open_reader(runtime) else { return out };
+    let Ok(tx) = conn.transaction() else { return out };
+    if !mm::read_identity(&tx, config).is_some_and(|identity| identity.complete) {
+        return out;
+    }
+    for (n, server) in mapped {
+        let Ok(row) = mm::read_photo(&tx, &server) else { break };
+        out[n] = overrides
+            .effective(&server, row)
+            .and_then(|photo| photo.versions.into_iter().find(|v| v.version == 0))
+            .is_some_and(|v| !v.copy && v.edited != Some(true));
+    }
+    out
 }
 
 // ---- the WHERE clause ----
@@ -1001,6 +1015,11 @@ pub(crate) mod tests {
         mark_served(f.dir.path(), &config(), &overrides, images.iter_mut());
         let marks: Vec<_> = images.iter().map(|i| i.morfphoto_preview).collect();
         assert_eq!(marks, [Some(true), None, None, None, None, None, None]);
+
+        // the same answer for photos known by path alone (a person's page), whatever is edited being left to Immage
+        let paths = [unedited, edited, changed].map(|i| Path::new(&i.path));
+        assert_eq!(served(f.dir.path(), &config(), &overrides, &paths), [true, false, false]);
+        assert_eq!(served(f.dir.path(), &config(), &overrides, &[Path::new("/elsewhere/a.jpg"), paths[0]]), [false, true]);
 
         // another server's copy says nothing about these
         let mut other = config();

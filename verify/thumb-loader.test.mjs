@@ -60,7 +60,7 @@ globalThis.window = {
 };
 globalThis.__invoke = async () => { throw new Error('unscripted invoke'); };
 
-const { ThumbLoader, knownKey } = await import('../app/src/library.ts');
+const { ThumbLoader, fetchListedThumb, knownKey } = await import('../app/src/library.ts');
 
 function rawThumb(w, h) {
   const buf = new ArrayBuffer(8 + w * h * 4);
@@ -408,4 +408,37 @@ test('the Accelerator\'s picture of a photo edited since gives way to the local 
     assert.equal(loader.get(1)?.width, width, `synced ${synced}: ${asked}`);
     loader.clear();
   }
+});
+
+test('a person\'s photo takes the Accelerator\'s thumbnail, else the disk\'s, else one made from the file', async () => {
+  let asked, has;
+  globalThis.__invoke = async (cmd) => {
+    asked.push(cmd);
+    if (cmd === 'thumb') {
+      if (!has.includes(cmd)) throw new Error('its drive is away');
+      return rawThumb(240, 160);
+    }
+    return has.includes(cmd) ? jpegThumb(200, 100) : new ArrayBuffer(0);
+  };
+  const load = async (served, ...from) => {
+    asked = []; has = from;
+    const photo = entry(9, 'IMG_9.JPG', { morfphotoPreview: served });
+    const loader = new ThumbLoader(() => undefined, () => 10_000_000, undefined, (key) => {
+      assert.equal(key, knownKey(photo));
+      return fetchListedThumb(photo);
+    });
+    const { imgid: _, ...known } = photo;
+    loader.request([knownKey(known)]);
+    await flush(30);
+    return [!!loader.get(knownKey(known)), asked];
+  };
+  // the original is never read while the Accelerator has a picture
+  assert.deepEqual(await load(true, 'morf_photo_thumbnail', 'thumb_cached', 'thumb'), [true, ['morf_photo_thumbnail']]);
+  assert.deepEqual(await load(true, 'thumb'), [true, ['morf_photo_thumbnail', 'thumb_known', 'thumb']]);
+  // another photo never asks the Accelerator, and a missing thumbnail is made
+  assert.deepEqual(await load(false, 'morf_photo_thumbnail', 'thumb_cached'), [true, ['thumb_cached']]);
+  assert.deepEqual(await load(false, 'thumb'), [true, ['thumb_cached', 'thumb']]);
+  // the file cannot be read: the last thumbnail made of it, or none
+  assert.deepEqual(await load(false, 'thumb_known'), [true, ['thumb_cached', 'thumb', 'thumb_known']]);
+  assert.deepEqual(await load(false), [false, ['thumb_cached', 'thumb', 'thumb_known']]);
 });

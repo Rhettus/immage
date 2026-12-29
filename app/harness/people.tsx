@@ -138,7 +138,7 @@ const ghost = (faces: number[]) => { if (q.get("stale") !== "0") ghosts.push(...
 const fake: PeopleApi = {
   personPhotos: (person, offset, limit) => {
     const all = db.faces.filter((f) => f.person === person && f.state !== "rejected").map((f) => f.path);
-    return wait({ paths: all.slice(offset, offset + limit), total: all.length });
+    return wait({ photos: all.slice(offset, offset + limit).map((path, i) => ({ path, imgid: offset + i + 1, served: false })), total: all.length });
   },
   photoFacesShown: (path) => fake.photoFaces(path),
   photoFaces: (path) => wait(db.faces.filter((f) => f.path === path && f.state !== "rejected").map((f, i) => ({

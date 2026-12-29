@@ -440,6 +440,17 @@ export async function fetchKnownThumb(key: string, size: number, morfphoto: bool
   return buf.byteLength ? createImageBitmap(new Blob([buf], { type: "image/jpeg" })) : null;
 }
 
+// the thumbnail of a photo listed without its folder being read (a person's
+// page): the Accelerator's where it serves the photo, synced or asked for,
+// else the disk's, and only then one the engine makes from the file
+export async function fetchListedThumb(entry: ImageEntry): Promise<ImageBitmap | null> {
+  const known = () => fetchKnownThumb(knownKey(entry), THUMB_SIZE, false).catch(() => null);
+  const ready = serverThumb(entry) ? await fetchMorfPhotoThumb(entry.path) ?? await known()
+    : await fetchCachedThumb(entry, THUMB_SIZE).catch(() => null);
+  // a file that cannot be read now (its drive is away) keeps the last one made of it
+  return ready ?? fetchThumb(entry.imgid, THUMB_SIZE, entry).catch(known);
+}
+
 // the engine's thumbnail threads (main.c, _THUMB_THREADS), set in
 // Preferences > Performance: two unless set, as a render keeps most of the
 // cores; a network drive may do better with fewer reads at once.
@@ -554,7 +565,9 @@ export class ThumbLoader {
 
   constructor(private entryOf: (imgid: number) => ImageEntry | undefined,
               private limit: () => number,
-              private onFailed?: (imgid: number, error: unknown) => void) {}
+              private onFailed?: (imgid: number, error: unknown) => void,
+              // where a known image's thumbnail comes from, when not the disk alone
+              private fetchKnown?: (key: string) => Promise<ImageBitmap | null>) {}
 
   get(imgid: Id) { return this.cache.get(imgid); }
 
@@ -889,6 +902,7 @@ export class ThumbLoader {
                   : await fetchCachedThumb(entry, THUMB_SIZE);
               }
               const key = id as string;
+              if (this.fetchKnown) return await this.fetchKnown(key);
               return await fetchKnownThumb(key, THUMB_SIZE, this.knownServerThumbs.has(key));
             } catch {
               return null;

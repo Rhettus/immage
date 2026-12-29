@@ -8,7 +8,7 @@
 // backend only through `PeopleApi`, so the harness runs the real view on fixtures.
 import { useSyncExternalStore } from "react";
 import { commands } from "./commands";
-import type { ClusterRow, FaceFilter, FaceRow, FacesSettings, FacesStats, FacesStatus, MergeSuggestion, PersonRow, Side } from "./bindings";
+import type { ClusterRow, FaceFilter, FaceRow, FacesSettings, FacesStats, FacesStatus, MergeSuggestion, PersonPhoto, PersonRow, Side } from "./bindings";
 import { settings } from "./settings";
 import { fromBackend } from "./faceOverlayModel";
 import { dropFaceSets, setFaceSource, type PeopleFilter as PeopleQuery } from "./facesFilter";
@@ -23,7 +23,8 @@ export type PhotoFace = {
   person: number | null; name: string | null; state: "confirmed" | "suggested" | "unassigned" | "rejected"; confidence: number;
 };
 // the person page, the Find filter and the overlay read these from the backend (bindings.ts has the commands)
-export type PersonPhotos = { paths: string[]; total: number };
+export type { PersonPhoto };
+export type PersonPhotos = { photos: PersonPhoto[]; total: number };
 export type FilterPaths = { allow: string[] | null; deny: string[] };
 
 export type PeopleApi = {

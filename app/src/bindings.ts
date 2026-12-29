@@ -109,7 +109,7 @@ export const commands = {
 	/**  Joins two unnamed groups without naming them (undoable). The analysis keeps them together afterwards. */
 	facesMergeGroups: (fromGroup: number, intoGroup: number) => __TAURI_INVOKE<null>("faces_merge_groups", { fromGroup, intoGroup }),
 	/**  The photos of a person, one page: confirmed first, then those with a suggested face of theirs. */
-	facesPersonPhotos: (person: number, offset: number, limit: number) => __TAURI_INVOKE<PersonPhotos>("faces_person_photos", { person, offset, limit }),
+	facesPersonPhotos: (person: number, offset: number, limit: number) => __TAURI_INVOKE<PersonPhotoPage>("faces_person_photos", { person, offset, limit }),
 	facesStats: () => __TAURI_INVOKE<FacesStats>("faces_stats"),
 	/**  The faces of one photo for the editor's overlay (read only, one indexed query). */
 	facesPhotoFaces: (path: string) => __TAURI_INVOKE<PhotoFace[]>("faces_photo_faces", { path }),
@@ -2994,9 +2994,18 @@ export type PeopleFilter = {
 	unnamed?: boolean,
 };
 
-/**  The photos of a person (confirmed first), one page of them and the total. */
-export type PersonPhotos = {
-	paths: string[],
+/**  A photo on a person's page: what its thumbnail needs. */
+export type PersonPhoto = {
+	path: string,
+	/**  The session's handle; the engine reads the file only if it has to make a thumbnail. */
+	imgid: number,
+	/**  Immage Accelerator has the photo, unedited: its thumbnail is the one to show. */
+	served: boolean,
+};
+
+export type PersonPhotoPage = {
+	photos: PersonPhoto[],
+	/**  Shots, not files (see `person_photos`). */
 	total: number,
 };
 
