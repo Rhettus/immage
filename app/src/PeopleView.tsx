@@ -134,11 +134,19 @@ export function PeopleView({ folder, hasCatalog, pack, packBusy = false, onPack,
   useEffect(() => { const was = keysWere.current; keysWere.current = keys; setSel((p) => keepSelected(p, keys, was)); }, [keys]);
 
   // the questions over the grid: faces suggested for someone, then the pairs the analysis found. Once the row has been up
-  // it keeps its place, empty or not, until the section changes, so the last answer moves nothing under the pointer
-  const asks = useMemo<Ask[]>(() => [
+  // it keeps its place, empty or not, until the section changes, so the last answer moves nothing under the pointer. The cards
+  // keep their order for the same reason: new ones join at the end
+  const askOrder = useRef<string[]>([]);
+  const asks = useMemo<Ask[]>(() => {
+    const now: Ask[] = [
     ...data.people.filter((p) => p.state === "active" && p.suggestions > 0 && !dismissed.has(maybeKey(p.id))).sort((a, b) => b.suggestions - a.suggestions)
       .map((p): Ask => ({ key: maybeKey(p.id), kind: "maybe", person: p.id, n: p.suggestions })),
-    ...rows], [data.people, rows, dismissed]);
+    ...rows];
+    const place = new Map(askOrder.current.map((k, i) => [k, i]));
+    const out = now.map((a, i) => ({ a, at: place.get(a.key) ?? place.size + i })).sort((x, y) => x.at - y.at).map((x) => x.a);
+    askOrder.current = out.map((x) => x.key);
+    return out;
+  }, [data.people, rows, dismissed]);
   const asked = useRef(false);
   if (home && asks.length) asked.current = true;
   const apply = useCallback((a: SelAction) => setSel((p) => select(p, a, keys)), [keys]);

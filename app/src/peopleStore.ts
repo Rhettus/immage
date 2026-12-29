@@ -244,9 +244,14 @@ export async function refreshStatus() {
 
 // the lists. While a pointer is on a tile the answer waits (`holdRefresh(false)` brings it), and at most one
 // read runs per READ_GAP_MS, so a long scan does not repaint the grid on every photo.
+// `force` (the user's own change, the end of a scan) reads whatever the pointer is over.
+const hasTiles = () => state.data.people.length + state.data.groups.length + state.data.unknown.length + state.data.ignoredFaces.length > 0;
+const held = (force: boolean) => holds > 0 && !force && hasTiles();
 export async function refreshAll(force = false) {
   if (!state.on) { await refreshStatus(); return; }
   if (reading) { dirty = true; return; }
+  // nothing is read for a pointer that rests on the grid: the lists would only be thrown away
+  if (held(force)) { dirty = true; return; }
   const wait = lastRead + READ_GAP_MS - Date.now();
   if (wait > 0 && !force) { schedule(wait); return; }
   reading = true; dirty = false; lastRead = Date.now();
@@ -264,12 +269,11 @@ export async function refreshAll(force = false) {
     const keep = prev.length > unknown.length && unknown.length === UNKNOWN_PAGE ? await api.list({ kind: "unknown" }, 0, prev.length) : unknown;
     const keepIgnored = prevIgnored.length > ignored.length && ignored.length === UNKNOWN_PAGE ? await api.list({ kind: "ignored" }, 0, prevIgnored.length) : ignored;
     applyStatus(s, paused);
-    setPeople({ suggestions: pairs });
     // a pointer on the grid keeps the tiles still, but only when there are tiles to keep: the counts and the
     // strip always move, and a grid that is empty fills at once
-    const held = holds > 0 && !force && (state.data.people.length + state.data.groups.length + state.data.unknown.length + state.data.ignoredFaces.length) > 0;
-    if (held) { dirty = true; return; }
-    setPeople({ data: unsettled({ people, groups, unknown: keep, unknownMore: keep.length >= UNKNOWN_PAGE && keep.length % UNKNOWN_PAGE === 0, ignoredFaces: keepIgnored, ignoredMore: keepIgnored.length >= UNKNOWN_PAGE && keepIgnored.length % UNKNOWN_PAGE === 0 }), loaded: true });
+    // (the "Same person?" cards are on the grid too, so they wait with it)
+    if (held(force)) { dirty = true; return; }
+    setPeople({ suggestions: pairs, data: unsettled({ people, groups, unknown: keep, unknownMore: keep.length >= UNKNOWN_PAGE && keep.length % UNKNOWN_PAGE === 0, ignoredFaces: keepIgnored, ignoredMore: keepIgnored.length >= UNKNOWN_PAGE && keepIgnored.length % UNKNOWN_PAGE === 0 }), loaded: true });
   } catch (e) {
     if (!state.status) setPeople({ failed: true }); else setPeople({ error: String(e) });
   } finally { reading = false; }
