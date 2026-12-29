@@ -10,7 +10,7 @@ holds **New preset…** (＋) and **Manage presets…** (settings icon). To save
 or import an individual Advanced module preset, use its
 [Module presets](advanced-mode.md#module-presets) menu.
 
-![Preset management panel with the Basics tiles previewing the photo, and the Film groups below](images/presets-panel.png)
+![The Looks panel with the Color Slide film looks previewing the photo](images/presets-panel.png)
 
 ## Save an editing preset
 
