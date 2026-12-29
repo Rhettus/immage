@@ -107,7 +107,7 @@ function duplicator(source) {
     maskStatesPending: new Map(), maskStatesSource: new Map(), dirtyShapes: new Set(),
     maskOps: new Map(), edited: false, needRender: false,
     mask(name) { return this.masks.find(m => m.name === name); },
-    markLocal() {}, pump() {},
+    markLocal() {}, pump() {}, pumpEdit() {},
   };
   return self;
 }
