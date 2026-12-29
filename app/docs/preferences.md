@@ -153,6 +153,8 @@ To save or restore backups in a script, see [Use Immage from the command line](c
   [The engine keeps restarting](troubleshooting.md#the-engine-keeps-restarting).
 - **AI upscaling** and **Device**: Choose card for export AI upscaling (**Automatic** default). Linux runs AI on CPU.
 - **Window renderer** (Linux): Choose **Automatic**, **Mesa**, or **NVIDIA** (relaunch required).
+  With an NVIDIA graphics card, see also
+  [The window stops responding on Linux with NVIDIA](troubleshooting.md#the-window-stops-responding-on-linux-with-nvidia).
 
 ### Choose a preview profile
 

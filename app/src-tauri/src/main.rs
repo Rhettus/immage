@@ -382,11 +382,11 @@ fn places(resources: &std::path::Path, data: &std::path::Path) -> Places {
     Places { engine: std::env::var_os("DT_ENGINE_BIN").map(PathBuf::from).unwrap_or(engine), looks, models }
 }
 
-// WebKit's web process inherits this limit. On X11 with NVIDIA, every
-// composited redraw can leak sync_file descriptors (the driver's eglWaitSync),
-// and at a desktop launch's soft limit of 1024 the web process runs out of
-// descriptors and the window stops responding. The AppImage launcher turns the
-// DMA-BUF renderer off there; the hard limit is headroom for what still leaks.
+// WebKit's web process inherits this limit. With NVIDIA's driver, pictures
+// WebKit painted on the GPU leaked sync_file descriptors (the driver's
+// eglWaitSync), and at a desktop launch's soft limit of 1024 the web process
+// ran out and the window stopped responding. renderer.rs paints them on the CPU
+// there; the hard limit is headroom for anything that still leaks.
 #[cfg(target_os = "linux")]
 fn raise_fd_limit() {
     let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };

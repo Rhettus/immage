@@ -141,8 +141,8 @@ Bug fixes
   line or an assistant no longer crashes on a slow computer. On Windows, a drive
   that does not answer no longer freezes the window when you drag photos out.
   Graphics driver problem reported by @ssarangi.
-- **Linux with NVIDIA:** On X11, Immage no longer stops responding after a long
-  session of editing or browsing photos. Thanks to Satyajit Sarangi.
+- **Linux with NVIDIA:** Immage no longer stops responding after a long session of
+  editing or browsing photos. Thanks to Satyajit Sarangi.
 - **Library, Find and Statistics:** Indexing continues past damaged files, full
   disks and network errors. Searches, stacks and photo counts are more accurate.
 - **Immich and privacy:** An API key is never sent to a different server. Files
