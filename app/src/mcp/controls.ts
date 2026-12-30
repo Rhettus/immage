@@ -47,7 +47,7 @@ export function listed(s: Session): Map<string, Listed> {
     // panel belongs to a tool (Crop, Upright) but its controls are Simple's too
     if (panel.showIf && !panel.showIf(v)) continue;
     for (const sec of panel.sections) for (const c0 of sec.controls) {
-      if (!choiceShows(c0.id, v) || (c0.id === "whites_brilliance" && v.tm_mode !== TM_AGX)) continue;
+      if (c0.internal || !choiceShows(c0.id, v) || (c0.id === "whites_brilliance" && v.tm_mode !== TM_AGX)) continue;
       // the film's other controls wait for the simulation, as the panel's steps do
       if (FILM_TOOL_IDS.has(c0.id) || (FILM_IDS.has(c0.id) && v.sf_on !== 1)) continue;
       // a RAW-only control on a JPEG, a negative's or a film simulation's greyed ones

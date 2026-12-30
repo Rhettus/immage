@@ -1323,6 +1323,59 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 }
 .look-pad-box.disabled .look-pad { opacity: 0.4; cursor: default; }
 
+/* Color Grading > Mood (MoodPanel.tsx): the Look pad's parts on a square pad,
+   the photo's colors as balls in one row, then the subject's group */
+.mood .look-pad { aspect-ratio: 1; }
+.mood-pad.flash .look-pad { animation: mood-flash 0.9s ease-out; }
+@keyframes mood-flash { from { outline-color: var(--accent); outline-width: 3px; } }
+/* the rows under the pad line up with the panel's slider rows */
+.mood-row, .mood-balls, .mood-subject { padding-inline: 8px; }
+.mood-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+.mood-row .btn { display: inline-flex; align-items: center; gap: 5px; }
+.mood-balls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 10px; }
+.mood-ball {
+  position: relative; display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; cursor: ns-resize; touch-action: none;
+}
+.mood-ball:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
+.mood-ball-face { border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45) inset, 0 0 0 1px var(--text-3); }
+.mood-ball.kept .mood-ball-face { box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgb(0 0 0 / 0.5); }
+.mood-ball:disabled { opacity: 0.4; cursor: default; }
+.mood-ball-value {
+  position: absolute; inset-block-end: calc(100% + 4px); inset-inline-start: 50%; transform: translateX(-50%);
+  padding: 2px 6px; border-radius: var(--radius-ctl); background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--border);
+  font-size: var(--fs-small); white-space: nowrap; pointer-events: none; z-index: 2;
+}
+.mood-balls > .btn.icon { margin-inline-start: auto; }
+.mood-subject { display: grid; gap: 6px; }
+/* Color harmony: the rule, the wheel with its handles, Balance and Amount */
+.mood-harmony { display: grid; gap: 6px; padding-inline: 8px; margin: 0 0 12px; }
+.mood-harmony-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mood-harmony-head .btn { display: inline-flex; align-items: center; gap: 5px; }
+.mood-harmony-title { font-size: var(--fs-small); color: var(--text-2); }
+.mood-harmony-body { display: flex; align-items: center; gap: 12px; }
+.mood-harmony-side { display: grid; justify-items: start; gap: 8px; }
+.mood-harmony-side .btn.on { background: var(--accent); color: var(--on-accent); }
+.mood-harmony-swatches { display: flex; align-items: center; gap: 4px; min-height: 26px; }
+.mood-harmony-swatch { width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 1px var(--text-3); }
+.mood-harmony-swatch.big { width: 26px; height: 26px; }
+.harmony-wheel { flex: none; touch-action: none; }
+.harmony-wheel.off { opacity: 0.45; }
+.harmony-spoke { stroke: var(--text); stroke-width: 1.5; opacity: 0.7; }
+.harmony-dot { stroke: #fff; stroke-width: 2; filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.8)); cursor: grab; }
+.harmony-handle:focus-visible { outline: none; }
+.harmony-handle:focus-visible .harmony-dot { stroke: var(--focus, var(--accent)); stroke-width: 3; }
+.mood-subject-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.mood-subject-row .btn.on, .mood-balls .btn.on { background: var(--accent); color: var(--on-accent); }
+.tab-dot {
+  display: inline-block; width: 5px; height: 5px; margin-inline-start: 4px; border-radius: 50%;
+  background: var(--look-layer); vertical-align: middle;
+}
+/* the subject's outline, for about a second after a pick */
+.mood-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; animation: mood-outline 1.1s ease-out forwards; }
+.mood-outline path { fill: none; stroke: #fff; stroke-width: 2; filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.9)); }
+@keyframes mood-outline { 70% { opacity: 1; } to { opacity: 0; } }
+
 /* Basic > Look's Colors, under the pad (ColorSquares.tsx): each of the photo's main
    colors as a square, up lighter, right richer, and + to pick one */
 .color-squares { margin: 6px 0 4px; }

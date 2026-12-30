@@ -31,6 +31,21 @@ static void _follow(dt_engine_follower_t *f, const dt_dev_pixelpipe_change_t fla
   f->pending = f->pending ? f->pending | flags | DT_DEV_PIPE_SYNCH : flags;
 }
 
+// darktable's flip maps a drawn mask's points with the scale it last ran at
+// (flip.c, _mirror: processed_roi_out is set only when a piece runs). a run
+// that starts from a cache line after flip, on a node rebuilt since (an
+// instance added, removed or moved) or after flip last ran at another size,
+// would mirror the mask about another axis: on a turned photo its feather
+// lands a fraction of a pixel off, unlike an export or a reopen on a fresh
+// pipe. flip and what follows it run again at this run's scale instead
+void session_flip_current(dt_dev_pixelpipe_t *pipe, const float scale)
+{
+  const dt_iop_module_t *flip = dt_iop_get_module_by_op_priority(_s.dev.iop, "flip", 0);
+  const dt_dev_pixelpipe_iop_t *piece = flip ? session_piece(pipe, flip) : NULL;
+  if(piece && piece->enabled && fabsf(piece->processed_roi_out.scale - scale) > 1e-6f * scale)
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, flip->iop_order, "flip scale ");
+}
+
 void session_pipe_ready(void)
 {
   if(_s.pipeless || !_s.pipe_pending) return;
@@ -292,6 +307,8 @@ static gboolean _holds_named_instance(const char *op, const char *multi_name)
 {
   static const struct { const char *op; const char *name; } held[] = {
     { "channelmixerrgb", "negative" }, { "hazeremoval", "negative" }, { "colorbalancergb", "negative" },
+    // Mood's record (app/src/moodModel.ts) is kept while its curve is off
+    { "rgbcurve", "mood" },
   };
   for(size_t k = 0; k < G_N_ELEMENTS(held); k++)
     if(!g_strcmp0(op, held[k].op) && !g_strcmp0(multi_name, held[k].name)) return TRUE;
@@ -2263,6 +2280,7 @@ gboolean session_render(dt_dev_pixelpipe_t *pipe, const int devid, const int bw,
   }
   pipe->output_sink = output ? _preview_output_sink : NULL;
   pipe->output_sink_user = output;
+  session_flip_current(pipe, scale);
   const gboolean failed = dt_dev_pixelpipe_process(pipe, &_s.dev, ox, oy, w, h, scale, devid);
   pipe->output_sink = NULL;
   pipe->output_sink_user = NULL;
@@ -3814,6 +3832,7 @@ static gboolean _preview_render(JsonObject *req, int *ow, int *oh, char **err)
   }
   const double scale = fmin(1.0, fmin((double)size / pw, (double)size / ph));
   const int w = MAX(1, floor(scale * pw)), h = MAX(1, floor(scale * ph));
+  session_flip_current(&_s.ppipe, scale);
   if(dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, 0, 0, w, h, scale, DT_DEVICE_NONE)
      || !session_pipe_has_output(&_s.ppipe))
   {

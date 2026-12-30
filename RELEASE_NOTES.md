@@ -15,6 +15,16 @@ Improvements
 - **Export the trip as a video:** Save it as an MP4 for your own videos, wide,
   square or vertical, in 1080p or 4K, with or without the plane, route, photos
   and place names. See [Map](app/docs/map.md).
+- **Mood:** Set a photo's mood with one dot in **Color Grading**'s new
+  **Mood** tab: left for richer color, right for more muted color, up for
+  airy and down for deep tones. The photo's own colors appear as balls you
+  can strengthen, shift or keep while the rest is muted. Pick the subject
+  with one click and give it more light than its surroundings. **Color
+  harmony** picks the colors that go with one main color, complementary,
+  split or analogous, shown on a wheel you can drag, with a balance between
+  them. Mood keeps skin tones natural and never changes your wheels, sliders
+  or masks.
+  Thanks to Satyajit Sarangi.
 - **AI Denoise:** **Detail** is now beside **Amount** and **Color noise** in the
   dialog, and the section that was called **More controls** is now
   **Sharpening**, with its sliders in the same layout.
@@ -22,6 +32,13 @@ Improvements
   and give each set a color label, so you can still find the sets after the
   cull. **Undo** takes both back. Suggested by @fourdogslong (#181), thanks to
   @ssarangi.
+
+Bug fixes
+
+- **Masks:** On a turned or flipped photo, such as a portrait shot, a mask's
+  soft edge in the editor now matches the export. After you added an
+  adjustment, the edge could sit a fraction of a pixel off until you zoomed or
+  moved the photo.
 
 ## 0.54.0
 

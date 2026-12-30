@@ -19,6 +19,7 @@ import { FRAME_HEAD, renderFrame } from "./sharedFrames";
 import { isDetailControl } from "./detailPreview";
 import { advancedCopies, basicCopies, pasteTarget, photoField, schemaPaths, type AdvancedCopy } from "./advancedEdits";
 import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
+import { MOOD_MASK, MOOD_SUBJECT } from "./moodModel";
 import type { Preview } from "./Preferences";
 import type { ColorBalanceMaskPreview, CustomHslColor, LiquifyNode, LiquifyState } from "./bindings";
 import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type NoiseProfile, type OrderEntry, type OrderModule, type Value, type InPlaceRemoval, type RemoveInplaceReply } from "./commands";
@@ -560,7 +561,7 @@ export class Session {
       // Simple controls map to non-tone-mapper modules (TM_NONE).
       // a gated module (Negative's white balance) is off while its conversion
       // is, with its settings: read them all the same
-      const current = (info.enabled || m.gate) && !s.skipToneMapper(m.op)
+      const current = (info.enabled || m.gate || m.readOff) && !s.skipToneMapper(m.op)
         ? m.read(info.params, info.defaults, s.ctx, s.values) : {};
       for (const id of m.controls) {
         const c = controlById.get(id)!;
@@ -573,7 +574,15 @@ export class Session {
           s.values[id] = s.snap(id, current[id] ?? neutral, neutral);
       }
     }
-    if (!s.pipeless && rawMasks) s.applyMasks(rawMasks);
+    if (!s.pipeless && rawMasks) {
+      s.applyMasks(rawMasks);
+      // Mood's record can name a subject whose outline the photo no longer
+      // holds (an edit saved without it). Light on subject and the subject's
+      // own color then have nothing to act on: the subject reads as not
+      // picked, so the panel offers Pick subject again
+      if ((s.values[MOOD_SUBJECT] ?? 0) > 0 && !s.masks.some((m) => m.name === MOOD_MASK))
+        s.values[MOOD_SUBJECT] = s.neutral[MOOD_SUBJECT] ?? 0;
+    }
     s.chooseModules();
     if (!s.pipeless && rawSpots) s.readSpots(rawSpots);
     if (!s.pipeless && rawHsl) s.customHsl = rawHsl.colors;
@@ -3001,9 +3010,11 @@ export class Session {
     let on = false;
     let keepOn = false;
     let after: string | undefined, before: string | undefined;
+    let mask: ReturnType<NonNullable<ModuleMap["mask"]>> = null;
     for (const m of mapsFor(op)) {
       after ??= m.after;
       before ??= m.before;
+      mask ??= m.mask?.(values) ?? null;
       if (skip(m)) continue;
       // a module the tool does not run on (MODULE_CHOICES) gets its sliders
       // at neutral, so that it adds nothing to the module it shares
@@ -3023,8 +3034,13 @@ export class Session {
       for (const field of SF_PACK_FIELDS) delete params[field];
     // "op#name" is the instance of op so named, made on first use
     const [real, instance] = op.split("#");
-    return { op: real, params, enabled, ...(instance ? { instance } : {}), ...(after ? { after } : {}),
-             ...(before ? { before } : {}) };
+    // a map on a mask's area (Mood's light): the mask, and this instance's own refinement
+    const onMask = mask && this.masks.some((m) => m.name === mask!.name)
+      ? { mask: mask.name, invert: mask.invert, anchored: false,
+          refine: mask.refine ? { feather: mask.refine.feather, blur: mask.refine.blur, detail: 0, contrast: 0 } : null }
+      : {};
+    return { op: real, params, enabled: enabled && (!mask || "mask" in onMask), ...(instance ? { instance } : {}),
+             ...(after ? { after } : {}), ...(before ? { before } : {}), ...onMask };
   }
 
   private mappedEdit(op: string) {

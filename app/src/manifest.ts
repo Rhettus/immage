@@ -19,6 +19,9 @@ import { channelPointsFromLinear, channelPointsToLinear, fromParams as readCurve
          nodeFields, paramsToPoints, pointsToParams, toParams as writeCurve, type Parametric,
          type Point } from "./tonecurve";
 import { autoCrop } from "./transform";
+import { BALLS, colorbalanceOn, colorbalanceParams, colorequalOn, colorequalParams, curveOn, hasRecord,
+         MOOD_C985, MOOD_IDS, MOOD_L22, MOOD_L50, MOOD_MASK, MOOD_OWN, MOOD_SUBJECT, hueId, moodNeutral, muteOn,
+         muteParams, RANGE, readRecord, harmonyParams, harmonyOn, HARM_HUE, rgbcurveFields, rgbcurveParams, subjectEv, surroundEv } from "./moodModel";
 import { clampStrength, lookAdds, lookXFromClarity, lookYFromExposure, STRENGTH_MAX, STRENGTH_MIN } from "./lookPadModel";
 import { CZ_CATMULL_ROM, CZ_HUE, CZ_MAX_NODES, czDefaultPoints, czMinNodes, type CzPage } from "./colorzones";
 import { fromNodes, toNodes } from "./colorequal";
@@ -89,6 +92,9 @@ export type Control = {
   // a control other than a slider read back past min and max rather than
   // clamped, as every slider is (session.ts, snap)
   readsPast?: boolean;
+  // set by a tool, not by the user (Mood's measurements of the photo):
+  // never listed as a slider, to assistants or to keyboard adjust
+  internal?: boolean;
 };
 
 // the text the value editor opens with, in the units the readout shows
@@ -151,6 +157,13 @@ export type ModuleMap = {
   // the controls of a merged map that a mask's strength cannot scale (a
   // hue, a pivot): masks share an instance only when these are equal
   fixed?: string[];
+  // runs on a mask's area (Mood's light on its subject): the mask by name,
+  // inverted for its surroundings, with this instance's own refinement.
+  // null leaves the instance on the whole photo
+  mask?: (v: Values) => { name: string; invert: boolean; refine?: { feather: number; blur: number } } | null;
+  // read while the module is off too: it holds settings that are not
+  // rendered (Mood's record, kept by the engine's _holds_named_instance)
+  readOff?: boolean;
 };
 
 export type ControlPreset = { label: string; values: Values; swatch?: string };
@@ -1402,6 +1415,105 @@ export const colorNoiseEdit = (amount: number): ModuleEdit => ({
   op: "denoiseprofile", instance: "color", params: colorNoiseParams(amount), enabled: amount > 0,
 });
 
+// Mood (moodModel.ts), Color Grading's pad, balls and subject light, in
+// instances of its own named "mood…", so the wheels and HSL keep their
+// values. the curve instance holds every Mood value as a record in its
+// unrendered channels and is read first, off or on; the rest read the values
+// it gave. every instance is on only while it has work: with every value at
+// neutral the photo renders as it does without Mood
+const moodRead = (_p: Params, _d: Params, _c: ImageContext, v?: Values): Values =>
+  Object.fromEntries(MOOD_IDS.map((id) => [id, v?.[id] ?? moodNeutral(id)]));
+const CE_FIELDS = ["threshold", "use_filter", "contrast", "smoothing_hue", "hue_shift",
+  ...["red", "orange", "yellow", "green", "cyan", "blue", "lavender", "magenta"].flatMap((n) => [`sat_${n}`, `hue_${n}`, `bright_${n}`])];
+const moodExposure = (ev: number) => ({ mode: 0, exposure: ev, black: 0, compensate_exposure_bias: 0 });
+export const MOOD_OPS = ["rgbcurve#mood", "colorequal#mood", "colorbalancergb#mood", "colorequal#moodmute",
+                         "exposure#moodlight", "exposure#mooddark", "colorbalancergb#moodharm"];
+const moodMaps: ModuleMap[] = [
+  {
+    // the record, and Deep, Airy, Black and White as one curve after the tone mapper
+    op: "rgbcurve#mood", keepOn: false, after: "agx", readOff: true,
+    controls: MOOD_IDS, fields: rgbcurveFields(),
+    // a curve of that name without Mood's record is someone else's: its
+    // values read as neutral and it is left alone until Start over (MoodPanel)
+    read: (p) => readRecord(p),
+    write: (v) => rgbcurveParams(v),
+    enabled: curveOn,
+  },
+  {
+    // Muted, kept colors, Rich's skin and the balls, per hue
+    op: "colorequal#mood", keepOn: false, after: "agx",
+    controls: MOOD_IDS, fields: CE_FIELDS,
+    read: moodRead, write: (v) => colorequalParams(v), enabled: colorequalOn,
+  },
+  {
+    // Rich, and Black's and White's warmth
+    op: "colorbalancergb#mood", keepOn: false, after: "agx",
+    controls: MOOD_IDS,
+    fields: ["vibrance", "chroma_global", "saturation_global", "contrast", "shadows_H", "shadows_C",
+             "highlights_H", "highlights_C"],
+    read: moodRead, write: (v) => colorbalanceParams(v), enabled: colorbalanceOn,
+  },
+  {
+    // Color harmony's tint: the surroundings only while there is a subject,
+    // so the subject's skin keeps its color
+    op: "colorbalancergb#moodharm", keepOn: false, after: "agx",
+    controls: MOOD_IDS,
+    fields: ["vibrance", "chroma_global", "saturation_global", "contrast", "shadows_H", "shadows_C",
+             "midtones_H", "midtones_C", "highlights_H", "highlights_C"],
+    read: moodRead, write: (v) => harmonyParams(v), enabled: harmonyOn,
+    mask: (v) => (v[MOOD_SUBJECT] ?? 0) > 0 ? { name: MOOD_MASK, invert: true } : null,
+  },
+  {
+    // the muting the subject skips while it keeps its own color: the surroundings only
+    op: "colorequal#moodmute", keepOn: false, after: "agx",
+    controls: MOOD_IDS, fields: CE_FIELDS,
+    read: moodRead, write: (v) => muteParams(v), enabled: muteOn,
+    mask: (v) => (v[MOOD_SUBJECT] ?? 0) > 0 ? { name: MOOD_MASK, invert: true } : null,
+  },
+  {
+    // Light on the subject, on its scene light, beside Exposure
+    op: "exposure#moodlight", keepOn: false, after: "exposure",
+    controls: MOOD_IDS, fields: ["mode", "exposure", "black", "compensate_exposure_bias"],
+    read: moodRead, write: (v) => moodExposure(subjectEv(v)), enabled: (v) => subjectEv(v) !== 0,
+    mask: (v) => (v[MOOD_SUBJECT] ?? 0) > 0 ? { name: MOOD_MASK, invert: false } : null,
+  },
+  {
+    // and the surroundings down. the feather follows the subject's edge; a blur
+    // on this inverted mask would spread the subject's undarkened area outward,
+    // as a bright halo around hands and sleeves against a darker background
+    op: "exposure#mooddark", keepOn: false, after: "exposure",
+    controls: MOOD_IDS, fields: ["mode", "exposure", "black", "compensate_exposure_bias"],
+    read: moodRead, write: (v) => moodExposure(surroundEv(v)), enabled: (v) => surroundEv(v) !== 0,
+    mask: (v) => (v[MOOD_SUBJECT] ?? 0) > 0 ? { name: MOOD_MASK, invert: true, refine: { feather: 40, blur: 0 } } : null,
+  },
+];
+export const moodRecordFound = hasRecord;
+// Mood's values as controls: the pad and the balls draw them (MoodPanel.tsx)
+const MOOD_STEP: Record<string, number> = { [MOOD_L22]: 0.0001, [MOOD_L50]: 0.0001, [MOOD_C985]: 0.0001 };
+const MOOD_MEASURED = new Set([MOOD_L22, MOOD_L50, MOOD_C985, MOOD_SUBJECT,
+                               ...Array.from({ length: BALLS }, (_, k) => hueId(k))]);
+// the names History, the assistant and Copy Settings show; the balls are numbered
+// as the panel shows them, left to right
+const moodLabel = (id: string): string => {
+  const fixed: Record<string, string> = { mood_x: "Mood Rich / Muted", mood_y: "Mood Airy / Deep", mood_black: "Mood Black",
+    mood_white: "Mood White", mood_black_warm: "Mood Black warmth", mood_white_warm: "Mood White warmth",
+    mood_light: "Light on subject", mood_own: "Subject keeps its own color", mood_subject: "Mood subject",
+    mood_harm_rule: "Mood harmony rule", mood_harm_hue: "Mood harmony primary color",
+    mood_harm_spread: "Mood harmony spread", mood_harm_shift: "Mood harmony partner turn",
+    mood_harm_bal: "Mood harmony balance", mood_harm_amt: "Mood harmony amount" };
+  const n = /(\d)$/.exec(id)?.[1];
+  if (fixed[id]) return fixed[id];
+  if (id.startsWith("mood_str")) return `Mood color ${Number(n) + 1} strength`;
+  if (id.startsWith("mood_tint")) return `Mood color ${Number(n) + 1} tint`;
+  if (id.startsWith("mood_keep")) return `Mood kept color ${Number(n) + 1}`;
+  return id;
+};
+export const moodControls: Control[] = MOOD_IDS.map((id) => ({
+  id, label: moodLabel(id), min: RANGE[id][0], max: RANGE[id][1], step: MOOD_STEP[id] ?? (id.startsWith("mood_hue") || id.startsWith("mood_keep") || id === HARM_HUE ? 0.1 : 1),
+  neutral: moodNeutral(id), format: plain(0), ...(MOOD_MEASURED.has(id) ? { internal: true } : {}),
+  ...(id === MOOD_OWN || id === MOOD_SUBJECT ? { kind: "toggle" as const } : {}),
+}));
+
 export const modules: ModuleMap[] = [
   {
     op: "channelmixerrgb", keepOn: true,
@@ -1945,6 +2057,8 @@ export const modules: ModuleMap[] = [
   grainMap,
   // read last: the anchors, then the maps that take the position they give
   ...lookMaps,
+  // the record first, then the maps that read the values it gave
+  ...moodMaps,
 ];
 
 // a converted negative turns these off: modules ahead of negadoctor that
@@ -2156,7 +2270,9 @@ export const panels: Panel[] = [
   },
   {
     id: "colorgrading", title: "Color Grading", graph: "colorwheels",
-    sections: RANGES.map(([r, title]) => ({ title, controls: gradingControls("cg", r) })),
+    // Mood's section is the Mood tab (MoodPanel.tsx), never a list of sliders
+    sections: [...RANGES.map(([r, title]) => ({ title, controls: gradingControls("cg", r) })),
+               { title: "Mood", controls: moodControls }],
   },
   {
     id: "detail", title: "Detail",

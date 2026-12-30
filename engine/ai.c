@@ -60,6 +60,7 @@ uint8_t *ai_shown_rgb(const int size, const gboolean color, int *w, int *h, char
       off = g_list_prepend(off, pc);
     }
   }
+  session_flip_current(&_s.ppipe, scale);
   const gboolean failed = dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, 0, 0, MAX(1, floor(scale * pw)),
                                                    MAX(1, floor(scale * ph)), scale, DT_DEVICE_NONE);
   for(GList *l = off; l; l = g_list_next(l))
@@ -621,6 +622,100 @@ static gboolean _trace_json(const _ai_job_t *job, JsonBuilder *b, float *p, cons
   return TRUE;
 }
 
+// the share of a mask's pixels each of two masks covers together: their IoU
+static float _mask_iou(const float *a, const float *b, const size_t n)
+{
+  size_t both = 0, either = 0;
+  for(size_t k = 0; k < n; k++)
+  {
+    const gboolean x = a[k] > 0.5f, y = b[k] > 0.5f;
+    both += x && y;
+    either += x || y;
+  }
+  return either ? (float)both / either : 1.0f;
+}
+
+typedef struct _candidate_t { float *p; float iou; size_t area; } _candidate_t;
+
+static int _by_area(const void *a, const void *b)
+{
+  const size_t x = ((const _candidate_t *)a)->area, y = ((const _candidate_t *)b)->area;
+  return (x > y) - (x < y);
+}
+
+// _ai_object's reply with "candidates": the best mask as "paths" (and its
+// pixels), as without, then "candidates" [{ paths, iou, area }] from the
+// smallest to the largest, near duplicates (IoU above 0.9 with a kept one)
+// and slivers (under 0.2% of the image, or a predicted IoU under half the
+// best's) left out, and "chosen", the best one's place among them
+static gboolean _ai_candidates(const _ai_job_t *job, JsonBuilder *b, const dt_seg_point_t *sp, const int n,
+                               char **err)
+{
+  int count = 0, mw = 0, mh = 0;
+  float iou[DT_SEG_MAX_CANDIDATES] = { 0 };
+  float *all = dt_seg_compute_masks(_seg, sp, n, &count, iou, &mw, &mh);
+  if(!all || count <= 0)
+  {
+    g_free(all);
+    *err = g_strdup("the model produced no mask");
+    return FALSE;
+  }
+  const size_t gn = (size_t)job->gw * job->gh;
+  int best = 0;
+  for(int k = 1; k < count; k++) if(iou[k] > iou[best]) best = k;
+  _candidate_t c[DT_SEG_MAX_CANDIDATES];
+  int kept = 0, chosen = -1;
+  float *best_p = NULL;
+  for(int k = 0; k < count; k++)
+  {
+    float *p = _resample(all + (size_t)k * mw * mh, mw, mh, job->gw, job->gh);
+    size_t area = 0;
+    for(size_t i = 0; i < gn; i++) area += p[i] > 0.5f;
+    if(k == best)
+    {
+      best_p = g_malloc(gn * sizeof(float));
+      memcpy(best_p, p, gn * sizeof(float));
+    }
+    gboolean dup = k != best && (area < gn / 500 || iou[k] < 0.5f * iou[best]);
+    for(int j = 0; j < kept && !dup; j++)
+      if(_mask_iou(p, c[j].p, gn) > 0.9f)
+      {
+        // the best one stands for its near duplicates
+        if(k == best) { g_free(c[j].p); c[j] = (_candidate_t){ p, iou[k], area }; p = NULL; }
+        dup = TRUE;
+      }
+    if(dup) { g_free(p); continue; }
+    c[kept++] = (_candidate_t){ p, iou[k], area };
+  }
+  g_free(all);
+  qsort(c, kept, sizeof(_candidate_t), _by_area);
+  for(int j = 0; j < kept; j++)
+    if(best_p && _mask_iou(c[j].p, best_p, gn) > 0.9f && chosen < 0) chosen = j;
+  gboolean ok = _trace_json(job, b, best_p, _SEG_SNAP, TRUE, _SEG_MODEL, err);
+  g_free(best_p);
+  // the candidates as outlines only: their pixels are stored for the one chosen, by a request of its own
+  _ai_job_t plain = *job;
+  plain.pmap = NULL;
+  plain.hues = NULL;
+  json_builder_set_member_name(b, "candidates");
+  json_builder_begin_array(b);
+  for(int j = 0; j < kept; j++)
+  {
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "iou");
+    json_builder_add_double_value(b, c[j].iou);
+    json_builder_set_member_name(b, "area");
+    json_builder_add_double_value(b, (double)c[j].area / gn);
+    if(ok) ok = _trace_json(&plain, b, c[j].p, _SEG_SNAP, TRUE, NULL, err);
+    json_builder_end_object(b);
+    g_free(c[j].p);
+  }
+  json_builder_end_array(b);
+  json_builder_set_member_name(b, "chosen");
+  json_builder_add_int_value(b, MAX(chosen, 0));
+  return ok;
+}
+
 // select an object: `points` [[x, y, include], ...] and/or `box`
 // [x0, y0, x1, y1], in shown-image units. replies with its outline as
 // paths, each a list of [x, y, c1x, c1y, c2x, c2y] corners, holes marked
@@ -656,6 +751,14 @@ static gboolean _ai_object(const _ai_job_t *job, JsonBuilder *b, char **err)
   }
   dt_seg_reset_prev_mask(_seg);
   int mw = 0, mh = 0;
+  // with "candidates", every mask the model offers for the prompt as well
+  // (a part, the object, a larger piece), for Mood's Smaller and Bigger
+  if(json_object_get_boolean_member_with_default(req, "candidates", FALSE))
+  {
+    const gboolean ok = _ai_candidates(job, b, sp, n, err);
+    g_free(sp);
+    return ok;
+  }
   float *mask = dt_seg_compute_mask(_seg, sp, n, &mw, &mh);
   g_free(sp);
   if(!mask)

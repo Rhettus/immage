@@ -3,6 +3,7 @@
 
 // Lightroom's Copy Settings: which parts of an edit to copy, by panel and
 // section, kept between uses; Paste and Previous apply the same parts
+import { isMoodMask, MOOD_C985, MOOD_L22, MOOD_L50, MOOD_SUBJECT } from "./moodModel";
 import { useEffect, useState } from "react";
 import { useDialogFocus } from "./useDialogFocus";
 import { mapsFor, NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, TM_SIGMOID, type Params, type Values } from "./manifest";
@@ -24,6 +25,10 @@ import { SegmentedControl } from "./SegmentedControl";
 
 export type CopyGroup = { id: string; label: string; ids: string[] };
 
+export const MOOD_GROUP = "colorgrading:Mood";
+const isMoodId = (id: string) => id.startsWith("mood_");
+const MOOD_PHOTO_IDS = new Set([MOOD_L22, MOOD_L50, MOOD_C985, MOOD_SUBJECT]);
+
 // the Basic, Detail and Effects panels copy by section, as Lightroom's do;
 // the point curve goes with the tone curve
 const BY_SECTION = new Set(["basic", "detail", "effects"]);
@@ -38,6 +43,12 @@ export const COPY_GROUPS: CopyGroup[] = [
                          ids: s.controls.flatMap((c) => c.id === "vig_amount" ? [c.id, "vig_cx", "vig_cy"]
                            // and whether the camera's exposure bias is undone goes with Exposure
                            : c.id === "exposure" ? [c.id, "exp_bias"] : [c.id]) }))
+    : p.id === "colorgrading"
+      // Mood is a group of its own beside the wheels. its measurements and its
+      // subject are the photo's; the ball hues go along so a paste can match
+      // each ball's strength to the nearest hue on the photo it lands on
+      ? [{ id: p.id, label: p.title, ids: controlsOf(p.id).filter((id) => !isMoodId(id)) },
+         { id: MOOD_GROUP, label: "Mood", ids: controlsOf(p.id).filter((id) => isMoodId(id) && !MOOD_PHOTO_IDS.has(id)) }]
     : [{ id: p.id, label: p.title,
          ids: [...controlsOf(p.id), ...(p.id === "tonecurve" ? controlsOf("tonecurve-points") : [])] }]),
   { id: "crop", label: "Crop", ids: controlsOf("crop") },
@@ -76,7 +87,7 @@ export type Clip = {
 const KEY = "immage.copy.groups";
 // the groups a selection saved as a bare list, before it kept the groups the
 // dialog had: every one but those added since, which it never showed
-const ADDED_SINCE_LIST = new Set(["basic:Look", "detail:AI Denoise"]);
+const ADDED_SINCE_LIST = new Set(["basic:Look", "detail:AI Denoise", "colorgrading:Mood"]);
 const defaultOn = (id: string) => !OFF_BY_DEFAULT.includes(id);
 // the saved choice, with a group added to the dialog since it was saved
 // ticked as a new choice is, rather than left out of every copy unseen
@@ -195,6 +206,8 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
   // a pixel or raster mask belongs to this photo's sidecar: it stays here. so
   // does an AI object's stored mask: only its recipe and coarse outline travel,
   // and the paste traces it again for the photo it lands on (batchPaste.ts)
+  // Mood's subject is its photo's own: picked again on each photo, never copied
+  masks = masks.filter((m) => !isMoodMask(m.name));
   if (on.has("masks")) clip.masks = structuredClone(masks).map((m) => ({ ...m, shapes: m.shapes.filter((s) => !isPixel(s)).map(forPaste) }))
     .filter((m, i) => m.shapes.length || !masks[i].shapes.length);
   // the modules Basic drives go with its groups, the others with their own rows

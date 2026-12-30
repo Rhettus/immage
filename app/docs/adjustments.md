@@ -126,10 +126,72 @@ Appears when **Treatment** is **B&W**. Sets grayscale brightness per color band.
 
 ## Color Grading
 
-Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Shadows**, **Midtones**, **Highlights**, and **Global**. Switch between **3-Way**, **Global**, and **Sliders** views. Double-click wheels to reset saturation.
+Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Shadows**, **Midtones**, **Highlights**, and **Global**. Switch between the **Mood**, **3-Way**, **Global**, and **Sliders** views. Double-click wheels to reset saturation. Immage remembers the view you last used.
 
 ![Color Grading, 3-Way view, with the shadows toward teal and the highlights toward orange](images/color-grading.png)
 <!-- screenshot: Color Grading, 3-Way view, warm highlights and cool shadows set -->
+
+### Set the mood of a photo
+
+Make the colors of a photo richer or quieter, and its tones lighter or deeper, by moving one dot.
+
+1. Expand **Color Grading** and select the **Mood** tab.
+2. Look at the pad. Like the [Look pad](#give-a-photo-more-punch-with-the-look-pad), it shows your photo as each part of the pad would make it look. Left is **Rich**, right is **Muted**, up is **Airy** and down is **Deep**.
+3. Drag the dot toward the mood you want. For a quiet, film-like street photo, drag right and down. The dot snaps to the center lines, so you can move along one axis only.
+4. Check the photo. The text under the pad shows the amounts, for example **Muted 40 · Deep 20**.
+
+The center of the pad changes nothing. **Rich** adds less color to skin tones, so faces stay natural. **Muted** never turns a color fully gray, but it mutes skin too. To keep a face's color while you mute, keep its color or pick the subject (see below). **Deep** darkens the shadows without crushing them to black. **Airy** lifts the shadows and softens the contrast.
+
+With the pad selected, the arrow keys move the dot by 1, and **Shift**+arrow keys by 10. Double-click the pad to go back to the center. **Start over** removes the whole mood: the pad, the colors, **Black**, **White**, the color harmony and the subject.
+
+The **3-Way**, **Global** and **Sliders** views show the wheels without the pad. The mood still applies there: a note names it, and **Show Mood** opens the **Mood** tab. A dot on the **Mood** tab shows that a mood is in use.
+
+### Keep or change one color in the mood
+
+Under the pad, the photo's main colors are shown as balls, with one small vivid color, the accent, after them. Each ball's size shows how strong that color is in the current mood.
+
+- **Change a color**: drag a ball up for a stronger color, or down for a weaker one. Drag it sideways to shift its tint.
+- **Keep a color while muting**: click a ball. A ring marks a kept color. When the dot is in the left part of the pad, Immage moves it to **Muted 70**, so that the rest of the photo is muted and the kept color stands out. Click the ball again to let the color go. You can keep up to two colors.
+- **Keep a color that has no ball**: click the target button at the end of the row, then click that color in the photo.
+- **Black** and **White**: drag up to make the black or white point deeper or brighter, and sideways to make it warmer or cooler.
+
+Double-click a ball to set it back. With a ball selected, the arrow keys change it, **Enter** keeps its color, and **Delete** sets it back.
+
+### Match colors with a harmony rule
+
+Choose one main color, and let Immage find the colors that go with it.
+
+1. In the **Mood** tab, find **Color harmony** under the color balls.
+2. Click **Match photo**. Immage chooses a rule and a primary color from the photo's own colors. To choose the primary color yourself, click the eyedropper, then click that color in the photo, for example a face or a red coat.
+3. Choose a rule:
+   - **Complementary**: the color opposite the primary color. Skin pairs with teal and blue, and red pairs with cyan.
+   - **Split**: two colors on either side of the opposite color. This is softer than **Complementary**.
+   - **Analogous**: the colors next to the primary color. The whole photo leans toward one warm or cool family.
+4. Look at the wheel. The large dot is the primary color, and the small dots are its partner colors. Drag the large dot to turn all the colors together. Drag a small dot to move a partner color: for **Complementary** it turns the partner, for example from blue toward teal, and for **Split** and **Analogous** it opens or closes the pair.
+5. Drag **Amount** to set how strong the harmony is. Drag **Balance** to the right to favor the primary color, or to the left to favor the partner colors. For example, in a desert photo with a blue sky, drag **Balance** to the left to make the orange earth quieter and keep the blue.
+
+The partner colors tint the shadows and midtones, and the primary color tints the highlights. Colors that are in neither family are muted, and shift a little toward the nearest harmony color. When a subject is picked, the tint applies only to the area around the subject, so faces keep their color. Select **Off** to remove the harmony. With a dot selected, the arrow keys turn it by 2 degrees, and **Shift**+arrow keys by 10.
+
+### Light the subject
+
+Make the subject stand out by giving it more light than the area around it.
+
+1. In the **Mood** tab, click **Pick subject**, then click the subject in the photo. An AI model finds the subject, and its outline shows for a moment. The first time, Immage asks to download the **Select Object** model.
+2. If the selection is too small or too large, click **−** or **+**. Each click selects a smaller part, such as a face, or a larger piece, such as the whole person. To add another object, click **Add**, then click it in the photo.
+3. Drag **Light on subject** to the right. The subject gets brighter, and the area around it gets a little darker.
+
+When a subject is picked, **Subject keeps its own color** is on: muting applies to the area around the subject, and the subject keeps its colors. Turn it off to mute the whole photo. To remove the subject, click **×**. Clicking **Pick again** replaces the subject.
+
+If a photo opens with **Pick subject** where you had picked one, its edit was saved without the subject: pick it again.
+
+The subject is not listed in the **Masks** panel. **Copy Settings** does not copy it: pick the subject again on each photo.
+
+### What to know about Mood
+
+- Mood works after the tone mapper, on top of the wheels, **HSL / Color** and the sliders. It never changes their values.
+- Mood measures the photo's colors and tones the first time you change it. If you later change the exposure or white balance a lot, click **Start over** to measure again.
+- **Copy Settings** copies Mood as **Mood**. On each photo you paste to, Immage measures that photo again and gives each ball the strength of the copied ball nearest its color. The subject is not pasted.
+- **Basic** › **Look** › **Main colors** is a separate tool. It changes the **HSL / Color** sliders, and Mood does not.
 
 ## Detail
 

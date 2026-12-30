@@ -113,7 +113,7 @@ pub(crate) async fn get_params(state: State<'_, AppState>, modules: std::collect
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn set_params(state: State<'_, AppState>, edit: ModuleEdit) -> Result<(), String> {
-    state.request("set_params", edit.request(false)).map(|_| ())
+    state.request("set_params", edit.request()).map(|_| ())
 }
 
 // the working-space values at a point of the shown image, or over a box of
@@ -536,7 +536,7 @@ pub(crate) async fn render(
     // which cost 20 ms or more a call on Linux while the page draws
     let ts = Instant::now();
     for e in edits.unwrap_or_default() {
-        engine.request(e.request(true))?;
+        engine.request(e.request())?;
     }
     let set_ms = ms(ts);
     let t1 = Instant::now();
