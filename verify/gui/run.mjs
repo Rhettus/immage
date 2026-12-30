@@ -645,6 +645,10 @@ try {
     const { dragSecond } = await import('./specs/look-pad.mjs');
     await copyFile(copiedFixture, join(fixtures, dragSecond(basename(copiedFixture))));
   }
+  if (selectedCases.includes('panel-follows')) {
+    const { followsSecond } = await import('./specs/panel-follows.mjs');
+    await copyFile(copiedFixture, join(fixtures, followsSecond(basename(copiedFixture))));
+  }
   if (selectedCases.includes('quit-saves')) {
     const { quitSecond } = await import('./specs/quit-saves.mjs');
     await copyFile(copiedFixture, join(fixtures, quitSecond(basename(copiedFixture))));

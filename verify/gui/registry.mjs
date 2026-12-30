@@ -5,6 +5,7 @@ import { importPrecull } from './specs/import-precull.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { beforeHold } from './specs/before-hold.mjs';
 import { lookPad, lookPadDrag, lookPadFilled, lookPadLeave } from './specs/look-pad.mjs';
+import { panelFollows } from './specs/panel-follows.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
 import { straightenDrag, straightenRightClick } from './specs/straighten-drag.mjs';
 import { metadataLabels } from './specs/metadata-labels.mjs';
@@ -358,6 +359,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'look-pad-filled': lookPadFilled,
   'look-pad-drag': lookPadDrag,
   'look-pad-leave': lookPadLeave,
+  'panel-follows': panelFollows,
   'slider-right-click': sliderRightClick,
   'slider-right-drag': sliderRightDrag,
   'straighten-drag': straightenDrag,
