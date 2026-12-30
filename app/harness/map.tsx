@@ -245,6 +245,12 @@ function Page() {
   const stageGeotagPoint = (point: MapGeotagPoint, from: ImageEntry | null = null) => {
     stageGeotagTargets(point.coordinates, geotagTargets(from, listRef.current, selectionRef.current), point);
   };
+  const captureGeotagPoint = () => {
+    const targets = geotagTargets(null, listRef.current, selectionRef.current);
+    return (point: MapGeotagPoint) => {
+      if (modeRef.current === "geotag") stageGeotagTargets(point.coordinates, targets, point);
+    };
+  };
   const geotagPublication = () => {
     const patches = new Map<string, {
       path: string; version: number; epoch: number; location: GeolocationValue | null;
@@ -430,6 +436,7 @@ function Page() {
             onPick={pickStripPhoto} onPress={pressPhotoForMap} />}
           pointReader={pointReader} dropReader={dropReader} refineReader={refineReader}
           onGeotagPoint={(point) => stageGeotagPoint(point)}
+          captureGeotagPoint={captureGeotagPoint}
           onGeotagDraft={reviewGeotagGroup} />
         {!!status && <p className="note-plain" data-geotag-status role="status">{status}</p>}
         </div></aside>

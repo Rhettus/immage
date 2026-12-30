@@ -2540,13 +2540,20 @@ project/unproject round-trip, rejecting MapLibre's outside-globe horizon snap;
 a Globe read below zoom 3 is marked approximate. One click dispatcher separates
 draft pins, saved pins/clusters and empty map. Every visible glow, room, count
 and label layer keeps its pin's identity, so a drop on a badge cannot fall
-through to the empty map underneath. A cluster is a place only when all its
-leaves have equal coordinates; otherwise the click zooms in. Saved-place
-keyboard choices group representatives through nine neighboring twice-tolerance
-coordinate buckets and mount at most 24 choices per page. Their bounded
-`place_names` lookups use each displayed place's own coordinates, with
-six-decimal fallbacks and suffixes that distinguish duplicate names.
-Previous/Next buttons keep the complete set, including undated photos,
+through to the empty map underneath. Exact staging resolves scene-owned photo,
+draft, stop and cluster-leaf records by ID, never quantized rendered geometry;
+rendered geometry remains only an approximate camera-expansion center. Every
+photo, draft and stop feature carries its source revision; photo clusters
+aggregate the maximum leaf revision with `clusterProperties`. Dispatch rejects
+a rendered feature or leaf whose revision differs from the synchronous lookup
+maps, closing the interval while MapLibre's `setData` replacement is still
+asynchronous. A cluster
+is a place only when all its leaves have equal original coordinates; otherwise
+the click zooms in. Saved-place keyboard choices group representatives through
+nine neighboring twice-tolerance coordinate buckets and mount at most 24 choices
+per page. Their bounded `place_names` lookups use each displayed place's own
+coordinates, with six-decimal fallbacks and suffixes that distinguish duplicate
+names. Previous/Next buttons keep the complete set, including undated photos,
 keyboard reachable.
 
 **Apply, publication and recovery.** The write path is:

@@ -89,15 +89,15 @@ registerHooks({
 
 globalThis.document = { elementFromPoint: () => null };
 
-const { TripScene } = await import(tripSceneUrl);
+const { TripScene, sameMapDrafts } = await import(tripSceneUrl);
 const { geotagSavedPlaces, geotagSavedPlacePage, geotagSavedPlaceTitles, geotagSavedPlaceNamePoints } = await import(mapPanelUrl);
 const { tripStops } = await import('../app/src/tripModel.ts');
 const { sameCoordinates } = await import('../app/src/geotagModel.ts');
 
 // a TripScene driven through a fake map: the real dispatcher code, none of MapLibre
-const feature = (layer, at, properties = {}) => ({ layer: { id: layer }, properties, geometry: { type: 'Point', coordinates: at } });
-const leaf = (at, photo = 1) => ({ geometry: { type: 'Point', coordinates: at }, properties: { photo } });
-function fakeScene({ features = [], leaves = [], expansionZoom = 12, zoom = 5, projection = 'mercator', geotag = true, roundTrip = true } = {}) {
+const feature = (layer, at, properties = {}) => ({ layer: { id: layer }, properties: { revision: 1, ...properties }, geometry: { type: 'Point', coordinates: at } });
+const leaf = (at, photo = 1, revision = 1) => ({ geometry: { type: 'Point', coordinates: at }, properties: { photo, revision } });
+function fakeScene({ features = [], leaves = [], photos = [], drafts = [], stops = [], expansionZoom = 12, zoom = 5, projection = 'mercator', geotag = true, roundTrip = true } = {}) {
   const scene = Object.create(TripScene.prototype);
   const canvas = {
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
@@ -111,6 +111,7 @@ function fakeScene({ features = [], leaves = [], expansionZoom = 12, zoom = 5, p
       return features;
     },
     getSource: (id) => id === 'photos' ? {
+      setData: () => {},
       getClusterLeaves: async (clusterId, limit, offset) => {
         calls.leaves.push([clusterId, limit, offset]);
         return leaves.slice(offset, offset + limit);
@@ -124,13 +125,35 @@ function fakeScene({ features = [], leaves = [], expansionZoom = 12, zoom = 5, p
     },
     project: ({ lng, lat }) => roundTrip ? { x: lng * 10, y: lat * 10 } : { x: 1e6, y: 1e6 },
     getZoom: () => zoom,
+    getLayersOrder: () => [],
     easeTo: (arg) => { calls.easeTo.push(arg); },
   };
   scene.options = { look: 'dark', projection, geotag };
-  scene.stops = [];
+  scene.generation = 0;
+  scene.gone = false;
+  scene.photos = [];
+  scene.drafts = [];
+  scene.photoCoordinates = new Map();
+  scene.draftRecords = new Map();
+  scene.photoRevision = 0;
+  scene.draftRevision = 0;
+  scene.stopRevision = 0;
+  // Object.create does not run class-field initializers; mirror stopFeatures
+  // so the real setTrip path can be exercised by the fake map.
+  scene.stopFeatures = () => scene.stops.map((stop, index) => ({
+    type: 'Feature', properties: { stop: index, count: stop.photos.length, revision: scene.stopRevision },
+    geometry: { type: 'Point', coordinates: stop.at },
+  }));
+  scene.setPhotos(photos);
+  scene.setDrafts(drafts);
+  scene.setTrip(stops);
   return { scene, calls, canvas };
 }
 const clickEvent = (x, y) => ({ originalEvent: { clientX: x, clientY: y }, point: [x, y], lngLat: { lng: 0, lat: 0 } });
+const mockDragHandlers = (scene) => {
+  for (const name of ['dragPan', 'scrollZoom', 'doubleClickZoom', 'dragRotate', 'boxZoom', 'touchZoomRotate', 'keyboard'])
+    scene.map[name] = { disable() {}, enable() {} };
+};
 const spies = () => {
   const calls = { pick: [], location: [], draft: [] };
   return { calls, options: {
@@ -147,6 +170,8 @@ test('draft symbol pixel offsets are paint properties accepted by MapLibre', () 
   Object.assign(scene, { photos: [], drafts: [], route: [], mover: [], playing: false,
     stopFeatures: () => [], shown: { plane: true, route: true, names: true } });
   const style = scene.style();
+  assert.deepEqual(style.sources.photos.clusterProperties, { revision: ['max', ['get', 'revision']] },
+    'cluster features carry the newest leaf source revision');
   for (const [id, offset] of [['draft-pin-count', [4, -4]], ['draft-pin-label', [4, 18]]]) {
     const layer = style.layers.find((candidate) => candidate.id === id);
     assert.ok(layer, id);
@@ -155,49 +180,143 @@ test('draft symbol pixel offsets are paint properties accepted by MapLibre', () 
   }
 });
 
-test('a click on a draft pin reviews its group; a drop stages at the draft’s own coordinates', async () => {
-  const { scene } = fakeScene({ features: [feature('draft-pin', [30, 40], { draft: 42, approximate: true, label: 'Lagos' })] });
+test('a click on a draft pin reviews its group; a drop stages at the original draft coordinates', async () => {
+  const at = [30.000000123, 40.000000456];
+  const { scene } = fakeScene({
+    features: [feature('draft-pin', [30, 40], { draft: 42, approximate: false, label: 'rendered' })],
+    drafts: [{ id: 42, at, count: 2, approximate: true, label: 'Lagos' }],
+  });
   const { calls, options } = spies();
   Object.assign(scene.options, options);
-  // the pointer reads [10, 10] on empty map; the draft sits at [30, 40]
+  // the pointer and rendered geometry both differ from the original draft
   await scene.click(clickEvent(100, 100));
   assert.deepEqual(calls.draft, [42], 'a click reviews, never retargets');
   assert.deepEqual(calls.location, []);
   const dropped = await scene.geotagDrop(100, 100);
-  assert.deepEqual(dropped, { at: [30, 40], approximate: true, label: 'Lagos' }, 'a drop stages at the draft’s coordinates');
+  assert.deepEqual(dropped, { at, approximate: true, label: 'Lagos' }, 'a drop stages at the scene-owned draft');
   assert.deepEqual(calls.location, [], 'a drop never fires the click callback');
 });
 
-test('a click on a draft without a review handler falls back to its coordinates', async () => {
-  const { scene } = fakeScene({ features: [feature('draft-pin-label', [30, 40], { draft: 7, approximate: false, label: '' })] });
+test('a click on a draft without a review handler falls back to its original coordinates', async () => {
+  const at = [30.000000123, 40.000000456];
+  const { scene } = fakeScene({
+    features: [feature('draft-pin-label', [30, 40], { draft: 7, approximate: true, label: 'rendered' })],
+    drafts: [{ id: 7, at, count: 1, approximate: false, label: '' }],
+  });
   const calls = [];
   scene.options.onLocation = (at, approximate) => calls.push([at, approximate]);
   await scene.click(clickEvent(100, 100));
-  assert.deepEqual(calls, [[[30, 40], false]]);
+  assert.deepEqual(calls, [[at, false]]);
   const dropped = await scene.geotagDrop(100, 100);
-  assert.deepEqual(dropped, { at: [30, 40], approximate: false }, 'no empty label is carried');
+  assert.deepEqual(dropped, { at, approximate: false }, 'no empty label is carried');
 });
 
-test('an exact saved pin means its own coordinates for click and drop', async () => {
-  const { scene } = fakeScene({ features: [feature('pin', [30, 40], { photo: 7 })] });
+test('an exact saved pin means its original coordinates for click and drop', async () => {
+  const at = [30.000000123, 40.000000456];
+  const { scene } = fakeScene({ features: [feature('pin', [30, 40], { photo: 7 })], photos: [{ id: 7, at }] });
   const { calls, options } = spies();
   Object.assign(scene.options, options);
   await scene.click(clickEvent(100, 100));
-  assert.deepEqual(calls.location, [[[30, 40], false]]);
-  assert.deepEqual(await scene.geotagDrop(100, 100), { at: [30, 40], approximate: false });
+  assert.deepEqual(calls.location, [[at, false]]);
+  assert.deepEqual(await scene.geotagDrop(100, 100), { at, approximate: false });
 });
 
-test('glow, room, count and label layers keep their pin identity on drop', async () => {
+test('missing draft, stop and photo IDs never stage rendered geometry', async () => {
+  const cases = [
+    [feature('draft-pin', [30, 40], { draft: 42, approximate: true, label: 'Lagos' })],
+    [feature('stop', [30, 40], { stop: 0 })],
+    [feature('pin', [30, 40], { photo: 7 })],
+  ];
+  for (const features of cases) {
+    const { scene } = fakeScene({ features });
+    assert.equal(await scene.geotagTargetAt(100, 100), null, features[0].layer.id);
+    assert.equal(await scene.geotagDrop(100, 100), null, features[0].layer.id);
+  }
+});
+
+test('setPhotos and setDrafts remove stale ID lookups', async () => {
+  const pin = fakeScene({
+    features: [feature('pin', [30, 40], { photo: 7 })],
+    photos: [{ id: 7, at: [30.000000123, 40.000000456] }],
+  });
+  pin.scene.setPhotos([{ id: 8, at: [50.000000123, 60.000000456] }]);
+  assert.equal(await pin.scene.geotagTargetAt(100, 100), null, 'the rendered pin’s old photo ID is stale');
+
+  const draft = fakeScene({
+    features: [feature('draft-pin', [30, 40], { draft: 42 })],
+    drafts: [{ id: 42, at: [30.000000123, 40.000000456], count: 1 }],
+  });
+  draft.scene.setDrafts([{ id: 43, at: [50.000000123, 60.000000456], count: 1 }]);
+  assert.equal(await draft.scene.geotagTargetAt(100, 100), null, 'the rendered draft’s old ID is stale');
+});
+
+test('a stable ID cannot resolve a stale rendered pin through new coordinates', async () => {
+  const oldAt = [10.000000123, 20.000000456], newAt = [30.000000123, 40.000000456];
+  const pin = fakeScene({
+    features: [feature('pin', oldAt, { photo: 7 })], photos: [{ id: 7, at: oldAt }],
+  });
+  pin.scene.setPhotos([{ id: 7, at: newAt }]);
+  assert.equal(await pin.scene.geotagTargetAt(100, 100), null,
+    'the old rendered pin is rejected after the synchronous coordinate swap');
+  assert.equal(await pin.scene.geotagDrop(100, 100), null, 'a drop is rejected through the same window');
+  pin.scene.map.queryRenderedFeatures = () => [feature('pin', newAt, { photo: 7, revision: 2 })];
+  assert.deepEqual(await pin.scene.geotagTargetAt(100, 100), { kind: 'place', at: newAt, approximate: false },
+    'picking resumes when the replacement feature carries the current revision');
+
+  const draft = fakeScene({
+    features: [feature('draft-pin', oldAt, { draft: 42 })],
+    drafts: [{ id: 42, at: oldAt, count: 1 }],
+  });
+  draft.scene.setDrafts([{ id: 42, at: newAt, count: 1 }]);
+  assert.equal(await draft.scene.geotagTargetAt(100, 100), null, 'draft records have the same revision guard');
+  draft.scene.map.queryRenderedFeatures = () => [feature('draft-pin', newAt, { draft: 42, revision: 2 })];
+  assert.deepEqual(await draft.scene.geotagTargetAt(100, 100),
+    { kind: 'draft', id: 42, at: newAt, approximate: false });
+
+  const stop = fakeScene({
+    features: [feature('stop', oldAt, { stop: 0 })],
+    stops: [{ at: oldAt, photos: [3], from: '', to: '' }],
+  });
+  stop.scene.setTrip([{ at: newAt, photos: [3], from: '', to: '' }]);
+  assert.equal(await stop.scene.geotagTargetAt(100, 100), null, 'saved stops cannot use a new index through an old pin');
+  stop.scene.map.queryRenderedFeatures = () => [feature('stop', newAt, { stop: 0, revision: 2 })];
+  assert.deepEqual(await stop.scene.geotagTargetAt(100, 100), { kind: 'place', at: newAt, approximate: false });
+});
+
+test('stale rendered clusters and stale worker leaves never stage new coordinates', async () => {
+  const oldAt = [10.000000123, 20.000000456], newAt = [30.000000123, 40.000000456];
+  const leaves = [leaf([10, 20], 1), leaf([10, 20], 2)];
+  const { scene, calls } = fakeScene({
+    features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 2 })], leaves,
+    photos: [{ id: 1, at: oldAt }, { id: 2, at: oldAt }],
+  });
+  scene.setPhotos([{ id: 1, at: newAt }, { id: 2, at: newAt }]);
+  assert.equal(await scene.geotagTargetAt(100, 100), null, 'the old cluster revision is rejected before leaf reads');
+  assert.equal(calls.leaves.length, 0);
+
+  scene.map.queryRenderedFeatures = () => [feature('pin', [5, 5], { cluster_id: 7, point_count: 2, revision: 2 })];
+  assert.equal(await scene.geotagTargetAt(100, 100), null,
+    'a current cluster cannot borrow leaves from the previous worker tree');
+  assert.equal(calls.leaves.length, 1);
+  for (const item of leaves) item.properties.revision = 2;
+  assert.deepEqual(await scene.geotagTargetAt(100, 100), { kind: 'place', at: newAt, approximate: false },
+    'matching cluster and leaf revisions resolve the new exact coordinates');
+});
+
+test('glow, room, count and label layers keep their identity and original coordinates on drop', async () => {
+  const at = [30.000000123, 40.000000456];
   const cases = [
     ...['pin-glow', 'pin-room', 'pin-count', 'pin'].map((layer) =>
-      [layer, { photo: 7 }, { at: [30, 40], approximate: false }]),
+      [layer, { photo: 7 }, { at, approximate: false }, { photos: [{ id: 7, at }] }]),
     ...['draft-pin-glow', 'draft-pin-count', 'draft-pin', 'draft-pin-label'].map((layer) =>
-      [layer, { draft: 42, approximate: true, label: 'Lagos' }, { at: [30, 40], approximate: true, label: 'Lagos' }]),
+      [layer, { draft: 42 }, { at, approximate: true, label: 'Lagos' },
+        { drafts: [{ id: 42, at, count: 2, approximate: true, label: 'Lagos' }] }]),
     ...['stop-glow', 'stop-room', 'stop-count', 'stop'].map((layer) =>
-      [layer, { stop: 0 }, { at: [30, 40], approximate: false }]),
+      [layer, { stop: 0 }, { at, approximate: false },
+        { stops: [{ at, photos: [3, 4], from: '', to: '' }] }]),
   ];
-  for (const [layer, properties, expected] of cases) {
-    const { scene, calls } = fakeScene({ features: [feature(layer, [30, 40], properties)] });
+  for (const [layer, properties, expected, records] of cases) {
+    const { scene, calls } = fakeScene({ ...records, features: [feature(layer, [30, 40], properties)] });
     assert.deepEqual(await scene.geotagDrop(100, 100), expected, layer);
     assert.ok(calls.layers[0].includes(layer), `${layer} is included in the rendered-feature query`);
   }
@@ -215,44 +334,233 @@ test('Places clicks on count badges still pick the pin or stop photos', async ()
   assert.deepEqual(calls, [[7], [3, 4]]);
 });
 
-test('an identical-coordinate cluster is one place at the common leaf coordinates', async () => {
-  const leaves = [leaf([10, 20]), leaf([10.0000005, 20]), leaf([10, 19.9999995])];
-  // the cluster's own geometry and the pointer both differ from the leaves
-  const { scene, calls } = fakeScene({ features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 3 })], leaves });
+test('an identical-original-coordinate cluster keeps the first leaf’s exact coordinates', async () => {
+  const first = [10.000000123, 20.000000456];
+  const leaves = [leaf([10, 20], 1), leaf([10.0000005, 20], 2), leaf([10, 19.9999995], 3)];
+  const photos = [
+    { id: 1, at: first },
+    { id: 2, at: [10.0000005, 20.000000456] },
+    { id: 3, at: [10.000000123, 20.000000001] },
+  ];
+  // the cluster, pointer and rendered leaves all differ from the originals
+  const { scene, calls } = fakeScene({ features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 3 })], leaves, photos });
   const { calls: picked, options } = spies();
   Object.assign(scene.options, options);
   await scene.click(clickEvent(100, 100));
-  assert.deepEqual(picked.location, [[[10, 20], false]], 'the common leaf coordinates within 1e-6°');
-  assert.deepEqual(await scene.geotagDrop(100, 100), { at: [10, 20], approximate: false });
+  assert.deepEqual(picked.location, [[first, false]], 'original leaf coordinates agree within 1e-6°');
+  assert.deepEqual(await scene.geotagDrop(100, 100), { at: first, approximate: false });
   assert.deepEqual(calls.easeTo, [], 'no expansion for one place');
 });
 
-test('a mixed cluster expands on click and drop, and never stages', async () => {
-  const leaves = [leaf([10, 20]), leaf([11, 21]), leaf([10, 20])];
-  const { scene, calls } = fakeScene({ features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 3 })], leaves, zoom: 5, expansionZoom: 12 });
+test('original cluster coordinates across the antimeridian remain one place', async () => {
+  const first = [179.9999998, 10.000000123];
+  const { scene, calls } = fakeScene({
+    features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 2 })],
+    leaves: [leaf([10, 20], 1), leaf([11, 21], 2)],
+    photos: [{ id: 1, at: first }, { id: 2, at: [-179.9999998, 10.000000123] }],
+  });
+  assert.deepEqual(await scene.geotagTargetAt(100, 100), { kind: 'place', at: first, approximate: false });
+  assert.deepEqual(calls.easeTo, [], 'the rendered leaf mismatch does not expand original coordinates that agree');
+});
+
+test('a cluster with mixed original coordinates expands even when rendered leaves agree', async () => {
+  const first = [10.000000123, 20.000000456];
+  const leaves = [leaf([10, 20], 1), leaf([10, 20], 2), leaf([10, 20], 3)];
+  const photos = [{ id: 1, at: first }, { id: 2, at: [11.000000123, 21.000000456] }, { id: 3, at: first }];
+  const { scene, calls } = fakeScene({
+    features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 3 })], leaves, photos, zoom: 5, expansionZoom: 12,
+  });
   const { calls: picked, options } = spies();
   Object.assign(scene.options, options);
   await scene.click(clickEvent(100, 100));
   assert.deepEqual(picked.location, [], 'a mixed cluster never stages a place');
-  assert.deepEqual(calls.easeTo, [{ center: [5, 5], zoom: 12 }], 'expands around the cluster, not the pointer');
+  assert.deepEqual(calls.easeTo, [{ center: [5, 5], zoom: 12 }], 'only camera expansion uses rendered cluster geometry');
   calls.easeTo.length = 0;
   assert.equal(await scene.geotagDrop(100, 100), null, 'a drop on a mixed cluster stages nothing');
   assert.deepEqual(calls.easeTo, [{ center: [5, 5], zoom: 12 }], 'the drop still expands so the leaves can be told apart');
 });
 
-test('cluster leaves are read in bounded 256-leaf pages and stop at the first mismatch', async () => {
-  const many = Array.from({ length: 1000 }, () => leaf([10, 20]));
-  const same = fakeScene({ features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 1000 })], leaves: many });
-  assert.deepEqual((await same.scene.geotagTargetAt(100, 100)).at, [10, 20]);
+test('a cluster leaf with a missing photo ID never stages rendered geometry', async () => {
+  const { scene } = fakeScene({
+    features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 2 })],
+    leaves: [leaf([10, 20], 1), leaf([10, 20], 999)],
+    photos: [{ id: 1, at: [10.000000123, 20.000000456] }],
+  });
+  const target = await scene.geotagTargetAt(100, 100);
+  assert.ok(target === null || target.kind === 'expand', 'an unresolved leaf is never a staging place');
+  assert.equal(await scene.geotagDrop(100, 100), null);
+});
+
+test('cluster leaves are read in bounded 256-leaf pages and stop at the first original mismatch', async () => {
+  const at = [10.000000123, 20.000000456];
+  const many = Array.from({ length: 1000 }, (_, index) => leaf([10, 20], index + 1));
+  const photos = Array.from({ length: 1000 }, (_, index) => ({ id: index + 1, at }));
+  const same = fakeScene({ features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 1000 })], leaves: many, photos });
+  assert.deepEqual((await same.scene.geotagTargetAt(100, 100)).at, at);
   assert.deepEqual(same.calls.leaves.map(([, limit, offset]) => [limit, offset]),
     [[256, 0], [256, 256], [256, 512], [232, 768]], 'bounded pages cover the whole cluster');
 
-  const mixed = many.slice();
-  mixed[1] = leaf([11, 21]);
-  const early = fakeScene({ features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 1000 })], leaves: mixed });
+  const mixedPhotos = photos.slice();
+  mixedPhotos[1] = { id: 2, at: [11.000000123, 21.000000456] };
+  const early = fakeScene({
+    features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 1000 })], leaves: many, photos: mixedPhotos,
+  });
   const target = await early.scene.geotagTargetAt(100, 100);
   assert.equal(target.kind, 'expand');
   assert.equal(early.calls.leaves.length, 1, 'the first mismatch stops the read after one page');
+});
+
+test('deferred clicks keep their captured targets and stale scenes never commit', async () => {
+  const at = [10.000000123, 20.000000456];
+  const setup = () => {
+    const leaves = [leaf([0, 0], 1), leaf([1, 1], 2)];
+    const { scene } = fakeScene({
+      features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 2 })],
+      photos: [{ id: 1, at }, { id: 2, at }],
+    });
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    scene.map.getSource = () => ({
+      setData: () => {},
+      getClusterLeaves: async () => { await gate; return leaves; },
+      getClusterExpansionZoom: async () => 12,
+    });
+    return { scene, release: () => release() };
+  };
+
+  const selection = setup(), staged = [];
+  let selected = ['A'];
+  selection.scene.options.captureLocation = () => {
+    const captured = [...selected];
+    return (point) => staged.push({ captured, point });
+  };
+  const click = selection.scene.click(clickEvent(100, 100));
+  await Promise.resolve();
+  selected = ['B'];
+  selection.release();
+  await click;
+  assert.equal(staged.length, 1, 'a selection-only change does not retarget the click');
+  assert.deepEqual(staged[0].captured, ['A']);
+  assert.deepEqual(staged[0].point, { at, approximate: false });
+
+  for (const invalidate of ['mode', 'photos', 'drop']) {
+    const pending = setup(), commits = [];
+    pending.scene.options.captureLocation = () => (point) => commits.push(point);
+    const work = invalidate === 'drop'
+      ? pending.scene.geotagDrop(100, 100)
+      : pending.scene.click(clickEvent(100, 100));
+    await Promise.resolve();
+    if (invalidate === 'mode') pending.scene.setGeotag(false);
+    else pending.scene.setPhotos([]);
+    pending.release();
+    assert.equal(await work, invalidate === 'drop' ? null : undefined, invalidate);
+    assert.deepEqual(commits, [], `${invalidate} invalidates the deferred commit`);
+  }
+});
+
+test('drag suspension alone never advances the scene generation', () => {
+  const { scene } = fakeScene();
+  mockDragHandlers(scene);
+  const generation = scene.generation;
+  scene.setDragSuspended(true);
+  scene.setDragSuspended(false);
+  assert.equal(scene.generation, generation);
+});
+
+test('a mixed cluster still expands when drag end reapplies identical pins', async () => {
+  const initial = [{ id: 99, at: [0, 0], count: 1 }];
+  const { scene, calls } = fakeScene({
+    features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 2 })],
+    photos: [{ id: 1, at: [10, 20] }, { id: 2, at: [11, 21] }], drafts: initial,
+  });
+  mockDragHandlers(scene);
+  let releaseLeaves, releaseExpansion, markExpansion;
+  const leaves = new Promise((resolve) => { releaseLeaves = resolve; });
+  const expansion = new Promise((resolve) => { releaseExpansion = resolve; });
+  const started = new Promise((resolve) => { markExpansion = resolve; });
+  scene.map.getSource = () => ({
+    setData: () => {},
+    getClusterLeaves: async () => leaves,
+    getClusterExpansionZoom: () => { markExpansion(); return expansion; },
+  });
+  const dropped = scene.geotagDrop(100, 100);
+  releaseLeaves([leaf([10, 20], 1), leaf([11, 21], 2)]);
+  await started;
+  const generation = scene.generation;
+  scene.setDragSuspended(false);
+  scene.setDrafts([{ id: 99, at: [0, 0], count: 1 }]);
+  assert.equal(scene.generation, generation);
+  releaseExpansion(12);
+  assert.equal(await dropped, null, 'a mixed cluster expands instead of staging');
+  assert.equal(calls.easeTo.length, 1, 'the drag-end flush does not cancel expansion');
+});
+
+test('identical draft pins preserve a deferred drop but real pin changes invalidate it', async () => {
+  const at = [10.000000123, 20.000000456];
+  const initial = [{ id: 99, at: [0, 0], count: 1 }];
+  const setup = () => {
+    const { scene } = fakeScene({
+      features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 2 })],
+      photos: [{ id: 1, at }, { id: 2, at }], drafts: initial,
+    });
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    scene.map.getSource = () => ({
+      setData: () => {},
+      getClusterLeaves: async () => { await gate; return [leaf([0, 0], 1), leaf([1, 1], 2)]; },
+      getClusterExpansionZoom: async () => 12,
+    });
+    return { scene, release: () => release() };
+  };
+
+  assert.equal(sameMapDrafts(initial, [{ id: 99, at: [0, 0], count: 1 }]), true);
+  for (const changed of [
+    [{ id: 98, at: [0, 0], count: 1 }],
+    [{ id: 99, at: [0.000000001, 0], count: 1 }],
+    [{ id: 99, at: [0, 0], count: 2 }],
+    [{ id: 99, at: [0, 0], count: 1, approximate: true }],
+    [{ id: 99, at: [0, 0], count: 1, label: 'named' }],
+  ]) assert.equal(sameMapDrafts(initial, changed), false, JSON.stringify(changed));
+
+  const same = setup();
+  const dropped = same.scene.geotagDrop(100, 100);
+  await Promise.resolve();
+  const generation = same.scene.generation;
+  same.scene.setDrafts([{ id: 99, at: [0, 0], count: 1 }]);
+  assert.equal(same.scene.generation, generation, 'reapplying identical pins is not a scene change');
+  same.release();
+  assert.deepEqual(await dropped, { at, approximate: false });
+
+  const changed = setup();
+  const stale = changed.scene.geotagDrop(100, 100);
+  await Promise.resolve();
+  changed.scene.setDrafts([{ id: 99, at: [0, 0], count: 1, label: 'named' }]);
+  assert.equal(changed.scene.generation, generation + 1, 'a real pin change advances the generation');
+  changed.release();
+  assert.equal(await stale, null);
+});
+
+test('a deferred cluster expansion cannot move a stale scene', async () => {
+  const { scene, calls } = fakeScene({
+    features: [feature('pin', [5, 5], { cluster_id: 7, point_count: 2 })],
+    photos: [{ id: 1, at: [10, 20] }, { id: 2, at: [11, 21] }],
+  });
+  let releaseLeaves, releaseExpansion, markExpansion;
+  const leaves = new Promise((resolve) => { releaseLeaves = resolve; });
+  const expansion = new Promise((resolve) => { releaseExpansion = resolve; });
+  const started = new Promise((resolve) => { markExpansion = resolve; });
+  scene.map.getSource = () => ({
+    setData: () => {},
+    getClusterLeaves: async () => leaves,
+    getClusterExpansionZoom: () => { markExpansion(); return expansion; },
+  });
+  const click = scene.click(clickEvent(100, 100));
+  releaseLeaves([leaf([5, 5], 1), leaf([5, 5], 2)]);
+  await started;
+  scene.setGeotag(false);
+  releaseExpansion(12);
+  await click;
+  assert.deepEqual(calls.easeTo, []);
 });
 
 test('a validated empty-map point is a place; a zoomed-out globe drop is approximate', async () => {

@@ -6462,6 +6462,14 @@ export default function App() {
   const stageGeotagPoint = (point: MapGeotagPoint, from: ImageEntry | null = null) => {
     stageGeotagTargets(point.coordinates, geotagTargets(from, imagesRef.current, selectionRef.current), point);
   };
+  // Map clicks can wait for cluster pages. Capture their exact targets now;
+  // selection changes alone must not retarget the eventual commit.
+  const captureGeotagPoint = () => {
+    const targets = geotagTargets(null, imagesRef.current, selectionRef.current);
+    return (point: MapGeotagPoint) => {
+      if (mapModeRef.current === "geotag") stageGeotagTargets(point.coordinates, targets, point);
+    };
+  };
 
   // Queue identity and authoritative values, not numeric ids resolved at write
   // time. At flush, resolve path+version again and drop a reply from an older
@@ -14617,6 +14625,7 @@ export default function App() {
             refineReader={mapRefineReader} geotagBusy={geotagOperationActive(geotag) || geotagRecovering}
             onGeotagBusy={() => setStatus(t("geotag.operationActive"))}
             onGeotagPoint={(point) => stageGeotagPoint(point)}
+            captureGeotagPoint={captureGeotagPoint}
             onGeotagDraft={reviewGeotagGroup}
             geotag={<GeotagPanel photos={geotagImages} view={shown} selection={selection} companions={partners}
               busy={geotagOperationActive(geotag) || geotagRecovering} recovering={geotagRecovering}

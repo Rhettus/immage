@@ -151,6 +151,7 @@ test("Heal's eyedropper: a right-click or a press off the photo puts it away, a 
   assert.deepEqual(press({ inside: false }), { cancelled: true, stopped: false }, 'a press on a panel also does its action');
   assert.deepEqual(press({ inside: false, picker: true }), { cancelled: false, stopped: false }, "the eyedropper's own button toggles it");
 });
+
 const recoveryAt = app.indexOf('  const geotagRecoverySkip =');
 const recoverySource = app.slice(recoveryAt, app.indexOf('\n  const scheduleGeotagRecovery', recoveryAt));
 const recoveryTarget = (revision, path, outcome = { status: 'pending' }, epoch = 1, extra = {}) => ({
@@ -567,6 +568,7 @@ test('ordinary action constructors share the scope while explicit paste and Expo
   assert.ok(app.includes(': chosen ? pasteTargets(chosen, new Set(chosen.map((i) => i.imgid)), null,'),
     'chosen paste targets remain explicit snapshots');
   assert.ok(app.includes('geotagTargets(photo, imagesRef.current, selectionRef.current)'));
+  assert.ok(app.includes('geotagTargets(null, imagesRef.current, selectionRef.current)'));
 });
 
 test('Geotag selection reconciles against all images and other modes keep the grid list', () => {
@@ -587,6 +589,25 @@ test('Geotag selection reconciles against all images and other modes keep the gr
   };
   assert.equal(reconcile('geotag'), images);
   assert.equal(reconcile('places'), shown);
+});
+
+test('App captures map-click targets before asynchronous resolution', () => {
+  const at = app.indexOf('  const captureGeotagPoint =');
+  const source = app.slice(at, app.indexOf('\n\n  // Queue identity', at));
+  const first = [{ imgid: 1 }], second = [{ imgid: 2 }], calls = [];
+  let current = first;
+  const mapModeRef = { current: 'geotag' };
+  const capture = run(source, 'captureGeotagPoint', {
+    geotagTargets: () => current, imagesRef: { current: [] }, selectionRef: { current: new Set() }, mapModeRef,
+    stageGeotagTargets: (coordinates, targets) => calls.push({ coordinates, targets }),
+  });
+  const commit = capture();
+  current = second;
+  commit({ coordinates: { latitude: 1, longitude: 2 }, approximate: false });
+  assert.deepEqual(calls, [{ coordinates: { latitude: 1, longitude: 2 }, targets: first }]);
+  mapModeRef.current = 'places';
+  commit({ coordinates: { latitude: 3, longitude: 4 }, approximate: false });
+  assert.equal(calls.length, 1, 'leaving Geotag invalidates the captured commit');
 });
 
 test('Geotag keeps mounted-video classification local and does not strongly retain a listing index', () => {

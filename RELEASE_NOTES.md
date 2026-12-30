@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Map clicks keep the captured photo selection and original
+  coordinates while asynchronous cluster lookups finish.
 - **Bulk geotagging:** Saved-place names use each choice’s own coordinates,
   with precise labels for duplicate names and coordinate fallbacks.
 - **Bulk geotagging:** Automatic recovery skips photos that cannot be written,

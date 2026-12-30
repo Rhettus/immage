@@ -184,7 +184,7 @@ export type MapDropReader = {
 };
 export type MapRefineReader = { current: (() => void) | null };
 
-export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geotag, targetStrip, pointReader, dropReader, refineReader, onGeotagPoint, onGeotagDraft, geotagBusy, onGeotagBusy }: {
+export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geotag, targetStrip, pointReader, dropReader, refineReader, onGeotagPoint, captureGeotagPoint, onGeotagDraft, geotagBusy, onGeotagBusy }: {
   /** the grid's photos before a place was picked, a stack as its cover */
   images: readonly ImageEntry[];
   thumbs: Thumbs;
@@ -205,6 +205,8 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
   /** zooms an approximate draft so it can be staged precisely again */
   refineReader?: MapRefineReader;
   onGeotagPoint: (point: MapGeotagPoint) => void;
+  /** captures exact targets before an asynchronous map click resolves */
+  captureGeotagPoint?: () => (point: MapGeotagPoint) => void;
   /** an existing draft pin opens its review dialog */
   onGeotagDraft?: (id: number) => void;
   /** an Apply/Undo or the recovery lock owns Geotag: mode changes and draft discards refuse while it is set */
@@ -228,6 +230,8 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
   }, [geotagState.draft, mode]);
   const pointCallback = useRef(onGeotagPoint);
   pointCallback.current = onGeotagPoint;
+  const captureCallback = useRef(captureGeotagPoint);
+  captureCallback.current = captureGeotagPoint;
   const draftCallback = useRef(onGeotagDraft);
   draftCallback.current = onGeotagDraft;
   const now = useMemo(() => images.filter((i) => hasLocation(i)), [images]);
@@ -324,6 +328,13 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
         onLocation: (at, approximate) => pointCallback.current({
           coordinates: { latitude: at[1], longitude: at[0] }, approximate,
         }),
+        captureLocation: () => {
+          const commit = captureCallback.current?.();
+          return commit ? (point: { at: LngLat; approximate: boolean; label?: string }) => commit({
+            coordinates: { latitude: point.at[1], longitude: point.at[0] }, approximate: point.approximate,
+            ...(point.label ? { label: point.label } : {}),
+          }) : undefined;
+        },
         onDraft: (id) => draftCallback.current?.(id),
       });
       const canvas = s.map.getCanvas();
