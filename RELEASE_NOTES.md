@@ -17,7 +17,7 @@ Improvements
   and place names. See [Map](app/docs/map.md).
 - **AI Denoise:** **Detail** is now beside **Amount** and **Color noise** in the
   dialog, and the section that was called **More controls** is now
-  **Sharpening**.
+  **Sharpening**, with its sliders in the same layout.
 
 ## 0.54.0
 
