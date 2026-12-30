@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Known location-write failures appear in the
+  interface language.
 - **Bulk geotagging:** Location updates stay attached to the correct photo
   after an engine restart.
 - **Bulk geotagging:** Stage exact selected photo versions as draft places by

@@ -25,7 +25,9 @@ test('the wire adapter normalizes Apply outcomes and preserves presence, null an
   assert.deepEqual(adaptGeotagReply({ outcome: 'conflict' }),
     { status: 'conflicted' }, 'missing current is not an authoritative null');
   assert.deepEqual(adaptGeotagReply({ outcome: 'failed', reason: 'could not write the XMP sidecar' }),
-    { status: 'failed', reason: 'could not write the XMP sidecar' });
+    { status: 'failed', reason: 'write-failed' });
+  assert.deepEqual(adaptGeotagReply({ outcome: 'failed', reason: 'driver-specific diagnostic' }),
+    { status: 'failed', reason: 'driver-specific diagnostic' }, 'other diagnostics are preserved');
   assert.deepEqual(adaptGeotagReply({ outcome: 'unknown', reason: 'engine write: broken pipe' }),
     { status: 'unknown', reason: 'engine write: broken pipe' });
 });
@@ -81,6 +83,8 @@ test('Undo preserves full values and verifies restoring unchanged against reques
     { status: 'conflicted', current: value });
   assert.deepEqual(adaptGeotagUndoReply({ outcome: 'failed', reason: 'write failed' }),
     { status: 'failed', reason: 'write failed' });
+  assert.deepEqual(adaptGeotagUndoReply({ outcome: 'failed', reason: 'could not write the XMP sidecar' }),
+    { status: 'failed', reason: 'write-failed' });
   assert.deepEqual(adaptGeotagUndoReply({ outcome: 'not_attempted', reason: 'engine restarted' }),
     { status: 'not-attempted', reason: 'engine-restarted' });
   assert.deepEqual(adaptGeotagUndoReply({ outcome: 'unknown', reason: 'reply lost' }),

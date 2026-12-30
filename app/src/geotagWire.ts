@@ -49,6 +49,8 @@ export function geotagPublicationValue(reply: GeotagWireReply): GeolocationValue
 }
 
 const reasonOr = (reason: string | null | undefined, fallback: string): string => reason || fallback;
+const failedReason = (reason: string | null | undefined): string =>
+  reason?.trim().toLowerCase() === "could not write the xmp sidecar" ? "write-failed" : reasonOr(reason, "write-failed");
 const has = (reply: GeotagWireReply, field: "before" | "after" | "current"): boolean =>
   Object.prototype.hasOwnProperty.call(reply, field);
 
@@ -82,7 +84,7 @@ export function adaptGeotagReply(reply: GeotagWireReply): GeotagReply {
     case "conflict":
       return { status: "conflicted", ...currentField(reply) };
     case "failed":
-      return { status: "failed", reason: reasonOr(reply.reason, "write-failed") };
+      return { status: "failed", reason: failedReason(reply.reason) };
     case "not_attempted":
       return { status: "not-attempted", reason: notAttemptedReason(reply.reason) };
     case "unknown":
@@ -117,7 +119,7 @@ export function adaptGeotagUndoReply(
     case "conflict":
       return { status: "conflicted", ...currentField(reply) };
     case "failed":
-      return { status: "failed", reason: reasonOr(reply.reason, "write-failed") };
+      return { status: "failed", reason: failedReason(reply.reason) };
     case "not_attempted":
       return { status: "not-attempted", reason: notAttemptedReason(reply.reason) };
     case "unknown":
