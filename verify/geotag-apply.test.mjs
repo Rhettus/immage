@@ -435,6 +435,91 @@ test('Undo stale epoch is retained until authoritative revalidation, then explic
   assert.equal(geotagState().undo, null);
 });
 
+test('a stale Apply row is unoffered and never stops later current-epoch writes', async () => {
+  resetStore();
+  stage([photo(1), photo(2), photo(3)]);
+  for (const n of [1, 3]) {
+    const target = geotagState().draft.targets.find((candidate) => geotagTargetKey(candidate) === key(n));
+    assert.equal(store.recoverGeotagDraftTarget(target, {
+      path: target.path, version: target.version, imgid: target.imgid, epoch: 8, current: null,
+    }), true);
+  }
+  assert.deepEqual(geotagState().draft.targets.map((target) => target.epoch), [8, 7, 8]);
+  assert.deepEqual(planGeotagApply('apply', () => 'eligible', 8), [key(1), key(3)],
+    'the offered plan omits only the stale row');
+
+  const writes = [];
+  const id = await runGeotagApply('apply', {
+    epoch: () => 8,
+    eligibility: () => 'eligible',
+    write: async (target, epoch) => { writes.push([geotagTargetKey(target), epoch]); return applied; },
+  });
+  assert.notEqual(id, null);
+  assert.deepEqual(writes, [[key(1), 8], [key(3), 8]], 'the valid row after the stale row still writes');
+  const state = geotagState();
+  assert.equal(state.run.counts.applied, 2);
+  assert.equal(state.run.counts.notAttempted, 1);
+  assert.equal(state.run.status, 'finished');
+  assert.deepEqual(state.draft.targets.map((target) => [geotagTargetKey(target), target.outcome]), [
+    [key(2), { status: 'not-attempted', reason: 'engine-restarted' }],
+  ]);
+});
+
+test('a real engine change between Apply items still stops every later candidate', async () => {
+  resetStore();
+  stage([photo(1), photo(2), photo(3)]);
+  let epoch = 7;
+  const writes = [];
+  await runGeotagApply('apply', {
+    epoch: () => epoch,
+    eligibility: () => 'eligible',
+    progress: () => { if (writes.length === 1) epoch = 8; },
+    write: async (target) => { writes.push(geotagTargetKey(target)); return applied; },
+  });
+  assert.deepEqual(writes, [key(1)]);
+  const state = geotagState();
+  assert.equal(state.run.counts.applied, 1);
+  assert.equal(state.run.counts.notAttempted, 2);
+  assert.deepEqual(state.draft.targets.map((target) => target.outcome), [
+    { status: 'not-attempted', reason: 'engine-restarted' },
+    { status: 'not-attempted', reason: 'engine-restarted' },
+  ]);
+});
+
+test('a stale Undo row is unoffered and later current-epoch restorations continue', async () => {
+  resetStore();
+  stage([photo(1), photo(2), photo(3)]);
+  const applyId = store.beginGeotagRun('apply');
+  for (const n of [1, 2, 3]) recordOutcome(key(n), { status: 'applied', before: null, after: PROPOSED }, applyId);
+  store.finishGeotagRun(applyId);
+  for (const n of [1, 3]) {
+    const target = geotagState().undo.targets.find((candidate) => geotagTargetKey(candidate) === key(n));
+    assert.equal(store.rereadGeotagUndoTarget(target, {
+      path: target.path, version: target.version, imgid: target.imgid, epoch: 8, current: target.after,
+    }), true);
+  }
+  assert.deepEqual(geotagState().undo.targets.map((target) => target.epoch), [8, 7, 8]);
+  assert.deepEqual(planGeotagUndo(undefined, 8), [key(1), key(3)]);
+
+  const writes = [];
+  const id = await runGeotagUndo({
+    epoch: () => 8,
+    write: async (target, epoch) => {
+      writes.push([geotagTargetKey(target), epoch]);
+      return { outcome: 'applied', before: PROPOSED, after: null };
+    },
+  });
+  assert.notEqual(id, null);
+  assert.deepEqual(writes, [[key(1), 8], [key(3), 8]]);
+  const state = geotagState();
+  assert.equal(state.run.counts.undone, 2);
+  assert.equal(state.run.counts.notAttempted, 1);
+  assert.equal(state.undo.targets.length, 1);
+  assert.equal(geotagTargetKey(state.undo.targets[0]), key(2));
+  assert.equal(state.undo.targets[0].epoch, 7);
+  assert.deepEqual(state.undo.targets[0].outcome, { status: 'not-attempted', reason: 'engine-restarted' });
+});
+
 test('Undo revalidation retains a conflict when the authoritative baseline changed', async () => {
   resetStore();
   stage([photo(1)]);

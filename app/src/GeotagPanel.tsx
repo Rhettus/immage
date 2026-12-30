@@ -198,9 +198,8 @@ export type GeotagUndoRowAction = "review" | "reread" | "retry";
 export function geotagUndoRowActions(target: GeotagUndoTarget, epoch: number, photo?: ImageEntry): GeotagUndoRowAction[] {
   const outcome = target.outcome;
   if (outcome.status === "undone" || permanentGeotagSkip(target, photo)) return [];
+  if (target.epoch !== epoch || outcome.status === "unknown") return ["reread"];
   if (outcome.status === "pending") return [];
-  if (outcome.status === "unknown") return ["reread"];
-  if (target.epoch !== epoch) return ["reread"];
   if (outcome.status === "conflicted") return outcome.reviewed ? ["reread", "retry"] : ["review", "reread"];
   return ["retry"];
 }
@@ -229,7 +228,8 @@ export type GeotagStripStatus =
   | { kind: "reason"; reason: string }
   | { kind: "not-attempted"; reason: GeotagNotAttemptedReason }
   | { kind: "eligibility"; eligibility: GeotagEligibility }
-  | { kind: "current"; current: GeolocationValue | null | undefined };
+  | { kind: "current"; current: GeolocationValue | null | undefined }
+  | { kind: "stale" };
 
 export type GeotagStripRowModel = {
   badge: "failed" | "conflicted" | "unknown" | "not-attempted" | "unchanged" | "skipped" | "draft" | "saved" | "skip" | null;
@@ -248,8 +248,9 @@ export function geotagStripRowModel(input: {
   group: GeotagDraftGroup | null;
   eligibility: GeotagEligibility | null;
   undoTarget: GeotagUndoTarget | undefined;
+  epoch: number;
 }): GeotagStripRowModel {
-  const { photo, target, group, eligibility, undoTarget } = input;
+  const { photo, target, group, eligibility, undoTarget, epoch } = input;
   if (target) {
     const outcome = target.outcome;
     switch (outcome.status) {
@@ -268,6 +269,9 @@ export function geotagStripRowModel(input: {
     }
   }
   const undoOutcome = undoTarget?.outcome;
+  if (undoTarget && undoOutcome?.status === "pending" && undoTarget.epoch !== epoch) {
+    return { badge: "unknown", undo: true, status: { kind: "stale" }, place: null, cellClass: " outcome-unknown" };
+  }
   if (undoOutcome && undoOutcome.status !== "pending" && undoOutcome.status !== "undone") {
     switch (undoOutcome.status) {
       case "failed":
@@ -461,17 +465,18 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
     };
   }) ?? [];
   const groups = draft ? geotagGroups(draft) : [];
-  const willWrite = rows.filter((row) => row.attempt === "write").length;
+  const offeredRows = rows.filter((row) => row.target.epoch === epoch);
+  const willWrite = offeredRows.filter((row) => row.attempt === "write").length;
   // counted independently of the skips, so replacing never hides the warning
-  const replacing = rows.filter((row) => row.attempt === "write" && row.eligibility === "replace").length;
-  const locatedSkips = rows.filter((row) => row.attempt === "skip" && row.eligibility === "located").length;
+  const replacing = offeredRows.filter((row) => row.attempt === "write" && row.eligibility === "replace").length;
+  const locatedSkips = offeredRows.filter((row) => row.attempt === "skip" && row.eligibility === "located").length;
   // every actionable reviewed decision counts, including skip and unchanged:
   // the Retry run records them, so the button offers exactly what the plan holds
-  const retryable = rows.filter((row) => isGeotagAttemptActionable(row.retryAttempt)).length;
+  const retryable = offeredRows.filter((row) => isGeotagAttemptActionable(row.retryAttempt)).length;
   const notInView = draft ? countNotInView(draft.targets, view) : 0;
   // the main Undo covers pending targets only; retained outcomes act per row
-  const pendingUndo = pendingUndoTargets(state).length;
-  const retainedUndo = retainedUndoTargets(state);
+  const pendingUndo = pendingUndoTargets(state).filter((target) => target.epoch === epoch).length;
+  const retainedUndo = retainedUndoTargets(state, epoch);
 
   const reviewId = useGeotagReview();
   const [locationOpen, setLocationOpen] = useState(false);
@@ -664,7 +669,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
             const key = geotagTargetKey(target);
             const photo = geotagTargetPhoto(photos, target);
             const outcome = target.outcome;
-            if (outcome.status === "pending" || outcome.status === "undone") return null;
+            if (outcome.status === "undone") return null;
             const actions = geotagUndoRowActions(target, epoch, photo);
             const stale = target.epoch !== epoch;
             return <li className="geotag-target" key={key}>
@@ -691,7 +696,9 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
                   </>
                 : outcome.status === "not-attempted"
                   ? <span className="geotag-target-status">{notAttemptedText(outcome.reason)}</span>
-                  : <span className="geotag-target-status">{t("geotag.outcomeUnchanged")}</span>}
+                  : outcome.status === "pending"
+                    ? <span className="geotag-target-status">{t("geotag.valueUnknown")}</span>
+                    : <span className="geotag-target-status">{t("geotag.outcomeUnchanged")}</span>}
               {!!stale && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
               {outcome.status === "conflicted" && outcome.reviewed && <span className="geotag-reviewed">{t("geotag.reviewed")}</span>}
               {actions.includes("review") && <button type="button" className="btn small" disabled={locked}
@@ -821,6 +828,8 @@ export type GeotagTargetStripProps = {
   photos: readonly ImageEntry[];
   thumbs: GeotagThumbs;
   selection: ReadonlySet<number>;
+  /** current engine epoch, used to keep stale pending Undo rows visible */
+  epoch: number;
   /** an Apply/Retry/Undo run or a recovery is active: actions and drags pause */
   busy?: boolean;
   needsOnly: boolean;
@@ -859,6 +868,7 @@ const stripStatusText = (model: GeotagStripRowModel): ReactNode => {
     case "current": return status.current === undefined ? t("geotag.valueUnknown")
       : status.current === null ? t("geotag.currentNone")
       : <>{t("geotag.currentValue")}: <span dir="ltr">{coordinateText(status.current)}</span></>;
+    case "stale": return t("geotag.staleEpoch");
   }
 };
 
@@ -867,7 +877,7 @@ const stripStatusText = (model: GeotagStripRowModel): ReactNode => {
  * scroll offset is measured from the scroller/spacer bounding rectangles, and
  * reset and focus use scrollIntoView, so negative and positive RTL scroll
  * models both work without reading or writing scrollLeft. */
-export function GeotagTargetStrip({ photos, thumbs, selection, busy = false, needsOnly, onNeedsOnly, onSelectAll, onPick, onPress }: GeotagTargetStripProps) {
+export function GeotagTargetStrip({ photos, thumbs, selection, epoch, busy = false, needsOnly, onNeedsOnly, onSelectAll, onPick, onPress }: GeotagTargetStripProps) {
   const state = useGeotag();
   const draft = state.draft;
   const scroller = useRef<HTMLDivElement>(null);
@@ -889,9 +899,9 @@ export function GeotagTargetStrip({ photos, thumbs, selection, busy = false, nee
   }, [draft]);
   const undoByKey = useMemo(() => {
     const map = new Map<string, GeotagUndoTarget>();
-    for (const target of retainedUndoTargets(state)) map.set(geotagTargetKey(target), target);
+    for (const target of retainedUndoTargets(state, epoch)) map.set(geotagTargetKey(target), target);
     return map;
-  }, [state]);
+  }, [state, epoch]);
 
   // the inline scroll offset from physical rectangles: positive toward the
   // inline end in both writing directions, whatever the RTL scroll model
@@ -999,7 +1009,7 @@ export function GeotagTargetStrip({ photos, thumbs, selection, busy = false, nee
           const eligibility = target && draft
             ? geotagTargetEligibility([photo], target, geotagTargetProposal(draft, target), draft.replaceExisting)
             : null;
-          const model = geotagStripRowModel({ photo, target, group, eligibility, undoTarget: undoByKey.get(key) });
+          const model = geotagStripRowModel({ photo, target, group, eligibility, undoTarget: undoByKey.get(key), epoch });
           const selected = selection.has(photo.imgid);
           const badge = stripBadgeText(model);
           const status = stripStatusText(model);

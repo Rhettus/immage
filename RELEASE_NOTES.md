@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** A stale photo does not block later current photos after
+  a restart. A genuine engine change still stops the run.
 - **Bulk geotagging:** Changed values still require **Review** before another
   write, even after repeated restarts. Re-reads update only their owning run.
 - **Bulk geotagging:** While the Geotag grid is open, other grid actions use

@@ -576,7 +576,13 @@ export function pendingUndoTargets(state: GeotagState): GeotagUndoTarget[] {
   return state.undo?.targets.filter((target) => target.outcome.status === "pending") ?? [];
 }
 
-/** Retained non-pending Undo outcomes are visible, but never selected implicitly. */
-export function retainedUndoTargets(state: GeotagState): GeotagUndoTarget[] {
-  return state.undo?.targets.filter((target) => target.outcome.status !== "pending") ?? [];
+/** Retained Undo rows visible outside the main pending-Undo action. Finished
+ * rows never list. Current pending rows use the main Undo; when an epoch is
+ * supplied, a stale pending row remains visible solely for explicit Re-read. */
+export function retainedUndoTargets(state: GeotagState, epoch?: number): GeotagUndoTarget[] {
+  return state.undo?.targets.filter((target) => {
+    if (target.outcome.status === "undone") return false;
+    if (target.outcome.status === "pending") return epoch !== undefined && target.epoch !== epoch;
+    return true;
+  }) ?? [];
 }

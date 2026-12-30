@@ -305,6 +305,8 @@ after review.
    recovery could not finish. Immage and the photo’s drive must be available.
    A changed value still requires **Review** before another write, even after
    repeated restarts.
+   A stale row does not block later current rows, and a stale Undo that had not
+   started keeps **Re-read metadata** when reading it can help.
    **Done** keeps unresolved
    outcomes. **Undo location changes** restores the previous locations from
    the latest Apply and any Retry that follows it. Photo edits are not undone.

@@ -291,7 +291,7 @@ function Page() {
   const applyGeotag = (applyMode: "apply" | "retry") => {
     const draft = geotagState().draft;
     if (!draft || geotagOperationActive()) return;
-    const planned = planGeotagApply(applyMode, geotagEligibility);
+    const planned = planGeotagApply(applyMode, geotagEligibility, EPOCH);
     if (!planned.length) return;
     const publication = geotagPublication();
     void runGeotagJob(t("geotag.jobApply"), planned.length, async (advance, stopping, jobId) => {
@@ -325,7 +325,7 @@ function Page() {
   const undoGeotag = (selection?: readonly string[]) => {
     const entry = geotagState().undo;
     if (!entry || geotagOperationActive()) return;
-    const planned = planGeotagUndo(selection);
+    const planned = planGeotagUndo(selection, EPOCH);
     if (!planned.length) return;
     const publication = geotagPublication();
     void runGeotagJob(t("geotag.jobUndo"), planned.length, async (advance, stopping, jobId) => {
@@ -425,7 +425,7 @@ function Page() {
             onRefine={() => refineReader.current?.()} onStop={stopGeotag} onUndo={undoGeotag}
             onReread={(target) => void rereadGeotag(target)} />}
           targetStrip={<GeotagTargetStrip photos={targetPhotos} thumbs={thumbs} selection={selection}
-            busy={geotagOperationActive(geotag)} needsOnly={needsOnly} onNeedsOnly={setNeedsOnly}
+            epoch={EPOCH} busy={geotagOperationActive(geotag)} needsOnly={needsOnly} onNeedsOnly={setNeedsOnly}
             onSelectAll={() => setSelection(new Set(targetPhotos.map((photo) => photo.imgid)))}
             onPick={pickStripPhoto} onPress={pressPhotoForMap} />}
           pointReader={pointReader} dropReader={dropReader} refineReader={refineReader}

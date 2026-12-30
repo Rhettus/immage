@@ -6511,7 +6511,7 @@ export default function App() {
   const applyGeotag = (mode: "apply" | "retry") => {
     const draft = geotagState().draft;
     if (!draft || geotagOperationActive() || geotagRecoveryRef.current) return;
-    const planned = planGeotagApply(mode, geotagEligibility);
+    const planned = planGeotagApply(mode, geotagEligibility, engine.current.epoch);
     if (!planned.length) return;
     const publication = geotagPublication();
     void runGeotagJob(t("geotag.jobApply"), planned.length, async (advance, stopping, jobId) => {
@@ -6551,7 +6551,7 @@ export default function App() {
   const undoGeotag = (selection?: readonly string[]) => {
     const entry = geotagState().undo;
     if (!entry || geotagOperationActive() || geotagRecoveryRef.current) return;
-    const planned = planGeotagUndo(selection);
+    const planned = planGeotagUndo(selection, engine.current.epoch);
     if (!planned.length) return;
     const publication = geotagPublication();
     void runGeotagJob(t("geotag.jobUndo"), planned.length, async (advance, stopping, jobId) => {
@@ -14590,7 +14590,7 @@ export default function App() {
               onRefine={() => mapRefineReader.current?.()}
               onStop={stopGeotag} onUndo={undoGeotag} onReread={(target) => void rereadGeotag(target)} />}
             targetStrip={<GeotagTargetStrip photos={geotagMapTargetPhotos} thumbs={mapThumbs} selection={selection}
-              busy={geotagOperationActive(geotag) || geotagRecovering}
+              epoch={engine.current.epoch} busy={geotagOperationActive(geotag) || geotagRecovering}
               needsOnly={geotagNeedsOnly} onNeedsOnly={setGeotagNeedsOnly}
               onSelectAll={() => setSelection(new Set(geotagMapTargetPhotos.map((photo) => photo.imgid)))}
               onPick={(photo, event) => pickPhoto(photo, event, geotagMapTargetPhotos, stripPickAnchor)}

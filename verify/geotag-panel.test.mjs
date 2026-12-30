@@ -92,16 +92,29 @@ registerHooks({
     if (url === 'stub:jsx') return { format: 'module', shortCircuit: true, source: 'export const Fragment = Symbol.for("react.fragment"); export const jsx = (type, props, key) => ({ type, props, key }); export const jsxs = jsx;' };
     if (url === 'stub:react-dom') return { format: 'module', shortCircuit: true, source: 'export const createPortal = (el) => el;' };
     if (url === 'stub:css') return { format: 'module', shortCircuit: true, source: 'export default {};' };
-    if (url === 'stub:i18n') return { format: 'module', shortCircuit: true, source: 'export const t = (key) => key; export const formatNumber = (n) => String(n);' };
+    if (url === 'stub:i18n') return { format: 'module', shortCircuit: true, source: 'export const t = (key, params) => { (globalThis.__tCalls ??= []).push([key, params]); return key; }; export const formatNumber = (n) => String(n);' };
     return next(url, ctx);
   },
 });
 globalThis.__react = reactStub;
 
 const panel = await import('../app/src/GeotagPanel.tsx');
-const { GeotagPanel, GeotagTargetStrip, geotagDraftCanReread, geotagUndoRowActions, geotagReviewableTargets, geotagStripRowModel } = panel;
+const {
+  GeotagPanel, GeotagTargetStrip, geotagDraftCanReread, geotagUndoRowActions, geotagReviewableTargets, geotagStripRowModel,
+  geotagPanelRows, groupGeotagPanelRows, summarizeGeotagAttempts, geotagRowOffsets, geotagListWindow,
+  geotagRowAnchorDelta, GEOTAG_ROW_ESTIMATE, GEOTAG_ROW_OVERSCAN,
+  geotagScrollMaximum, geotagRowRevealOffset, geotagRectVisible, geotagRevealDelta, geotagCanFocus,
+  geotagStripScrollOffset, geotagFocusScrollerOutside,
+} = panel;
 const store = await import('../app/src/geotagStore.ts');
-const { geotagTargetKey } = await import('../app/src/geotagModel.ts');
+const {
+  geotagTargetKey, indexGeotagPhotos, geotagTargetPhoto, geotagTargetEligibility, geotagTargetProposal,
+  ordinaryAttempt, reviewedAttempt,
+} = await import('../app/src/geotagModel.ts');
+
+// translation calls with their params, so counts are asserted as operations,
+// not as rendered text: t() itself returns only the key
+const tCalls = (key) => (globalThis.__tCalls ?? []).filter(([k]) => k === key).map(([, params]) => params);
 
 // --- the deep-render helpers, as verify/catalog-pack-dialogs.test.mjs ---------
 function expand(node, storeMap, path = 'root') {
@@ -250,7 +263,7 @@ test('permanent remote and video rows lose Re-read while index-only stays recove
 
 // --- pure helper: the outcome-first strip row model -----------------------------
 test('strip rows with a draft target never fall through to the Draft badge', () => {
-  const base = { photo: photo(1, 'a.jpg'), group: { id: 1, proposed: PROPOSED }, eligibility: 'eligible', undoTarget: undefined };
+  const base = { photo: photo(1, 'a.jpg'), group: { id: 1, proposed: PROPOSED }, eligibility: 'eligible', undoTarget: undefined, epoch: 7 };
   const failed = geotagStripRowModel({ ...base, target: draftTarget('a.jpg', { status: 'failed', reason: 'write-failed', reviewed: false }) });
   assert.equal(failed.badge, 'failed');
   assert.equal(failed.cellClass, ' outcome-failed');
@@ -275,7 +288,7 @@ test('strip rows with a draft target never fall through to the Draft badge', () 
 });
 
 test('strip rows with no draft target show retained Undo outcomes, then Saved or Skip', () => {
-  const base = { target: undefined, group: null, eligibility: null };
+  const base = { target: undefined, group: null, eligibility: null, epoch: 7 };
   const undoFailed = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg', { location: { ...PROPOSED } }), undoTarget: undoTarget('a.jpg', { status: 'failed', reason: 'write-failed' }) });
   assert.equal(undoFailed.badge, 'failed');
   assert.equal(undoFailed.undo, true);
@@ -291,6 +304,15 @@ test('strip rows with no draft target show retained Undo outcomes, then Saved or
   const undoUnchanged = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg'), undoTarget: undoTarget('a.jpg', { status: 'unchanged' }) });
   assert.equal(undoUnchanged.badge, 'unchanged');
   assert.equal(undoUnchanged.undo, true);
+  const stalePending = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg', { location: { ...PROPOSED } }),
+    undoTarget: undoTarget('a.jpg', { status: 'pending' }, 6) });
+  assert.equal(stalePending.badge, 'unknown');
+  assert.equal(stalePending.undo, true);
+  assert.deepEqual(stalePending.status, { kind: 'stale' });
+  const currentPending = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg', { location: { ...PROPOSED } }),
+    undoTarget: undoTarget('a.jpg', { status: 'pending' }, 7) });
+  assert.equal(currentPending.badge, 'saved', 'a current pending Undo remains with the main action, not a retained badge');
+  assert.equal(currentPending.undo, false);
   // a draft outcome wins over a retained Undo outcome for the same photo
   const both = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg'), target: draftTarget('a.jpg', { status: 'pending' }), group: { id: 1, proposed: PROPOSED }, eligibility: 'eligible', undoTarget: undoTarget('a.jpg', { status: 'failed', reason: 'write-failed' }) });
   assert.equal(both.badge, 'draft');
@@ -509,7 +531,7 @@ test('the strip renders outcome-first badges, data-strip-index cells, and guards
   const picks = [], presses = [];
   let needsOnly = false;
   const props = {
-    photos, thumbs, selection: new Set([1]), busy: false, needsOnly,
+    photos, thumbs, selection: new Set([1]), epoch: 7, busy: false, needsOnly,
     onNeedsOnly(on) { needsOnly = on; }, onSelectAll() {},
     onPick(p) { picks.push(p.imgid); }, onPress(p) { presses.push(p.imgid); },
   };
@@ -569,7 +591,7 @@ test('the strip shows retained Undo outcomes with their origin named', () => {
 
   const thumbs = { get: () => undefined, request() {}, watch: () => () => {} };
   const m = mount(GeotagTargetStrip, {
-    photos, thumbs, selection: new Set(), busy: false, needsOnly: false,
+    photos, thumbs, selection: new Set(), epoch: 7, busy: false, needsOnly: false,
     onNeedsOnly() {}, onSelectAll() {}, onPick() {}, onPress() {},
   });
   try {
@@ -577,5 +599,73 @@ test('the strip shows retained Undo outcomes with their origin named', () => {
     const badge = textOf(findAll(cell, (n) => n.props?.className === 'geotag-strip-badge')[0]);
     assert.equal(badge, 'geotag.undoBadge: geotag.outcomeConflicted', 'the retained Undo outcome stays visible and names its origin');
     assert.ok(cell.props.className.includes('outcome-conflicted'));
+  } finally { m.unmount(); }
+});
+test('a stale pending Undo row keeps Re-read while the main Undo counts only current rows', () => {
+  resetGeotag();
+  const photos = [photo(1, 'a.jpg'), photo(2, 'b.jpg')];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const applyId = store.beginGeotagRun('apply');
+  for (const p of photos) store.recordGeotagOutcome(geotagTargetKey(p), {
+    status: 'applied', before: null, after: PROPOSED,
+  }, applyId);
+  store.finishGeotagRun(applyId);
+  const current = store.geotagState().undo.targets[0];
+  assert.equal(store.rereadGeotagUndoTarget(current, {
+    path: current.path, version: current.version, imgid: current.imgid, epoch: 8, current: current.after,
+  }), true);
+  assert.deepEqual(store.geotagState().undo.targets.map((target) => target.epoch), [8, 7]);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies, 8));
+  try {
+    globalThis.__tCalls = [];
+    m.rerender();
+    assert.equal(tCalls('geotag.undo').at(-1)?.n, 1, 'only the current pending row is offered to main Undo');
+    const list = findAll(m.tree, (n) => n.props?.className === 'geotag-targets geotag-undo-targets')[0];
+    assert.ok(list, 'the stale pending row remains visible');
+    const rows = findAll(list, (n) => n.type === 'li' && n.props?.className === 'geotag-target');
+    assert.equal(rows.length, 1);
+    assert.ok(textOf(rows[0]).includes('b.jpg'), 'the current row is not duplicated in the retained list');
+    assert.ok(textOf(rows[0]).includes('geotag.valueUnknown'),
+      'an Undo that never started is not mislabeled as unchanged');
+    assert.ok(!textOf(rows[0]).includes('geotag.outcomeUnchanged'));
+    assert.ok(textOf(rows[0]).includes('geotag.staleEpoch'));
+    const reread = buttons(rows[0]).find((button) => textOf(button) === 'geotag.reread');
+    assert.ok(reread, 'the stale pending row has an explicit Re-read action');
+    reread.props.onClick();
+    assert.deepEqual(spies.reread, [geotagTargetKey(photos[1])]);
+
+    const strip = mount(GeotagTargetStrip, {
+      photos, thumbs: { get: () => undefined, request() {}, watch: () => () => {} },
+      selection: new Set(), epoch: 8, busy: false, needsOnly: false,
+      onNeedsOnly() {}, onSelectAll() {}, onPick() {}, onPress() {},
+    });
+    try {
+      const cells = findAll(strip.tree, (n) => n.props?.['data-strip-index'] !== undefined);
+      assert.ok(textOf(cells[1]).includes('geotag.undoBadge: geotag.outcomeUnknown'),
+        'the strip names the stale pending Undo origin without calling it unchanged');
+      assert.ok(textOf(cells[1]).includes('geotag.staleEpoch'));
+      assert.ok(!textOf(cells[0]).includes('geotag.undoBadge'),
+        'the current pending row stays with the main Undo action');
+    } finally { strip.unmount(); }
+  } finally { m.unmount(); }
+});
+
+test('a mounted negative video id reaches the video branch, not the remote one', () => {
+  resetGeotag();
+  // Shared isRemote still claims every negative ID; Geotag's own helper must
+  // override the strict mounted-video floor. Immich keeps ordinary negative IDs.
+  const photos = [photo(-(2 ** 41) - 1, 'clip.mov'), photo(-2, 'remote.jpg')];
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    globalThis.__tCalls = [];
+    m.rerender();
+    assert.equal(tCalls('geotag.ineligibleVideo').at(-1)?.n, 1, 'the mounted video counts as video');
+    assert.equal(tCalls('geotag.ineligibleRemote').at(-1)?.n, 1, 'the Immich entry still counts as remote');
+    assert.equal(geotagStripRowModel({ photo: photos[0], epoch: 7 }).status.eligibility, 'video',
+      'strip badges use the same mounted-video exception as the summary');
+    assert.equal(geotagStripRowModel({ photo: photos[1], epoch: 7 }).status.eligibility, 'remote');
   } finally { m.unmount(); }
 });

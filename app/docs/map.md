@@ -41,8 +41,10 @@ apply them when you are ready. No photo’s location changes until you select
 5. Select **Apply**. Immage writes the drafts one photo at a time, in order,
    and gives each photo its own outcome. Select **Stop** to prevent the next
    write; the photo already being written finishes. Photos already written keep
-   their new locations if you stop or another photo fails. The locations are
-   saved in XMP sidecars, not in the original photo files.
+   their new locations if you stop or another photo fails. After an engine
+   restart, Immage does not offer a stale row for writing, but that row does not
+   prevent later current rows from being processed. The locations are saved in
+   XMP sidecars, not in the original photo files.
 6. Review the results. For a failed or conflicted photo, select **Review**,
    check the current and proposed locations, and then use **Retry** for the
    eligible photos. A reviewed conflict still follows

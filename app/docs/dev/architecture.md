@@ -2554,8 +2554,10 @@ complete set, including undated photos, keyboard reachable.
    eligibility and ordinary or reviewed attempts, then awaits each one-photo
    write before starting the next: **concurrency 1**, in draft order. Stop is
    checked between operations, so the in-flight reply settles and no later
-   operation starts. The first `unknown`, or a not-attempted engine-restart
-   refusal, ends the run and marks only the remaining candidates not attempted.
+   operation starts. The first `unknown`, a not-attempted engine-restart write
+   refusal, or a genuine change of the run epoch ends the run and marks only the
+   remaining candidates not attempted. A row whose own snapshot is stale is
+   recorded not attempted and skipped, but later rows from the run epoch continue.
 2. `recordGeotagOutcome` records each target independently. Applied and
    unchanged targets leave the draft; failed, conflicted, unknown, not-attempted
    and skipped targets retain their outcomes. Done dismisses the run summary,

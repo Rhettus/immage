@@ -858,6 +858,23 @@ test('Undo retains unresolved outcomes and requires an explicit retry selection'
     'explicit selection never retries every retained target');
 });
 
+test('retained Undo visibility separates current pending, stale pending and finished rows', () => {
+  const target = (imgid, status, epoch) => ({
+    path: `/photos/${imgid}.jpg`, version: 0, imgid, epoch,
+    before: null, after: PROPOSED, outcome: { status },
+  });
+  const state = { draft: null, run: null, undo: { id: 1, targets: [
+    target(1, 'pending', 7),
+    target(2, 'pending', 6),
+    target(3, 'failed', 7),
+    target(4, 'undone', 6),
+    target(5, 'undone', 7),
+  ] } };
+  assert.deepEqual(retainedUndoTargets(state, 7).map((target) => target.imgid), [2, 3]);
+  assert.deepEqual(retainedUndoTargets(state).map((target) => target.imgid), [3],
+    'without an epoch only non-pending, unfinished outcomes are retained');
+});
+
 test('outcome counts and not-in-view counts describe the remaining draft', () => {
   resetStore();
   stage([photo(1), photo(2), photo(3)]);

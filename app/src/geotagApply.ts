@@ -90,11 +90,15 @@ const explicitUndoCandidate = (target: GeotagUndoTarget): boolean => {
 export function planGeotagApply(
   mode: "apply" | "retry",
   eligibility: (target: GeotagDraftTarget) => GeotagEligibility,
+  epoch?: number,
 ): string[] {
   if (geotagOperationActive()) return [];
   const draft = geotagState().draft;
   if (!draft) return [];
   return draft.targets.flatMap((target) => {
+    // A stale snapshot needs its authoritative re-read; it is not an offered
+    // write and must not stop later current-epoch candidates.
+    if (epoch !== undefined && target.epoch !== epoch) return [];
     const attempt = mode === "apply"
       ? ordinaryAttempt(target, eligibility(target))
       : reviewedAttempt(target, eligibility(target));
@@ -108,6 +112,7 @@ export async function runGeotagApply(mode: "apply" | "retry", io: GeotagApplyIO)
   const draft = geotagState().draft;
   if (!draft) return null;
   const available = new Set(draft.targets.map(keyOf));
+  const runEpoch = currentEpoch(io);
   const planned = [...new Set(io.candidates ?? planGeotagApply(mode, io.eligibility))]
     .filter((key) => available.has(key));
   if (!planned.length) return null;
@@ -138,6 +143,26 @@ export async function runGeotagApply(mode: "apply" | "retry", io: GeotagApplyIO)
       }
       continue;
     }
+    const epoch = currentEpoch(io);
+    if (epoch !== runEpoch) {
+      // The engine changed during this run, not merely before one old snapshot.
+      // Stop all later work rather than writing against a new library generation.
+      if (beginGeotagAttempt(id, key)) {
+        recordGeotagOutcome(key, { status: "not-attempted", reason: "engine-restarted" }, id);
+        progress();
+      }
+      stopGeotagRun("engine-restarted", id);
+      break;
+    }
+    if (epoch !== target.epoch) {
+      // This row alone still needs an authoritative read. Later rows whose
+      // snapshots belong to the run epoch remain valid and continue.
+      if (beginGeotagAttempt(id, key)) {
+        recordGeotagOutcome(key, { status: "not-attempted", reason: "engine-restarted" }, id);
+        progress();
+      }
+      continue;
+    }
     const eligibility = io.eligibility(target);
     const attempt = mode === "apply" ? ordinaryAttempt(target, eligibility) : reviewedAttempt(target, eligibility);
     if (attempt === "blocked") {
@@ -161,15 +186,6 @@ export async function runGeotagApply(mode: "apply" | "retry", io: GeotagApplyIO)
       continue;
     }
 
-    const epoch = currentEpoch(io);
-    if (epoch !== target.epoch) {
-      if (beginGeotagAttempt(id, key)) {
-        recordGeotagOutcome(key, { status: "not-attempted", reason: "engine-restarted" }, id);
-        progress();
-      }
-      stopGeotagRun("engine-restarted", id);
-      break;
-    }
     if (!target.expected.known) {
       if (beginGeotagAttempt(id, key)) {
         recordGeotagOutcome(key, { status: "failed", reason: "baseline-unknown" }, id);
@@ -216,21 +232,23 @@ const undoReply = (wire: GeotagWireReply, target: GeotagUndoTarget): GeotagUndoR
 
 /** The exact Undo candidate list; retained outcomes require explicit keys,
  * and an unreviewed conflict is never planned, not even by explicit selection. */
-export function planGeotagUndo(selection?: GeotagUndoSelection): string[] {
+export function planGeotagUndo(selection?: GeotagUndoSelection, epoch?: number): string[] {
   if (geotagOperationActive()) return [];
   const entry = geotagState().undo;
   if (!entry) return [];
   const selected = selectionKeys(selection);
+  const current = (target: GeotagUndoTarget) => epoch === undefined || target.epoch === epoch;
   return selected
     ? [...new Set(selected)].filter((key) => entry.targets.some((target) =>
-      keyOf(target) === key && explicitUndoCandidate(target)))
-    : pendingUndoTargets(geotagState()).map(keyOf);
+      keyOf(target) === key && current(target) && explicitUndoCandidate(target)))
+    : pendingUndoTargets(geotagState()).filter(current).map(keyOf);
 }
 
 /**
  * Metadata Undo through the common run state. With no selection only pending
  * targets are planned. Passing keys is an explicit decision to retry retained
- * failed/conflicted/unknown/not-attempted/unchanged outcomes; never all of them.
+ * failed/not-attempted/unchanged outcomes, or a conflict whose review moved
+ * its baseline; unknown needs a re-read and an unreviewed conflict is refused.
  */
 export async function runGeotagUndo(
   io: GeotagUndoIO,
@@ -239,6 +257,7 @@ export async function runGeotagUndo(
   if (geotagOperationActive()) return null;
   const entry = geotagState().undo;
   if (!entry) return null;
+  const runEpoch = currentEpoch(io);
   const planned = planGeotagUndo(selection);
   if (!planned.length) return null;
   const id = beginGeotagRun("undo", planned);
@@ -259,13 +278,20 @@ export async function runGeotagUndo(
     if (!snapshot || "expected" in snapshot) break;
     const target = snapshot as GeotagUndoTarget;
     const epoch = currentEpoch(io);
-    if (epoch !== target.epoch) {
+    if (epoch !== runEpoch) {
       if (beginGeotagAttempt(id, key)) {
         recordGeotagUndoOutcome(key, { status: "not-attempted", reason: "engine-restarted" }, id);
         progress();
       }
       stopGeotagRun("engine-restarted", id);
       break;
+    }
+    if (epoch !== target.epoch) {
+      if (beginGeotagAttempt(id, key)) {
+        recordGeotagUndoOutcome(key, { status: "not-attempted", reason: "engine-restarted" }, id);
+        progress();
+      }
+      continue;
     }
     if (!beginGeotagAttempt(id, key)) break;
     let reply: GeotagUndoReply;
