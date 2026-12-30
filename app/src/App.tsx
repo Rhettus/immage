@@ -8599,7 +8599,7 @@ export default function App() {
           : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
           : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
             + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
-      } catch (e) { message = t("app.status.pasteError", { error: e }); }
+      } catch (e) { message = t("app.status.pasteError", { error: metadataErrorText(e) }); }
       finally {
         // No normal navigation: preserve selection and both undo stacks.
         if (hadSession && !session.current && !await reopenAfterBatch(active))
@@ -8700,7 +8700,7 @@ export default function App() {
           : result.error ? t("app.status.rollError", { error: metadataErrorText(result.error) })
           : t("app.status.rollDone", { n: targets.length })
             + (result.dropped ? t("app.status.rollLeftOut", { n: result.dropped }) : "");
-      } catch (e) { message = t("app.status.rollError", { error: e }); }
+      } catch (e) { message = t("app.status.rollError", { error: metadataErrorText(e) }); }
       finally {
         if (!session.current && !await reopenAfterBatch(active))
           message += t("app.status.pasteReopenError");
@@ -8735,7 +8735,7 @@ export default function App() {
       let message = "";
       try {
         await pauseForPaste();
-        const { token } = await commands.pasteBatch("begin-metadata", null, [target.imgid]);
+        const { token } = await commands.pasteBatch("begin-reset", null, [target.imgid]);
         if (token == null) throw Error(t("app.status.historyEngineNoToken"));
         try {
           const { sidecar_kept: _, ...r } = await commands.historyDiscard(target.imgid, token, await resetOptions(target.imgid, false));
@@ -8754,7 +8754,7 @@ export default function App() {
         pasteSaved({ imgid: target.imgid, edited: r.image.edited, error: null });
         discardPastes(pushBatchStep(undo.current, before, { token, recovery: false }));
         message = t("app.status.historyDiscarded");
-      } catch (e) { message = t("app.status.historyDiscardError", { error: e }); }
+      } catch (e) { message = t("app.status.historyDiscardError", { error: metadataErrorText(e) }); }
       finally {
         if (!session.current && !await reopenAfterBatch(active))
           message += t("app.status.pasteReopenPhotoError");
@@ -8797,7 +8797,7 @@ export default function App() {
         message = result.error ? t("app.status.resetError", { error: metadataErrorText(result.error) })
           : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) })
             + (result.kept ? t("app.status.resetSidecarsKept", { n: result.kept, count: formatNumber(result.kept) }) : "");
-      } catch (e) { message = t("app.status.resetError", { error: e }); }
+      } catch (e) { message = t("app.status.resetError", { error: metadataErrorText(e) }); }
       finally {
         if (hadSession && !session.current && !await reopenAfterBatch(active))
           message += t("app.status.pasteReopenPhotoError");
@@ -8825,7 +8825,7 @@ export default function App() {
         }
         message = result.error ? t("app.status.transformError", { error: metadataErrorText(result.error) })
           : t("app.status.transformSuccess", { n: targets.length, count: formatNumber(targets.length) });
-      } catch (e) { message = t("app.status.transformError", { error: e }); }
+      } catch (e) { message = t("app.status.transformError", { error: metadataErrorText(e) }); }
       finally {
         if (hadSession && !session.current && !await reopenAfterBatch(active))
           message += t("app.status.pasteReopenPhotoError");
@@ -8875,7 +8875,7 @@ export default function App() {
             if (batch.recovery) discardPastes([target]);
             else { at.batch = batch; to.push(at); }
             ok = true;
-          } catch (e) { message = t("app.status.pasteError", { error: e }); }
+          } catch (e) { message = t("app.status.pasteError", { error: metadataErrorText(e) }); }
           finally {
             if (!session.current && !await reopenAfterBatch(active)) message += t("app.status.pasteReopenError");
             setStatus(message);
@@ -10113,7 +10113,7 @@ export default function App() {
         message = t("app.snapshots.restored");
       } catch (e) {
         lost = isGone(e);
-        message = t("app.snapshots.restoreError", { error: e });
+        message = t("app.snapshots.restoreError", { error: metadataErrorText(e) });
       } finally {
         if (!session.current && !await reopenAfterBatch(active))
           message += t("app.status.pasteReopenPhotoError");

@@ -189,7 +189,7 @@ def reset_sidecar_cases(e, work):
             now = image(imgid)
             return {k: now[k] for k in ('rating', 'rejected', 'labels', 'location', 'keywords', 'metadata', 'edited')}
         before = state()
-        token = e.ask(cmd='paste_batch', action='begin-metadata', token=0, imgids=[imgid])['token']
+        token = e.ask(cmd='paste_batch', action='begin-reset', token=0, imgids=[imgid])['token']
         r = e.ask(cmd='history_discard', imgid=imgid, token=token, **options)
         check(r.get('ok') and r.get('metadata_changed') is True, f'{name}: reset in a batch: {r}')
         check(not xmp.exists(), f'{name}: sidecar removed')
@@ -211,7 +211,7 @@ def reset_sidecar_cases(e, work):
     # an edit to other metadata after the reset survives its undo
     imgid, xmp, token, before = batch('batch-later', filled(title='First'), automatic=automatic, drop_metadata=True)
     e.ask(cmd='paste_batch', action='release', token=token)
-    token = e.ask(cmd='paste_batch', action='begin-metadata', token=0, imgids=[imgid])['token']
+    token = e.ask(cmd='paste_batch', action='begin-reset', token=0, imgids=[imgid])['token']
     e.ask(cmd='history_discard', imgid=imgid, token=token, automatic=automatic)
     e.ask(cmd='paste_batch', action='commit', token=token)
     e.ask(cmd='meta_set', imgid=imgid, title='')
@@ -232,7 +232,7 @@ def reset_sidecar_cases(e, work):
         e.ask(cmd='save')
         e.ask(cmd='close')
         e.ask(cmd='meta_set', imgid=imgid, rating=4)
-        token = e.ask(cmd='paste_batch', action='begin-metadata', token=0, imgids=[imgid])['token']
+        token = e.ask(cmd='paste_batch', action='begin-reset', token=0, imgids=[imgid])['token']
         e.ask(cmd='history_discard', imgid=imgid, token=token, drop_metadata=True)
         e.ask(cmd='paste_batch', action='commit', token=token)
         for round in (1, 2) if allowed else (1,):
@@ -262,7 +262,7 @@ def reset_sidecar_cases(e, work):
     # an abort before the commit puts everything back
     imgid, xmp, token, before = batch('batch-abort', everything, drop_metadata=True)
     e.ask(cmd='paste_batch', action='release', token=token)
-    token = e.ask(cmd='paste_batch', action='begin-metadata', token=0, imgids=[imgid])['token']
+    token = e.ask(cmd='paste_batch', action='begin-reset', token=0, imgids=[imgid])['token']
     e.ask(cmd='history_discard', imgid=imgid, token=token, drop_metadata=True)
     r = e.ask(cmd='paste_batch', action='abort', token=token)
     now = image(imgid)

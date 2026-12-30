@@ -2577,15 +2577,18 @@ included) and `restoreSnapshot` is a `paste_batch` step. The lists are cleared
 when the engine dies, and checked against `list` when a photo is opened.
 
 The History card's start over (`startOver` in App.tsx) uses the same tokens
-on the open photo alone: `pauseForPaste`, `begin-metadata`, then the engine's
+on the open photo alone: `pauseForPaste`, `begin-reset`, then the engine's
 `history_discard` (`session_history_discard`: darktable's
 `dt_history_delete_on_image_ext` with the auto-applied presets cleared, the
 edited tag off, the sidecar written and then removed if redundant, below;
 refused while the photo is open), then
 `preparePastePhoto` in a background Session for the new-photo defaults, and
-`commit`. Its undo entry carries the token, so `stepHistory` undoes and redoes
-it as a paste. Ctrl+click on compress (`truncateHistory`) only drops the
-client's redo steps; it needs no engine call.
+`commit`. Grid resets use the same `begin-reset` action. It validates every
+target's real metadata row before allocating a token or snapshots, so a named
+preflight failure needs no abort write; `history_discard` repeats the check
+before deleting each photo's history. Its undo entry carries the token, so
+`stepHistory` undoes and redoes it as a paste. Ctrl+click on compress
+(`truncateHistory`) only drops the client's redo steps; it needs no engine call.
 
 `library_write_reset_sidecar` writes the sidecar of a discarded history, then
 removes it if importing the file without it would give the same photo.
@@ -2836,9 +2839,12 @@ After a writer failure, `library_invalid_metadata_error` reads the real
 `main.meta_data` row with `sqlite3_column_blob`, `sqlite3_column_bytes` and UTF-8
 validation. It returns stable field IDs without changing the row or taking
 another lock. Metadata, keyword, capture-time and session saves propagate that
-named error. Reset checks before deleting history, so a failure cannot leave a
-half-done reset. `metadataErrorText` turns only the marked IDs into localized
-Metadata panel labels and leaves every other error unchanged.
+named error. `begin-reset` checks every selected row before creating a token,
+and `history_discard` repeats the check before deleting history, so a preflight
+failure cannot leave a half-done reset or trigger an unnecessary abort write.
+`metadataErrorText` turns only the marked IDs into localized Metadata panel
+labels, preserves rollback/recovery suffixes, and leaves unrelated errors
+unchanged.
 
 Paste and reset replies build a new metadata object from valid string members;
 the raw patch remains unchanged for stale checks and restore. `metadata_changed`

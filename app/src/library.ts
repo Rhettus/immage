@@ -83,17 +83,24 @@ const METADATA_ERROR_LABELS: Record<string, string> = {
 };
 
 // The engine keeps this error stable and machine-readable. Only its field IDs
-// are interpreted here; paths and every other error are left unchanged.
+// are translated; a rollback/recovery suffix stays attached. Other errors and
+// their text are returned unchanged.
 export function metadataErrorText(error: unknown): string {
   const text = String(error);
-  if (text.includes("engine reply was not valid UTF-8")) return t("app.status.engineReplyEncoding");
-  const match = text.match(/unreadable metadata fields: ([a-z0-9_., -]+?)\s*$/i);
+  const suffixFrom = (at: number) => {
+    const rest = text.slice(at), semicolon = rest.indexOf(";");
+    return semicolon < 0 ? "" : rest.slice(semicolon).trimEnd();
+  };
+  const encoding = /engine reply was not valid UTF-8/.exec(text);
+  if (encoding) return t("app.status.engineReplyEncoding")
+    + suffixFrom(encoding.index + encoding[0].length);
+  const match = /unreadable metadata fields: ([a-z0-9_., -]+?)(?=\s*(?:;|$))/i.exec(text);
   if (!match) return text;
   const fields = match[1].split(", ").map((id) => {
     const label = METADATA_ERROR_LABELS[id];
     return label ? t(label) : id;
   }).join(", ");
-  return t("app.status.metadataSaveError", { fields });
+  return t("app.status.metadataSaveError", { fields }) + suffixFrom(match.index + match[0].length);
 }
 
 export type ImageEntry = MetadataIncomplete & {

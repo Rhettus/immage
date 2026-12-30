@@ -57,6 +57,9 @@ fill other readable fields.
 If an unreadable field prevents saving, the error names each affected field.
 In the **Metadata** panel, type a new value for each named field and save again.
 A failed save leaves the original photo and the previous sidecar unchanged.
+The same named fields must be replaced before **Start over** or
+**Reset Adjustments**. Immage checks every selected photo before removing any
+history; see [Start over](history-and-sync.md#start-over).
 
 **Preferences > Performance > Memory > Library workers** sets concurrent metadata reads, thumbnails, and transfers (default 2). Unanswered photos timeout at 30 seconds.
 

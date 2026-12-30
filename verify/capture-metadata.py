@@ -168,6 +168,13 @@ with tempfile.TemporaryDirectory(prefix="immage-metadata-save-") as tmp:
   assert "unreadable metadata fields" not in stale_reset.get("error",""),stale_reset
   blocked.rmdir()
   print("PASS reset early failure does not reuse the previous photo's error")
+  # A reset batch refuses every bad row before making a token. There is no
+  # abort write to misreport as recovery after history was already lost.
+  preflight=e.ask(cmd="paste_batch",action="begin-reset",imgids=[donor["imgid"],imgid])
+  assert not preflight.get("ok") and "token" not in preflight,preflight
+  assert "unreadable metadata fields: metadata.creator, metadata.rights" in preflight.get("error",""),preflight
+  assert xmp.read_bytes()==old and (work/"capture.jpg.xmp").read_bytes()==old
+  print("PASS reset batch preflight names bad fields before any rollback")
   # An early failure on another photo must not reuse this thread's named error.
   (work/"capture.jpg").unlink()
   stale=e.ask(cmd="meta_set",imgid=donor["imgid"],title="Missing original")

@@ -4098,12 +4098,17 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
   if(!session_paste_batches) session_paste_batches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, _paste_free);
   paste_batch_t *batch = g_hash_table_lookup(session_paste_batches, GUINT_TO_POINTER(token));
   const gboolean metadata_only = !g_strcmp0(action, "begin-metadata-only") || !g_strcmp0(action, "begin-lens-only");
-  const gboolean track_metadata = metadata_only || !g_strcmp0(action, "begin-metadata") || !g_strcmp0(action, "begin-lens");
+  const gboolean reset_batch = !g_strcmp0(action, "begin-reset");
+  const gboolean track_metadata = metadata_only || reset_batch
+    || !g_strcmp0(action, "begin-metadata") || !g_strcmp0(action, "begin-lens");
   if(track_metadata || !g_strcmp0(action, "begin"))
   {
     JsonArray *ids = json_object_get_array_member(req, "imgids");
     if(!ids || !json_array_get_length(ids)) { *err = g_strdup("no paste targets"); return FALSE; }
     // Validate the whole list before allocating snapshots or writing anything.
+    // A reset also checks every row before a token exists: refusing its
+    // preflight then needs no abort, which could otherwise fail writing a
+    // photo whose history was never changed and look like a recovery loss.
     for(guint k = 0; k < json_array_get_length(ids); k++)
     {
       const dt_imgid_t id = json_array_get_int_element(ids, k);
@@ -4114,6 +4119,11 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       { *err = g_strdup_printf("paste target %d is missing", id); return FALSE; }
       for(guint j = 0; j < k; j++) if(json_array_get_int_element(ids, j) == id)
       { *err = g_strdup("duplicate paste target"); return FALSE; }
+      if(reset_batch)
+      {
+        gchar *invalid = library_invalid_metadata_error(id);
+        if(invalid) { *err = invalid; return FALSE; }
+      }
     }
     if(_s.open && _s.unsaved && !_s.before && !_s.baseline && !session_save(err)) return FALSE;
     batch = g_new0(paste_batch_t, 1);

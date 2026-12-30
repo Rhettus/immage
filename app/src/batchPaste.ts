@@ -408,7 +408,7 @@ export async function runReset(
   saved: (update: PasteUpdate) => void,
   options: (target: PasteTarget) => Promise<ResetOptions>,
 ) {
-  const { token } = await commands.pasteBatch("begin-metadata", null, targets.map(i => i.imgid));
+  const { token } = await commands.pasteBatch("begin-reset", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
   let kept = 0;
   try {

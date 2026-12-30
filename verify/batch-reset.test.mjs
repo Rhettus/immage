@@ -25,7 +25,7 @@ registerHooks({
       return { url: data('export const t = key => key;'), shortCircuit: true };
     }
     if (ctx.parentURL?.endsWith('/batchPaste.ts') && spec === './library') {
-      return { url: data('export const usableLensLabel = () => { throw Error("Lens metadata is unavailable in this fixture"); };'), shortCircuit: true };
+      return { url: data('export const usableLensLabel = () => { throw Error("Lens metadata is unavailable in this fixture"); }; export const metadataFieldId = field => ["rating", "labels", "location", "keywords"].includes(field) ? field : null; export const metadataFieldIncomplete = (image, ...fields) => !!image.metadata_incomplete_fields?.some(field => fields.includes(field)) || (image.metadata_incomplete === true && !image.metadata_incomplete_fields?.length);'), shortCircuit: true };
     }
     if (spec === './manifest') {
       return { url: data('export const CONVERSIONS = [], LOCAL_CONTROLS = [], TONE_MAPPER_ALL_OPS = new Set(), TM_SIGMOID = 0, TM_AGX = 1, modules = [], mapOf = new Map(), routeForNegative = v => v;'), shortCircuit: true };
@@ -81,7 +81,7 @@ test('runReset discards history for single and multiple targets inside a batch',
   const saved = [];
   globalThis.resetInvoke = async (cmd, args) => {
     calls.push({ cmd, args });
-    if (cmd === 'paste_batch' && args.action === 'begin-metadata') return { token: 42 };
+    if (cmd === 'paste_batch' && args.action === 'begin-reset') return { token: 42 };
     if (cmd === 'history_discard') return { edited: false };
     if (cmd === 'paste_batch' && args.action === 'commit') return {};
     throw Error(`unexpected command ${cmd}`);
@@ -96,7 +96,7 @@ test('runReset discards history for single and multiple targets inside a batch',
     );
     assert.deepEqual(single, { token: 42, error: null, recovery: false, kept: 0 });
     assert.deepEqual(calls, [
-      { cmd: 'paste_batch', args: { action: 'begin-metadata', token: null, imgids: [10] } },
+      { cmd: 'paste_batch', args: { action: 'begin-reset', token: null, imgids: [10] } },
       { cmd: 'history_discard', args: { imgid: 10, token: 42, options: plain } },
       { cmd: 'paste_batch', args: { action: 'commit', token: 42, imgids: null } },
     ]);
@@ -114,7 +114,7 @@ test('runReset discards history for single and multiple targets inside a batch',
     );
     assert.deepEqual(multi, { token: 42, error: null, recovery: false, kept: 0 });
     assert.deepEqual(calls, [
-      { cmd: 'paste_batch', args: { action: 'begin-metadata', token: null, imgids: [11, 12] } },
+      { cmd: 'paste_batch', args: { action: 'begin-reset', token: null, imgids: [11, 12] } },
       { cmd: 'history_discard', args: { imgid: 11, token: 42, options: plain } },
       { cmd: 'history_discard', args: { imgid: 12, token: 42, options: plain } },
       { cmd: 'paste_batch', args: { action: 'commit', token: 42, imgids: null } },
@@ -132,7 +132,7 @@ test('runReset discards history for single and multiple targets inside a batch',
 test('runReset passes on what went with the edit and counts the sidecars that stayed', async () => {
   const asked = [], saved = [];
   globalThis.resetInvoke = async (cmd, args) => {
-    if (cmd === 'paste_batch') return args.action === 'begin-metadata' ? { token: 5 } : {};
+    if (cmd === 'paste_batch') return args.action === 'begin-reset' ? { token: 5 } : {};
     asked.push([args.imgid, args.options.drop_metadata]);
     return args.imgid === 1
       ? { edited: false, metadata_changed: true, metadata: { rating: 0 }, keywords: [], sidecar_kept: false }
@@ -162,7 +162,7 @@ test('runReset rolls back via abort and release on failure, and keeps token for 
   const saved = [];
   globalThis.resetInvoke = async (cmd, args) => {
     calls.push({ cmd, args });
-    if (cmd === 'paste_batch' && args.action === 'begin-metadata') return { token: 77 };
+    if (cmd === 'paste_batch' && args.action === 'begin-reset') return { token: 77 };
     if (cmd === 'history_discard' && args.imgid === 1) return { edited: false };
     if (cmd === 'history_discard' && args.imgid === 2) throw Error('disk full');
     if (cmd === 'paste_batch' && args.action === 'abort') {
@@ -184,7 +184,7 @@ test('runReset rolls back via abort and release on failure, and keeps token for 
     assert.match(rolledBack.error, /disk full/);
     assert.match(rolledBack.error, /batch rolled back/);
     assert.deepEqual(calls.map(c => `${c.cmd}:${c.args.action ?? c.args.imgid}`), [
-      'paste_batch:begin-metadata',
+      'paste_batch:begin-reset',
       'history_discard:1',
       'history_discard:2',
       'paste_batch:abort',
@@ -200,7 +200,7 @@ test('runReset rolls back via abort and release on failure, and keeps token for 
     saved.length = 0;
     globalThis.resetInvoke = async (cmd, args) => {
       calls.push({ cmd, args });
-      if (cmd === 'paste_batch' && args.action === 'begin-metadata') return { token: 88 };
+      if (cmd === 'paste_batch' && args.action === 'begin-reset') return { token: 88 };
       if (cmd === 'history_discard') throw Error('io error');
       if (cmd === 'paste_batch' && args.action === 'abort') {
         return { updates: [{ imgid: 1, edited: false, error: 'read-only sidecar' }] };
@@ -218,6 +218,23 @@ test('runReset rolls back via abort and release on failure, and keeps token for 
     assert.match(failedRecovery.error, /recovery failed for 1 photo\(s\)/);
     assert.equal(calls.some(c => c.cmd === 'paste_batch' && c.args.action === 'release'), false);
     assert.deepEqual(saved, [{ imgid: 1, edited: false, error: 'read-only sidecar' }]);
+  } finally {
+    delete globalThis.resetInvoke;
+  }
+});
+
+test('a reset preflight refusal at begin has no transaction to roll back', async () => {
+  const calls = [];
+  globalThis.resetInvoke = async (cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === 'paste_batch' && args.action === 'begin-reset')
+      throw Error('unreadable metadata fields: metadata.rights');
+    throw Error(`unexpected command ${cmd}`);
+  };
+  try {
+    await assert.rejects(runReset([{ imgid: 1, path: '/1.arw' }], () => {}, () => {}, options),
+      /unreadable metadata fields: metadata\.rights/);
+    assert.deepEqual(calls.map(c => `${c.cmd}:${c.args.action ?? c.args.imgid}`), ['paste_batch:begin-reset']);
   } finally {
     delete globalThis.resetInvoke;
   }
