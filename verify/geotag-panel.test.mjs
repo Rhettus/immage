@@ -1022,6 +1022,126 @@ test('large draft lists mount bounded rows at start, middle and end with counts 
   } finally { m.unmount(); }
 });
 
+test('the Review dialog mounts bounded rows while Mark reviewed and Retry cover every row', () => {
+  resetGeotag();
+  const N = 200;
+  const photos = Array.from({ length: N }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  const keys = photos.map((p) => geotagTargetKey(p));
+  for (const key of keys) store.recordGeotagOutcome(key, { status: 'failed', reason: 'write-failed' }, runId);
+  store.finishGeotagRun(runId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    // the always-mounted group heading opens the Review dialog
+    findAll(m.tree, (n) => n.props?.['data-geotag-draft-main'] !== undefined)[0].props.onClick();
+    m.rerender();
+    const dialog = () => findAll(m.tree, (n) => n.props?.className?.includes('geotag-review-dialog'))[0];
+    assert.ok(dialog(), 'the Review dialog opens');
+    const mountedTr = () => findAll(dialog(), (n) => n.type === 'tr' && n.props?.['data-geotag-row-index'] !== undefined);
+    assert.ok(mountedTr().length > 0 && mountedTr().length <= 40 && mountedTr().length < N,
+      `the dialog mounts a bounded window (${mountedTr().length})`);
+
+    // scroll the dialog to the end: the last row mounts
+    const scroll = findAll(dialog(), (n) => n.props?.className === 'geotag-review-scroll')[0];
+    scroll.props.onScroll({ currentTarget: { scrollTop: N * GEOTAG_ROW_ESTIMATE - 200, clientHeight: 200 } });
+    assert.equal(mountedTr().at(-1).props['data-geotag-row-index'], N - 1, 'the last review row mounts at the end');
+
+    // Mark reviewed covers all 200 rows, not only the mounted ones
+    buttons(dialog()).find((b) => textOf(b) === 'geotag.markReviewed').props.onClick();
+    m.rerender();
+    assert.ok(store.geotagState().draft.targets.every((t) => t.outcome.reviewed === true),
+      'every row is marked reviewed, including offscreen ones');
+    assert.equal(dialog(), undefined, 'the dialog closes after the review');
+
+    // Retry now counts all 200 reviewed rows and still sends the reviewed mode
+    globalThis.__tCalls = [];
+    m.rerender();
+    assert.equal(tCalls('geotag.retry').at(-1)?.n, N, 'Retry counts every reviewed row');
+    findAll(m.tree, (n) => n.props?.['data-geotag-retry'] !== undefined)[0].props.onClick();
+    assert.deepEqual(spies.apply, ['retry']);
+  } finally { m.unmount(); }
+});
+
+test('Review preserves its scroll window across close and resets for a different group', () => {
+  resetGeotag();
+  const photos = Array.from({ length: 200 }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  const otherPlace = { latitude: 48.8566, longitude: 2.3522 };
+  store.assignGeotagDraft({ proposed: PROPOSED, photos: photos.slice(0, 100), epoch: 7 });
+  store.assignGeotagDraft({ proposed: otherPlace, photos: photos.slice(100), epoch: 7 });
+  const [firstId, secondId] = store.geotagState().draft.groups.map((group) => group.id);
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  const heading = (id) => findAll(m.tree, (n) => n.props?.['data-geotag-draft-main'] === id)[0];
+  const scroll = () => findAll(m.tree, (n) => n.props?.className === 'geotag-review-scroll')[0];
+  const open = (id) => { heading(id).props.onClick(); m.rerender(); assert.ok(scroll()); };
+  const close = () => {
+    scroll().props.ref(null);
+    store.reviewGeotagGroup(null);
+    m.rerender();
+    assert.equal(scroll(), undefined);
+  };
+  try {
+    open(firstId);
+    const first = { scrollTop: 0, clientHeight: 200 };
+    scroll().props.ref(first);
+    first.scrollTop = 1500;
+    scroll().props.onScroll({ currentTarget: first });
+    assert.equal(first.scrollTop, 1500);
+    close();
+
+    open(firstId);
+    const reopened = { scrollTop: 0, clientHeight: 200 };
+    scroll().props.ref(reopened);
+    assert.equal(reopened.scrollTop, 1500, 'the same group restores its saved offset on element attachment');
+    const mounted = findAll(scroll(), (n) => n.type === 'tr' && n.props?.['data-geotag-row-index'] !== undefined);
+    assert.ok(mounted.some((row) => row.props['data-geotag-row-index'] >= 40),
+      'the restored window mounts rows around the saved offset');
+    close();
+
+    open(secondId);
+    const different = { scrollTop: 0, clientHeight: 200 };
+    scroll().props.ref(different);
+    assert.equal(different.scrollTop, 0, 'a different group starts a new review window');
+  } finally { m.unmount(); }
+});
+
+test('Review restoration includes the table header in the actual scroll extent', () => {
+  resetGeotag();
+  const N = 100, header = 40, rowTotal = N * GEOTAG_ROW_ESTIMATE, viewport = 200;
+  const bottom = rowTotal + header - viewport;
+  const photos = Array.from({ length: N }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const groupId = store.geotagState().draft.groups[0].id;
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  const heading = () => findAll(m.tree, (n) => n.props?.['data-geotag-draft-main'] === groupId)[0];
+  const scroll = () => findAll(m.tree, (n) => n.props?.className === 'geotag-review-scroll')[0];
+  try {
+    heading().props.onClick();
+    m.rerender();
+    const first = { scrollTop: 0, clientHeight: viewport, scrollHeight: rowTotal + header };
+    scroll().props.ref(first);
+    first.scrollTop = bottom;
+    scroll().props.onScroll({ currentTarget: first });
+    scroll().props.ref(null);
+    store.reviewGeotagGroup(null);
+    m.rerender();
+
+    heading().props.onClick();
+    m.rerender();
+    const reopened = { scrollTop: 0, clientHeight: viewport, scrollHeight: rowTotal + header };
+    scroll().props.ref(reopened);
+    assert.equal(reopened.scrollTop, bottom,
+      'the saved bottom offset is not clamped upward by the header height');
+    const mounted = findAll(scroll(), (n) => n.type === 'tr' && n.props?.['data-geotag-row-index'] !== undefined);
+    assert.equal(mounted.at(-1).props['data-geotag-row-index'], N - 1,
+      'the last row remains mounted at the restored bottom');
+  } finally { m.unmount(); }
+});
+
 test('the retained Undo list mounts bounded rows with its count and per-row actions intact', () => {
   resetGeotag();
   const N = 100;
@@ -1281,6 +1401,47 @@ test('a mounted negative video id reaches the video branch, not the remote one',
   } finally { m.unmount(); }
 });
 
+test('Review row anchoring subtracts the table header from the scroll offset', () => {
+  const starts = [0, 30, 60, 90, 120];
+  const boundary = [{ index: 2, size: 45, estimated: GEOTAG_ROW_ESTIMATE }];
+  assert.equal(geotagRowAnchorDelta(starts, 100, boundary), 15,
+    'without the header, a row at the real viewport top looks above it');
+  assert.equal(geotagRowAnchorDelta(starts, 100, boundary, 40), 0,
+    'header 40 + row start 60 - offset 100 puts the row exactly at the top');
+  const above = [{ index: 1, size: 45, estimated: GEOTAG_ROW_ESTIMATE }];
+  assert.equal(geotagRowAnchorDelta(starts, 100, above, 40), 15,
+    'a row genuinely above the header-adjusted anchor still contributes');
+});
+
+test('Review measurement anchoring leaves a header-boundary row fixed', () => {
+  resetGeotag();
+  const photos = Array.from({ length: 100 }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const groupId = store.geotagState().draft.groups[0].id;
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  const heading = () => findAll(m.tree, (n) => n.props?.['data-geotag-draft-main'] === groupId)[0];
+  const scroll = () => findAll(m.tree, (n) => n.props?.className === 'geotag-review-scroll')[0];
+  const row = (index) => findAll(scroll(), (n) => n.type === 'tr'
+    && n.props?.['data-geotag-row-index'] === index)[0];
+  try {
+    heading().props.onClick();
+    m.rerender();
+    const element = { scrollTop: 0, clientHeight: 200, scrollHeight: 3040, querySelectorAll: () => [] };
+    scroll().props.ref(element);
+    const head = findAll(scroll(), (n) => n.type === 'thead')[0];
+    head.props.ref({ offsetHeight: 40 });
+    element.scrollTop = 100;
+    scroll().props.onScroll({ currentTarget: element });
+    assert.ok(row(2), 'the boundary row is mounted');
+    row(2).props.ref({ offsetHeight: 45 });
+    assert.equal(element.scrollTop, 100,
+      'header 40 + row start 60 is exactly the viewport top, so its growth does not anchor');
+    row(1).props.ref({ offsetHeight: 45 });
+    assert.equal(element.scrollTop, 115, 'a genuinely above-viewport row still anchors by its growth');
+  } finally { m.unmount(); }
+});
+
 test('draft scrolling moves focus from an unmounting row to its scroller', () => {
   resetGeotag();
   const photos = Array.from({ length: 200 }, (_, i) => photo(i + 1, `p${i}.jpg`));
@@ -1311,5 +1472,49 @@ test('draft scrolling moves focus from an unmounting row to its scroller', () =>
   } finally {
     document.activeElement = original;
     m.unmount();
+  }
+});
+
+test('Review header resize updates anchoring without reopening the dialog', () => {
+  resetGeotag();
+  const photos = Array.from({ length: 100 }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const groupId = store.geotagState().draft.groups[0].id;
+  const OriginalObserver = globalThis.ResizeObserver;
+  const observers = [];
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(element) { this.element = element; }
+    disconnect() { this.disconnected = true; }
+  };
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  const heading = () => findAll(m.tree, (n) => n.props?.['data-geotag-draft-main'] === groupId)[0];
+  const scroll = () => findAll(m.tree, (n) => n.props?.className === 'geotag-review-scroll')[0];
+  try {
+    heading().props.onClick();
+    m.rerender();
+    const element = { scrollTop: 0, clientHeight: 200, scrollHeight: 3040, querySelectorAll: () => [] };
+    scroll().props.ref(element);
+    const header = { offsetHeight: 40 };
+    const head = findAll(scroll(), (n) => n.type === 'thead')[0];
+    head.props.ref(header);
+    const observer = observers.find((candidate) => candidate.element === header);
+    assert.ok(observer, 'the actual thead is observed for resize');
+    element.scrollTop = 100;
+    scroll().props.onScroll({ currentTarget: element });
+
+    header.offsetHeight = 70;
+    observer.callback();
+    const row = findAll(scroll(), (n) => n.type === 'tr' && n.props?.['data-geotag-row-index'] === 1)[0];
+    assert.ok(row, 'the boundary row remains mounted after header resize');
+    row.props.ref({ offsetHeight: 45 });
+    assert.equal(element.scrollTop, 100,
+      'with header 70, row start 30 is exactly the top and must not anchor as above it');
+    head.props.ref(null);
+    assert.equal(observer.disconnected, true, 'closing Review disconnects only the header observer');
+  } finally {
+    m.unmount();
+    globalThis.ResizeObserver = OriginalObserver;
   }
 });

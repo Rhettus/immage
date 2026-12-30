@@ -880,10 +880,13 @@ const reviewDecision = (target: GeotagDraftTarget, eligibility: GeotagEligibilit
 /** The draft group's explicit Review dialog: old, current and proposed values
  * per row, and — when the group holds unreviewed failures or conflicts — the
  * explicit action that marks those rows reviewed. It never retries: the user
- * presses Retry afterwards. */
-function ReviewDialog({ group, rows, onClose, onMarkReviewed }: {
+ * presses Retry afterwards. Large groups mount only the visible rows; the
+ * review action still covers every row in the group. */
+function ReviewDialog({ group, rows, rowWindow, onClose, onMarkReviewed }: {
   group: GeotagDraftGroup;
   rows: readonly GeotagPanelRow[];
+  /** owned by GeotagPanel so closing the conditional dialog preserves it */
+  rowWindow: GeotagRowWindow;
   onClose(): void;
   /** the explicit review action; null when no row in the group needs review */
   onMarkReviewed: (() => void) | null;
@@ -894,19 +897,29 @@ function ReviewDialog({ group, rows, onClose, onMarkReviewed }: {
       {!!onMarkReviewed && <button type="button" className="btn primary" onClick={onMarkReviewed}>{t("geotag.markReviewed")}</button>}
     </>}>
     <p dir="ltr">{coordinateText(group.proposed)}{group.approximate ? ` · ${t("geotag.approximate")}` : ""}</p>
-    <div className="geotag-review-scroll" tabIndex={0} role="region" aria-label={t("geotag.reviewTitle")}>
+    <div className="geotag-review-scroll" tabIndex={0} role="region" aria-label={t("geotag.reviewTitle")}
+      ref={rowWindow.bindRef} onScroll={rowWindow.onScroll}>
       <table className="geotag-review-table">
-        <thead><tr><th>{t("menu.title.photo")}</th><th>{t("geotag.oldValue")}</th>
+        <thead ref={rowWindow.measureLeading}><tr><th>{t("menu.title.photo")}</th><th>{t("geotag.oldValue")}</th>
           <th>{t("geotag.currentValue")}</th><th>{t("geotag.proposedValue")}</th><th>{t("geotag.decision")}</th></tr></thead>
-        <tbody>{rows.map(({ target, eligibility, photo }) => {
-          return <tr key={geotagTargetKey(target)}>
-            <td>{photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}</td>
-            <td dir="ltr">{engineValueText(target.expected)}</td>
-            <td dir="ltr">{geolocationText(rowCurrent(target, photo))}</td>
-            <td dir="ltr">{coordinateText(group.proposed)}</td>
-            <td>{reviewDecision(target, eligibility)}</td>
-          </tr>;
-        })}</tbody>
+        <tbody>
+          {rowWindow.topPad > 0 && <tr aria-hidden="true"><td colSpan={5}
+            style={{ blockSize: rowWindow.topPad, padding: 0, border: 0 }} /></tr>}
+          {rows.slice(rowWindow.start, rowWindow.end).map((row, offset) => {
+            const { target, photo, eligibility } = row;
+            const index = rowWindow.start + offset;
+            return <tr key={row.key} data-geotag-row-index={index}
+              ref={(node) => rowWindow.measureRow(row.key, index, node)}>
+              <td>{photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}</td>
+              <td dir="ltr">{engineValueText(target.expected)}</td>
+              <td dir="ltr">{geolocationText(rowCurrent(target, photo))}</td>
+              <td dir="ltr">{coordinateText(group.proposed)}</td>
+              <td>{reviewDecision(target, eligibility)}</td>
+            </tr>;
+          })}
+          {rowWindow.bottomPad > 0 && <tr aria-hidden="true"><td colSpan={5}
+            style={{ blockSize: rowWindow.bottomPad, padding: 0, border: 0 }} /></tr>}
+        </tbody>
       </table>
     </div>
   </Modal>;
@@ -1167,9 +1180,20 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
   const undoKeys = useMemo(() => undoRows.map((target) => geotagTargetKey(target)), [undoRows]);
   const undoWindow = useGeotagRowWindow(undoKeys, undoListRef, state.undo?.id ?? null);
   const reviewGroup = groups.find((group) => group.id === reviewId) ?? null;
-  const reviewRows = reviewGroup
-    ? rows.filter(({ target }) => (target.groupId ?? 0) === reviewGroup.id)
-    : [];
+  const reviewRows = reviewGroup ? rowsByGroup.get(reviewGroup.id) ?? NO_ROWS : NO_ROWS;
+  // The dialog is conditional, but its window is not. Retain the last
+  // non-empty group's keys and measurements while closed; a different group
+  // is an explicit new session and resets through the window's reset key.
+  const reviewScrollRef = useRef<HTMLDivElement>(null);
+  const reviewSessionRef = useRef<{ id: number | null; rows: readonly GeotagPanelRow[] }>({ id: null, rows: NO_ROWS });
+  if (reviewGroup) {
+    if (reviewSessionRef.current.id !== reviewGroup.id) {
+      reviewSessionRef.current = { id: reviewGroup.id, rows: reviewRows };
+    } else reviewSessionRef.current.rows = reviewRows;
+  }
+  const reviewWindowRows = reviewGroup ? reviewRows : reviewSessionRef.current.rows;
+  const reviewKeys = useMemo(() => reviewWindowRows.map((row) => row.key), [reviewWindowRows]);
+  const reviewWindow = useGeotagRowWindow(reviewKeys, reviewScrollRef, reviewSessionRef.current.id);
   const reviewable = reviewGroup ? geotagReviewableTargets(reviewRows) : [];
   const undoReviewTarget = retainedUndo.find((target) => geotagTargetKey(target) === undoReviewKey) ?? null;
   useEffect(() => {
@@ -1360,7 +1384,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
           setConfirmClear(false);
           document.querySelector<HTMLElement>(".geotag-apply")?.scrollIntoView({ block: "nearest" });
         }} />}
-      {!!reviewGroup && <ReviewDialog group={reviewGroup} rows={reviewRows}
+      {!!reviewGroup && <ReviewDialog group={reviewGroup} rows={reviewRows} rowWindow={reviewWindow}
         onClose={() => reviewGeotagGroup(null)}
         onMarkReviewed={reviewable.length ? markGroupReviewed : null} />}
       {!!undoReviewTarget && <UndoReviewDialog target={undoReviewTarget}

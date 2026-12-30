@@ -2673,19 +2673,26 @@ keyboard reachable.
    retained Undo outcomes are preserved, with explicit per-target
    Review/Re-read/Retry actions.
 
-**Window lifetime and focus.** The draft and retained-Undo row windows bind the
-actual scroll element, so conditional lists are measured when they mount. Their
-outer `PanelCard`s use `keepMounted`, preserving window state while folded.
-Offset restoration belongs to element attachment and an explicit reset; later
-extent changes clamp the element's actual position instead of reapplying an
-older render's offset. A `ResizeObserver` measures the scrollport, and a hidden
-zero-height frame waits without accepting its scroll event as zero. Measured
-row sizes are cached per path+version key. Each ref-callback batch captures one
-pre-measurement offset and prefix layout, accumulates only rows above that fixed
-anchor, and applies the summed delta once after the commit; native scroll
-anchoring is disabled to avoid a competing adjustment. A new Undo entry starts
-at offset zero. If scrolling would unmount the focused row, focus moves to the
-list's `tabIndex=0` scroller instead of the document body.
+**Window lifetime and focus.** The row window binds the actual scroll element,
+not a stable ref object, so conditional lists are measured when they mount. The
+outer draft and retained-Undo `PanelCard`s use `keepMounted` (and inert folded
+content), so their window state survives Collapse's 240 ms unmount delay. Offset
+restoration belongs only to element attachment and an explicit reset; later
+extent changes clamp the element's actual position against its real DOM scroll
+extent, including the Review header, instead of reapplying an older render's
+offset. Row-window ranges and measurement anchors subtract that leading header
+extent because their prefix offsets begin at the first row, not at the scroller's
+top. A `ResizeObserver` on the `thead` re-reads that extent after wrapping or
+column-width changes without reopening Review. A pending reset remains explicit until applied, and a
+zero-height frame waits for `ResizeObserver` without accepting a hidden scroll
+event as zero. First measurements are recorded even when they equal the 30 px
+estimate. Each ref-callback batch captures one pre-measurement offset and prefix
+layout, accumulates only rows above that fixed anchor, and applies the summed
+delta once after the commit; native scroll anchoring is disabled to avoid a
+competing adjustment. The Review dialog's window belongs to the always-mounted
+panel, retains the last non-empty group's keys while closed, restores the same
+group on attachment, and resets for a different group. A new Undo entry starts at
+offset zero. If scrolling would unmount the focused row, focus moves to the list's `tabIndex=0` scroller instead of the document body, so vertical-list users retain a logical focus target.
 
 This path is manual only. Immich reference suggestions and GPX/interpolation
 have no staging or write path. Remote Immich entries, videos, and index-only or

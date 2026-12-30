@@ -1467,7 +1467,7 @@ label.om-exposure-row { cursor: pointer; }
 .geotag-dialog-field { display: block; margin-block: var(--sp-3) var(--sp-2); color: var(--text-2); font-size: var(--fs-small); }
 .geotag-dialog-field + .field { inline-size: 100%; box-sizing: border-box; padding-block: 7px; padding-inline: 9px; }
 .geotag-review-dialog { inline-size: min(760px, 90vw); }
-.geotag-review-scroll { max-block-size: 50vh; overflow: auto; }
+.geotag-review-scroll { max-block-size: 50vh; overflow: auto; overflow-anchor: none; }
 .geotag-review-table { inline-size: 100%; border-collapse: collapse; color: var(--text); font-size: var(--fs-small); }
 .geotag-review-table th, .geotag-review-table td {
   padding: 6px var(--sp-2); border-block-end: 1px solid var(--border); text-align: start; vertical-align: top;
