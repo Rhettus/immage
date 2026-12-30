@@ -4826,7 +4826,6 @@
   "dialogs.denoise.detailHint": "Restitue la texture fine. Sur les photos très bruitées, du bruit revient aussi.",
   "dialogs.denoise.color": "Bruit de couleur",
   "dialogs.denoise.colorHint": "Atténue les taches de couleur qui restent après la réduction du bruit IA.",
-  "dialogs.denoise.more": "Plus de réglages",
   "dialogs.denoise.noMask": "Pas d’aperçu du masque pour cette photo",
   "dialogs.denoise.sharpening": "Netteté",
   "dialogs.denoise.inplaceHint": "Réduit le bruit de la photo sous forme de retouche, sans nouveau fichier.",

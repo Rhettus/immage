@@ -4824,7 +4824,6 @@
   "dialogs.denoise.detailHint": "Recupera la textura fina. En fotos con mucho ruido también devuelve ruido.",
   "dialogs.denoise.color": "Ruido de color",
   "dialogs.denoise.colorHint": "Iguala las manchas de color que quedan tras la reducción de ruido con IA.",
-  "dialogs.denoise.more": "Más controles",
   "dialogs.denoise.noMask": "No hay vista previa de la máscara para esta foto",
   "dialogs.denoise.sharpening": "Enfoque",
   "dialogs.denoise.inplaceHint": "Reduce el ruido de la foto como una edición, sin crear un archivo.",

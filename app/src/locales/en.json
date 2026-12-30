@@ -4826,7 +4826,6 @@
   "dialogs.denoise.detailHint": "Gives back fine texture. In very noisy photos it also brings back noise.",
   "dialogs.denoise.color": "Color noise",
   "dialogs.denoise.colorHint": "Evens out the color blotches left after AI Denoise.",
-  "dialogs.denoise.more": "More controls",
   "dialogs.denoise.noMask": "No mask preview for this photo",
   "dialogs.denoise.sharpening": "Sharpening",
   "dialogs.denoise.inplaceHint": "Denoises the photo as an edit, with no new file.",

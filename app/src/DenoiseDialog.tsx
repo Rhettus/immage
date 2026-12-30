@@ -330,33 +330,30 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
                      onChange={(e) => setAmount(Number(e.target.value))} />
               <span className="num">{formatNumber(amount)}</span>
             </div>
+            <div className="row" title={t("dialogs.denoise.detailHint")}>
+              <label className="k" htmlFor="denoise-detail">{t("dialogs.denoise.detail")}</label>
+              <input id="denoise-detail" type="range" disabled={blocked} min={0} max={100} step={1} value={detail}
+                     onChange={(e) => setDetail(Number(e.target.value))} />
+              <span className="num">{formatNumber(detail)}</span>
+            </div>
             {colorNoise && <div className="row" title={t("dialogs.denoise.colorHint")}>
               <label className="k" htmlFor="denoise-color">{t("dialogs.denoise.color")}</label>
               <input id="denoise-color" type="range" disabled={blocked} min={0} max={100} step={1} value={color}
                      onChange={(e) => setColor(Number(e.target.value))} />
               <span className="num">{formatNumber(color)}</span>
             </div>}
-            <section className="denoise-more">
-              <button className="denoise-more-head" aria-expanded={more} onClick={toggleMore}>
-                <Chevron open={more} />{t("dialogs.denoise.more")}
+            {canPreview && !!sharpening?.controls.length && <section className="denoise-sharpening">
+              <button className="denoise-sharpening-head" aria-expanded={more} onClick={toggleMore}>
+                <Chevron open={more} />{t("dialogs.denoise.sharpening")}
               </button>
               <Collapse open={more}>
-                <div className="row" title={t("dialogs.denoise.detailHint")}>
-                  <label className="k" htmlFor="denoise-detail">{t("dialogs.denoise.detail")}</label>
-                  <input id="denoise-detail" type="range" disabled={blocked} min={0} max={100} step={1} value={detail}
-                         onChange={(e) => setDetail(Number(e.target.value))} />
-                  <span className="num">{formatNumber(detail)}</span>
-                </div>
-                {canPreview && !!sharpening?.controls.length && <section className="denoise-sharpening">
-                  <h3>{t("dialogs.denoise.sharpening")}</h3>
-                  {sharpening.controls.map((c) => (
-                    <Slider key={c.id} control={c} value={sharp[c.id] ?? sharpening.values[c.id]} neutral={sharpening.neutral[c.id]}
-                            values={{ ...sharpening.values, ...sharp }} disabled={false} onOption={peekOf(c)}
-                            onChange={(v) => setSharp((old) => ({ ...old, [c.id]: v }))} />
-                  ))}
-                </section>}
+                {sharpening.controls.map((c) => (
+                  <Slider key={c.id} control={c} value={sharp[c.id] ?? sharpening.values[c.id]} neutral={sharpening.neutral[c.id]}
+                          values={{ ...sharpening.values, ...sharp }} disabled={false} onOption={peekOf(c)}
+                          onChange={(v) => setSharp((old) => ({ ...old, [c.id]: v }))} />
+                ))}
               </Collapse>
-            </section>
+            </section>}
             {batch ? <>
               <p className="note-plain">{t(inPlace ? "dialogs.denoise.inplaceCount" : "dialogs.denoise.batchCount", {
                 n: batch.count, count: formatNumber(batch.count),

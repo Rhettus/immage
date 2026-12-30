@@ -372,7 +372,7 @@ test('a photo still being prepared is waited out, with no error, and not after t
   assert.equal(asked(), before, 'a closed dialog asks no more');
 });
 
-test('Color noise is tried in the engine, More controls remembers its state, and Masking shows its mask while held', async () => {
+test('Color noise is tried in the engine, Sharpening remembers if it is open, and Masking shows its mask while held', async () => {
   calls.length = 0;
   listeners.clear();
   settings.set('immage.denoiseColor', '40');

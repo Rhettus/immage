@@ -4836,7 +4836,6 @@
   "dialogs.denoise.detailHint": "細かな質感を戻します。ノイズの多い写真ではノイズも戻ります。",
   "dialogs.denoise.color": "カラーノイズ",
   "dialogs.denoise.colorHint": "AIノイズ除去の後に残る色むらをならします。",
-  "dialogs.denoise.more": "その他の調整",
   "dialogs.denoise.noMask": "この写真ではマスクをプレビューできません",
   "dialogs.denoise.sharpening": "シャープネス",
   "dialogs.denoise.inplaceHint": "新しいファイルを作らず、編集として写真のノイズを除去します。",

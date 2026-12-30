@@ -146,8 +146,9 @@ Reduce noise in a RAW photo and save the result beside the original.
 2. Drag on the small photo to preview a noisy area. Adjust **Amount**, then
    hold the preview to compare it with the original.
 3. If you see blotches of color, raise **Color noise** until they fade.
-4. To adjust texture and sharpening, select **More controls**. Immage
-   remembers if it is open. See [More controls](#more-controls).
+4. If fine texture looks too smooth, raise **Detail**. To adjust sharpening,
+   open **Sharpening**. Immage remembers if it is open. See
+   [Detail and Sharpening](#detail-and-sharpening).
 5. Click **Denoise**. Find the DNG beside the RAW or on top of its
    [stack](library.md#rawjpeg-pairs). Denoising may wait for exports to finish.
 
@@ -163,7 +164,9 @@ For a very noisy photo, such as ISO 12800 and up, start with **Amount** 100,
 **Color noise** 50 and **Detail** 0. Lower **Amount** only if you want to keep
 some grain.
 
-#### More controls
+<a id="more-controls"></a>
+
+#### Detail and Sharpening
 
 - **Detail** (0–100, default 0): gives back fine texture, such as fabric and
   hair. It also brings back noise, so keep it at or below 15 in very noisy

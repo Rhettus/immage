@@ -4824,7 +4824,6 @@
   "dialogs.denoise.detailHint": "Bringt feine Strukturen zurück. Bei stark verrauschten Fotos kommt auch Rauschen zurück.",
   "dialogs.denoise.color": "Farbrauschen",
   "dialogs.denoise.colorHint": "Gleicht Farbflecken aus, die nach dem KI-Entrauschen bleiben.",
-  "dialogs.denoise.more": "Weitere Regler",
   "dialogs.denoise.noMask": "Keine Maskenvorschau für dieses Foto",
   "dialogs.denoise.sharpening": "Schärfen",
   "dialogs.denoise.inplaceHint": "Entrauscht das Foto als Bearbeitung, ohne neue Datei.",

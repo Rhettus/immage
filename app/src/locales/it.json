@@ -4563,7 +4563,6 @@
   "dialogs.denoise.detailHint": "Recupera la trama fine. Nelle foto molto rumorose riporta anche rumore.",
   "dialogs.denoise.color": "Rumore colore",
   "dialogs.denoise.colorHint": "Uniforma le macchie di colore che restano dopo Riduzione rumore AI.",
-  "dialogs.denoise.more": "Altri controlli",
   "dialogs.denoise.noMask": "Nessuna anteprima della maschera per questa foto",
   "dialogs.denoise.sharpening": "Nitidezza",
   "dialogs.denoise.inplaceHint": "Riduce il rumore della foto come modifica, senza un nuovo file.",

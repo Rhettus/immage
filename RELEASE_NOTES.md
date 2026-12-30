@@ -15,6 +15,9 @@ Improvements
 - **Export the trip as a video:** Save it as an MP4 for your own videos, wide,
   square or vertical, in 1080p or 4K, with or without the plane, route, photos
   and place names. See [Map](app/docs/map.md).
+- **AI Denoise:** **Detail** is now beside **Amount** and **Color noise** in the
+  dialog, and the section that was called **More controls** is now
+  **Sharpening**.
 
 ## 0.54.0
 
