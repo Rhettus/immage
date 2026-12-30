@@ -232,7 +232,7 @@ import type { MapDropReader, MapGeotagPoint, MapMode, MapPointReader, MapRefineR
 import { GeotagDiscardDialog, GeotagPanel, GeotagTargetStrip } from "./GeotagPanel";
 import { planGeotagApply, planGeotagUndo, runGeotagApply, runGeotagUndo } from "./geotagApply";
 import { geotagPublicationValue, type GeotagWireReply } from "./geotagWire";
-import { cachedGeotagPhotoIndex, clearCachedGeotagPhotoIndexes, geotagIndexedTargetEligibility, geotagTargetEligibility, geotagTargetKey, geotagTargetProposal, geotagTargets, type EngineGeolocation, type GeoCoordinates, type GeolocationValue, type GeotagAuthoritativeRead, type GeotagDraftTarget, type GeotagUndoTarget } from "./geotagModel";
+import { cachedGeotagPhotoIndex, clearCachedGeotagPhotoIndexes, geotagIndexedTargetEligibility, geotagIntrinsicSkip, geotagTargetEligibility, geotagTargetKey, geotagTargetPhoto, geotagTargetProposal, geotagTargets, type EngineGeolocation, type GeoCoordinates, type GeolocationValue, type GeotagAuthoritativeRead, type GeotagDraftTarget, type GeotagUndoTarget } from "./geotagModel";
 import { assignGeotagDraft, clearGeotagDraft, geotagOperationActive, geotagState, labelGeotagGroup, recoverGeotagDraftTarget, revalidateGeotagTarget, rereadGeotagTarget, rereadGeotagUndoTarget, reviewGeotagGroup, useGeotag } from "./geotagStore";
 import { PeoplePane } from "./PeoplePane";
 import { FaceOverlay } from "./FaceOverlay";
@@ -6027,7 +6027,13 @@ export default function App() {
       knownKeywordsLoadedRef.current = false;
       setStatus(t("app.status.engineRestarting"));
     }
-    if (e.state === "failed") quietUntil.current = 0;
+    if (e.state === "failed") {
+      quietUntil.current = 0;
+      // A failed engine can retain its old epoch. Revoke recovery ownership as
+      // on down so an awaited read cannot continue into later targets.
+      geotagRecoveryRef.current = null;
+      setGeotagRecovering(false);
+    }
     const r = engineStep(engine.current, e, now);
     engine.current = r.state;
     setEngineNotice(r.state.notice);
@@ -6620,37 +6626,65 @@ export default function App() {
     finally { publication.finish(); }
   };
 
+  const geotagRecoverySkip = (target: GeotagDraftTarget | GeotagUndoTarget): boolean => {
+    if ("expected" in target && target.outcome.status === "skipped") {
+      const category = target.outcome.category;
+      // Remote and mounted-video identities are permanent. An index-only
+      // outcome is not: it can also mean an offline drive or a missing row.
+      if (category === "remote" || category === "video") return true;
+    }
+    // Apply gives an offline drive precedence even over a missing listing row.
+    if (isOffline(target.path, folderSourceRef.current)) return true;
+    const photo = cachedGeotagPhotoIndex(imagesRef.current).get(geotagTargetKey(target));
+    // An online missing row stays on the read/error path. A row that is
+    // writable again must be re-read instead of inheriting its old skip.
+    if (!photo) return false;
+    return geotagIntrinsicSkip(photo) !== null;
+  };
   // After the new engine has restored the folder, re-read every unknown or
-  // epoch-stale snapshot sequentially by path+version. A drive/engine failure
-  // leaves the remaining targets blocked for an explicit later Re-read.
+  // epoch-stale writable snapshot sequentially by path+version. Intrinsic skips
+  // need no engine read. A same-epoch per-photo failure leaves that row blocked
+  // without preventing later rows; an epoch change still aborts the recovery.
   const recoverGeotagAfterRestore = async (epoch: number) => {
+    if (geotagRecoveryRef.current?.epoch !== epoch) return;
     const publication = geotagPublication();
+    const recoveryCurrent = () => geotagRecoveryRef.current?.epoch === epoch && engine.current.epoch === epoch;
+    let failure: { error: unknown } | null = null;
+    const recoverOne = async (target: GeotagDraftTarget | GeotagUndoTarget): Promise<boolean> => {
+      if (!recoveryCurrent()) return false;
+      if (geotagRecoverySkip(target)) return true;
+      let reply: Awaited<ReturnType<typeof readGeotagLocation>>;
+      try { reply = await readGeotagLocation(target, epoch); }
+      catch (error) {
+        if (!recoveryCurrent()) return false;
+        failure ??= { error };
+        return true;
+      }
+      if (reply.epoch !== epoch || !recoveryCurrent()) return false;
+      const accepted = acceptGeotagRead(target, {
+        path: reply.path, version: reply.version, imgid: reply.imgid, epoch: reply.epoch, current: reply.current,
+      });
+      if (accepted) publication.queue(reply, reply.current);
+      return true;
+    };
     try {
       for (const snapshot of geotagState().draft?.targets ?? []) {
-        if (engine.current.epoch !== epoch) return;
+        if (!recoveryCurrent()) return;
         const target = geotagState().draft?.targets.find((candidate) => candidate.revision === snapshot.revision);
         if (!target || (target.outcome.status !== "unknown" && target.epoch === epoch)) continue;
-        const reply = await readGeotagLocation(target, epoch);
-        if (reply.epoch !== epoch || engine.current.epoch !== epoch) return;
-        const accepted = acceptGeotagRead(target, {
-          path: reply.path, version: reply.version, imgid: reply.imgid, epoch: reply.epoch, current: reply.current,
-        });
-        if (accepted) publication.queue(reply, reply.current);
+        if (!await recoverOne(target)) return;
       }
       for (const snapshot of geotagState().undo?.targets ?? []) {
-        if (engine.current.epoch !== epoch) return;
+        if (!recoveryCurrent()) return;
         const target = geotagState().undo?.targets.find((candidate) => candidate.revision === snapshot.revision);
         if (!target || (target.outcome.status !== "unknown" && target.epoch === epoch)) continue;
-        const reply = await readGeotagLocation(target, epoch);
-        if (reply.epoch !== epoch || engine.current.epoch !== epoch) return;
-        const accepted = acceptGeotagRead(target, {
-          path: reply.path, version: reply.version, imgid: reply.imgid, epoch: reply.epoch, current: reply.current,
-        });
-        if (accepted) publication.queue(reply, reply.current);
+        if (!await recoverOne(target)) return;
       }
-    } catch (error) {
-      if (engine.current.epoch === epoch) setStatus(t("geotag.rereadFailed", { error: String(error) }));
-    } finally { publication.finish(); }
+    } catch (error) { failure ??= { error }; }
+    finally {
+      if (failure && recoveryCurrent()) setStatus(t("geotag.rereadFailed", { error: String(failure.error) }));
+      publication.finish();
+    }
   };
   const scheduleGeotagRecovery = (epoch: number, restored: Promise<void>) => {
     if (geotagRecoveryRef.current?.epoch === epoch) return;

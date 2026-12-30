@@ -305,8 +305,11 @@ after review.
    recovery could not finish. Immage and the photo’s drive must be available.
    A changed value still requires **Review** before another write, even after
    repeated restarts.
-   A stale row does not block later current rows, and a stale Undo that had not
-   started keeps **Re-read metadata** when reading it can help.
+   Automatic recovery skips photos that cannot be written and
+   continues after an individual read failure. A stale row does not block later
+   current rows, and a stale Undo that had not started keeps **Re-read metadata**
+   when reading it can help. Permanent remote entries and videos do not offer
+   that action; temporary offline and index-only rows keep it.
    **Done** keeps unresolved
    outcomes. **Undo location changes** restores the previous locations from
    the latest Apply and any Retry that follows it. Photo edits are not undone.

@@ -22,7 +22,7 @@ registerHooks({
 });
 await import('./load-app-ts.mjs');
 const { controlById, editedValue } = await import('../app/src/manifest.ts');
-const { geotagTargets, filterHiddenCount, countNotInView } = await import('../app/src/geotagModel.ts');
+const { geotagTargetPhoto, geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey, geotagTargets, filterHiddenCount, countNotInView } = await import('../app/src/geotagModel.ts');
 const { markScope } = await import('../app/src/photoMarks.ts');
 const { runCovers } = await import('../app/src/cullModel.ts');
 const { preparePastePhoto } = await import('../app/src/pasteDefaults.ts');
@@ -151,6 +151,160 @@ test("Heal's eyedropper: a right-click or a press off the photo puts it away, a 
   assert.deepEqual(press({ inside: false }), { cancelled: true, stopped: false }, 'a press on a panel also does its action');
   assert.deepEqual(press({ inside: false, picker: true }), { cancelled: false, stopped: false }, "the eyedropper's own button toggles it");
 });
+const recoveryAt = app.indexOf('  const geotagRecoverySkip =');
+const recoverySource = app.slice(recoveryAt, app.indexOf('\n  const scheduleGeotagRecovery', recoveryAt));
+const recoveryTarget = (revision, path, outcome = { status: 'pending' }, epoch = 1, extra = {}) => ({
+  revision, path, version: 0, imgid: revision, epoch, outcome, ...extra,
+});
+
+test('Geotag recovery re-reads returning rows, skips current ineligible rows and continues after failures', async () => {
+  const photos = [
+    { imgid: 1, path: '/a', version: 0, filename: 'a.jpg' },
+    { imgid: 2, path: '/b', version: 0, filename: 'b.jpg' },
+    { imgid: 3, path: '/c', version: 0, filename: 'c.jpg' },
+    { imgid: 4, path: '/d', version: 0, filename: 'd.jpg' },
+    { imgid: -1, path: '/remote', version: 0, filename: 'remote.jpg' },
+    { imgid: -(2 ** 41) - 1, path: '/video', version: 0, filename: 'video.mov', media_kind: 'video' },
+    { imgid: 9, path: '/returning', version: 0, filename: 'returning.jpg' },
+    { imgid: 10, path: '/offline', version: 0, filename: 'offline.jpg' },
+  ];
+  const expected = { known: true, value: null };
+  const state = {
+    draft: { targets: [
+      recoveryTarget(1, '/recorded', { status: 'skipped', category: 'video' }, 1, { expected }),
+      recoveryTarget(2, '/remote', { status: 'pending' }, 1, { expected }),
+      recoveryTarget(3, '/video', { status: 'pending' }, 1, { expected }),
+      recoveryTarget(4, '/a', { status: 'pending' }, 1, { expected }),
+      recoveryTarget(5, '/b', { status: 'unknown' }, 9, { expected }),
+      recoveryTarget(6, '/missing', { status: 'pending' }, 1, { expected }),
+      recoveryTarget(9, '/returning', { status: 'skipped', category: 'index-only' }, 1, { expected }),
+      recoveryTarget(10, '/offline', { status: 'skipped', category: 'index-only' }, 1, { expected }),
+      recoveryTarget(11, '/offline-missing', { status: 'skipped', category: 'index-only' }, 1, { expected }),
+    ] },
+    undo: { targets: [
+      recoveryTarget(7, '/c', { status: 'pending' }),
+      recoveryTarget(8, '/d', { status: 'unknown' }, 9),
+    ] },
+  };
+  const calls = [], accepted = [], published = [], statuses = [];
+  let finished = 0;
+  const engine = { current: { epoch: 9 } };
+  const recover = run(recoverySource, 'recoverGeotagAfterRestore', {
+    imagesRef: { current: photos }, geotagTargetPhoto: () => { throw new Error('recovery used a linear folder scan'); },
+    geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey,
+    geotagRecoveryRef: { current: { epoch: 9 } },
+    isOffline: (path) => path.startsWith('/offline'), folderSourceRef: { current: null },
+    geotagState: () => state, engine,
+    readGeotagLocation: async (target) => {
+      calls.push(target.path);
+      if (target.path === '/a') throw new Error('read failed');
+      return { path: target.path, version: 0, imgid: 99, epoch: 9, current: null };
+    },
+    acceptGeotagRead: (target) => { accepted.push(target.path); return true; },
+    geotagPublication: () => ({
+      queue: (reply) => published.push(reply.path),
+      finish: () => { finished++; },
+    }),
+    setStatus: (status) => statuses.push(status), t: (key) => key,
+  });
+  await recover(9);
+  assert.deepEqual(calls, ['/a', '/b', '/missing', '/returning', '/c', '/d'],
+    'remote, mounted-video and currently offline rows skip; missing and newly writable index-only rows are read');
+  assert.deepEqual(accepted, ['/b', '/missing', '/returning', '/c', '/d'], 'one failure does not abort later draft or Undo rows');
+  assert.ok(!calls.includes('/offline') && !calls.includes('/offline-missing'),
+    'offline dominates both present and missing rows');
+  assert.ok(!calls.includes('/recorded') && !calls.includes('/remote') && !calls.includes('/video'));
+  assert.deepEqual(published, accepted);
+  assert.equal(statuses.length, 1, 'the per-photo failure is reported once');
+  assert.equal(finished, 1);
+});
+
+test('Geotag recovery still aborts immediately when the engine epoch changes', async () => {
+  const expected = { known: true, value: null };
+  const state = { draft: { targets: [
+    recoveryTarget(1, '/a', { status: 'pending' }, 1, { expected }),
+    recoveryTarget(2, '/b', { status: 'pending' }, 1, { expected }),
+  ] }, undo: { targets: [recoveryTarget(3, '/c', { status: 'pending' })] } };
+  const engine = { current: { epoch: 9 } }, calls = [], statuses = [];
+  let finished = 0;
+  const recover = run(recoverySource, 'recoverGeotagAfterRestore', {
+    imagesRef: { current: [] }, geotagTargetPhoto, geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey,
+    geotagRecoveryRef: { current: { epoch: 9 } },
+    isOffline: () => false, folderSourceRef: { current: null },
+    geotagState: () => state, engine,
+    readGeotagLocation: async (target) => {
+      calls.push(target.path); engine.current.epoch = 10;
+      return { path: target.path, version: 0, imgid: 1, epoch: 10, current: null };
+    },
+    acceptGeotagRead: () => { throw new Error('stale reply accepted'); },
+    geotagPublication: () => ({ queue: () => {}, finish: () => { finished++; } }),
+    setStatus: (status) => statuses.push(status), t: (key) => key,
+  });
+  await recover(9);
+  assert.deepEqual(calls, ['/a']);
+  assert.deepEqual(statuses, [], 'a stale generation is not reported as a current-drive failure');
+  assert.equal(finished, 1);
+});
+
+test('Geotag recovery stops when its ownership is revoked even if the epoch is unchanged', async () => {
+  const expected = { known: true, value: null };
+  const state = { draft: { targets: [
+    recoveryTarget(1, '/a', { status: 'pending' }, 1, { expected }),
+    recoveryTarget(2, '/b', { status: 'pending' }, 1, { expected }),
+    recoveryTarget(3, '/c', { status: 'pending' }, 1, { expected }),
+  ] }, undo: { targets: [] } };
+  const engine = { current: { epoch: 9 } };
+  const recoveryRef = { current: { epoch: 9 } };
+  const calls = [], statuses = [];
+  let finished = 0;
+  const recover = run(recoverySource, 'recoverGeotagAfterRestore', {
+    imagesRef: { current: [] }, geotagTargetPhoto, geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey,
+    geotagRecoveryRef: recoveryRef, isOffline: () => false, folderSourceRef: { current: null },
+    geotagState: () => state, engine,
+    readGeotagLocation: async (target) => {
+      calls.push(target.path);
+      recoveryRef.current = null; // engine down/failed revokes ownership without an epoch change
+      throw new Error('engine down');
+    },
+    acceptGeotagRead: () => { throw new Error('stale reply accepted'); },
+    geotagPublication: () => ({ queue: () => {}, finish: () => { finished++; } }),
+    setStatus: (status) => statuses.push(status), t: (key) => key,
+  });
+  await recover(9);
+  assert.deepEqual(calls, ['/a'], 'no later target is contacted after ownership is lost');
+  assert.deepEqual(statuses, [], 'a revoked recovery does not publish a current-drive failure');
+  assert.equal(finished, 1);
+});
+
+test('Geotag recovery rejects a late successful reply after ownership is revoked', async () => {
+  const expected = { known: true, value: null };
+  const state = { draft: { targets: [
+    recoveryTarget(1, '/a', { status: 'pending' }, 1, { expected }),
+    recoveryTarget(2, '/b', { status: 'pending' }, 1, { expected }),
+  ] }, undo: { targets: [] } };
+  const recoveryRef = { current: { epoch: 9 } }, calls = [], accepted = [], published = [], statuses = [];
+  let finished = 0;
+  const recover = run(recoverySource, 'recoverGeotagAfterRestore', {
+    imagesRef: { current: [] }, geotagTargetPhoto, geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey,
+    geotagRecoveryRef: recoveryRef, isOffline: () => false, folderSourceRef: { current: null },
+    geotagState: () => state, engine: { current: { epoch: 9 } },
+    readGeotagLocation: async (target) => {
+      calls.push(target.path);
+      recoveryRef.current = null;
+      return { path: target.path, version: 0, imgid: 1, epoch: 9, current: null };
+    },
+    acceptGeotagRead: (target) => { accepted.push(target.path); return true; },
+    geotagPublication: () => ({ queue: (reply) => published.push(reply.path), finish: () => { finished++; } }),
+    setStatus: (status) => statuses.push(status), t: (key) => key,
+  });
+  await recover(9);
+  assert.deepEqual(calls, ['/a']);
+  assert.deepEqual(accepted, [], 'a late success is not accepted after engine down/failed');
+  assert.deepEqual(published, []);
+  assert.deepEqual(statuses, []);
+  assert.equal(finished, 1);
+});
+
 test('Geotag stack toggles preserve exact IDs while Places still retargets covers', () => {
   const stackAt = app.indexOf('  const toggleStack =');
   const stackSource = app.slice(stackAt, app.indexOf('\n  };', stackAt) + 5);

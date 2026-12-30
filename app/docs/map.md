@@ -54,7 +54,10 @@ apply them when you are ready. No photo’s location changes until you select
    row if automatic recovery could not finish. Immage re-reads the current
    location for that exact photo version before offering another write. A changed
    value still requires **Review** before another write, even after repeated
-   restarts.
+   restarts. Automatic recovery skips photos that cannot be written and continues
+   after an individual read failure. Remote entries and videos do not offer
+   **Re-read metadata** because Immage cannot write their locations. Offline,
+   missing, and index-only rows keep it so recovery can resume when available.
 7. Select **Done** to dismiss the progress summary without discarding unresolved
    outcomes. Select **Undo location changes** to restore the previous location
    metadata from the latest Apply and any Retry that follows it. This metadata

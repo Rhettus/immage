@@ -2636,14 +2636,33 @@ complete set, including undated photos, keyboard reachable.
    anything else as conflicted. `recoverGeotagDraftTarget` revalidates a stale
    non-unknown snapshot without fabricating an applied write or Undo, and
    `rereadGeotagUndoTarget` compares complete Undo values, including elevation.
-   The panel offers Re-read metadata for unknown and conflicted rows and every
-   epoch-stale draft, so an interrupted automatic recovery can be resumed one
-   target at a time without re-staging. An unavailable drive or engine leaves
-   the target blocked. An unknown target
-   joins Undo only when its full old value is known. Metadata Undo covers the
-   latest ordinary Apply and any following Retry, remains after Done, and is
-   replaced by the next ordinary Apply; unresolved drafts and retained Undo
-   outcomes are preserved, with explicit per-target Review/Re-read/Retry actions.
+   Recovery checks offline status before row lookup, resolves present rows
+   through the cached exact path+version photo index rather than repeated
+   folder scans, preserves recorded remote and mounted-video fast paths, and
+   re-reads an online missing row or a row whose earlier index-only state is no
+   longer current. Recovery ownership and the engine epoch are checked before
+   and after every read, so engine down/failed revocation stops later requests
+   and late replies. Thus an offline drive
+   dominates a missing-row result, while a drive that becomes writable can be
+   recovered without treating its old skip as permanent. Automatic recovery
+   otherwise skips intrinsically unwritable rows without an engine read. A
+   same-epoch per-photo failure leaves that target blocked and is reported once
+   while later draft and Undo rows continue; an epoch change still aborts
+   immediately. The panel offers Re-read metadata for unknown and conflicted
+   rows and epoch-stale drafts except permanent remote/mounted-video skips, so
+   an interrupted automatic recovery can be resumed one writable or temporarily
+   unavailable target at a time without re-staging. Stale pending Undo rows stay
+   visible with Re-read when recovery is meaningful but are excluded from the
+   main Undo write count/action; permanent remote/video rows offer no read action.
+   An unknown target joins Undo only when its full old value is known. When a
+   re-read finds the requested original value, the target leaves retained Undo
+   and its owning settled run records the corresponding undone/unchanged
+   result, so conflicted counts cannot remain stale; a different run owner is
+   never rewritten. Metadata
+   Undo covers the latest ordinary Apply and any following Retry, remains after
+   Done, and is replaced by the next ordinary Apply; unresolved drafts and
+   retained Undo outcomes are preserved, with explicit per-target
+   Review/Re-read/Retry actions.
 
 This path is manual only. Immich reference suggestions and GPX/interpolation
 have no staging or write path. Remote Immich entries, videos, and index-only or

@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Automatic recovery skips photos that cannot be written,
+  continues after an individual read failure, and stops if the engine is lost.
 - **Bulk geotagging:** A stale photo does not block later current photos after
   a restart. A genuine engine change still stops the run.
 - **Bulk geotagging:** Changed values still require **Review** before another
