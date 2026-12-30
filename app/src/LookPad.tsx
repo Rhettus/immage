@@ -63,7 +63,8 @@ const idOf = (o: object | null | undefined) => {
 // B&W, the profile, the look and its strength, masks, spots, Advanced
 // instances and Custom HSL. not the sliders, nor the pad's own position
 const lookMapValue = (id: string) =>
-  id.startsWith("crop_") || id.startsWith("tf_") || id === "bw_mode" || id === "tm_mode" || id === LOOK_STRENGTH;
+  id.startsWith("crop_") || id.startsWith("tf_") || id === "bw_mode" || id === "tm_mode"
+  || id === "profile" || id === LOOK_STRENGTH;
 // every value but the pad's position, for LookPad's `edit`: a drag blends
 // the surface's frames over the photo only while this is as they were
 // rendered with. made from every panel's values, as each changes the photo
