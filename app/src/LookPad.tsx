@@ -228,6 +228,20 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     surface.current!.clear(); cache.current!.clear();
     if (stoppedBase.current) resume.current();
   }, []);
+  // the pad-pixel readback of each surface frame, kept across ticks: a frame
+  // is read once per map fill, not once per tick (the surface re-blends as
+  // each of the nine frames arrives). keyed by the ImageBitmap (replaced on
+  // every render, so weak keys collect the old ones) and a signature of
+  // everything that shapes the readback: the pad's pixels and the source
+  // rect, which change on a resize or a crop. the scratch canvas, the blend
+  // weights and the output buffer are kept too: they depend only on the
+  // pad's size and direction, not on which frames have arrived.
+  const readback = useRef<{
+    cache: WeakMap<ImageBitmap, { sig: string; data: Uint8ClampedArray }>;
+    scratch: HTMLCanvasElement | null;
+    weights: { sig: string; across: ReturnType<typeof blendAt>[]; down: ReturnType<typeof blendAt>[] } | null;
+    out: { w: number; h: number; image: ImageData } | null;
+  }>({ cache: new WeakMap(), scratch: null, weights: null, out: null });
   // the pad's surface: one photo across the whole pad, each point of it the
   // look the dot would give there (top left Bright and Soft, bottom right
   // Dark and Crisp), blended from the four nearest frames by blendAt as a
@@ -248,30 +262,44 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     // the part of the photo that covers the pad, each frame at the pad's pixels
     const k = Math.max(w / center.width, h / center.height);
     const sw = w / k, sh = h / k, sx = (center.width - sw) / 2, sy = (center.height - sh) / 2;
-    const scratch = document.createElement("canvas");
-    scratch.width = w; scratch.height = h;
+    const sig = `${w}|${h}|${sx}|${sy}|${sw}|${sh}`;
+    const rb = readback.current;
+    if (!rb.scratch) rb.scratch = document.createElement("canvas");
+    const scratch = rb.scratch;
+    if (scratch.width !== w || scratch.height !== h) { scratch.width = w; scratch.height = h; }
     const sg = scratch.getContext("2d", { willReadFrequently: true })!;
     sg.imageSmoothingQuality = "high";
-    const pixels = new Map<ImageBitmap, Uint8ClampedArray>();
     const px: Uint8ClampedArray[] = [];
     for (let n = 0; n < MAP_GRID * MAP_GRID; n++) {
       const b = c.get(gridKey(n % MAP_GRID, Math.floor(n / MAP_GRID)));
       const frame = b && b.width === center.width && b.height === center.height ? b : center;
-      if (!pixels.has(frame)) {
-        sg.clearRect(0, 0, w, h);
-        sg.drawImage(frame, sx, sy, sw, sh, 0, 0, w, h);
-        pixels.set(frame, sg.getImageData(0, 0, w, h).data);
-      }
-      px.push(pixels.get(frame)!);
+      const hit = rb.cache.get(frame);
+      if (hit && hit.sig === sig) { px.push(hit.data); continue; }
+      sg.clearRect(0, 0, w, h);
+      sg.drawImage(frame, sx, sy, sw, sh, 0, 0, w, h);
+      const data = sg.getImageData(0, 0, w, h).data;
+      rb.cache.set(frame, { sig, data });
+      px.push(data);
     }
     // the blend of each column and each row once: a point's weights are
-    // the product of its column's and its row's
-    const across = Array.from({ length: w }, (_, col) => {
-      const u = (col + 0.5) / w;
-      return blendAt(200 * (rtl ? 1 - u : u) - 100, 0);
-    });
-    const down = Array.from({ length: h }, (_, row) => blendAt(0, 100 - 200 * (row + 0.5) / h));
-    const out = g.createImageData(w, h), o = out.data;
+    // the product of its column's and its row's. kept across ticks: they
+    // depend only on the pad's size and direction.
+    const wsig = `${w}|${h}|${rtl}`;
+    if (!rb.weights || rb.weights.sig !== wsig) {
+      rb.weights = {
+        sig: wsig,
+        across: Array.from({ length: w }, (_, col) => {
+          const u = (col + 0.5) / w;
+          return blendAt(200 * (rtl ? 1 - u : u) - 100, 0);
+        }),
+        down: Array.from({ length: h }, (_, row) => blendAt(0, 100 - 200 * (row + 0.5) / h)),
+      };
+    }
+    const { across, down } = rb.weights;
+    if (!rb.out || rb.out.w !== w || rb.out.h !== h) {
+      rb.out = { w, h, image: g.createImageData(w, h) };
+    }
+    const out = rb.out.image, o = out.data;
     for (let row = 0; row < h; row++) {
       const { j, fy } = down[row];
       for (let col = 0; col < w; col++) {
