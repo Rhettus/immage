@@ -2151,9 +2151,15 @@ Verification: `verify/mood-model.test.mjs` (the formula, the record, paste
 remapping, copy groups; no engine) and `verify/mood-engine.test.mjs` (the
 page's code on the real engine: the center renders as Mood off to the byte,
 the wheels and HSL are untouched, the subject mask does not move with the
-pad, a ball or the light, and reopen, export and paste keep the look).
+pad, a ball or the light, and reopen, export and paste keep the look; a
+subject picked by the Select Object model, through `ai_object_candidates`
+as `moodSubject.tsx` asks it, is lit while the rest goes down, Bigger is a
+larger candidate, and the pick survives a reopen).
 `MOOD_PHOTOS=<folder>` runs it on copies of every photo there and
-`MOOD_OUT=<folder>` keeps the renders and `metrics.json`.
+`MOOD_OUT=<folder>` keeps the renders and `metrics.json`. The AI case needs
+`mask-object-sam21-small` in `build/ai-models` (or `IMMAGE_TEST_MODELS`) and
+is skipped without it. `verify/shim.mjs` answers `ai_object_candidates` as
+`ai_cmds.rs` does.
 
 The Look pad and Mood's pad draw the whole photo inside the pad (`LookPad.tsx`'s
 surface, `surfaceSize` for the fitted frame): a photo of another shape leaves

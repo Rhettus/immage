@@ -324,6 +324,11 @@ const COMMANDS = {
   // the main loop renders the model's input and answers, then the AI thread
   ai_object: ({ points, box, inset, backdrop, pixels }) =>
     aiOutline({ cmd: "ai_object", points, ...(box ? { box } : {}), ...(inset === false ? { inset } : {}) }, backdrop, pixels),
+  // Mood's subject: the object and the model's other candidates (ai_cmds.rs)
+  ai_object_candidates: async ({ points, box, pixels }) => {
+    const r = await onEngineThread({ cmd: "ai_object", points, candidates: true, ...(box ? { box } : {}), ...(pixels ? { pixels: true } : {}) });
+    return { paths: r.paths, pixels: r.pixels ?? null, candidates: r.candidates ?? null, chosen: r.chosen ?? null };
+  },
   ai_mask: ({ kind, range, inset, backdrop, pixels }) =>
     aiOutline({ cmd: "ai_mask", kind, ...(range ? { range } : {}), ...(inset === false ? { inset } : {}) }, backdrop, pixels),
   ai_depth: ({ size }) => onEngineThread({ cmd: "ai_depth", size }),
