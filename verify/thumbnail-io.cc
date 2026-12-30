@@ -273,7 +273,19 @@ static void capture_metadata_check(const std::string &dir)
     require(!g_strcmp0(offset, "-07:30"), "capture offset lost");
     g_free(serial); g_free(raw); g_free(offset);
   }
-  std::cout << "PASS precise capture source metadata and cached reread" << std::endl;
+  // No terminating NUL is present in `bounded`: length 3 must not inspect the
+  // control byte at index 3, while length 4 must reject it. The -1 case keeps
+  // the old stop-at-NUL behavior for C strings.
+  const char bounded[4] = { 'A', 'B', 'C', '\x01' };
+  require(metadata_text_valid(bounded, 3), "validator read past its explicit length");
+  require(!metadata_text_valid(bounded, 4), "validator missed a bounded control byte");
+  const char terminated[] = { 'A', 'B', 0, '\x01' };
+  require(metadata_text_valid(terminated, -1), "validator changed C-string NUL semantics");
+  require(!metadata_text_valid(terminated, 4), "validator accepted a NUL inside its explicit length");
+  require(metadata_text_valid(terminated, 2), "validator read past the bound before a NUL");
+  const char control[] = { 'A', '\x01', 0 };
+  require(!metadata_text_valid(control, -1), "validator missed a C-string control byte before NUL");
+  std::cout << "PASS precise capture source metadata, bounded validation and cached reread" << std::endl;
 }
 
 static void iptc_fixture(const std::string &path, const std::string &raw)

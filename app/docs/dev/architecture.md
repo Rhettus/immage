@@ -2778,7 +2778,9 @@ session; loupe updates add processing but do not independently reopen the file.
 ### Unreadable photo metadata
 
 `camera_source_metadata` validates length-bearing Exiv2 values before returning C
-strings. The library JSON writer checks darktable's text, numbers and keywords.
+strings. Its control-byte scan never reads past an explicit length; `-1` keeps
+stop-at-NUL C-string behavior. The library JSON writer checks darktable's text,
+numbers and keywords.
 An unreadable field uses the existing unknown value in the reply. The image
 keeps its identity and carries `metadata_incomplete` plus sorted field IDs in
 `metadata_incomplete_fields`. The engine reports the path and a field once per

@@ -1156,8 +1156,19 @@ gboolean sidecar_adds_nothing(const char *path, const char *fresh)
 gboolean metadata_text_valid(const char *text, gssize length)
 {
   if(!text || !g_utf8_validate(text, length, nullptr)) return FALSE;
-  for(const char *p = text; *p; p++)
-    if(g_ascii_iscntrl(*p) && *p != '\n' && *p != '\r' && *p != '\t') return FALSE;
+  // An explicit length is a bound, not a promise of a terminating NUL;
+  // g_utf8_validate rejects a NUL inside that bound. Keep the old stop-at-NUL
+  // control scan for C strings without reading past either form.
+  if(length < 0)
+  {
+    for(const char *p = text; *p; p++)
+      if(g_ascii_iscntrl(*p) && *p != '\n' && *p != '\r' && *p != '\t') return FALSE;
+  }
+  else
+  {
+    for(gssize i = 0; i < length && text[i]; i++)
+      if(g_ascii_iscntrl(text[i]) && text[i] != '\n' && text[i] != '\r' && text[i] != '\t') return FALSE;
+  }
   return TRUE;
 }
 

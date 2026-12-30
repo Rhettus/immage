@@ -102,9 +102,11 @@ jobs:
           build-mode: manual
       # ccache off: a cache hit never runs the compiler, so CodeQL would not
       # see the file
-      - run: cmake --build build --target darktable-engine
+      - run: cmake --build build --target darktable-engine immage-thumbnail-check
         env:
           CCACHE_DISABLE: 1
+      - name: metadata regression checks
+        run: python3 -I verify/capture-metadata.py --engine build/bin/darktable-engine
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:c-cpp

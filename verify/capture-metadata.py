@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Precise capture metadata through actual engine JSON, no GUI/models."""
-import importlib.util, subprocess, tempfile, json
+import argparse, importlib.util, subprocess, tempfile, json
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--engine",type=Path,default=ROOT/"build/bin/darktable-engine")
+args=parser.parse_args()
+ENGINE=args.engine.resolve()
+HELPER=ENGINE.parent/"immage-thumbnail-check"
+if not HELPER.is_file():
+ parser.error(f"helper not found beside the engine: {HELPER}; build immage-thumbnail-check")
 spec=importlib.util.spec_from_file_location("engine_checks",ROOT/"verify/engine-0460.py")
 checks=importlib.util.module_from_spec(spec)
 exec(compile((ROOT/"verify/engine-0460.py").read_text().replace("sys.exit(main())", ""),str(ROOT/"verify/engine-0460.py"),"exec"),checks.__dict__)
 with tempfile.TemporaryDirectory(prefix="immage-capture-json-") as tmp:
  work=Path(tmp)
- subprocess.run([str(ROOT/"build/bin/immage-thumbnail-check"),str(work),"--capture-only"],check=True)
- e=checks.Engine(ROOT/"build/bin/darktable-engine",work,[])
+ subprocess.run([str(HELPER),str(work),"--capture-only"],check=True)
+ e=checks.Engine(ENGINE,work,[])
  try:
   opened=e.ask(cmd="open",path=str(work/"capture.jpg"));assert opened.get("ok"),opened
   reply=e.ask(cmd="meta",imgid=opened["imgid"]);assert reply.get("ok"),reply
@@ -115,10 +122,10 @@ with tempfile.TemporaryDirectory(prefix="immage-capture-json-") as tmp:
 # invalid UTF-8 field, leaves both files alone, and cannot reset away history.
 with tempfile.TemporaryDirectory(prefix="immage-metadata-save-") as tmp:
  work=Path(tmp)
- helper=ROOT/"build/bin/immage-thumbnail-check"
+ helper=HELPER
  subprocess.run([str(helper),str(work),"--capture-only"],check=True)
  subprocess.run([str(helper),str(work),"--iptc-only"],check=True)
- e=checks.Engine(ROOT/"build/bin/darktable-engine",work,[])
+ e=checks.Engine(ENGINE,work,[])
  try:
   donor=e.ask(cmd="open",path=str(work/"capture.jpg"));assert donor.get("ok"),donor
   assert e.ask(cmd="baseline_end")["ok"]
@@ -166,7 +173,7 @@ with tempfile.TemporaryDirectory(prefix="immage-metadata-save-") as tmp:
   print("PASS reset preflight preserves history; replacing each field allows a complete save")
 
   e.quit()
-  e=checks.Engine(ROOT/"build/bin/darktable-engine",work,[])
+  e=checks.Engine(ENGINE,work,[])
   reopened=e.ask(cmd="open",path=str(photo));assert reopened.get("ok"),reopened
   meta=e.ask(cmd="meta",imgid=reopened["imgid"])["image"]
   assert meta["metadata"]["creator"]=="Recovered Creator",meta

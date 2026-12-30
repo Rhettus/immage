@@ -13,8 +13,8 @@
 #   python3 -I verify/run.py --extended      and the stress run (CPU heavy, 2 minutes)
 #   python3 -I verify/run.py --skip-engine-scripts   leave out the headless engine scripts
 # between the harness and the timing: the headless engine scripts (export-output,
-# paths, hostile-inputs --count 5, memory, export-metadata, sidecar-safety,
-# reject-stars, new-photo-reopen.test.mjs, camera-bias.test.mjs,
+# paths, capture-metadata, hostile-inputs --count 5, memory, export-metadata,
+# sidecar-safety, reject-stars, new-photo-reopen.test.mjs, camera-bias.test.mjs,
 # curved-gradient.test.mjs, turned-positions.test.mjs, negative-export.test.mjs,
 # aidenoise-inplace)
 # exits 1 when anything failed; the report is in verify/results/<run>/
@@ -50,6 +50,7 @@ FLOOR_MS = 5
 ENGINE_SCRIPTS = [
     ("export-output", []),
     ("paths", []),
+    ("capture-metadata", []),
     ("hostile-inputs", ["--count", "5"]),
     ("memory", None),  # --compare, or --record with --accept
     ("base-memory", []),
