@@ -59,6 +59,8 @@ Bug fixes
 - **Look and Mood:** Dragging a pad's dot after you change a slider in another
   panel now shows that change. Both pads fill in again after you choose another
   **Profile**, and the **Mood** pad after you crop or straighten the photo.
+- **Mood:** The text and the color balls under the pad now follow the dot while
+  you drag it.
 
 ## 0.54.0
 

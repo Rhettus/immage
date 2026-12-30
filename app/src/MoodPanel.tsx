@@ -295,18 +295,20 @@ export type MoodSubject = {
   onClear: () => void;
 };
 
-export function MoodPanel({ values, session, disabled, visible, mapKey, edit, viewSize, aspect, onShow, onLive, resumeBase,
+export function MoodPanel({ values, session, disabled, visible, mapKey, edit, viewSize, aspect, onShow, resumeBase,
                             onChange, subject }: {
   values: Values; session: Session | null; disabled: boolean; visible: boolean;
   mapKey: string; edit: () => string; viewSize: number; aspect: number;
   onShow: (paint: PadPaint | null, dropped?: boolean) => void;
-  onLive: (at: { x: number; y: number } | null) => void;
   resumeBase: () => void;
   onChange: (entries: [string, number][], label?: string, gesture?: number) => void;
   subject: MoodSubject;
 }) {
   const [m, setM] = useState<Measured | null>(null);
   const [flash, setFlash] = useState(0);
+  // the dot's place during a drag the pad draws itself: `values` get it at the end
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const shown = at ? { ...values, [MOOD_X]: at.x, [MOOD_Y]: -at.y } : values;
   const photo = session?.imgid ?? null;
   // measured when the tab shows for a photo, before the first gesture needs it
   useEffect(() => {
@@ -336,7 +338,7 @@ export function MoodPanel({ values, session, disabled, visible, mapKey, edit, vi
   const ballInfo = (hue: number) => (fresh && m ? m.balls : null)?.find((b) => b.hue === hue)
     ?? { hue, chroma: 0.1, lightness: 0.62, share: 0 };
   const kept = keptOf(values);
-  const x = (values[MOOD_X] ?? 0) / 100;
+  const x = (shown[MOOD_X] ?? 0) / 100;
   const keep = (hue: number) => {
     const r = keepEntries(values, hue);
     if (r.moved) setFlash((n) => n + 1);
@@ -350,12 +352,12 @@ export function MoodPanel({ values, session, disabled, visible, mapKey, edit, vi
     <div className={`mood${disabled ? " disabled" : ""}`} data-mood>
       <div className={`mood-pad${flash ? " flash" : ""}`} key={`pad${flash}`}>
         <LookPad x={values[MOOD_X] ?? 0} y={-(values[MOOD_Y] ?? 0)} axes={axes} edit={edit} session={session}
-                 mapKey={mapKey} visible={visible} viewSize={viewSize} aspect={aspect} onShow={onShow} onLive={onLive}
+                 mapKey={mapKey} visible={visible} viewSize={viewSize} aspect={aspect} onShow={onShow} onLive={setAt}
                  resumeBase={resumeBase} disabled={disabled}
                  onChange={(entries, gesture) => change(entries, gesture)} />
       </div>
       <div className="mood-row">
-        <span className="look-value">{moodText(values)}</span>
+        <span className="look-value">{moodText(shown)}</span>
         <button type="button" className="btn small" disabled={disabled || !on} title={t("fields.mood.startOverHint")}
                 onClick={() => onChange([...MOOD_IDS.map((id): [string, number] => [id, moodNeutral(id)])],
                                         t("fields.mood.startOver"), ++nextGesture)}>

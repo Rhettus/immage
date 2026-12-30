@@ -317,7 +317,6 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
   const setWheels = (v: WheelMode) => { setWheelsState(v); if (p.graph === "colorwheels") settings.set(GRADING_VIEW, v); };
   const moodTab = p.graph === "colorwheels" && !!mood && wheels === "mood";
   const moodInUse = p.graph === "colorwheels" && moodOn(values);
-  const [, setMoodLive] = useState<{ x: number; y: number } | null>(null);
   const customTab = p.id === "hsl" && tab === p.sections.length;
   const onCustomHslTab = useLiveEvent((active: boolean) => customHsl?.onTabActive?.(active));
   useEffect(() => { onCustomHslTab(open && customTab); }, [open, customTab, onCustomHslTab]);
@@ -518,7 +517,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
             <MoodPanel values={values} session={session} disabled={disabled} visible={open}
                        mapKey={lookKey ? `${lookKey}|${MOOD_IDS.filter((id) => id !== MOOD_X && id !== MOOD_Y).map((id) => values[id]).join(",")}` : ""}
                        edit={() => editKey(allValues(), MOOD_X, MOOD_Y)} viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0}
-                       onShow={(f, dropped) => lookView?.show(f, dropped)} onLive={setMoodLive} resumeBase={() => lookView?.resumeBase()}
+                       onShow={(f, dropped) => lookView?.show(f, dropped)} resumeBase={() => lookView?.resumeBase()}
                        onChange={(entries, label, gesture) => onChangeMany(entries, label, gesture)} subject={mood!} />
           )}
           {p.tabs && (

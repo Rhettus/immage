@@ -57,10 +57,10 @@ registerHooks({
 const { LookPad } = await import('../app/src/LookPad.tsx');
 const { blendAt, LOOK_X, LOOK_Y } = await import('../app/src/lookPadModel.ts');
 
-let props, queued = false;
+let props, view = LookPad, queued = false;
 function render() {
   at = 0;
-  LookPad(props);
+  view(props);
   const run = effects; effects = [];
   run.forEach((f) => f());
 }
@@ -69,7 +69,7 @@ function again() {
   queued = true;
   queueMicrotask(() => { queued = false; render(); });
 }
-const mount = (p) => { slots = []; effects = []; props = p; render(); };
+const mount = (p, of = LookPad) => { slots = []; effects = []; view = of; props = p; render(); };
 const unmount = () => { for (const s of slots) s.off?.(); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (ok, what) => {
@@ -353,4 +353,28 @@ test('each pad knows the edits of every panel, though its panel is given only it
       map = pad.mapKey;
     }
   }
+});
+
+test('the text and the balls under the Mood pad follow the dot while it is dragged', async () => {
+  const { MoodPanel } = await import('../app/src/MoodPanel.tsx');
+  const made = [];
+  globalThis.__made = (type, p) => made.push([type, p]);
+  const last = (of) => made.filter(([type, p]) => of(type, p)).at(-1)[1];
+  const text = () => last((type, p) => type === 'span' && p.className === 'look-value').children;
+  const ball = () => last((type, p) => typeof p.size === 'number' && p.kind?.k === 0).size;
+  const live = async (v) => { last((type) => type === LookPad).onLive(v); await sleep(0); };
+  try {
+    mount({ values: { mood_x: 0, mood_y: 0, mood_l22: 0.3, mood_l50: 0.5, mood_c985: 0.1, mood_hue0: 120 }, session: null, disabled: false, visible: true, mapKey: 'k', edit: () => 'e', viewSize: 800, aspect: 1.5,
+      onShow() {}, resumeBase() {}, onChange() {}, subject: { picking: null, busy: false, canSmaller: false, canBigger: false, onArm() {}, onStep() {}, onClear() {} } }, MoodPanel);
+    const neutral = text(), size = ball();
+    await live({ x: 50, y: 40 });
+    assert.equal(text(), 'Muted 50 \u00b7 Airy 40');
+    assert(ball() < size, 'a weaker color, a smaller ball');
+    await live({ x: -20, y: -10 });
+    assert.equal(text(), 'Rich 20 \u00b7 Deep 10');
+    // let go: the photo's own values again
+    await live(null);
+    assert.equal(text(), neutral);
+    assert.equal(ball(), size);
+  } finally { globalThis.__made = null; unmount(); }
 });

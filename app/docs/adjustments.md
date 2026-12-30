@@ -138,7 +138,7 @@ Make the colors of a photo richer or quieter, and its tones lighter or deeper, b
 1. Expand **Color Grading** and select the **Mood** tab.
 2. Look at the pad. Like the [Look pad](#give-a-photo-more-punch-with-the-look-pad), it shows your photo as each part of the pad would make it look. Left is **Rich**, right is **Muted**, up is **Airy** and down is **Deep**.
 3. Drag the dot toward the mood you want. For a quiet, film-like street photo, drag right and down. The dot snaps to the center lines, so you can move along one axis only.
-4. Release the dot. The finished photo replaces the live preview as soon as it is ready. The text under the pad shows the amounts, for example **Muted 40 · Deep 20**.
+4. Release the dot. The finished photo replaces the live preview as soon as it is ready. The text under the pad shows the amounts as you drag, for example **Muted 40 · Deep 20**.
 
 The center of the pad changes nothing. **Rich** adds less color to skin tones, so faces stay natural. **Muted** never turns a color fully gray, but it mutes skin too. To keep a face's color while you mute, keep its color or pick the subject (see below). **Deep** darkens the shadows without crushing them to black. **Airy** lifts the shadows and softens the contrast.
 
