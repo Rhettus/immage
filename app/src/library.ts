@@ -34,8 +34,44 @@ export function usableLensLabel(value?: string | null): string {
 // modified time when the camera recorded none. "YYYY:MM:DD HH:MM:SS", or ""
 export const takenAt = (i: Known) => i.exif.datetime || i.exif.file_datetime || "";
 
-export type ImageEntry = {
+export type MetadataIncomplete = {
   metadata_incomplete?: boolean | null;
+  metadata_incomplete_fields?: string[] | null;
+};
+
+// An older engine reports only the boolean. Automatic writes fail closed for
+// that reply; a new reply's field IDs let unrelated valid fields keep working.
+export function metadataFieldIncomplete(image: MetadataIncomplete, ...fields: string[]): boolean {
+  const listed = image.metadata_incomplete_fields;
+  if (listed?.some((field) => fields.includes(field))) return true;
+  return image.metadata_incomplete === true && !listed?.length;
+}
+
+// The engine's ID for a value the Metadata panel or a preset can replace.
+export function metadataFieldId(field: string): string | null {
+  if (["title", "description", "creator", "publisher", "rights", "notes", "lens_override"].includes(field))
+    return `metadata.${field}`;
+  if (field === "capture_time" || field === "captureTime") return "exif.datetime";
+  if (field === "rejected") return "rating";
+  return ["rating", "labels", "location", "keywords"].includes(field) ? field : null;
+}
+
+// A successful explicit edit replaces that field, not the other unreadable
+// ones. Without field IDs the old boolean stays, so automatic writes still
+// fail closed until a fresh meta reply arrives.
+export function clearedMetadataFields(image: MetadataIncomplete, writes: string[]): Partial<MetadataIncomplete> {
+  const listed = image.metadata_incomplete_fields;
+  if (!listed?.length) return {};
+  const replaced = new Set(writes.map(metadataFieldId).filter((field): field is string => !!field));
+  const remaining = listed.filter((field) => !replaced.has(field));
+  if (remaining.length === listed.length) return {};
+  return {
+    metadata_incomplete: remaining.length ? true : null,
+    metadata_incomplete_fields: remaining.length ? remaining : null,
+  };
+}
+
+export type ImageEntry = MetadataIncomplete & {
   localIndex?: { assetId: string; variantId: string; subject: string };
   // a search result known from the Library Index alone, whose drive may be away
   indexOnly?: boolean;

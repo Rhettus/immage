@@ -115,8 +115,17 @@ int location_sidecar_missing(const char *path);
 gboolean sidecar_adds_nothing(const char *path, const char *fresh);
 
 // Camera body serial from standard EXIF/DNG or recognized maker notes; caller frees.
+// The issue mask retains every bad source field, including on a cached reread;
+// issue remains the last field for the existing log message.
+enum {
+  CAMERA_SOURCE_ISSUE_EXIF = 1u << 0,
+  CAMERA_SOURCE_ISSUE_CAPTURE_TIME = 1u << 1,
+  CAMERA_SOURCE_ISSUE_SUBSEC = 1u << 2,
+  CAMERA_SOURCE_ISSUE_OFFSET = 1u << 3,
+  CAMERA_SOURCE_ISSUE_SERIAL = 1u << 4
+};
 char *camera_body_serial(const char *path);
-char *camera_source_metadata(const char *path, char **capture, char **offset, const char **issue);
+char *camera_source_metadata(const char *path, char **capture, char **offset, const char **issue, guint *issues);
 gboolean metadata_text_valid(const char *text, gssize length);
 
 G_END_DECLS

@@ -267,7 +267,7 @@ static void capture_metadata_check(const std::string &dir)
   for(int n = 0; n < 2; n++)
   {
     char *raw = nullptr, *offset = nullptr;
-    char *serial = camera_source_metadata(path.c_str(), &raw, &offset, nullptr);
+    char *serial = camera_source_metadata(path.c_str(), &raw, &offset, nullptr, nullptr);
     require(!g_strcmp0(serial, "BODY-123"), "capture read lost body serial");
     require(!g_strcmp0(raw, "2026:11:15 12:34:56.123456789"), "capture fraction lost");
     require(!g_strcmp0(offset, "-07:30"), "capture offset lost");

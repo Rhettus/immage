@@ -1168,16 +1168,17 @@ static bool valid_offset(const std::string &s)
          && g_ascii_isdigit(s[4]) && s[4] <= '5' && g_ascii_isdigit(s[5]);
 }
 
-char *camera_source_metadata(const char *path, char **capture, char **offset, const char **issue)
+char *camera_source_metadata(const char *path, char **capture, char **offset, const char **issue, guint *issues)
 {
   if(capture) *capture = g_strdup("");
   if(offset) *offset = g_strdup("");
+  if(issues) *issues = 0;
   // A stale or offline NAS path can block in stat; do not hold the global
   // Exiv2/cache lock while waiting on filesystem metadata.
   GStatBuf st;
   if(g_stat(path, &st)) return g_strdup("");
   _lock lock; // Protect both Exiv2 and the cache across request/import threads.
-  struct Entry { std::string stamp, serial, capture, offset; const char *issue; };
+  struct Entry { std::string stamp, serial, capture, offset; const char *issue; guint issues; };
   static std::map<std::string, Entry> cache;
   std::string stamp = std::to_string(st.st_mtime) + ":" + std::to_string(st.st_ctime) + ":" + std::to_string(st.st_size);
 #if defined(__APPLE__)
@@ -1189,12 +1190,15 @@ char *camera_source_metadata(const char *path, char **capture, char **offset, co
   if(hit != cache.end() && hit->second.stamp == stamp)
   {
     if(issue && hit->second.issue) *issue = hit->second.issue;
+    if(issues) *issues = hit->second.issues;
     if(capture) { g_free(*capture); *capture = g_strdup(hit->second.capture.c_str()); }
     if(offset) { g_free(*offset); *offset = g_strdup(hit->second.offset.c_str()); }
     return g_strdup(hit->second.serial.c_str());
   }
   std::string serial, raw, zone;
   const char *bad = nullptr;
+  guint found = 0;
+  const auto mark = [&](const char *field, guint bit) { bad = field; found |= bit; };
   try
   {
     auto image = Exiv2::ImageFactory::open(path);
@@ -1219,33 +1223,34 @@ char *camera_source_metadata(const char *path, char **capture, char **offset, co
         if(raw.size() != 19 || raw[4] != ':' || raw[7] != ':' || raw[10] != ' '
            || !metadata_text_valid(raw.c_str(), raw.size()) || !dt_datetime_exif_to_numbers(&date, raw.c_str()))
         {
-          bad = "capture_time_raw";
+          mark("capture_time_raw", CAMERA_SOURCE_ISSUE_CAPTURE_TIME);
           raw.clear();
         }
         else if(!subsec.empty())
         {
           if(subsec.size() <= 32 && subsec.find_first_not_of("0123456789") == std::string::npos)
             raw += "." + subsec;
-          else bad = "SubSecTimeOriginal";
+          else mark("SubSecTimeOriginal", CAMERA_SOURCE_ISSUE_SUBSEC);
         }
       }
       zone = text("Exif.Photo.OffsetTimeOriginal");
 
     }
   }
-  catch(const std::exception &) { bad = "EXIF"; }
+  catch(const std::exception &) { mark("EXIF", CAMERA_SOURCE_ISSUE_EXIF); }
   // EXIF uses spaces for an unknown offset. Preserve the original sentinel.
   if(!zone.empty() && zone != "   :  " && !valid_offset(zone))
   {
     zone.clear();
-    bad = "capture_offset";
+    mark("capture_offset", CAMERA_SOURCE_ISSUE_OFFSET);
   }
   if(!metadata_text_valid(serial.c_str(), serial.size()))
   {
     serial.clear();
-    bad = "body_serial";
+    mark("body_serial", CAMERA_SOURCE_ISSUE_SERIAL);
   }
   if(issue && bad) *issue = bad;
+  if(issues) *issues = found;
   gchar *trimmed = g_strdup(serial.c_str());
   g_strstrip(trimmed);
   serial = trimmed;
@@ -1254,10 +1259,10 @@ char *camera_source_metadata(const char *path, char **capture, char **offset, co
   if(serial == "n/a" || serial == "Unknown" || serial == "unknown"
      || (!serial.empty() && serial.find_first_not_of("0 ") == std::string::npos)) serial.clear();
   if(cache.size() >= 4096) cache.clear();
-  cache[path] = { stamp, serial, raw, zone, bad };
+  cache[path] = { stamp, serial, raw, zone, bad, found };
   if(capture) { g_free(*capture); *capture = g_strdup(raw.c_str()); }
   if(offset) { g_free(*offset); *offset = g_strdup(zone.c_str()); }
   return g_strdup(serial.c_str());
 }
 
-char *camera_body_serial(const char *path) { return camera_source_metadata(path, nullptr, nullptr, nullptr); }
+char *camera_body_serial(const char *path) { return camera_source_metadata(path, nullptr, nullptr, nullptr, nullptr); }

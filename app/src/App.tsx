@@ -85,7 +85,7 @@ import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, newestFirst, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, newestFirst, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, metadataFieldIncomplete, clearedMetadataFields, type MetadataIncomplete, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -880,9 +880,13 @@ export default function App() {
     const reply = await commands.captureTimes(entries);
     const changed = reply.updates.filter((e) => !e.error);
     const times = new Map(changed.map((e) => [e.imgid, e.after]));
-    updateImages(byCaptureTime(imagesRef.current.map((i) => times.has(i.imgid)
-      ? { ...i, exif: { ...i.exif, datetime: times.get(i.imgid)! } } : i)));
-    setOpenCell((i) => i && times.has(i.imgid) ? { ...i, exif: { ...i.exif, datetime: times.get(i.imgid)! } } : i);
+    const changedPhoto = (i: ImageEntry): ImageEntry => ({
+      ...i,
+      exif: { ...i.exif, datetime: times.get(i.imgid)! },
+      ...clearedMetadataFields(i, ["capture_time"]),
+    });
+    updateImages(byCaptureTime(imagesRef.current.map((i) => times.has(i.imgid) ? changedPhoto(i) : i)));
+    setOpenCell((i) => i && times.has(i.imgid) ? changedPhoto(i) : i);
     if (captureDialog?.undo) {
       const restored = new Set(changed.map((e) => e.imgid));
       setCaptureUndo((old) => old.filter((e) => !restored.has(e.imgid)));
@@ -6250,6 +6254,8 @@ export default function App() {
       }) : commands.metaSet(imgid, fields as { [key in string]: Value });
       pendingSearchMetadata.current.add(saved);
       try { await saved; } finally { pendingSearchMetadata.current.delete(saved); }
+      const cleared = clearedMetadataFields(entryOf(imgid) ?? {}, Object.keys(fields));
+      if (Object.keys(cleared).length) patchImage(imgid, cleared);
     } catch (e) {
       setStatus(t("app.status.error", { error: e }));
     }
@@ -6269,8 +6275,12 @@ export default function App() {
     if (succeeded.size) {
       const patches = new Map<number, Partial<ImageEntry>>();
       for (const photo of snapshot) if (succeeded.has(photo.imgid)) {
-        const metadata = entryOf(photo.imgid)?.metadata ?? photo.metadata;
-        patches.set(photo.imgid, { metadata: { ...metadata, [field]: value } });
+        const current = entryOf(photo.imgid) ?? photo;
+        const metadata = current.metadata ?? photo.metadata;
+        patches.set(photo.imgid, {
+          metadata: { ...metadata, [field]: value },
+          ...clearedMetadataFields(current, [field]),
+        });
       }
       patchImages(patches);
       if (inspectedIdRef.current !== undefined && succeeded.has(inspectedIdRef.current))
@@ -6293,7 +6303,14 @@ export default function App() {
     const results = await saved;
     pendingSearchMetadata.current.delete(saved);
     const patches = new Map<number, Partial<ImageEntry>>();
-    results.forEach((result, index) => { if (result.status === "fulfilled") patches.set(snapshot[index].imgid, { location: location ?? null }); });
+    results.forEach((result, index) => {
+      if (result.status !== "fulfilled") return;
+      const current = entryOf(snapshot[index].imgid) ?? snapshot[index];
+      patches.set(snapshot[index].imgid, {
+        location: location ?? null,
+        ...clearedMetadataFields(current, ["location"]),
+      });
+    });
     if (patches.size) patchImages(patches);
     const failed = snapshot.length - patches.size;
     if (failed) setStatus(t("app.status.metadataBatchPartial", {
@@ -8407,10 +8424,14 @@ export default function App() {
   // culling preview rendered ahead (editedPreviews.ts)
   const pasteSaved = (i: PasteUpdate) => {
     if (!i.error && i.metadata_changed) {
-      const refresh = ({ metadata, location, exif, rating, rejected, labels }: MetaImage) => {
+      const refresh = ({ metadata, location, exif, rating, rejected, labels,
+        metadata_incomplete, metadata_incomplete_fields }: MetaImage) => {
         const entry = entryOf(i.imgid);
         if (!entry) return;
-        patchImage(i.imgid, { metadata, location, exif, rating, rejected, labels });
+        patchImage(i.imgid, {
+          metadata, location, exif, rating, rejected, labels,
+          metadata_incomplete, metadata_incomplete_fields,
+        });
         if (entry.exif.datetime !== exif.datetime) updateImages(byCaptureTime(imagesRef.current));
         if (inspectedIdRef.current === i.imgid) setMetaText(metadata);
       };
@@ -8421,7 +8442,10 @@ export default function App() {
     if (!i.error && typeof i.lens_override === "string") {
       const lens_override = i.lens_override;
       const entry = entryOf(i.imgid);
-      if (entry) patchImage(i.imgid, { metadata: { ...entry.metadata, lens_override } });
+      if (entry) patchImage(i.imgid, {
+        metadata: { ...entry.metadata, lens_override },
+        ...clearedMetadataFields(entry, ["lens_override"]),
+      });
       if (inspectedIdRef.current === i.imgid)
         setMetaText((text) => text ? { ...text, lens_override } : text);
     }
@@ -8435,7 +8459,7 @@ export default function App() {
       if (inspectedIdRef.current === i.imgid) setKeywords(i.keywords);
     } else {
       void syncEditedKeywords(i.imgid, i.edited);
-      if (i.edited) void fillEditedMeta(i.imgid);
+      if (!i.error && i.edited) void fillEditedMeta(i.imgid);
     }
     const entry = imagesRef.current.find((e) => e.imgid === i.imgid);
     if (entry) editedPreviews.schedule(entry);
@@ -12454,6 +12478,10 @@ export default function App() {
       if (stale) return;
       setMetaText(metadata.metadata);
       setKeywords(metadata.keywords);
+      if ("imgid" in metadata) patchImage(inspectedId, {
+        metadata_incomplete: metadata.metadata_incomplete,
+        metadata_incomplete_fields: metadata.metadata_incomplete_fields,
+      });
     }).catch((e) => setStatus(t("app.status.error", { error: e })));
     if (!knownKeywordsLoadedRef.current) {
       commands.keywords().then((k) => {
@@ -12467,14 +12495,23 @@ export default function App() {
   // that adds its keywords to the originals
   const reloadKeywords = () => {
     if (inspectedId !== undefined && inspectedEntry && localPhoto(inspectedEntry))
-      commands.meta(inspectedId)
-        .then((r) => setKeywords(r.image.keywords)).catch(() => {});
+      commands.meta(inspectedId).then((r) => {
+        setKeywords(r.image.keywords);
+        patchImage(inspectedId, {
+          metadata_incomplete: r.image.metadata_incomplete,
+          metadata_incomplete_fields: r.image.metadata_incomplete_fields,
+        });
+      }).catch(() => {});
     commands.keywords().then(setKnownKeywords).catch(() => {});
   };
-  // the inspected photo's keywords, for a save made after the render they came
-  // from (Session.onSaved)
-  const keywordsRef = useRef<{ imgid: number; list: string[] } | null>(null);
-  keywordsRef.current = keywords && inspectedId !== undefined ? { imgid: inspectedId, list: keywords } : null;
+  // the inspected photo's keywords and their unreadable IDs, for a save made
+  // after the render they came from (Session.onSaved)
+  const keywordsRef = useRef<{ imgid: number; list: string[]; incomplete: MetadataIncomplete } | null>(null);
+  keywordsRef.current = keywords && inspectedId !== undefined ? {
+    imgid: inspectedId,
+    list: keywords,
+    incomplete: imagesRef.current.find((i) => i.imgid === inspectedId) ?? {},
+  } : null;
   // into the filmstrip's entry too, which the Filters popup reads
   useEffect(() => {
     if (!keywords || inspectedId === undefined) return;
@@ -12488,8 +12525,21 @@ export default function App() {
     if (!wanted.length) return;
     try {
       // the photo may be closed already, its last save made on leaving it
-      const known = keywordsRef.current?.imgid === imgid ? keywordsRef.current.list
-        : (await commands.meta(imgid)).image.keywords;
+      const current = keywordsRef.current?.imgid === imgid ? keywordsRef.current : null;
+      let known: string[], incomplete: MetadataIncomplete;
+      if (current) {
+        known = current.list;
+        incomplete = current.incomplete;
+      } else {
+        const image = (await commands.meta(imgid)).image;
+        known = image.keywords;
+        incomplete = image;
+        patchImage(imgid, {
+          metadata_incomplete: image.metadata_incomplete,
+          metadata_incomplete_fields: image.metadata_incomplete_fields,
+        });
+      }
+      if (metadataFieldIncomplete(incomplete, "keywords")) return;
       const add = edited ? wanted.filter((k) => !known.includes(k)) : [];
       const remove = edited ? [] : wanted.filter((k) => known.includes(k));
       if (!add.length && !remove.length) return;
@@ -12501,9 +12551,13 @@ export default function App() {
       setStatus(t("app.status.error", { error: e }));
     }
   };
-  // the inspected photo's text fields, as keywordsRef
-  const metaTextRef = useRef<{ imgid: number; text: TextFields } | null>(null);
-  metaTextRef.current = metaText && inspectedId !== undefined ? { imgid: inspectedId, text: metaText } : null;
+  // the inspected photo's text fields and their unreadable IDs, as keywordsRef
+  const metaTextRef = useRef<{ imgid: number; text: TextFields; incomplete: MetadataIncomplete } | null>(null);
+  metaTextRef.current = metaText && inspectedId !== undefined ? {
+    imgid: inspectedId,
+    text: metaText,
+    incomplete: imagesRef.current.find((i) => i.imgid === inspectedId) ?? {},
+  } : null;
   // Preferences' copyright and creator, into an edited photo's empty fields
   // only, so the camera's own copyright stays; a reset takes them away again when
   // the sidecar holds nothing else (resetOptions)
@@ -12512,17 +12566,25 @@ export default function App() {
     if (!wanted.rights.trim() && !wanted.creator.trim()) return;
     try {
       let text = metaTextRef.current?.imgid === imgid ? metaTextRef.current.text : null;
+      let incomplete: MetadataIncomplete = metaTextRef.current?.imgid === imgid
+        ? metaTextRef.current.incomplete : {};
       let datetime = imagesRef.current.find((i) => i.imgid === imgid)?.exif?.datetime;
       if (!text) {
         const r = await commands.meta(imgid);
         text = r.image.metadata;
+        incomplete = r.image;
         datetime ??= r.image.exif?.datetime;
+        patchImage(imgid, {
+          metadata_incomplete: r.image.metadata_incomplete,
+          metadata_incomplete_fields: r.image.metadata_incomplete_fields,
+        });
       }
       if (!text) return;
       const filled = editedMetaFor(datetime);
       const fields: Partial<TextFields> = {};
       for (const k of ["rights", "creator"] as const)
-        if (filled[k] && !text[k].trim()) fields[k] = filled[k];
+        if (filled[k] && !text[k].trim() && !metadataFieldIncomplete(incomplete, `metadata.${k}`))
+          fields[k] = filled[k];
       if (!Object.keys(fields).length) return;
       await commands.metaSet(imgid, fields);
       const metadata = imagesRef.current.find((i) => i.imgid === imgid)?.metadata ?? text;
@@ -12554,11 +12616,17 @@ export default function App() {
     pendingSearchMetadata.current.delete(saved);
     const updated = new Map(results.flatMap(r => r.status === "fulfilled" ? [r.value] : []));
     if (updated.size) {
-      for (const [id, list] of updated)
-        for (const edits of folderEdits.current) edits.patch(id, { keywords: list });
+      for (const [id, list] of updated) {
+        const cleared = clearedMetadataFields(entryOf(id) ?? {}, ["keywords"]);
+        for (const edits of folderEdits.current) edits.patch(id, { keywords: list, ...cleared });
+      }
       const withKeywords = (image: ImageEntry) => {
         const list = updated.get(image.imgid);
-        return list ? { ...image, keywords: list } : image;
+        return list ? {
+          ...image,
+          keywords: list,
+          ...clearedMetadataFields(image, ["keywords"]),
+        } : image;
       };
       updateImages(imagesRef.current.map(withKeywords));
       setOpenCell((image) => image ? withKeywords(image) : image);
@@ -12965,7 +13033,10 @@ export default function App() {
       onEdit={(i) => { setGrid(false); void openEntry(i); }} onMeta={(i, fields) => void setMeta(i.imgid, fields)}
       onTogglePick={(photos) => void togglePick(photos)}
       onKeywords={(id, list) => {
-        patchImage(id, { keywords: list });
+        patchImage(id, {
+          keywords: list,
+          ...clearedMetadataFields(entryOf(id) ?? {}, ["keywords"]),
+        });
         if (id === inspectedId) setKeywords(list);
         // new words are suggested at once: the known ones are read only once
         setKnownKeywords((k) => list.every((w) => k.includes(w)) ? k
@@ -13029,7 +13100,10 @@ export default function App() {
                        onBatchText={(field, value) => setMetadataForSelection(metadataBatchTargets, field, value)}
                        onBatchMeta={(fields) => inspectedEntry && rateSelection(inspectedEntry, fields)}
                        onBatchLocation={setLocationForSelection}
-                       onLocationSaved={(location) => inspectedEntry && localPhoto(inspectedEntry) && patchImage(inspectedEntry.imgid, { location })}
+                       onLocationSaved={(location) => inspectedEntry && localPhoto(inspectedEntry) && patchImage(inspectedEntry.imgid, {
+                         location,
+                         ...clearedMetadataFields(inspectedEntry, ["location"]),
+                       })}
                        onCaptureTime={() => { if (inspectedEntry && localPhoto(inspectedEntry)) {
                          const sel = selectionRef.current;
                          startCaptureAdjustment(withPartners(sel.size > 1 && sel.has(inspectedEntry.imgid)

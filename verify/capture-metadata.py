@@ -42,10 +42,25 @@ with tempfile.TemporaryDirectory(prefix="immage-capture-json-") as tmp:
    bad, good = batch["images"]
    assert bad["path"] == str(photo) and bad["metadata_incomplete"], bad
    assert bad["exif"][field] == "", bad
+   field_id = {"capture_offset": "exif.capture_offset", "capture_time_raw": "exif.capture_time_raw",
+               "body_serial": "exif.body_serial"}[field]
+   assert bad["metadata_incomplete_fields"] == [field_id], bad
    assert good["exif"] == exif and not good.get("metadata_incomplete"), good
+   assert not good.get("metadata_incomplete_fields"), good
    again = e.ask(cmd="meta", imgid=bad["imgid"])["image"]
    assert again["exif"] == bad["exif"] and again["metadata_incomplete"], again
+   assert again["metadata_incomplete_fields"] == bad["metadata_incomplete_fields"], again
    print("PASS", name, "and following photo")
+  combined = work / "combined.jpg"
+  data = valid.read_bytes().replace(b"2026:11:15 12:34:56", b"2026:02:31 12:34:56")
+  data = data.replace(b"-07:30", b"+25:99").replace(b"BODY-123", b"BODY-\xff23")
+  combined.write_bytes(data)
+  bad = e.ask(cmd="import", files=[str(combined)])["images"][0]
+  expected = ["exif.body_serial", "exif.capture_offset", "exif.capture_time_raw"]
+  assert bad["metadata_incomplete_fields"] == expected, bad
+  again = e.ask(cmd="meta", imgid=bad["imgid"])["image"]
+  assert again["metadata_incomplete_fields"] == expected, again
+  print("PASS every unreadable source field is named in sorted order, including a cached reread")
   missing, good = e.ask(cmd="import", files=[str(work/"no-tags.jpg"), str(valid)])["images"]
   assert not missing.get("metadata_incomplete") and good["exif"] == exif
   print("PASS absent optional tags need no warning")

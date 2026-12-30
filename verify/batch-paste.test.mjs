@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { mkdtempSync, copyFileSync, existsSync, readFileSync, rmSync, mkdirSync, renameSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Session, applyClip, pasteTargets, runPaste, runReset, restorePaste, makeClip, AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID, commands, startEngine, stopEngine, request, requestTagged, sent, root, batch, view, open, fixture } from './paste-fixture.mjs';
+import { Session, applyClip, applyPresetMetadata, pasteTargets, runPaste, runReset, restorePaste, makeClip, AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID, commands, startEngine, stopEngine, request, requestTagged, sent, root, batch, view, open, fixture } from './paste-fixture.mjs';
 
 test('paste targets are exactly selected local versions, including a single non-active target', () => {
   const images=[{imgid:1,path:'a'}, {imgid:2,path:'b'}, {imgid:3,path:'a'}, {imgid:-4,path:'remote'}];
@@ -15,6 +15,41 @@ test('paste targets are exactly selected local versions, including a single non-
   assert.deepEqual(choose([2]).targets,[images[1]]);
   assert.deepEqual(choose([]).targets,[images[0]]);
   assert.deepEqual(choose([-4]).targets,[]);
+});
+
+test('Metadata presets replace unreadable values explicitly but never clear or infer them', async () => {
+  const originalMeta = commands.meta, originalSet = commands.metaSet;
+  const writes = [];
+  let image;
+  commands.meta = async () => ({ image });
+  commands.metaSet = async (imgid, fields) => { writes.push({ imgid, fields }); };
+  const base = {
+    metadata: { title: '', description: '', creator: '', rights: '', lens_override: '' },
+    rating: 0, rejected: false, labels: 0, location: null,
+    exif: { datetime: '2026:01:02 03:04:05', lens: '' },
+  };
+  try {
+    image = { ...base, metadata_incomplete: true, metadata_incomplete_fields: ['metadata.rights'] };
+    assert.equal(await applyPresetMetadata(7, { metadata: { rights: '', creator: 'Creator' } }), true);
+    assert.deepEqual(writes, [{ imgid: 7, fields: { creator: 'Creator' } }]);
+
+    writes.length = 0;
+    assert.equal(await applyPresetMetadata(7, { metadata: { rights: 'Replacement' } }), true);
+    assert.deepEqual(writes, [{ imgid: 7, fields: { rights: 'Replacement' } }]);
+
+    writes.length = 0;
+    image = { ...base, metadata_incomplete: true, metadata_incomplete_fields: null };
+    assert.equal(await applyPresetMetadata(7, { metadata: { rights: '' } }), false);
+    assert.deepEqual(writes, []);
+
+    image = { ...base, metadata_incomplete: true, metadata_incomplete_fields: ['exif.lens'] };
+    assert.equal(await applyPresetMetadata(7, { lens: { name: 'Manual 50mm', replace: false } }), false);
+    assert.equal(await applyPresetMetadata(7, { lens: { name: 'Manual 50mm', replace: true } }), true);
+    assert.deepEqual(writes, [{ imgid: 7, fields: { lens_override: 'Manual 50mm' } }]);
+  } finally {
+    commands.meta = originalMeta;
+    commands.metaSet = originalSet;
+  }
 });
 
 test('Editing Presets combine a darktable preset, adjustments and Lens metadata with batch undo', { timeout: 120000 }, async () => fixture(async ({ images }) => {

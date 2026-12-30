@@ -365,6 +365,95 @@ test('byCaptureTime and withKnown ordering', () => {
   assert.equal(L.takenAt({ exif: { datetime: '', file_datetime: 'f' } }), 'f');
 });
 
+test('unreadable metadata IDs guard only their own automatic writes', () => {
+  const offset = { metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'] };
+  assert.equal(L.metadataFieldIncomplete(offset, 'metadata.rights'), false);
+  assert.equal(L.metadataFieldIncomplete(offset, 'exif.capture_offset'), true);
+  assert.equal(L.metadataFieldIncomplete({ metadata_incomplete: true }, 'metadata.rights'), true);
+  assert.equal(L.metadataFieldIncomplete({ metadata_incomplete: true, metadata_incomplete_fields: [] }, 'metadata.rights'), true);
+
+  const state = { metadata_incomplete: true,
+    metadata_incomplete_fields: ['exif.capture_offset', 'metadata.rights'] };
+  assert.deepEqual(L.clearedMetadataFields(state, ['rights']), {
+    metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'],
+  });
+  assert.deepEqual(L.clearedMetadataFields({ metadata_incomplete: true,
+    metadata_incomplete_fields: ['exif.datetime'] }, ['captureTime']), {
+    metadata_incomplete: null, metadata_incomplete_fields: null,
+  });
+  assert.deepEqual(L.clearedMetadataFields({ metadata_incomplete: true }, ['rights']), {});
+  assert.equal(L.metadataFieldId('rejected'), 'rating');
+  assert.equal(L.metadataFieldId('lens_override'), 'metadata.lens_override');
+});
+
+test('Preferences metadata fills valid fields beside an unreadable one', async () => {
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  const start = app.indexOf('  const fillEditedMeta = async');
+  const end = app.indexOf('\n  };', start) + 5;
+  assert.ok(start >= 0 && end > 5);
+  const source = transformSync('app.ts', app.slice(start, end)).code;
+  const run = async (incomplete, fallback = false) => {
+    const writes = [];
+    const text = { rights: '', creator: '' };
+    const entry = { imgid: 1, exif: { datetime: '' }, metadata: text, ...incomplete };
+    const image = { metadata: text, exif: { datetime: '' }, ...incomplete };
+    const env = {
+      loadEditedMeta: () => ({ rights: 'Default copyright', creator: 'Default creator' }),
+      metaTextRef: { current: fallback ? null : { imgid: 1, text, incomplete } },
+      imagesRef: { current: [entry] },
+      commands: {
+        meta: async () => ({ image }),
+        metaSet: async (imgid, fields) => writes.push({ imgid, fields }),
+      },
+      editedMetaFor: () => ({ rights: 'Default copyright', creator: 'Default creator' }),
+      metadataFieldIncomplete: L.metadataFieldIncomplete,
+      patchImage: () => {}, session: { current: null }, setMetaText: () => {},
+      setStatus: () => {}, t: (key) => key,
+    };
+    const fill = new Function('env', `with(env) { ${source}; return fillEditedMeta; }`)(env);
+    await fill(1);
+    return writes;
+  };
+  const offset = { metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'] };
+  assert.deepEqual(await run(offset), [{ imgid: 1,
+    fields: { rights: 'Default copyright', creator: 'Default creator' } }]);
+  assert.deepEqual(await run(offset, true), [{ imgid: 1,
+    fields: { rights: 'Default copyright', creator: 'Default creator' } }]);
+  assert.deepEqual(await run({ metadata_incomplete: true,
+    metadata_incomplete_fields: ['metadata.rights'] }), [{ imgid: 1, fields: { creator: 'Default creator' } }]);
+  assert.deepEqual(await run({ metadata_incomplete: true }), []);
+});
+
+test('Preferences keywords do not replace an unreadable tag list', async () => {
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  const start = app.indexOf('  const syncEditedKeywords = async');
+  const end = app.indexOf('\n  };', start) + 5;
+  assert.ok(start >= 0 && end > 5);
+  const source = transformSync('app.ts', app.slice(start, end)).code;
+  const run = async (incomplete, fallback = false) => {
+    const writes = [];
+    const env = {
+      loadEditedKeywords: () => ['Pick'],
+      keywordsRef: { current: fallback ? null : { imgid: 1, list: [], incomplete } },
+      commands: {
+        meta: async () => ({ image: { keywords: [], ...incomplete } }),
+        keywordsSet: async (imgid, add, remove) => { writes.push({ imgid, add, remove }); return ['Pick']; },
+      },
+      metadataFieldIncomplete: L.metadataFieldIncomplete,
+      patchImage: () => {}, session: { current: null }, setKeywords: () => {},
+      setKnownKeywords: () => {}, setStatus: () => {}, t: (key) => key,
+    };
+    const sync = new Function('env', `with(env) { ${source}; return syncEditedKeywords; }`)(env);
+    await sync(1, true);
+    return writes;
+  };
+  const offset = { metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'] };
+  assert.deepEqual(await run(offset), [{ imgid: 1, add: ['Pick'], remove: [] }]);
+  assert.deepEqual(await run(offset, true), [{ imgid: 1, add: ['Pick'], remove: [] }]);
+  assert.deepEqual(await run({ metadata_incomplete: true, metadata_incomplete_fields: ['keywords'] }), []);
+  assert.deepEqual(await run({ metadata_incomplete: true }), []);
+});
+
 test('Edit In results and RAW copies follow their original in default folder order', () => {
   const photo = (imgid, name, year, fields = {}) => img({
     imgid, filename: name, path: '/p/' + name, exif: { datetime: year + ':01:01 00:00:00' }, ...fields,

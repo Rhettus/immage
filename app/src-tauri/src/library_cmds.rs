@@ -716,9 +716,18 @@ fn cached_folder_metadata(
     validate_cached_folder_metadata(listed, path, &rows)
 }
 
-// A partial UI reply must never replace metadata on disk.
+// A partial UI reply must never replace metadata on disk. The field list also
+// quarantines a reply if a newer engine omits the boolean; an older boolean
+// without the list remains incomplete rather than becoming authoritative.
 pub(crate) fn complete_metadata(image: &Value) -> bool {
-    image.get("metadata_incomplete").and_then(Value::as_bool) != Some(true)
+    if image.get("metadata_incomplete").and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
+    match image.get("metadata_incomplete_fields") {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(fields)) => fields.is_empty(),
+        Some(_) => false,
+    }
 }
 
 // Keep the already-extracted EXIF/library metadata in the disposable local
@@ -2509,6 +2518,17 @@ mod tests {
         index_imported_metadata(None, &std::sync::Mutex::new(cache::Listed::default()), &metadata);
         assert_eq!(metadata[0]["imgid"], 314);
         assert_eq!(metadata[0]["path"], "/unavailable/cache/photo.jpg");
+    }
+
+    #[test]
+    fn incomplete_metadata_fails_closed_with_or_without_field_ids() {
+        assert!(complete_metadata(&json!({})));
+        assert!(complete_metadata(&json!({"metadata_incomplete": false})));
+        assert!(complete_metadata(&json!({"metadata_incomplete_fields": []})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete": true})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete": true, "metadata_incomplete_fields": []})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete_fields": ["metadata.rights"]})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete_fields": "metadata.rights"})));
     }
 
     #[test]

@@ -60,6 +60,8 @@ pub struct LibraryImage {
     pub morfphoto_preview: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_incomplete: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_incomplete_fields: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +94,7 @@ struct CachedLibraryImage {
     #[serde(default, rename = "morfphotoPreview")]
     morfphoto_preview: Option<bool>,
     metadata_incomplete: Option<bool>,
+    metadata_incomplete_fields: Option<Vec<String>>,
 }
 
 impl LibraryImage {
@@ -121,6 +124,7 @@ impl LibraryImage {
             copy: c.copy,
             morfphoto_preview: c.morfphoto_preview,
             metadata_incomplete: c.metadata_incomplete,
+            metadata_incomplete_fields: c.metadata_incomplete_fields,
         })
     }
 }
