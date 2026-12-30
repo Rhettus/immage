@@ -264,6 +264,31 @@ export function geotagResolvedTargetEligibility(
   return classifyGeotagTarget(photo, proposed, replaceExisting, current);
 }
 
+/** Indexed form for bulk panel and Apply planning over a whole folder. */
+export function geotagIndexedTargetEligibility(
+  photos: GeotagPhotoIndex,
+  target: GeotagDraftTarget,
+  proposed: GeoCoordinates,
+  replaceExisting: boolean,
+  currentOverride?: GeolocationValue | null,
+): GeotagEligibility {
+  return geotagResolvedTargetEligibility(photos.get(geotagTargetKey(target)), target, proposed, replaceExisting, currentOverride);
+}
+
+/** one eligibility rule for the panel and the Apply coordinator; missing rows stay offline/skipped.
+ * A conflict reply's current value is authoritative, even when it is null. An
+ * optional explicit current value lets App/panel supply a newer authoritative
+ * read without first copying it into ImageEntry.location. */
+export function geotagTargetEligibility(
+  photos: readonly ImageEntry[],
+  target: GeotagDraftTarget,
+  proposed: GeoCoordinates,
+  replaceExisting: boolean,
+  currentOverride?: GeolocationValue | null,
+): GeotagEligibility {
+  return geotagResolvedTargetEligibility(geotagTargetPhoto(photos, target), target, proposed, replaceExisting, currentOverride);
+}
+
 /** Explicit-current form for callers that have just completed an engine read. */
 export function geotagTargetEligibilityWithCurrent(
   photos: readonly ImageEntry[],

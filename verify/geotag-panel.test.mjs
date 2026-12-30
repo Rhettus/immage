@@ -44,8 +44,24 @@ function ref(init) { const slots = activeSlots, idx = cursor++; if (!(idx in slo
 const reactStub = {
   useState: state,
   useRef: ref,
-  useCallback: (f) => f,
-  useMemo: (f) => f(),
+  useCallback: (f, deps) => {
+    const slots = activeSlots, idx = cursor++, prev = slots[idx];
+    if (!prev || !deps || !sameDeps(prev.deps, deps)) {
+      const rec = { deps, value: f };
+      slots[idx] = rec;
+      return f;
+    }
+    return prev.value;
+  },
+  useMemo: (f, deps) => {
+    const slots = activeSlots, idx = cursor++, prev = slots[idx];
+    if (!prev || !deps || !sameDeps(prev.deps, deps)) {
+      const rec = { deps, value: f() };
+      slots[idx] = rec;
+      return rec.value;
+    }
+    return prev.value;
+  },
   useId: () => 'stub-id',
   useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
   useEffect: (fn, deps) => {
@@ -768,6 +784,128 @@ test('mixed Apply and Retry replacement behavior suppresses only the ambiguous s
     assert.equal(tCalls('geotag.replaceNone').length, 0, 'Apply cannot contradict Retry with replaceNone');
     assert.equal(tCalls('geotag.replaceWarning').length, 0, 'no single warning misdescribes both actions');
     assert.equal(tCalls('geotag.replaceHintDefault').length, 0, 'the ambiguous shared hint is omitted');
+  } finally { m.unmount(); }
+});
+
+test('geotagPanelRows matches scan-based resolution, eligibility and both attempt rules', () => {
+  const located = { latitude: 1, longitude: 2 };
+  const photos = [
+    photo(1, 'plain.jpg'),
+    photo(2, 'located.jpg', { location: located }),
+    photo(3, 'same.jpg', { location: { ...PROPOSED } }),
+    photo(-2, 'remote.jpg'),
+    photo(4, 'clip.mov'),
+    photo(5, 'index.jpg', { indexOnly: true }),
+    photo(6, 'dupe.jpg', { location: located }),
+    photo(7, 'dupe.jpg'), // same path+version as the previous row: first write wins
+  ];
+  const target = (name, outcome, extra = {}) => ({
+    path: `/photos/${name}`, version: 0, epoch: 7, imgid: 1,
+    before: { known: false }, expected: { known: true, value: null }, outcome, ...extra,
+  });
+  const targets = [
+    target('plain.jpg', { status: 'pending' }),
+    target('located.jpg', { status: 'pending' }),
+    target('same.jpg', { status: 'pending' }),
+    target('remote.jpg', { status: 'pending' }),
+    target('clip.mov', { status: 'pending' }),
+    target('index.jpg', { status: 'pending' }),
+    target('dupe.jpg', { status: 'pending' }),
+    target('missing.jpg', { status: 'pending' }), // no photo row: stays index-only
+    target('plain.jpg', { status: 'conflicted', current: located, reviewed: true }, { groupId: 99 }), // unknown group: first-group fallback
+    target('located.jpg', { status: 'failed', reason: 'write-failed', reviewed: true }, { authoritativeCurrent: null }),
+    target('plain.jpg', { status: 'unknown', reason: 'reply-lost' }),
+    target('same.jpg', { status: 'skipped', category: 'located' }),
+    target('plain.jpg', { status: 'not-attempted', reason: 'stopped' }),
+  ];
+  for (const replaceExisting of [false, true]) {
+    const draft = { proposed: PROPOSED, replaceExisting, targets, groups: [{ id: 1, proposed: PROPOSED }] };
+    const rows = geotagPanelRows(draft, indexGeotagPhotos(photos));
+    assert.equal(rows.length, targets.length);
+    rows.forEach((row, i) => {
+      const t = targets[i];
+      const eligibility = geotagTargetEligibility(photos, t, geotagTargetProposal(draft, t), replaceExisting);
+      assert.equal(row.key, geotagTargetKey(t));
+      assert.equal(row.photo, geotagTargetPhoto(photos, t), `photo resolution matches the scan for ${t.path}`);
+      assert.equal(row.eligibility, eligibility, `eligibility matches for ${t.path} (replace ${replaceExisting})`);
+      assert.equal(row.attempt, ordinaryAttempt(t, eligibility));
+      assert.equal(row.retryAttempt, reviewedAttempt(t, eligibility));
+    });
+    assert.equal(rows[7].photo, undefined, 'a missing row resolves to undefined');
+    assert.equal(rows[7].eligibility, 'index-only', 'a missing row stays index-only');
+    assert.equal(rows[6].photo, photos[6], 'duplicate path+version rows resolve first-write-wins');
+    assert.equal(rows[6].photo.imgid, 6, 'the first dupe row wins, not the later one');
+  }
+  const draft = { proposed: PROPOSED, replaceExisting: false, targets, groups: [{ id: 1, proposed: PROPOSED }] };
+  const rows = geotagPanelRows(draft, indexGeotagPhotos(photos));
+  assert.equal(rows[8].eligibility, 'located', 'the conflict current overrides the cached row');
+  assert.equal(rows[8].retryAttempt, 'skip', 'replace off skips the reviewed conflict');
+  assert.equal(rows[8].attempt, 'blocked', 'ordinary Apply never retries a conflict');
+  assert.equal(rows[9].eligibility, 'eligible', 'an authoritative null current clears the cached location');
+  assert.equal(rows[9].retryAttempt, 'write');
+});
+
+test('groupGeotagPanelRows groups rows by group id with the legacy default', () => {
+  const row = (key, groupId) => ({ key, target: { groupId } });
+  const grouped = groupGeotagPanelRows([row('a', 1), row('b', 2), row('c', 1), row('d', undefined)]);
+  assert.deepEqual([...grouped.keys()].sort(), [0, 1, 2]);
+  assert.deepEqual(grouped.get(1).map((r) => r.key), ['a', 'c']);
+  assert.deepEqual(grouped.get(2).map((r) => r.key), ['b']);
+  assert.deepEqual(grouped.get(0).map((r) => r.key), ['d'], 'a missing group id keeps the legacy group 0');
+});
+
+test('run-only updates rebuild neither the photo index nor the view scan', () => {
+  resetGeotag();
+  // operation counters: every photo.path read is an index-build operation
+  const countingPhoto = (imgid, name, bucket, extra = {}) => {
+    const p = photo(imgid, name, extra);
+    const path = p.path, location = p.location;
+    Object.defineProperty(p, 'path', { get: () => { bucket.path++; return path; }, configurable: true });
+    Object.defineProperty(p, 'location', { get: () => { bucket.location++; return location; }, configurable: true });
+    return p;
+  };
+  const photoBucket = { path: 0, location: 0 };
+  const viewBucket = { path: 0, location: 0 };
+  const photos = Array.from({ length: 20 }, (_, i) => countingPhoto(i + 1, `p${i}.jpg`, photoBucket));
+  const view = Array.from({ length: 20 }, (_, i) => countingPhoto(i + 1, `p${i}.jpg`, viewBucket));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  photoBucket.path = 0; photoBucket.location = 0; viewBucket.path = 0; viewBucket.location = 0;
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const props = { ...panelProps(photos, spies), view };
+  const m = mount(GeotagPanel, props);
+  try {
+    const builtPath = photoBucket.path, builtLocation = photoBucket.location, builtView = viewBucket.path;
+    // 20 targets over 20 photos: one read per photo builds the index once. Any
+    // remaining per-target scan would read path targets*photos times instead.
+    assert.equal(builtPath, photos.length, 'the photo index reads each photo path exactly once');
+    assert.ok(builtView > 0, 'the view scan runs for not-in-view');
+    assert.ok(builtLocation > 0, 'eligibility reads the resolved rows');
+
+    // run-only updates keep every input reference: nothing rebuilds
+    const runId = store.beginGeotagRun('apply');
+    m.rerender();
+    assert.equal(photoBucket.path, builtPath, 'run start does not rebuild the photo index');
+    assert.equal(viewBucket.path, builtView, 'run start does not rebuild the view scan');
+    assert.equal(photoBucket.location, builtLocation, 'run start does not recompute eligibility');
+    store.finishGeotagRun(runId);
+    m.rerender();
+    assert.equal(photoBucket.path, builtPath, 'run finish does not rebuild the photo index');
+    assert.equal(viewBucket.path, builtView, 'run finish does not rebuild the view scan');
+    assert.equal(photoBucket.location, builtLocation, 'run finish does not recompute eligibility');
+
+    // a draft update recomputes the rows from the index but does not rebuild it
+    assert.equal(store.setGeotagReplaceExisting(true), true);
+    m.rerender();
+    assert.equal(photoBucket.path, builtPath, 'a draft update reuses the photo index');
+    assert.equal(viewBucket.path, builtView, 'a replace toggle keeps the draft targets, so the view scan holds');
+    assert.equal(photoBucket.location, builtLocation + photos.length,
+      'eligibility recomputes once per target from the resolved rows');
+
+    // new photo inputs rebuild the index exactly once
+    const nextPhotos = Array.from({ length: 20 }, (_, i) => countingPhoto(i + 1, `p${i}.jpg`, photoBucket));
+    m.setProps({ ...props, photos: nextPhotos });
+    assert.equal(photoBucket.path, builtPath + photos.length, 'new photos rebuild the index once');
   } finally { m.unmount(); }
 });
 

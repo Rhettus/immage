@@ -25,14 +25,15 @@ import {
   filterHiddenCount,
   geotagGroups,
   geotagIntrinsicSkip,
+  geotagResolvedTargetEligibility,
   geotagTargetEligibility,
   geotagTargetGroup,
   geotagTargetKey,
-  geotagTargetPhoto,
   geotagTargetProposal,
   geotagTargets,
   geotagStripWindow,
   hiddenPartnerCount,
+  indexGeotagPhotos,
   isGeotagAttemptActionable,
   ordinaryAttempt,
   parseCoordinates,
@@ -43,10 +44,12 @@ import {
   type GeoCoordinates,
   type GeolocationValue,
   type GeotagAttempt,
+  type GeotagDraft,
   type GeotagDraftGroup,
   type GeotagDraftTarget,
   type GeotagEligibility,
   type GeotagNotAttemptedReason,
+  type GeotagPhotoIndex,
   type GeotagRunCounts,
   type GeotagUndoTarget,
 } from "./geotagModel";
@@ -221,15 +224,59 @@ export function geotagReviewableTargets(rows: readonly { target: GeotagDraftTarg
   });
 }
 
-/** One draft target row as the panel derives it: the resolved eligibility and
- * two independent attempt decisions share one computation. */
+/** One draft target row as the panel derives it: the resolved photo and the
+ * two independent attempt decisions share one eligibility computation. */
 export type GeotagPanelRow = {
   target: GeotagDraftTarget;
+  /** path+version identity; also the mounted row's React key */
   key: string;
+  /** the resolved current row; undefined keeps the missing-row behavior */
+  photo: ImageEntry | undefined;
   eligibility: GeotagEligibility;
+  /** what an ordinary Apply run does with this target */
   attempt: GeotagAttempt;
+  /** what the explicit reviewed Retry run does with this target */
   retryAttempt: GeotagAttempt;
 };
+
+/**
+ * The panel's per-target rows over a reusable path+version photo index. One
+ * O(1) index lookup per target replaces the old per-target scan of the photo
+ * list, and the resolved row feeds both eligibility and row rendering.
+ * First-write-wins matches geotagTargetPhoto's .find(), a missing row stays
+ * index-only, and the group proposal keeps geotagTargetGroup's fallback to
+ * the first group for older snapshots without a group id.
+ */
+export function geotagPanelRows(draft: GeotagDraft | null, photoIndex: GeotagPhotoIndex): GeotagPanelRow[] {
+  if (!draft) return [];
+  const groups = geotagGroups(draft);
+  const groupById = new Map(groups.map((group) => [group.id, group]));
+  const fallback = groups[0];
+  return draft.targets.map((target) => {
+    const key = geotagTargetKey(target);
+    const photo = photoIndex.get(key);
+    const proposed = (groupById.get(target.groupId ?? 0) ?? fallback).proposed;
+    const eligibility = geotagResolvedTargetEligibility(photo, target, proposed, draft.replaceExisting);
+    return {
+      target, key, photo, eligibility,
+      attempt: ordinaryAttempt(target, eligibility),
+      retryAttempt: reviewedAttempt(target, eligibility),
+    };
+  });
+}
+
+/** The panel's rows grouped by place group id, so each group renders its own
+ * rows without rescanning the whole draft. */
+export function groupGeotagPanelRows(rows: readonly GeotagPanelRow[]): ReadonlyMap<number, GeotagPanelRow[]> {
+  const map = new Map<number, GeotagPanelRow[]>();
+  for (const row of rows) {
+    const id = row.target.groupId ?? 0;
+    const list = map.get(id);
+    if (list) list.push(row);
+    else map.set(id, [row]);
+  }
+  return map;
+}
 
 /** The counts one offered action's button and summary describe. */
 export type GeotagActionSummary = {
@@ -423,10 +470,9 @@ const reviewDecision = (target: GeotagDraftTarget, eligibility: GeotagEligibilit
  * per row, and — when the group holds unreviewed failures or conflicts — the
  * explicit action that marks those rows reviewed. It never retries: the user
  * presses Retry afterwards. */
-function ReviewDialog({ group, rows, photos, onClose, onMarkReviewed }: {
+function ReviewDialog({ group, rows, onClose, onMarkReviewed }: {
   group: GeotagDraftGroup;
-  rows: { target: GeotagDraftTarget; eligibility: GeotagEligibility }[];
-  photos: readonly ImageEntry[];
+  rows: readonly GeotagPanelRow[];
   onClose(): void;
   /** the explicit review action; null when no row in the group needs review */
   onMarkReviewed: (() => void) | null;
@@ -441,8 +487,7 @@ function ReviewDialog({ group, rows, photos, onClose, onMarkReviewed }: {
       <table className="geotag-review-table">
         <thead><tr><th>{t("menu.title.photo")}</th><th>{t("geotag.oldValue")}</th>
           <th>{t("geotag.currentValue")}</th><th>{t("geotag.proposedValue")}</th><th>{t("geotag.decision")}</th></tr></thead>
-        <tbody>{rows.map(({ target, eligibility }) => {
-          const photo = geotagTargetPhoto(photos, target);
+        <tbody>{rows.map(({ target, eligibility, photo }) => {
           return <tr key={geotagTargetKey(target)}>
             <td>{photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}</td>
             <td dir="ltr">{engineValueText(target.expected)}</td>
@@ -496,46 +541,48 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
   const locked = busy || operating;
 
   // the one target function for the form: the whole current selection, exact versions
-  const targets = geotagTargets(null, photos, selection);
+  const targets = useMemo(() => geotagTargets(null, photos, selection), [photos, selection]);
   // the summary's split mirrors classifyGeotagTarget's proposed-independent
   // prefix: ineligible reasons first, then located versus without a location
-  let withoutLocation = 0, alreadyLocated = 0, remote = 0, video = 0, indexOnly = 0;
-  for (const photo of targets) {
-    const intrinsic = geotagIntrinsicSkip(photo);
-    if (intrinsic === "remote") remote++;
-    else if (intrinsic === "video") video++;
-    else if (intrinsic === "index-only") indexOnly++;
-    else if (photo.location) alreadyLocated++;
-    else withoutLocation++;
-  }
-  const ineligible = remote + video + indexOnly;
-  const hiddenPartners = hiddenPartnerCount(targets, companions);
-  const filterHidden = filterHiddenCount(selection, view);
+  const { withoutLocation, alreadyLocated, remote, video, indexOnly, ineligible } = useMemo(() => {
+    let withoutLocation = 0, alreadyLocated = 0, remote = 0, video = 0, indexOnly = 0;
+    for (const photo of targets) {
+      const intrinsic = geotagIntrinsicSkip(photo);
+      if (intrinsic === "remote") remote++;
+      else if (intrinsic === "video") video++;
+      else if (intrinsic === "index-only") indexOnly++;
+      else if (photo.location) alreadyLocated++;
+      else withoutLocation++;
+    }
+    return { withoutLocation, alreadyLocated, remote, video, indexOnly, ineligible: remote + video + indexOnly };
+  }, [targets]);
+  const hiddenPartners = useMemo(() => hiddenPartnerCount(targets, companions), [targets, companions]);
+  const filterHidden = useMemo(() => filterHiddenCount(selection, view), [selection, view]);
 
-  // Apply and Retry enablement and counts share the coordinator's attempt rules
-  const rows = draft?.targets.map((target) => {
-    const eligibility = geotagTargetEligibility(photos, target, geotagTargetProposal(draft, target), draft.replaceExisting);
-    return {
-      target,
-      key: geotagTargetKey(target),
-      eligibility,
-      attempt: ordinaryAttempt(target, eligibility),
-      retryAttempt: reviewedAttempt(target, eligibility),
-    };
-  }) ?? [];
-  const groups = draft ? geotagGroups(draft) : [];
-  // Independent ordinary-Apply and reviewed-Retry summaries over the same rows.
-  const summaries = summarizeGeotagAttempts(rows, epoch);
+  // Reusable path+version first-write-wins photo index and the derivations
+  // built on it, each keyed by its own inputs only: a run-only store update
+  // keeps the photos, view and draft references, so it never rebuilds a
+  // photo/view index, the rows, or the eligibility computations.
+  const photoIndex = useMemo(() => indexGeotagPhotos(photos), [photos]);
+  const rows = useMemo(() => geotagPanelRows(draft, photoIndex), [draft, photoIndex]);
+  const groups = useMemo(() => (draft ? geotagGroups(draft) : []), [draft]);
+  const draftTargets = draft?.targets;
+  const notInView = useMemo(() => (draftTargets ? countNotInView(draftTargets, view) : 0), [draftTargets, view]);
+
+  // Independent ordinary-Apply and reviewed-Retry summaries over the same
+  // rows; the attempt rules are mutually exclusive per row, so no target is
+  // counted by both actions.
+  const summaries = useMemo(() => summarizeGeotagAttempts(rows, epoch), [rows, epoch]);
   const willWrite = summaries.apply.writes;
   // counted independently of the skips, so replacing never hides the warning
   const replacing = summaries.apply.replacing;
   // every actionable reviewed decision counts, including skip and unchanged:
   // the Retry run records them, so the button offers exactly what the plan holds
   const retryable = summaries.retry.actionable;
-  const notInView = draft ? countNotInView(draft.targets, view) : 0;
   // the main Undo covers pending targets only; retained outcomes act per row
-  const pendingUndo = pendingUndoTargets(state).filter((target) => target.epoch === epoch).length;
-  const retainedUndo = retainedUndoTargets(state, epoch);
+  const pendingUndo = useMemo(() => pendingUndoTargets(state)
+    .filter((target) => target.epoch === epoch).length, [state, epoch]);
+  const retainedUndo = useMemo(() => retainedUndoTargets(state, epoch), [state, epoch]);
 
   // The hint describes the action actually offered or running. An active run
   // uses its own mode, a settled run hides ordinary Apply, and Undo never
@@ -693,8 +740,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
             <GroupHeading label={t("geotag.targets")} open={listOpen} count={groupRows.length}
               onToggle={() => setListOpen((open) => !open)} />
             {!!listOpen && <ul className="geotag-targets" tabIndex={0} role="region" aria-label={t("geotag.targets")}>
-              {groupRows.map(({ target, key, eligibility }) => {
-                const photo = geotagTargetPhoto(photos, target);
+              {groupRows.map(({ target, key, eligibility, photo }) => {
                 const outcome = target.outcome;
                 return <li className="geotag-target" key={key}>
                   <span className="geotag-target-name">
@@ -743,7 +789,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
           aria-label={t("geotag.undoCard")} ref={undoListRef}>
           {retainedUndo.map((target) => {
             const key = geotagTargetKey(target);
-            const photo = geotagTargetPhoto(photos, target);
+            const photo = photoIndex.get(geotagTargetKey(target));
             const outcome = target.outcome;
             if (outcome.status === "undone") return null;
             const actions = geotagUndoRowActions(target, epoch, photo);
@@ -854,11 +900,11 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
           setConfirmClear(false);
           document.querySelector<HTMLElement>(".geotag-apply")?.scrollIntoView({ block: "nearest" });
         }} />}
-      {!!reviewGroup && <ReviewDialog group={reviewGroup} rows={reviewRows} photos={photos}
+      {!!reviewGroup && <ReviewDialog group={reviewGroup} rows={reviewRows}
         onClose={() => reviewGeotagGroup(null)}
         onMarkReviewed={reviewable.length ? markGroupReviewed : null} />}
       {!!undoReviewTarget && <UndoReviewDialog target={undoReviewTarget}
-        photo={geotagTargetPhoto(photos, undoReviewTarget)}
+        photo={photoIndex.get(geotagTargetKey(undoReviewTarget))}
         onClose={() => setUndoReviewKey(null)}
         onReviewed={() => {
           const key = undoReviewKey;
