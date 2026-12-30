@@ -51,6 +51,8 @@ Bug fixes
 - **View menu:** While the side panels are hidden, the menu item that brings
   them back now says **Show Panels** instead of **Hide Panels**.
   Thanks to @ssarangi.
+- **Look and Mood:** If the photo changes while you drag a pad's dot, the drag
+  now stops. Before, releasing the dot could change the new photo.
 
 ## 0.54.0
 

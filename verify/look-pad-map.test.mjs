@@ -208,3 +208,51 @@ test('a drag paints the blend straight into the viewer, and keeps its frames unt
     globalThis.requestAnimationFrame = was.raf; globalThis.cancelAnimationFrame = was.caf;
   }
 });
+
+test('a drag ends with its photo: the next one is not painted over or edited', async () => {
+  const was = { style: globalThis.getComputedStyle, raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame };
+  const raf = [];
+  globalThis.getComputedStyle = () => ({ direction: 'ltr' });
+  globalThis.requestAnimationFrame = (f) => raf.push(f);
+  globalThis.cancelAnimationFrame = () => { raf.length = 0; };
+  const el = { setPointerCapture() {}, focus() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 200 }) };
+  const event = (x, y) => ({ button: 0, pointerId: 1, currentTarget: el, clientX: x + 100, clientY: 100 - y });
+  const axes = { snap: 0, edges: {}, label: '', hint: '', text: () => '', parts: () => [],
+    values: (x, y) => [[LOOK_X, x], [LOOK_Y, y]] };
+  try {
+    // blended from the frames, or sent to the engine at each move; the photo
+    // replaced in the page, or only on its way out
+    for (const blended of [true, false]) for (const leaving of [false, true]) {
+      const what = `${blended ? 'blended' : 'sent'}, ${leaving ? 'leaving' : 'replaced'}`;
+      const shown = [], live = [], changes = [], first = photo();
+      mount(pad(first, { viewSize: 200, axes, onShow: (p, dropped) => shown.push(p ? 'paint' : dropped ? 'dropped' : 'end'),
+        onLive: (v) => live.push(v), onChange: (v) => changes.push(v) }));
+      if (blended) { await until(() => first.sizes.length >= 9, 'the frames'); await sleep(600); }
+      __pad.ref.current = el;
+      __pad.onPointerDown(event(40, 30));
+      assert.equal(changes.length, blended ? 0 : 1, what);
+      if (blended) { raf.splice(0).forEach((f) => f()); assert.deepEqual(shown, ['paint'], what); }
+      __pad.onPointerMove(event(50, 30));   // a paint still waiting for its frame
+      changes.length = 0;
+      if (leaving) first.closing = true;
+      else { props = { ...props, session: photo({ imgid: 8 }), mapKey: 'k8' }; render(); }
+      if (leaving) __pad.onPointerMove(event(60, 60));
+      raf.splice(0).forEach((f) => f());
+      __pad.onPointerMove(event(70, 70));
+      __pad.onPointerUp(event(70, 70));
+      raf.splice(0).forEach((f) => f());
+      assert.deepEqual(changes, [], `${what}: no edit for the next photo`);
+      assert.deepEqual(shown, blended ? ['paint', 'dropped'] : [], what);
+      if (blended) assert.equal(live.at(-1), null, what);
+      // the pad works on the new photo
+      if (!leaving) {
+        __pad.onPointerDown(event(-20, 10));
+        __pad.onPointerUp(event(-20, 10));
+        assert.deepEqual(changes, [[[LOOK_X, -20], [LOOK_Y, 10]]], what);
+      }
+      unmount();
+    }
+  } finally {
+    globalThis.getComputedStyle = was.style; globalThis.requestAnimationFrame = was.raf; globalThis.cancelAnimationFrame = was.caf;
+  }
+});

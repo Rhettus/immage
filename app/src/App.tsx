@@ -2714,9 +2714,10 @@ export default function App() {
   };
   // the Look pad's drag, blended in the page from its map's frames, shown
   // over the photo at once; when the drag ends the engine renders the look
-  // and the blend stays until the visible edit is in
+  // and the blend stays until the visible edit is in. a dropped drag made no
+  // edit, and the photo may be another one: its blend goes at once
   const lookWait = useRef(0);
-  const lookShow = (paint: PadPaint | null) => {
+  const lookShow = (paint: PadPaint | null, dropped = false) => {
     const c = hoverCanvas.current;
     const token = ++hoverToken.current;
     presetHoverBusy.current = false;
@@ -2728,6 +2729,7 @@ export default function App() {
         hoverFrom.current = null;
         setHoverShown(false);
       };
+      if (dropped) { done(); return; }
       // Both Look and Mood hand off after the edit, before idle copies.
       // Retain a bounded fallback if the engine hangs.
       lookWait.current = window.setTimeout(done, 20000);
@@ -13035,7 +13037,7 @@ export default function App() {
   const lookViewProp = useMemo(() => ({
     size: lookSizeVal,
     aspect: lookAspectVal,
-    show: (paint: PadPaint | null) => lookShow(paint),
+    show: (paint: PadPaint | null, dropped?: boolean) => lookShow(paint, dropped),
     resumeBase: () => resumeBase(),
   }), [lookSizeVal, lookAspectVal]);
 

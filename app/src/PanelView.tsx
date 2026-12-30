@@ -152,7 +152,7 @@ export type PanelProps = {
   colorValues?: Values;
   // the Look pad's live drag over the photo (App): the long side the photo
   // is shown at, and the blend to show there (null: back to the render)
-  lookView?: { size: number; aspect: number; show: (paint: PadPaint | null) => void; resumeBase: () => void };
+  lookView?: { size: number; aspect: number; show: (paint: PadPaint | null, dropped?: boolean) => void; resumeBase: () => void };
   // Color Grading's Mood tab: the subject's buttons and the photo clicks they arm (App.tsx, useMoodSubject)
   mood?: MoodSubject;
 };
@@ -254,7 +254,7 @@ export function PanelView(props: PanelProps) {
   const onChange = useLiveEvent(props.onChange);
   const onChangeMany = useLiveEvent(props.onChangeMany);
   const onPreview = useLiveEvent(props.onPreview);
-  const lookShow = useLiveEvent((paint: PadPaint | null) => props.lookView?.show(paint));
+  const lookShow = useLiveEvent((paint: PadPaint | null, dropped?: boolean) => props.lookView?.show(paint, dropped));
   const lookSize = props.lookView?.size ?? 0;
   const lookAspect = props.lookView?.aspect ?? 0;
   const lookResume = useLiveEvent(() => props.lookView?.resumeBase());
@@ -521,7 +521,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
             <MoodPanel values={values} session={session} disabled={disabled} visible={open}
                        mapKey={open && session ? `${lookMapKey(session, values)}|${MOOD_IDS.filter((id) => id !== MOOD_X && id !== MOOD_Y).map((id) => values[id]).join(",")}` : ""}
                        edit={moodEditKey(values)} viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0}
-                       onShow={(f) => lookView?.show(f)} onLive={setMoodLive} resumeBase={() => lookView?.resumeBase()}
+                       onShow={(f, dropped) => lookView?.show(f, dropped)} onLive={setMoodLive} resumeBase={() => lookView?.resumeBase()}
                        onChange={(entries, label, gesture) => onChangeMany(entries, label, gesture)} subject={mood!} />
           )}
           {p.tabs && (
@@ -602,7 +602,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                   if (c.id === "look_x") return <LookPad key="look-pad" x={values.look_x ?? 0} y={values.look_y ?? 0}
                     edit={editKey(values)}
                     session={session} mapKey={lookKey ?? ""} visible={open && !closed.has(`${p.id}/${s.title}`)}
-                    viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0} onShow={(f) => lookView?.show(f)} onLive={setLookLive}
+                    viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0} onShow={(f, dropped) => lookView?.show(f, dropped)} onLive={setLookLive}
                     resumeBase={() => lookView?.resumeBase()}
                     disabled={disabled || !controlUsable(c, values, session?.raw)}
                     onChange={(entries, gesture) => onChangeMany(entries, fieldText(s.title), gesture)} />;

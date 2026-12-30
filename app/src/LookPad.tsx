@@ -372,13 +372,14 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   disabled: boolean;
   onChange: (entries: [string, number][], gesture?: number) => void;
   // a drag's blend over the photo, then null once it ends: the photo shows
-  // the engine's render again when that is in
-  onShow: (paint: PadPaint | null) => void;
+  // the engine's render again when that is in, or at once when the drag was
+  // dropped and so made no edit
+  onShow: (paint: PadPaint | null, dropped?: boolean) => void;
   onLive: (at: { x: number; y: number } | null) => void;   // where a blended drag is
 }) {
   const pad = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const drag = useRef<{ pointer: number; gesture: number; last: { x: number; y: number };
+  const drag = useRef<{ session: Session | null; pointer: number; gesture: number; last: { x: number; y: number };
                         frames: ImageBitmap[] | null; release?: () => void } | null>(null);
   // where the dot is: the props, or during a blended drag the pointer
   const [held, setHeld] = useState<{ x: number; y: number } | null>(null);
@@ -394,15 +395,22 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   const blend = useRef<{ row: HTMLCanvasElement; raf: number } | null>(null);
   const hand = useRef({ onShow, onLive });
   hand.current = { onShow, onLive };
-  // gone during a blended drag (another photo, mode or panel): the photo
-  // shows the engine's frame again and the dot's place is dropped, as the
-  // session may be another photo's by now
-  useEffect(() => () => {
-    if (blend.current?.raf) cancelAnimationFrame(blend.current.raf);
-    if (drag.current?.frames) { hand.current.onLive(null); hand.current.onShow(null); }
-    drag.current?.release?.();
+  // a drag belongs to the photo it began on. another photo, mode or panel
+  // drops it: the photo shows the engine's frame again and the dot's place is
+  // forgotten, or it would be painted over the next photo and edit that one
+  const cancel = () => {
+    const d = drag.current;
+    if (blend.current?.raf) { cancelAnimationFrame(blend.current.raf); blend.current.raf = 0; }
     drag.current = null;
-  }, []);
+    d?.release?.();
+    if (!d?.frames) return;
+    setHeld(null);
+    hand.current.onLive(null);
+    hand.current.onShow(null, true);
+  };
+  useLayoutEffect(() => cancel, [session]);
+  // the page draws the next photo's pad only some time after the photo is left
+  const left = (d: { session: Session | null }) => !!d.session && (d.session.closing || d.session.closed);
 
   const show = (frames: ImageBitmap[]) => {
     const bl = blend.current ??= { row: document.createElement("canvas"), raf: 0 };
@@ -432,6 +440,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   const end = (e: React.PointerEvent) => {
     const d = drag.current;
     if (d?.pointer !== e.pointerId) return;
+    if (left(d)) { cancel(); return; }
     drag.current = null;
     if (!d.frames) return;
     const { x: ex, y: ey } = pos.current;
@@ -465,13 +474,14 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
              e.currentTarget.focus();
              const p = at(e), gesture = ++nextGesture;
              const frames = renderedWith(edit) ? ready() : null;
-             drag.current = { pointer: e.pointerId, gesture, last: p, frames, release: frames ? hold(frames) : undefined };
+             drag.current = { session, pointer: e.pointerId, gesture, last: p, frames, release: frames ? hold(frames) : undefined };
              // ⌥ held: the dot moves from where it is, a fifth as far
              if (!e.altKey) set(p.x, p.y, gesture);
            }}
            onPointerMove={(e) => {
              const d = drag.current;
              if (disabled || d?.pointer !== e.pointerId) return;
+             if (left(d)) { cancel(); return; }
              const p = at(e);
              if (e.altKey) set(pos.current.x + (p.x - d.last.x) * 0.2, pos.current.y + (p.y - d.last.y) * 0.2, d.gesture);
              else set(p.x, p.y, d.gesture);

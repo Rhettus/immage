@@ -299,7 +299,7 @@ export function MoodPanel({ values, session, disabled, visible, mapKey, edit, vi
                             onChange, subject }: {
   values: Values; session: Session | null; disabled: boolean; visible: boolean;
   mapKey: string; edit: string; viewSize: number; aspect: number;
-  onShow: (paint: PadPaint | null) => void;
+  onShow: (paint: PadPaint | null, dropped?: boolean) => void;
   onLive: (at: { x: number; y: number } | null) => void;
   resumeBase: () => void;
   onChange: (entries: [string, number][], label?: string, gesture?: number) => void;
