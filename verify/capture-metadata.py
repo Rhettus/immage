@@ -70,12 +70,30 @@ with tempfile.TemporaryDirectory(prefix="immage-capture-json-") as tmp:
   assert empty["exif"]["capture_offset"] == "   :  " and not empty.get("metadata_incomplete")
   assert good["exif"] == exif
   print("PASS unknown camera offset stays unchanged without a warning")
+  for name, sentinel in [("zero-date", b"0000:00:00 00:00:00"),
+                         ("blank-date", b"    :  :     :  :  ")]:
+   assert len(sentinel) == 19
+   photo = work / (name + ".jpg")
+   data = valid.read_bytes();old = b"2026:11:15 12:34:56"
+   assert old in data
+   photo.write_bytes(data.replace(old, sentinel))
+   image, good = e.ask(cmd="import", files=[str(photo), str(valid)])["images"]
+   assert not image.get("metadata_incomplete") and not image.get("metadata_incomplete_fields"), image
+   assert image["exif"]["capture_time_raw"] == "" and image["exif"]["datetime"] == "", image
+   assert image["exif"].get("file_datetime"), image
+   assert good["exif"] == exif and not good.get("metadata_incomplete"), good
+   print("PASS", name, "is an unset clock with file-mtime fallback, not damage")
   broken = work / "empty.jpg"
   broken.touch()
-  batch = e.ask(cmd="import", files=[str(broken), str(work/"bad-offset.jpg"), str(valid)])
-  assert batch["skipped"] == ["empty.jpg"] and not batch["unanswered"], batch
+  missing = work / "missing.jpg"
+  directory = work / "directory.jpg"
+  directory.mkdir()
+  batch = e.ask(cmd="import", files=[str(broken), str(missing), str(directory),
+                                    str(work/"bad-offset.jpg"), str(valid)])
+  assert batch["skipped"] == ["empty.jpg", "missing.jpg", "directory.jpg"], batch
+  assert not batch["unanswered"] and batch["done"] == 5, batch
   assert [i["filename"] for i in batch["images"]] == ["bad-offset.jpg", "capture.jpg"]
-  print("PASS only empty file skipped")
+  print("PASS empty, missing and non-regular files are skipped and named")
   original = (work / "bad-offset.jpg").read_bytes()
   assert b"-07:00\xde" in original
   opened = e.ask(cmd="open", path=str(work / "bad-offset.jpg"))

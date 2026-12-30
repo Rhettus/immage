@@ -111,6 +111,12 @@ def main():
             reply, took = engine.timed({'cmd': 'import', 'files': [b_tif]})
             assert reply['unanswered'] == [b_tif] and reply['held'] == [str(stall)], reply
             assert took < 1, took
+            # A mixed batch does not take the all-held reader shortcut: the
+            # worker reports the held path and still imports the healthy one.
+            reply, took = engine.timed({'cmd': 'import', 'files': [b_tif, c_tif]})
+            assert reply['unanswered'] == [b_tif] and reply['held'] == [str(stall)], reply
+            assert [i['path'] for i in reply['images']] == [c_tif], reply
+            assert took < 1, took
             # thumbnails of a held drive's photo: refused at once, by the
             # worker and, given the path, by the request reader
             for extra in [{}, {'path': a_tif}]:

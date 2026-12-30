@@ -2867,7 +2867,39 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
       if(!g_ptr_array_find(held, stuck, NULL)) g_ptr_array_add(held, stuck);
       continue;
     }
-    if(!g_file_test(path, G_FILE_TEST_IS_REGULAR)) continue;
+    GStatBuf st;
+    if(g_stat(path, &st))
+    {
+      const int error = errno;
+      // The drive may have been held while this stat waited. Save errno first:
+      // the hold check and its logging may run other library calls.
+      if((stuck = drives_path_held(path)))
+      {
+        g_ptr_array_add(silent, (gpointer)path);
+        if(!g_ptr_array_find(held, stuck, NULL)) g_ptr_array_add(held, stuck);
+      }
+      else if(error == ENOENT || error == ENOTDIR)
+      {
+        gchar *name = g_path_get_basename(path);
+        json_array_add_string_element(skipped, name);
+        g_free(name);
+      }
+      else
+      {
+        // Permission, symlink-loop and other I/O errors say the file was not
+        // answered, not that it is absent or unsupported.
+        g_ptr_array_add(silent, (gpointer)path);
+      }
+      continue;
+    }
+    if(!S_ISREG(st.st_mode))
+    {
+      // g_stat follows links, so a link to a regular photo still imports.
+      gchar *name = g_path_get_basename(path);
+      json_array_add_string_element(skipped, name);
+      g_free(name);
+      continue;
+    }
     dt_imgid_t imgid = NO_IMGID;
     if(dt_exif_prefetch_supported(path))
     {

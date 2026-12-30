@@ -46,8 +46,8 @@ Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back t
 
 If Immage can’t read part of a photo’s metadata, the photo stays in the grid.
 You can open and edit it. After the folder loads, the notice names the affected
-photo. For several photos, choose **Show filenames**. Files Immage could not open
-are listed separately. Choose **Dismiss** to close the notice.
+photo. For several photos, choose **Show filenames**. Files Immage skips are
+listed separately. Choose **Dismiss** to close the notice.
 Immage leaves unreadable information out of the display. It makes no automatic
 repairs to the photo or its sidecar. Preferences does not fill an unreadable
 Creator or Copyright field or change an unreadable keyword list, but can still

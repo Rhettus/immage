@@ -1217,6 +1217,9 @@ char *camera_source_metadata(const char *path, char **capture, char **offset, co
       raw = text("Exif.Photo.DateTimeOriginal");
       if(raw.empty()) raw = text("Exif.Image.DateTimeOriginal");
       auto subsec = text("Exif.Photo.SubSecTimeOriginal");
+      // A camera whose clock was never set uses either all zeroes or blanks.
+      // These are absent values, not damage; library.c supplies file mtime.
+      if(raw == "0000:00:00 00:00:00" || raw == "    :  :     :  :  ") raw.clear();
       if(!raw.empty())
       {
         dt_datetime_t date;

@@ -2791,6 +2791,16 @@ while a skipped file does not block a new one. Search metadata writes still
 reject incomplete rows. Display substitutions are never written back; sidecar
 writes use the engine image.
 
+Exactly `0000:00:00 00:00:00` or `    :  :     :  :  ` is an unset camera
+clock, not damage: the raw capture value stays empty and the existing file-mtime
+fallback supplies the date. Other malformed dates remain incomplete.
+
+After the held-drive check, import uses `g_stat`, which follows symlinks.
+Missing and non-regular files return their basenames in `skipped`; permission,
+symlink-loop and other stat errors return the exact path in `unanswered`. A
+drive held while `g_stat` waited is also reported in `held`. No path conversion
+is introduced.
+
 Smart search records the original and edited fingerprints of a metadata reply
 that remains incomplete. Scan, backlog counts and availability probes suppress
 only that metadata need for the same fingerprints; CLIP work remains eligible,
