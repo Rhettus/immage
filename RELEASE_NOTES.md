@@ -77,6 +77,7 @@ Bug fixes
   now opens it in the open window instead of a second copy that stopped with
   "Immage is already open". See
   [Open a photo or folder from another app](app/docs/library.md#opening-a-photo-or-folder-from-another-program).
+  Thanks to @ssarangi.
 
 ## 0.54.0
 

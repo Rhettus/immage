@@ -429,6 +429,21 @@ fn main() {
                 .map(|res| places(&res, data)).map_err(|e| e.to_string())
         }));
     }
+    // the first argument naming a file or folder; macOS adds -psn_... to apps it starts
+    // the AppImage's AppRun moves to its own folder; a relative path is the caller's
+    let caller = PathBuf::from(std::env::var_os("IMMAGE_CWD").unwrap_or_default());
+    let arg = args.iter()
+        .filter(|a| !a.to_string_lossy().starts_with('-'))
+        .find_map(|a| launch_path(&caller.join(a)));
+    // on Linux, hand off to an already-running Immage before starting GTK,
+    // Tokio or any plugin. If none is listening yet (first start, relaunch, or
+    // a simultaneous start still binding), setup retries with app.lock below.
+    #[cfg(target_os = "linux")]
+    if let Some(rt) = runtime_dir(&context.config().identifier) {
+        if handoff::send(&rt, arg.as_deref()) {
+            std::process::exit(0);
+        }
+    }
     // before GTK and WebKit start, and before any other thread
     #[cfg(target_os = "linux")]
     raise_fd_limit();
@@ -447,12 +462,6 @@ fn main() {
             .expect("cannot start the async runtime"),
     ));
     tauri::async_runtime::set(runtime.handle().clone());
-    // the first argument naming a file or folder; macOS adds -psn_... to apps it starts
-    // the AppImage's AppRun moves to its own folder; a relative path is the caller's
-    let caller = PathBuf::from(std::env::var_os("IMMAGE_CWD").unwrap_or_default());
-    let arg = std::env::args_os().skip(1)
-        .filter(|a| !a.to_string_lossy().starts_with('-'))
-        .find_map(|a| launch_path(&caller.join(a)));
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -526,13 +535,23 @@ fn main() {
             // database, and it would write the first one's settings over
             // on Linux a photo opened from the desktop starts another Immage:
             // it goes to the one running (handoff.rs). a relaunch's old one
-            // refuses it, and this one waits for the lock as before
+            // refuses it, and this one waits for the lock as before; a
+            // simultaneous start retries handoff until the first binds app.sock
             let only = instance_lock::try_only_app(&runtime).or_else(|()| {
                 let path = app.state::<Launch>().0.lock().unwrap().clone();
-                if handoff::send(&runtime, path.as_deref()) {
-                    std::process::exit(0);
+                let deadline = Instant::now() + instance_lock::APP_WAIT;
+                loop {
+                    if handoff::send(&runtime, path.as_deref()) {
+                        std::process::exit(0);
+                    }
+                    if let Ok(lock) = instance_lock::try_only_app(&runtime) {
+                        return Ok(lock);
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(());
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
                 }
-                instance_lock::only_app(&runtime)
             });
             match only {
                 // where locks do not work, the socket may be another app's
@@ -541,15 +560,18 @@ fn main() {
                     app.manage(lock);
                     let handle = app.handle().clone();
                     let listened = handoff::listen(&runtime, move |path| {
-                        if let Some(p) = path.as_deref().and_then(launch_path) {
-                            *handle.state::<Launch>().0.lock().unwrap() = Some(p);
-                            let _ = handle.emit("launch-file", ());
-                        }
-                        if let Some(window) = handle.get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
+                        let handle = handle.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            if let Some(p) = path.as_deref().and_then(|p| volumes::answering(p).then(|| launch_path(p)).flatten()) {
+                                *handle.state::<Launch>().0.lock().unwrap() = Some(p);
+                                let _ = handle.emit("launch-file", ());
+                            }
+                            if let Some(window) = handle.get_webview_window("main") {
+                                let _ = window.unminimize();
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        });
                     });
                     if let Err(e) = listened {
                         eprintln!("handoff: {}: {e}", runtime.join(handoff::FILE).display());

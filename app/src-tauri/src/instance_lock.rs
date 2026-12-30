@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 pub const FILE: &str = "instance.lock";
 const APP_FILE: &str = "app.lock";
 // a restore is seconds at most
-const APP_WAIT: Duration = Duration::from_secs(5);
+pub const APP_WAIT: Duration = Duration::from_secs(5);
 // the engine outlives the app by a moment (engine.rs, QUIT_WAIT)
 const ENGINE_WAIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(100);
@@ -147,6 +147,7 @@ impl OnlyApp {
 
 /// Err when another Immage has it. It waits for one that is just closing, as after a
 /// relaunch. Where locks do not work, the app starts as it did before this one.
+#[cfg(test)]
 pub fn only_app(runtime: &Path) -> Result<OnlyApp, ()> {
     only_app_within(runtime, APP_WAIT)
 }
