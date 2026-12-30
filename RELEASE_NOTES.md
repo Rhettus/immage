@@ -61,6 +61,8 @@ Bug fixes
   **Profile**, and the **Mood** pad after you crop or straighten the photo.
 - **Mood:** The text and the color balls under the pad now follow the dot while
   you drag it.
+- **Buttons:** A button that is on, such as **Pick subject** in **Mood**, stays
+  readable while the pointer is over it.
 
 ## 0.54.0
 

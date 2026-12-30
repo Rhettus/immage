@@ -2225,7 +2225,8 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 .mask-svg .draft-handles * { pointer-events: none; }
 
-.btn.small.on { background: var(--accent); color: var(--on-accent, #111); }
+/* the second selector outranks .btn's own hover, whose dark background would sit under this dark text */
+.btn.small.on, .btn.small.on:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--accent); color: var(--on-accent, #111); }
 /* the masks: one row each, the selected one opened to its shapes */
 .mask-list, .shape-list { list-style: none; margin: 4px 0 8px; padding: 0; }
 .mask-list > li { border-radius: 7px; }
