@@ -725,6 +725,10 @@ const findReadUndoIndex = (entry: GeotagUndoEntry, target: GeotagUndoTarget, str
  * Explicitly revalidate a draft or Undo snapshot after an authoritative read.
  * The caller's target object is the revision token. No cached row or engine
  * ready event can substitute for this read, and stale/reassigned tokens fail.
+ * An existing conflict only records the latest observation and identity: the
+ * authorized write baseline (expected/after) moves solely through explicit
+ * review, and a read never promotes a conflict. A full before match may still
+ * finish an Undo entry.
  */
 export function revalidateGeotagTarget(
   target: GeotagDraftTarget | GeotagUndoTarget,
@@ -738,27 +742,36 @@ export function revalidateGeotagTarget(
     if (index < 0 || readBlocked(geotagTargetKey(target))
       || readBlocked(geotagTargetKey(draft.targets[index]))) return false;
     const current = draft.targets[index];
+    const observed = copyValue(read.current) as GeolocationValue | null;
+    // An existing conflict is handled before any baseline matching: the read
+    // records only the latest observation and identity. `expected` stays the
+    // authorized write baseline until reviewGeotagConflict explicitly moves
+    // it, and the conflict is never promoted or cleared by a read.
+    if (current.outcome.status === "conflicted") {
+      const next = withTarget(draft, index, {
+        ...readIdentity(read),
+        authoritativeCurrent: observed,
+        outcome: { status: "conflicted", current: observed, reviewed: false },
+        revision: ++targetSerial,
+      });
+      setState({ ...state, draft: next });
+      return true;
+    }
     let outcome: GeotagOutcome = current.outcome;
     if (current.outcome.status === "not-attempted" && current.outcome.reason === "engine-restarted") {
       outcome = { status: "pending" };
     } else if (current.outcome.status === "failed") {
       outcome = { ...current.outcome, reviewed: false };
-    } else if (current.outcome.status === "conflicted") {
-      outcome = {
-        status: "conflicted",
-        current: copyValue(read.current) as GeolocationValue | null,
-        reviewed: false,
-      };
     }
     const expected = read.expected ? copyEngine(read.expected) : {
       known: true as const,
-      value: copyValue(read.current) as GeolocationValue | null,
+      value: observed,
     };
     const next = withTarget(draft, index, {
       ...readIdentity(read),
       before: read.before ? copyEngine(read.before) : current.before,
       expected,
-      authoritativeCurrent: copyValue(read.current) as GeolocationValue | null,
+      authoritativeCurrent: observed,
       outcome,
       revision: ++targetSerial,
     });
@@ -771,22 +784,47 @@ export function revalidateGeotagTarget(
   const index = findReadUndoIndex(entry, target, true);
   if (index < 0) return false;
   const current = entry.targets[index];
-  let outcome = current.outcome;
+  const observed = copyValue(read.current) as GeolocationValue | null;
+  // A full match with before finishes the Undo even for a retained conflict:
+  // the requested restoration is already present, so no write is needed.
+  if (sameFullGeolocation(read.current, current.before)) {
+    const targets = entry.targets.filter((_, i) => i !== index);
+    const key = geotagTargetKey(current);
+    const ownerRun = rereadUndoRun(current.runId, key);
+    // Match rereadGeotagUndoTarget: an unknown reply that is now restored is
+    // undone; a known conflict/pending row already restored is unchanged.
+    const result = current.outcome.status === "unknown" ? "undone" : "unchanged";
+    const nextRun = ownerRun ? recordResult(ownerRun, key, result) : null;
+    setState({ ...state, undo: targets.length ? { ...entry, targets } : null, run: nextRun ?? state.run });
+    return true;
+  }
+  // An existing conflict is handled before baseline matching: the read records
+  // only the latest observation and identity. `after` stays the authorized
+  // write baseline until reviewGeotagUndoConflict explicitly moves it, and the
+  // conflict is never promoted to pending here.
+  if (current.outcome.status === "conflicted") {
+    const targets = entry.targets.map((candidate, i) => i === index ? {
+      ...candidate,
+      ...readIdentity(read),
+      outcome: copyUndoOutcome({ status: "conflicted", current: observed, reviewed: false }),
+      revision: ++targetSerial,
+    } : candidate);
+    setState({ ...state, undo: { ...entry, targets } });
+    return true;
+  }
   const baselineMatches = sameFullGeolocation(read.current, current.after);
+  let outcome: GeotagUndoTarget["outcome"] = current.outcome;
   if (current.outcome.status === "pending" && !baselineMatches) {
-    outcome = { status: "conflicted", current: copyValue(read.current) as GeolocationValue | null };
+    outcome = { status: "conflicted", current: observed };
   } else if (current.outcome.status === "not-attempted" && current.outcome.reason === "engine-restarted") {
     outcome = baselineMatches
       ? { status: "pending" }
-      : { status: "conflicted", current: copyValue(read.current) as GeolocationValue | null };
-  } else if (current.outcome.status === "conflicted") {
-    outcome = { status: "conflicted", current: copyValue(read.current) as GeolocationValue | null, reviewed: false };
+      : { status: "conflicted", current: observed };
   }
   const targets = entry.targets.map((candidate, i) => i === index ? {
     ...candidate,
     ...readIdentity(read),
-    // For Undo, current is the new conflict baseline (the old after value).
-    after: copyValue(read.current) as GeolocationValue | null,
+    // A read never moves `after`; only an explicit conflict review does.
     outcome: copyUndoOutcome(outcome),
     revision: ++targetSerial,
   } : candidate);
@@ -901,13 +939,25 @@ export function recoverGeotagDraftTarget(
     && sameCoordinates(read.current, current.expected.value);
   const identity = readIdentity(read);
   const revision = ++targetSerial;
+  const observed = copyValue(read.current) as GeolocationValue | null;
   let nextDraft: GeotagDraft | null = draft;
   let result: GeotagRunResult | null = null;
 
-  if (ineligible) {
+  if (current.outcome.status === "conflicted") {
+    // An existing conflict is handled before any baseline matching: the read
+    // records only the latest observation and identity. `expected` stays the
+    // authorized baseline until reviewGeotagConflict explicitly moves it, and
+    // the conflict is never promoted or cleared by a read.
     nextDraft = withTarget(draft, index, {
       ...identity,
-      authoritativeCurrent: copyValue(read.current) as GeolocationValue | null,
+      authoritativeCurrent: observed,
+      outcome: { status: "conflicted", current: observed, reviewed: false },
+      revision,
+    });
+  } else if (ineligible) {
+    nextDraft = withTarget(draft, index, {
+      ...identity,
+      authoritativeCurrent: observed,
       revision,
     });
   } else if (atProposal) {
@@ -915,25 +965,24 @@ export function recoverGeotagDraftTarget(
     nextDraft = withoutTarget(draft, index);
     result = "unchanged";
   } else if (atExpected) {
-    const outcome: GeotagOutcome = current.outcome.status === "conflicted"
-      || (current.outcome.status === "not-attempted"
-        && current.outcome.reason === "engine-restarted")
+    const outcome: GeotagOutcome = current.outcome.status === "not-attempted"
+      && current.outcome.reason === "engine-restarted"
       ? { status: "pending" }
       : current.outcome;
     nextDraft = withTarget(draft, index, {
       ...identity,
-      expected: { known: true, value: copyValue(read.current) as GeolocationValue | null },
-      authoritativeCurrent: copyValue(read.current) as GeolocationValue | null,
+      expected: { known: true, value: observed },
+      authoritativeCurrent: observed,
       outcome,
       revision,
     });
   } else {
     nextDraft = withTarget(draft, index, {
       ...identity,
-      authoritativeCurrent: copyValue(read.current) as GeolocationValue | null,
+      authoritativeCurrent: observed,
       outcome: {
         status: "conflicted",
-        current: copyValue(read.current) as GeolocationValue | null,
+        current: observed,
         reviewed: false,
       },
       revision,
@@ -956,8 +1005,10 @@ const rereadUndoRun = (owner: number | undefined, key: string): GeotagRun | null
 /**
  * Classify an unknown or epoch-stale metadata Undo from a full authoritative
  * value. Elevation is significant here. A restored value finishes the entry;
- * the old baseline remains explicitly retryable; anything else becomes a
- * reviewed conflict without destroying the requested original value.
+ * the old baseline remains explicitly retryable; anything else becomes an
+ * unreviewed conflict without destroying the requested original value. An
+ * existing conflict only records the latest observation and identity: the
+ * read never moves `after` and never promotes the conflict to pending.
  */
 export function rereadGeotagUndoTarget(
   target: GeotagUndoTarget,
@@ -979,20 +1030,33 @@ export function rereadGeotagUndoTarget(
   const baseline = sameFullGeolocation(read.current, current.after);
   const identity = readIdentity(read);
   const revision = ++targetSerial;
+  const observed = copyValue(read.current) as GeolocationValue | null;
   let targets = entry.targets;
   let result: GeotagRunResult | null = null;
 
   if (restored) {
+    // A full match with before finishes the Undo, conflict included.
     targets = entry.targets.filter((_, i) => i !== index);
     result = unknown ? "undone" : "unchanged";
+  } else if (current.outcome.status === "conflicted") {
+    // An existing conflict is handled before baseline matching: the read
+    // records only the latest observation and identity. `after` stays the
+    // authorized baseline until reviewGeotagUndoConflict explicitly moves it,
+    // and the conflict is never promoted to pending here.
+    const outcome: GeotagUndoReply = { status: "conflicted", current: observed, reviewed: false };
+    targets = entry.targets.map((candidate, i) => i === index ? {
+      ...candidate,
+      ...identity,
+      outcome,
+      revision,
+    } : candidate);
   } else if (baseline) {
     let outcome = current.outcome;
     if (unknown) {
       outcome = { status: "failed", reason: "not-written" };
       result = "failed";
-    } else if (current.outcome.status === "conflicted"
-      || (current.outcome.status === "not-attempted"
-        && current.outcome.reason === "engine-restarted")) {
+    } else if (current.outcome.status === "not-attempted"
+      && current.outcome.reason === "engine-restarted") {
       outcome = { status: "pending" };
     }
     targets = entry.targets.map((candidate, i) => i === index ? {
@@ -1004,15 +1068,14 @@ export function rereadGeotagUndoTarget(
   } else {
     const outcome: GeotagUndoReply = {
       status: "conflicted",
-      current: copyValue(read.current) as GeolocationValue | null,
+      current: observed,
       reviewed: false,
     };
     targets = entry.targets.map((candidate, i) => i === index ? {
       ...candidate,
       ...identity,
-      // The new current value is the expected baseline for an explicitly
-      // reviewed Retry; before remains the complete value to restore.
-      after: copyValue(read.current) as GeolocationValue | null,
+      // `after` remains the authorized baseline; only an explicit review
+      // moves it. before remains the complete value to restore.
       outcome,
       revision,
     } : candidate);
@@ -1123,14 +1186,18 @@ export function reviewGeotagUndoConflict(key: string): boolean {
   return true;
 }
 
-/** Explicitly make one retained Undo outcome eligible for a later Undo run. */
+/** Explicitly make one retained Undo outcome eligible for a later Undo run.
+ * An unreviewed conflict is refused: only reviewGeotagUndoConflict authorizes
+ * its observed value as the new baseline and makes it retryable. */
 export function retryGeotagUndo(key: string, id?: number): boolean {
   if (geotagOperationActive()) return false;
   const entry = state.undo;
   if (!entry || (id !== undefined && id !== entry.id)) return false;
   const index = entry.targets.findIndex((target) => geotagTargetKey(target) === key);
-  if (index < 0 || entry.targets[index].outcome.status === "pending"
-    || entry.targets[index].outcome.status === "unknown") return false;
+  if (index < 0) return false;
+  const outcome = entry.targets[index].outcome;
+  if (outcome.status === "pending" || outcome.status === "unknown") return false;
+  if (outcome.status === "conflicted" && !outcome.reviewed) return false;
   const targets = entry.targets.map((target, i) => i === index ? {
     ...target,
     outcome: { status: "pending" as const },

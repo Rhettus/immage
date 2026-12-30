@@ -36,7 +36,7 @@ registerHooks({
 
 const { geotagTargetKey, geotagTargetEligibility } = await import('../app/src/geotagModel.ts');
 const store = await import('../app/src/geotagStore.ts');
-const { runGeotagApply, runGeotagUndo } = await import('../app/src/geotagApply.ts');
+const { planGeotagApply, planGeotagUndo, runGeotagApply, runGeotagUndo } = await import('../app/src/geotagApply.ts');
 const { geotagState } = store;
 const recordOutcome = (key, reply, id = geotagState().run?.id) =>
   store.recordGeotagOutcome(key, reply, id);
@@ -308,16 +308,28 @@ test('double Undo and Apply during Undo are refused without disturbing the activ
   assert.deepEqual(state.draft.targets.map((target) => target.outcome),
     [{ status: 'not-attempted', reason: 'stopped' }], 'Undo preserves the unapplied draft');
 
+  // The retained conflict is not retryable until its review moved the baseline.
+  assert.deepEqual(planGeotagUndo([key(2)]), []);
+  assert.equal(store.retryGeotagUndo(key(2)), false);
+  let refusedWrites = 0;
+  assert.equal(await runGeotagUndo({
+    epoch: () => 7,
+    write: async () => { refusedWrites++; return { outcome: 'applied', before: PROPOSED, after: null }; },
+  }, [key(2)]), null, 'an unreviewed conflict is refused even by explicit selection');
+  assert.equal(refusedWrites, 0);
+  assert.equal(store.reviewGeotagUndoConflict(key(2)), true);
   const retryWrites = [];
   const retryId = await runGeotagUndo({
     epoch: () => 7,
     write: async (target) => {
-      retryWrites.push(geotagTargetKey(target));
+      retryWrites.push([geotagTargetKey(target), target.after]);
       return { outcome: 'applied', before: PROPOSED, after: null };
     },
   }, [key(2)]);
+  assert.notEqual(retryId, null);
   assert.notEqual(retryId, undoId);
-  assert.deepEqual(retryWrites, [key(2)], 'only the explicitly selected retained outcome is retried');
+  assert.deepEqual(retryWrites, [[key(2), { latitude: 8, longitude: 9 }]],
+    'the reviewed Retry sends the reviewed baseline for the explicitly selected target');
   assert.equal(geotagState().undo, null);
 });
 
@@ -436,8 +448,11 @@ test('Undo revalidation retains a conflict when the authoritative baseline chang
   }), true);
   const retained = geotagState().undo.targets[0];
   assert.equal(retained.epoch, 8);
-  assert.deepEqual(retained.after, current);
+  assert.deepEqual(retained.after, PROPOSED,
+    'the authoritative read never moves the authorized baseline before review');
   assert.deepEqual(retained.outcome, { status: 'conflicted', current });
+  assert.deepEqual(planGeotagUndo([key(1)]), [],
+    'an unreviewed conflict is excluded even from an explicit Retry selection');
   let writes = 0;
   assert.equal(await runGeotagUndo({
     epoch: () => 8,
@@ -497,4 +512,56 @@ test('a reviewed unchanged conflict is actionable without calling write', async 
   assert.equal(geotagState().draft, null);
   assert.equal(geotagState().run.counts.unchanged, 1);
   assert.equal(geotagState().run.counts.applied, 0);
+});
+test('an unreviewed Undo conflict stays out of every Retry plan until review moves the baseline', async () => {
+  resetStore();
+  stage([photo(1)]);
+  const applyId = store.beginGeotagRun('apply');
+  recordOutcome(key(1), { status: 'applied', before: null, after: PROPOSED }, applyId);
+  store.finishGeotagRun(applyId);
+  const current = { latitude: 8, longitude: 9 };
+  const undoId = await runGeotagUndo({
+    epoch: () => 7,
+    write: async () => ({ outcome: 'conflict', current }),
+  });
+  assert.notEqual(undoId, null);
+  assert.equal(geotagState().undo.targets[0].outcome.status, 'conflicted');
+
+  // Repeated authoritative reads of the same value never make it pending.
+  const target = geotagState().undo.targets[0];
+  const read = {
+    path: target.path, version: target.version, imgid: target.imgid, epoch: 7, current,
+  };
+  assert.equal(store.revalidateGeotagTarget(target, read), true);
+  assert.equal(store.revalidateGeotagTarget(geotagState().undo.targets[0], read), true);
+  const retained = geotagState().undo.targets[0];
+  assert.equal(retained.outcome.status, 'conflicted');
+  assert.equal(retained.outcome.reviewed, false);
+  assert.deepEqual(retained.after, PROPOSED, 'the reads never move the authorized baseline');
+  assert.deepEqual(planGeotagUndo(), [], 'the implicit plan stays empty');
+  assert.deepEqual(planGeotagUndo([key(1)]), [], 'the explicit selection refuses the unreviewed conflict');
+  let writes = 0;
+  assert.equal(await runGeotagUndo({
+    epoch: () => 7,
+    write: async () => { writes++; return applied; },
+  }, [key(1)]), null);
+  assert.equal(writes, 0);
+  assert.equal(store.retryGeotagUndo(key(1)), false);
+
+  // The explicit review authorizes the observed value as the new baseline.
+  assert.equal(store.reviewGeotagUndoConflict(key(1)), true);
+  assert.deepEqual(geotagState().undo.targets[0].after, current);
+  assert.deepEqual(planGeotagUndo([key(1)]), [key(1)]);
+  const retryWrites = [];
+  const retryId = await runGeotagUndo({
+    epoch: () => 7,
+    write: async (target) => {
+      retryWrites.push([geotagTargetKey(target), target.after, target.before]);
+      return { outcome: 'applied', before: current, after: null };
+    },
+  }, [key(1)]);
+  assert.notEqual(retryId, null);
+  assert.deepEqual(retryWrites, [[key(1), current, null]],
+    'the reviewed Retry sends the reviewed baseline and the original restore value');
+  assert.equal(geotagState().undo, null);
 });

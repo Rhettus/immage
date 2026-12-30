@@ -6596,8 +6596,8 @@ export default function App() {
     if ("expected" in target) {
       if (target.outcome.status === "unknown") return rereadGeotagTarget(target, read, target.runId);
       if (read.epoch > target.epoch) return recoverGeotagDraftTarget(target, read);
-      // A conflict may move its baseline only while it remains blocked pending
-      // review. Failed and pending rows never inherit a new baseline silently.
+      // A conflict records a new observation but keeps its authorized baseline
+      // until explicit review. Failed and pending rows never inherit one silently.
       if (target.outcome.status === "conflicted") return revalidateGeotagTarget(target, read);
       return false;
     }

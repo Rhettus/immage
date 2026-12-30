@@ -76,6 +76,16 @@ const selectionKeys = (selection: GeotagUndoSelection | undefined): readonly str
     : (selection as { candidates: readonly string[] }).candidates;
 };
 
+/** An explicit Undo key authorizes a retained outcome, except unknown (which
+ * needs a re-read) and an unreviewed conflict (whose review must move the
+ * baseline through reviewGeotagUndoConflict first). */
+const explicitUndoCandidate = (target: GeotagUndoTarget): boolean => {
+  const outcome = target.outcome;
+  if (outcome.status === "unknown") return false;
+  if (outcome.status === "conflicted") return outcome.reviewed === true;
+  return true;
+};
+
 /** The exact ordered candidate list shared by the activity row and coordinator. */
 export function planGeotagApply(
   mode: "apply" | "retry",
@@ -204,7 +214,8 @@ const undoReply = (wire: GeotagWireReply, target: GeotagUndoTarget): GeotagUndoR
   return reply;
 };
 
-/** The exact Undo candidate list; retained outcomes require explicit keys. */
+/** The exact Undo candidate list; retained outcomes require explicit keys,
+ * and an unreviewed conflict is never planned, not even by explicit selection. */
 export function planGeotagUndo(selection?: GeotagUndoSelection): string[] {
   if (geotagOperationActive()) return [];
   const entry = geotagState().undo;
@@ -212,7 +223,7 @@ export function planGeotagUndo(selection?: GeotagUndoSelection): string[] {
   const selected = selectionKeys(selection);
   return selected
     ? [...new Set(selected)].filter((key) => entry.targets.some((target) =>
-      keyOf(target) === key && target.outcome.status !== "unknown"))
+      keyOf(target) === key && explicitUndoCandidate(target)))
     : pendingUndoTargets(geotagState()).map(keyOf);
 }
 

@@ -50,7 +50,9 @@ apply them when you are ready. No photo’s location changes until you select
    written or the row is conflicted, select **Re-read metadata** when Immage and
    the photo’s drive are available. After an engine restart, use it on each stale
    row if automatic recovery could not finish. Immage re-reads the current
-   location for that exact photo version before offering another write.
+   location for that exact photo version before offering another write. A changed
+   value still requires **Review** before another write, even after repeated
+   restarts.
 7. Select **Done** to dismiss the progress summary without discarding unresolved
    outcomes. Select **Undo location changes** to restore the previous location
    metadata from the latest Apply and any Retry that follows it. This metadata

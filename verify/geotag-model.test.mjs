@@ -1031,14 +1031,28 @@ test('unknown Undo recovery compares the full value and preserves the requested 
   assert.equal(retained.outcome.status, 'conflicted');
   assert.equal(retained.outcome.reviewed, false);
   assert.deepEqual(retained.before, before, 'the requested full original survives conflict');
-  assert.deepEqual(retained.after, { ...after, elevation: 99 });
+  assert.deepEqual(retained.after, after,
+    'the observed value never becomes the baseline before review');
+
+  // Re-reading the same observed value at a newer epoch keeps the conflict.
+  assert.equal(store.rereadGeotagUndoTarget(retained, {
+    ...read({ ...after, elevation: 99 }), epoch: 9,
+  }, undoId), true);
+  retained = geotagState().undo.targets[0];
+  assert.equal(retained.outcome.status, 'conflicted', 'a repeated read never promotes the conflict');
+  assert.equal(retained.outcome.reviewed, false);
+  assert.deepEqual(retained.after, after);
+
+  // Only the explicit review authorizes the observed value as the new baseline.
   assert.equal(store.reviewGeotagUndoConflict(key(1)), true);
   retained = geotagState().undo.targets[0];
   assert.equal(retained.outcome.reviewed, true);
+  assert.deepEqual(retained.after, { ...after, elevation: 99 },
+    'the review alone moves the baseline to the reviewed current value');
 
   // A newer authoritative read still uses the revision token and full value.
   assert.equal(store.rereadGeotagUndoTarget(retained, {
-    ...read(before), epoch: 9,
+    ...read(before), epoch: 10,
   }), true);
   assert.equal(geotagState().undo, null, 'the complete requested value is already present');
   assert.equal(geotagState().run.counts.unchanged, 1);
@@ -1069,5 +1083,219 @@ test('unknown Undo recovery distinguishes not-written from restored', () => {
   assert.equal(retained.epoch, 8);
   assert.equal(geotagState().run.counts.failed, 1);
   assert.equal(geotagState().run.counts.unknown, 0);
+  resetStore();
+});
+test('repeated restarts never promote an unreviewed Undo conflict', () => {
+  resetStore();
+  stage([photo(1)]);
+  const applyId = store.beginGeotagRun('apply');
+  const before = { latitude: 1, longitude: 2, elevation: 10 };
+  const after = { ...PROPOSED, elevation: null };
+  const other = { latitude: 8, longitude: 8, elevation: 80 };
+  recordOutcome(key(1), { status: 'applied', before, after }, applyId);
+  store.finishGeotagRun(applyId);
+  const undoId = store.beginGeotagRun('undo');
+  store.beginGeotagAttempt(undoId, key(1));
+  store.recordGeotagUndoOutcome(key(1), { status: 'unknown', reason: 'reply-lost' }, undoId);
+  store.finishGeotagRun(undoId);
+  let target = geotagState().undo.targets[0];
+  const read = (current, epoch) => ({
+    path: target.path, version: target.version, imgid: 42, epoch, current,
+  });
+
+  // The first recovery read observes a third value: an unreviewed conflict.
+  assert.equal(store.rereadGeotagUndoTarget(target, read(other, 8), undoId), true);
+  target = geotagState().undo.targets[0];
+  assert.deepEqual(target.outcome, { status: 'conflicted', current: other, reviewed: false });
+  assert.deepEqual(target.after, after, 'the observation never becomes the baseline');
+
+  // A repeated restart re-reading the same value must not promote the conflict.
+  assert.equal(store.rereadGeotagUndoTarget(target, read(other, 9), undoId), true);
+  target = geotagState().undo.targets[0];
+  assert.equal(target.outcome.status, 'conflicted');
+  assert.equal(target.outcome.reviewed, false);
+  assert.deepEqual(target.after, after);
+  assert.equal(target.epoch, 9, 'identity and epoch still refresh from the read');
+  assert.equal(store.retryGeotagUndo(key(1)), false, 'an unreviewed conflict is not retryable');
+  assert.deepEqual(pendingUndoTargets(geotagState()), [], 'the conflict never re-enters the implicit plan');
+
+  // Only the explicit review authorizes the observed value as the baseline.
+  assert.equal(store.reviewGeotagUndoConflict(key(1)), true);
+  target = geotagState().undo.targets[0];
+  assert.deepEqual(target.after, other);
+  assert.equal(target.outcome.reviewed, true);
+  assert.equal(store.retryGeotagUndo(key(1)), true, 'the reviewed conflict retries explicitly');
+  assert.equal(geotagState().undo.targets[0].outcome.status, 'pending');
+  resetStore();
+});
+
+test('same-epoch Undo revalidation records observations without moving the baseline', () => {
+  resetStore();
+  stage([photo(1)]);
+  const applyId = store.beginGeotagRun('apply');
+  const before = { latitude: 1, longitude: 2, elevation: 10 };
+  const after = { ...PROPOSED, elevation: null };
+  recordOutcome(key(1), { status: 'applied', before, after }, applyId);
+  store.finishGeotagRun(applyId);
+  store.dismissGeotagRun();
+  store.recordGeotagUndoOutcome(key(1), {
+    status: 'conflicted', current: { latitude: 8, longitude: 8 },
+  });
+  let target = geotagState().undo.targets[0];
+  const read = (current) => ({
+    path: target.path, version: target.version, imgid: 42, epoch: target.epoch, current,
+  });
+
+  // Same-epoch revalidation of the conflict updates only the observation.
+  assert.equal(store.revalidateGeotagTarget(target, read({ latitude: 8, longitude: 8 })), true);
+  target = geotagState().undo.targets[0];
+  assert.deepEqual(target.outcome,
+    { status: 'conflicted', current: { latitude: 8, longitude: 8 }, reviewed: false });
+  assert.deepEqual(target.after, after, 'revalidation never moves the authorized baseline');
+  assert.equal(target.imgid, 42, 'identity still refreshes from the read');
+
+  // A changing current value updates the observation, never the baseline.
+  const changed = { latitude: 9, longitude: 9, elevation: 90 };
+  assert.equal(store.revalidateGeotagTarget(target, read(changed)), true);
+  target = geotagState().undo.targets[0];
+  assert.deepEqual(target.outcome, { status: 'conflicted', current: changed, reviewed: false });
+  assert.deepEqual(target.after, after);
+
+  // Even a read matching the old baseline cannot promote the conflict.
+  assert.equal(store.revalidateGeotagTarget(target, read(after)), true);
+  target = geotagState().undo.targets[0];
+  assert.equal(target.outcome.status, 'conflicted');
+  assert.equal(target.outcome.reviewed, false);
+  assert.deepEqual(target.after, after);
+  assert.equal(store.retryGeotagUndo(key(1)), false);
+
+  // A full match with before still finishes the Undo.
+  assert.equal(store.revalidateGeotagTarget(target, read(before)), true);
+  assert.equal(geotagState().undo, null, 'the requested restoration is already present');
+  resetStore();
+});
+
+test('same-epoch Undo restoration updates only its owning settled run', () => {
+  const setup = () => {
+    resetStore();
+    stage([photo(1)]);
+    const applyId = store.beginGeotagRun('apply');
+    const before = { latitude: 1, longitude: 2, elevation: 10 };
+    const after = { ...PROPOSED, elevation: null };
+    recordOutcome(key(1), { status: 'applied', before, after }, applyId);
+    store.finishGeotagRun(applyId);
+    const undoId = store.beginGeotagRun('undo');
+    store.beginGeotagAttempt(undoId, key(1));
+    store.recordGeotagUndoOutcome(key(1), {
+      status: 'conflicted', current: { latitude: 8, longitude: 8, elevation: null },
+    }, undoId);
+    store.finishGeotagRun(undoId);
+    return { before, undoId, target: geotagState().undo.targets[0] };
+  };
+
+  const owned = setup();
+  assert.equal(geotagState().run.counts.conflicted, 1);
+  assert.equal(store.revalidateGeotagTarget(owned.target, {
+    path: owned.target.path, version: owned.target.version, imgid: owned.target.imgid,
+    epoch: owned.target.epoch, current: owned.before,
+  }), true);
+  assert.equal(geotagState().undo, null, 'the restored target leaves the retained Undo list');
+  assert.equal(geotagState().run.id, owned.undoId);
+  assert.equal(geotagState().run.results[key(1)], 'unchanged',
+    'a known conflict already restored is unchanged, matching the stale-read contract');
+  assert.equal(geotagState().run.counts.conflicted, 0);
+  assert.equal(geotagState().run.counts.unchanged, 1);
+
+  const other = setup();
+  const newerRun = store.beginGeotagRun('undo', [key(1)]);
+  store.finishGeotagRun(newerRun);
+  const beforeResults = { ...geotagState().run.results };
+  assert.equal(store.revalidateGeotagTarget(other.target, {
+    path: other.target.path, version: other.target.version, imgid: other.target.imgid,
+    epoch: other.target.epoch, current: other.before,
+  }), true);
+  assert.equal(geotagState().run.id, newerRun);
+  assert.deepEqual(geotagState().run.results, beforeResults,
+    'an older target cannot rewrite a newer run’s result accounting');
+  resetStore();
+});
+
+test('elevation-only reads conflict on the full Undo value without moving the baseline', () => {
+  resetStore();
+  stage([photo(1)]);
+  const applyId = store.beginGeotagRun('apply');
+  const before = { latitude: 1, longitude: 2, elevation: 10 };
+  const after = { ...PROPOSED, elevation: null };
+  recordOutcome(key(1), { status: 'applied', before, after }, applyId);
+  store.finishGeotagRun(applyId);
+  let target = geotagState().undo.targets[0];
+  const read = (current) => ({
+    path: target.path, version: target.version, imgid: target.imgid, epoch: target.epoch, current,
+  });
+
+  // Same coordinates as after but a different elevation: not the baseline.
+  assert.equal(store.revalidateGeotagTarget(target, read({ ...after, elevation: 99 })), true);
+  target = geotagState().undo.targets[0];
+  assert.equal(target.outcome.status, 'conflicted');
+  assert.deepEqual(target.outcome.current, { ...after, elevation: 99 });
+  assert.deepEqual(target.after, after, 'an elevation-only conflict leaves the baseline untouched');
+
+  // The exact baseline value still does not promote the existing conflict.
+  assert.equal(store.revalidateGeotagTarget(target, read(after)), true);
+  target = geotagState().undo.targets[0];
+  assert.equal(target.outcome.status, 'conflicted');
+  assert.deepEqual(target.after, after);
+  resetStore();
+});
+
+test('draft reads never move expected or promote an unreviewed conflict', () => {
+  resetStore();
+  const original = { latitude: 1, longitude: 2, elevation: 10 };
+  const observed = { latitude: 5, longitude: 6, elevation: 20 };
+  stage([photo(1)], PROPOSED, {
+    before: () => ({ known: true, value: { ...original } }),
+    expected: () => ({ known: true, value: { ...original } }),
+  });
+  const applyId = store.beginGeotagRun('apply');
+  recordOutcome(key(1), { status: 'conflicted', current: observed }, applyId);
+  store.finishGeotagRun(applyId);
+  let target = geotagState().draft.targets[0];
+  assert.deepEqual(target.expected, { known: true, value: original });
+  assert.deepEqual(target.outcome, { status: 'conflicted', current: observed, reviewed: false });
+  const read = (current, epoch) => ({
+    path: target.path, version: target.version, imgid: 42, epoch, current,
+  });
+
+  // Same-epoch revalidation records the observation only.
+  assert.equal(store.revalidateGeotagTarget(target, read(observed, 7)), true);
+  target = geotagState().draft.targets[0];
+  assert.deepEqual(target.expected, { known: true, value: original },
+    'revalidation never moves expected before review');
+  assert.deepEqual(target.outcome, { status: 'conflicted', current: observed, reviewed: false });
+  assert.deepEqual(target.authoritativeCurrent, observed);
+
+  // A newer-epoch recovery read of the same value keeps the conflict.
+  assert.equal(store.recoverGeotagDraftTarget(target, read(observed, 8)), true);
+  target = geotagState().draft.targets[0];
+  assert.equal(target.outcome.status, 'conflicted');
+  assert.equal(target.outcome.reviewed, false);
+  assert.deepEqual(target.expected, { known: true, value: original });
+  assert.equal(target.epoch, 8);
+
+  // Even a read matching the old baseline cannot promote the conflict.
+  assert.equal(store.recoverGeotagDraftTarget(target, read(original, 9)), true);
+  target = geotagState().draft.targets[0];
+  assert.deepEqual(target.outcome, { status: 'conflicted', current: original, reviewed: false },
+    'matching the baseline never promotes an unreviewed conflict');
+  assert.deepEqual(target.expected, { known: true, value: original });
+  assert.equal(reviewedAttempt(target, 'replace'), 'blocked', 'no Retry decision before review');
+  assert.equal(ordinaryAttempt(target, 'replace'), 'blocked');
+
+  // Only the explicit review authorizes the baseline and the Retry decision.
+  assert.equal(store.reviewGeotagConflict(key(1), original), true);
+  target = geotagState().draft.targets[0];
+  assert.equal(target.outcome.reviewed, true);
+  assert.deepEqual(target.expected, { known: true, value: original });
+  assert.equal(reviewedAttempt(target, 'replace'), 'write');
   resetStore();
 });

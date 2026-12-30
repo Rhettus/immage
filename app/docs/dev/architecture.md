@@ -2563,7 +2563,10 @@ complete set, including undated photos, keyboard reachable.
    block failed/conflicted/unknown targets. Review marks a failure reviewed;
    conflict review moves `expected` to the current value shown. Retry then uses
    `reviewedAttempt` and the same replacement rule. Unknown targets instead
-   require the re-read below.
+   require the re-read below. Authoritative reads update only the observed
+   current value: draft `expected` and Undo `after` remain the authorized write
+   baselines until explicit review, even across repeated restarts. An unreviewed
+   conflict is never planned, including by an explicit Undo selection.
 3. For each target, `App.tsx` calls
    `commands.locationSet(path, version, epoch, expected, after, restoring, false)`.
    Each item's promise is added individually to `pendingSearchMetadata`;

@@ -303,6 +303,8 @@ after review.
    eligible photos. Select **Re-read metadata** when an outcome is unknown or
    conflicted, or when an engine restart leaves a stale row after automatic
    recovery could not finish. Immage and the photo’s drive must be available.
+   A changed value still requires **Review** before another write, even after
+   repeated restarts.
    **Done** keeps unresolved
    outcomes. **Undo location changes** restores the previous locations from
    the latest Apply and any Retry that follows it. Photo edits are not undone.
