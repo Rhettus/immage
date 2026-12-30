@@ -641,6 +641,10 @@ try {
     const { secondPhoto } = await import('./specs/photo-switch.mjs');
     await copyFile(copiedFixture, join(fixtures, secondPhoto(basename(copiedFixture))));
   }
+  if (selectedCases.includes('look-pad-leave')) {
+    const { dragSecond } = await import('./specs/look-pad.mjs');
+    await copyFile(copiedFixture, join(fixtures, dragSecond(basename(copiedFixture))));
+  }
   if (selectedCases.includes('quit-saves')) {
     const { quitSecond } = await import('./specs/quit-saves.mjs');
     await copyFile(copiedFixture, join(fixtures, quitSecond(basename(copiedFixture))));

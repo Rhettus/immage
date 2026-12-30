@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
+import { extname } from 'node:path';
 import { click, rangeSelector, reveal } from '../support/controls.mjs';
 import { panel } from '../support/scenario.mjs';
-import { until } from '../support/webdriver.mjs';
+import { until, pause } from '../support/webdriver.mjs';
 import { settledPhoto } from './smoke.mjs';
 
 // Basic's Look tab: the pad and Strength show there, a keyboard move changes
 // the photo and moves Exposure's one knob to the value the photo gets, in
 // orange, the Sliders tab names the look and Show comes back, and Reset
 // returns the photo
+const CTRL = '\uE009';
 const LOOK_TAB = '.basic-view button[data-value="look"]';
 const SLIDERS_TAB = '.basic-view button[data-value="sliders"]';
 export async function lookPad(t) {
@@ -144,5 +146,117 @@ export async function lookPadFilled(t) {
   const end = await state();
   assert.equal(end.zeroed, false, 'the 0 mark goes with the setting');
   assert.equal(end.value, start.value);
+  await click(t, SLIDERS_TAB);
+}
+
+// A mouse drag on the pads. Once a pad's nine looks are in, the photo follows
+// the dot from them (the blend), the release makes one edit and the blend goes
+// when that edit is drawn; one undo takes it back. A drag begun while the next
+// photo opens ends with the photo it began on: neither photo gets an edit
+const MOOD_TAB = 'button[data-value="mood"]';
+export const dragSecond = file => `drag-second${extname(file)}`;
+const thumb = file => `.filmstrip .thumb[title=${JSON.stringify(file)}]`;
+function padTools(t) {
+  // both panels may be open, each with its pad
+  let scope = '[data-panel-id="basic"]';
+  const see = () => t.driver.observe((own) => {
+    const pad = document.querySelector(`${own} .look-pad`), c = document.querySelector('canvas.hover-preview');
+    const r = pad?.getBoundingClientRect();
+    let hash = 0;
+    if (c?.width) {
+      const s = document.createElement('canvas'); s.width = s.height = 24;
+      const x = s.getContext('2d'); x.drawImage(c, 0, 0, 24, 24);
+      for (const v of x.getImageData(0, 0, 24, 24).data) hash = (hash * 31 + v) | 0;
+    }
+    return { text: pad?.getAttribute('aria-valuetext') ?? null, box: r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null,
+      blend: !!c && !c.classList.contains('off'), hash, preparing: !!document.querySelector(`${own} .look-status`),
+      active: document.querySelector('.filmstrip .thumb.active')?.title ?? null };
+  }, scope);
+  const ready = () => until(async () => { const s = await see(); return s.box && !s.preparing && s; }, 'the pad filled in', 90000);
+  // a drag blends only once the full-size set is in as well, after the pad's own
+  const place = (s, fx, fy) => ({ x: s.box.x + s.box.w * fx, y: s.box.y + s.box.h * fy });
+  const blended = async (name) => {
+    for (let n = 0; n < 12; n++) {
+      const s = await ready();
+      await t.driver.hold(place(s, 0.5, 0.5), place(s, 0.75, 0.3));
+      const now = await see();
+      if (now.blend) return now;
+      // sent to the engine at each move: a real edit, taken back before the next try
+      await t.driver.release();
+      await click(t, `${scope} .look-pad`, 2);
+      await settledPhoto(t);
+      await pause(2000);
+    }
+    throw Error(`${name}: no drag was drawn from the pad's own looks`);
+  };
+  return { see, ready, place, blended, within: async id => { scope = await panel(t, id); return scope; } };
+}
+
+export async function lookPadDrag(t) {
+  const { see, ready, blended, within } = padTools(t);
+  for (const [id, tab] of [['basic', LOOK_TAB], ['colorgrading', MOOD_TAB]]) {
+    const scope = await within(id);
+    await click(t, `${scope} ${tab}`);
+    await reveal(t, `${scope} .look-pad`);
+    const start = await ready();
+    const original = await settledPhoto(t);
+    const held = await blended(id);
+    assert.notEqual(held.text, start.text, `${id}: the dot follows the pointer`);
+    await t.evidence(`${id}-held`);
+    await t.driver.release();
+    const edited = await settledPhoto(t, photo => photo.hash !== original.hash);
+    const done = await until(async () => { const s = await see(); return !s.blend && s; }, `${id}: the blend goes once the edit is drawn`);
+    assert.equal(done.text, held.text, `${id}: the dot stays where it was let go`);
+    await t.evidence(`${id}-released`);
+    await t.driver.chord(CTRL, 'z');
+    await settledPhoto(t, photo => photo.hash === original.hash);
+    assert.equal((await see()).text, start.text, `${id}: one undo takes the drag back`);
+    t.measure({ name: `${id}-drag`, held: held.text, original: original.hash, edited: edited.hash });
+  }
+  await panel(t, 'basic');
+  await click(t, SLIDERS_TAB);
+}
+
+export async function lookPadLeave(t) {
+  const a = t.fixture.file, b = dragSecond(a);
+  const { see, ready, place, blended, within } = padTools(t);
+  // the next photo is clicked and the dot grabbed before it opens (the arrow
+  // keys belong to the pad and Tab hides the panels, so no key does it)
+  const scope = await within('basic');
+  await click(t, LOOK_TAB);
+  await reveal(t, `${scope} .look-pad`);
+  const start = await ready();
+  await blended('before leaving');
+  await t.driver.release();
+  await settledPhoto(t);
+  await t.driver.chord(CTRL, 'z');
+  await until(async () => (await see()).text === start.text, 'the first photo as it was');
+  await settledPhoto(t);
+  const pad = await ready();
+  const to = await t.driver.observe(s => { const r = document.querySelector(s).getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, thumb(b));
+  await t.driver.point(to.x, to.y);
+  await t.driver.hold(place(pad, 0.5, 0.5), place(pad, 0.75, 0.3));
+  // whether the first photo's blend was up as the next one came in depends on the computer's speed
+  const over = await see();
+  t.measure({ name: 'grabbed-while-leaving', blend: over.blend, dot: over.text, active: over.active });
+  await until(async () => (await see()).active === b, 'the second photo open', 30000);
+  // a held button keeps every render a draft (App's `dragging`): the final
+  // frame comes after the release
+  await until(async () => { const s = await see(); return s.text === start.text && !s.blend; }, 'the next photo free of the drag while the dot is still held', 15000);
+  await pause(1500);
+  const kept = await see();
+  t.measure({ name: 'still-held', blend: kept.blend, dot: kept.text });
+  assert(kept.text === start.text && !kept.blend, 'and it stays so');
+  await t.evidence('left-while-held');
+  await t.driver.release();
+  await settledPhoto(t);
+  await until(async () => { const s = await see(); return s.text === start.text && !s.blend; },
+    'the next photo has no pad edit and nothing painted over it', 15000);
+  await t.evidence('left-released');
+  await click(t, thumb(a));
+  await until(async () => (await see()).active === a, 'the first photo again', 30000);
+  await settledPhoto(t);
+  await until(async () => (await see()).text === start.text, 'the first photo has no edit from it either', 15000);
   await click(t, SLIDERS_TAB);
 }
