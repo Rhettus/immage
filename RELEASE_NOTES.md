@@ -63,6 +63,8 @@ Bug fixes
   you drag it.
 - **Buttons:** A button that is on, such as **Pick subject** in **Mood**, stays
   readable while the pointer is over it.
+- **Look pad:** The pad now shows the whole photo. A portrait or a panorama
+  showed only its middle.
 
 ## 0.54.0
 

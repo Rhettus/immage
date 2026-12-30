@@ -2155,6 +2155,10 @@ pad, a ball or the light, and reopen, export and paste keep the look).
 `MOOD_PHOTOS=<folder>` runs it on copies of every photo there and
 `MOOD_OUT=<folder>` keeps the renders and `metrics.json`.
 
+The Look pad and Mood's pad draw the whole photo inside the pad (`LookPad.tsx`'s
+surface, `surfaceSize` for the fitted frame): a photo of another shape leaves
+bars of the pad's background, which are pad all the same.
+
 ## Where data lives
 
 In a release the runtime folder is the app data folder; in a dev build it is

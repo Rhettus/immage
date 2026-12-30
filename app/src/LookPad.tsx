@@ -260,17 +260,17 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
   // is read once per map fill, not once per tick (the surface re-blends as
   // each of the nine frames arrives). keyed by the ImageBitmap (replaced on
   // every render, so weak keys collect the old ones) and a signature of
-  // everything that shapes the readback: the pad's pixels and the source
-  // rect, which change on a resize or a crop. the scratch canvas, the blend
-  // weights and the output buffer are kept too: they depend only on the
-  // pad's size and direction, not on which frames have arrived.
+  // everything that shapes the readback: the pad's pixels and where the
+  // photo sits in it, which change on a resize or a crop. the scratch canvas,
+  // the blend weights and the output buffer are kept too: they depend only on
+  // the pad's size and direction, not on which frames have arrived.
   const readback = useRef<{
     cache: WeakMap<ImageBitmap, { sig: string; data: Uint8ClampedArray }>;
     scratch: HTMLCanvasElement | null;
     weights: { sig: string; across: ReturnType<typeof blendAt>[]; down: ReturnType<typeof blendAt>[] } | null;
     out: { w: number; h: number; image: ImageData } | null;
   }>({ cache: new WeakMap(), scratch: null, weights: null, out: null });
-  // the pad's surface: one photo across the whole pad, each point of it the
+  // the pad's surface: the whole photo inside the pad, each point of it the
   // look the dot would give there (top left Bright and Soft, bottom right
   // Dark and Crisp), blended from the four nearest frames by blendAt as a
   // drag blends them, so the looks run into each other with no seams. at the
@@ -287,10 +287,12 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     g.clearRect(0, 0, w, h);
     if (!center) return;
     const rtl = getComputedStyle(el).direction === "rtl";
-    // the part of the photo that covers the pad, each frame at the pad's pixels
-    const k = Math.max(w / center.width, h / center.height);
-    const sw = w / k, sh = h / k, sx = (center.width - sw) / 2, sy = (center.height - sh) / 2;
-    const sig = `${w}|${h}|${sx}|${sy}|${sw}|${sh}`;
+    // the whole photo inside the pad, centered, each frame at the pad's
+    // pixels: a photo of another shape leaves bars of the pad's own
+    // background, which are pad all the same
+    const k = Math.min(w / center.width, h / center.height);
+    const dw = center.width * k, dh = center.height * k, dx = (w - dw) / 2, dy = (h - dh) / 2;
+    const sig = `${w}|${h}|${dx}|${dy}|${dw}|${dh}`;
     const rb = readback.current;
     if (!rb.scratch) rb.scratch = document.createElement("canvas");
     const scratch = rb.scratch;
@@ -304,7 +306,7 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
       const hit = rb.cache.get(frame);
       if (hit && hit.sig === sig) { px.push(hit.data); continue; }
       sg.clearRect(0, 0, w, h);
-      sg.drawImage(frame, sx, sy, sw, sh, 0, 0, w, h);
+      sg.drawImage(frame, 0, 0, frame.width, frame.height, dx, dy, dw, dh);
       const data = sg.getImageData(0, 0, w, h).data;
       rb.cache.set(frame, { sig, data });
       px.push(data);
@@ -336,7 +338,7 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
         const wa = (1 - fx) * (1 - fy), wb = fx * (1 - fy), wc = (1 - fx) * fy, wd = fx * fy;
         const at = (row * w + col) * 4;
         for (let ch = 0; ch < 3; ch++) o[at + ch] = wa * a[at + ch] + wb * b[at + ch] + wc * cc[at + ch] + wd * d[at + ch];
-        o[at + 3] = 255;
+        o[at + 3] = wa * a[at + 3] + wb * b[at + 3] + wc * cc[at + 3] + wd * d[at + 3];
       }
     }
     g.putImageData(out, 0, 0);
