@@ -3345,7 +3345,6 @@
   "fields.mood.startOverHint": "Rimuovi tutta l’atmosfera: riquadro, colori, nero, bianco e soggetto",
   "fields.mood.balls": "I colori della foto",
   "fields.mood.ballHint": "{name}: trascina su o giù per più o meno intensità, di lato per spostare la tinta. Fai clic per mantenere questo colore quando attenui. Doppio clic per azzerare.",
-  "fields.mood.accent": "accento",
   "fields.mood.black": "Nero",
   "fields.mood.white": "Bianco",
   "fields.mood.keepFromPhoto": "Mantieni un colore della foto",

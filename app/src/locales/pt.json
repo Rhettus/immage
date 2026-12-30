@@ -3345,7 +3345,6 @@
   "fields.mood.startOverHint": "Remover todo o clima: painel, cores, preto, branco e assunto",
   "fields.mood.balls": "As cores da foto",
   "fields.mood.ballHint": "{name}: arraste para cima ou para baixo para mais ou menos intensidade, para os lados para mudar a tonalidade. Clique para manter esta cor ao suavizar. Clique duplo redefine.",
-  "fields.mood.accent": "destaque",
   "fields.mood.black": "Preto",
   "fields.mood.white": "Branco",
   "fields.mood.keepFromPhoto": "Manter uma cor da foto",

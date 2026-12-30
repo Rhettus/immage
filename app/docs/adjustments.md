@@ -148,7 +148,7 @@ The **3-Way**, **Global** and **Sliders** views show the wheels without the pad.
 
 ### Keep or change one color in the mood
 
-Under the pad, the photo's main colors are shown as balls, with one small vivid color, the accent, after them. Each ball's size shows how strong that color is in the current mood.
+Under the pad, the photo's five largest colors are shown as balls. Area counts most, and a saturated color counts a little more than a pale one of the same size. A color that covers less than about 2% of the photo gets no ball. Each ball's size shows how strong that color is in the current mood.
 
 - **Change a color**: drag a ball up for a stronger color, or down for a weaker one. Drag it sideways to shift its tint.
 - **Keep a color while muting**: click a ball. A ring marks a kept color. When the dot is in the left part of the pad, Immage moves it to **Muted 70**, so that the rest of the photo is muted and the kept color stands out. Click the ball again to let the color go. You can keep up to two colors.

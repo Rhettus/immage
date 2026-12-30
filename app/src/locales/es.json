@@ -3460,7 +3460,6 @@
   "fields.mood.startOverHint": "Quitar todo el ambiente: panel, colores, negro, blanco y sujeto",
   "fields.mood.balls": "Los colores de la foto",
   "fields.mood.ballHint": "{name}: arrastre arriba o abajo para más o menos intensidad, a los lados para cambiar el tono. Clic para conservar este color al apagar. Doble clic restablece.",
-  "fields.mood.accent": "acento",
   "fields.mood.black": "Negro",
   "fields.mood.white": "Blanco",
   "fields.mood.keepFromPhoto": "Conservar un color de la foto",

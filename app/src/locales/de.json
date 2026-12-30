@@ -3460,7 +3460,6 @@
   "fields.mood.startOverHint": "Die ganze Stimmung entfernen: Feld, Farben, Schwarz, Weiß und Motiv",
   "fields.mood.balls": "Die Farben des Fotos",
   "fields.mood.ballHint": "{name}: nach oben oder unten ziehen für stärker oder schwächer, seitwärts verschiebt den Farbton. Klicken behält diese Farbe beim Dämpfen. Doppelklick setzt zurück.",
-  "fields.mood.accent": "Akzent",
   "fields.mood.black": "Schwarz",
   "fields.mood.white": "Weiß",
   "fields.mood.keepFromPhoto": "Eine Farbe aus dem Foto behalten",

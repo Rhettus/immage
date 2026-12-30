@@ -20,8 +20,7 @@ export const MOOD_MASK = "mood subject";
 export const isMoodMask = (name: string) => name === MOOD_MASK;
 export const MOOD_BLACK = "mood_black", MOOD_WHITE = "mood_white";
 export const MOOD_BLACK_WARM = "mood_black_warm", MOOD_WHITE_WARM = "mood_white_warm";
-export const BALLS = 5;                    // four of the photo's hues and one vivid accent
-export const ACCENT = 4;
+export const BALLS = 5;                    // the photo's five largest colors
 export const KEEPS = 2;
 export const hueId = (k: number) => `mood_hue${k}`;
 export const strId = (k: number) => `mood_str${k}`;
@@ -112,7 +111,7 @@ export type Measure = { l22: number; l50: number; c985: number };
 export type Ball = { hue: number; chroma: number; lightness: number; share: number };
 
 // L22, L50 and chroma98.5 of the photo before Mood, and its balls: the
-// main hues of a chroma-weighted hue histogram, and one small vivid accent
+// largest colors, by area with saturation counting extra
 export function measure(px: Uint8ClampedArray | Uint8Array, channels = 4): { meas: Measure; balls: Ball[] } {
   const n = Math.floor(px.length / channels);
   const L = new Float32Array(n), C = new Float32Array(n), H = new Float32Array(n);
@@ -131,13 +130,16 @@ export function measure(px: Uint8ClampedArray | Uint8Array, channels = 4): { mea
 }
 
 const BINS = 72;
+// a pixel's weight: its area, and up to two more for a saturated color, so a
+// large pale area is not outweighed by a small vivid one
+const weightOf = (c: number) => 1 + Math.min(c, 0.2) / 0.1;
 function findBalls(L: Float32Array, C: Float32Array, H: Float32Array): Ball[] {
   const hist = new Float64Array(BINS), lsum = new Float64Array(BINS), csum = new Float64Array(BINS);
   let total = 0;
   for (let i = 0; i < L.length; i++) {
-    if (C[i] <= 0.03) continue;
-    const k = Math.min(BINS - 1, Math.floor(H[i] / (360 / BINS)));
-    hist[k] += C[i]; lsum[k] += L[i] * C[i]; csum[k] += C[i] * C[i]; total += C[i];
+    if (C[i] <= 0.03) continue;                       // grays have no color to grade
+    const k = Math.min(BINS - 1, Math.floor(H[i] / (360 / BINS))), w = weightOf(C[i]);
+    hist[k] += w; lsum[k] += L[i] * w; csum[k] += C[i] * w; total += w;
   }
   if (total <= 0) return [];
   // smoothed over 5 bins (25°), around the circle
@@ -157,35 +159,15 @@ function findBalls(L: Float32Array, C: Float32Array, H: Float32Array): Ball[] {
     if (v >= sm[(k + 1) % BINS] && v > sm[(k - 1 + BINS) % BINS]) peaks.push(k);
   }
   peaks.sort((a, b) => sm[b] - sm[a]);
+  // the five largest, each its own color (25° apart) and at least 2% of it
   const out: Ball[] = [];
   for (const k of peaks) {
     const b = at(k);
-    if (b.share < 0.04 || out.some((o) => hueDist(o.hue, b.hue) < 25)) continue;
+    if (b.share < 0.02 || out.some((o) => hueDist(o.hue, b.hue) < 25)) continue;
     out.push(b);
-    if (out.length === ACCENT) break;
+    if (out.length === BALLS) break;
   }
-  out.sort((a, b) => a.hue - b.hue);
-  // the accent: the most saturated small cluster, away from the main hues
-  const vivid = new Float64Array(BINS);
-  let n = 0;
-  for (let i = 0; i < L.length; i++) {
-    if (C[i] < 0.12) continue;
-    vivid[Math.min(BINS - 1, Math.floor(H[i] / (360 / BINS)))]++; n++;
-  }
-  let best = -1, bestC = 0;
-  for (let k = 0; k < BINS && n; k++) {
-    let cnt = 0;
-    for (let d = -1; d <= 1; d++) cnt += vivid[(k + d + BINS) % BINS];
-    const share = cnt / L.length, hue = (k + 0.5) * (360 / BINS);
-    if (share < 0.002 || share > 0.03 || out.some((o) => hueDist(o.hue, hue) < 30)) continue;
-    const c = at(k).chroma;
-    if (c > bestC) { bestC = c; best = k; }
-  }
-  if (best >= 0) {
-    const b = at(best);
-    out[ACCENT] = b;
-  }
-  return out;
+  return out.sort((a, b) => a.hue - b.hue);
 }
 
 // a ball's name, from its hue and color: the key under fields.mood.ball
@@ -353,7 +335,7 @@ export function harmonyPull(h: number, g: Harmony): number {
 // largest family and its neighbors. the primary: skin when the photo has it,
 // else the largest family
 export function suggestHarmony(balls: { hue: number; share: number }[]): { rule: number; primary: number } | null {
-  const main = balls.slice(0, ACCENT).filter((b) => b && b.hue >= 0).sort((a, b) => b.share - a.share);
+  const main = balls.filter((b) => b && b.hue >= 0).sort((a, b) => b.share - a.share);
   if (!main.length) return null;
   const skin = main.find((b) => skinBand(b.hue) > 0.5);
   const primary = (skin ?? main[0]).hue;

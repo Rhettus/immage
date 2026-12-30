@@ -3460,7 +3460,6 @@
   "fields.mood.startOverHint": "Retirer toute l’ambiance : pavé, couleurs, noir, blanc et sujet",
   "fields.mood.balls": "Les couleurs de la photo",
   "fields.mood.ballHint": "{name} : faites glisser vers le haut ou le bas pour renforcer ou atténuer, sur le côté pour décaler la teinte. Cliquez pour garder cette couleur en sourdine. Double-clic pour réinitialiser.",
-  "fields.mood.accent": "accent",
   "fields.mood.black": "Noir",
   "fields.mood.white": "Blanc",
   "fields.mood.keepFromPhoto": "Garder une couleur de la photo",

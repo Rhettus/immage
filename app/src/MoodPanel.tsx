@@ -14,7 +14,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { LookPad, type PadPaint, type PadAxes } from "./LookPad";
 import { Slider, Toggle } from "./Controls";
 import { controlById, type Values } from "./manifest";
-import { ACCENT, ballName, BALLS, ballsOf, hueId, KEEPS, keepId, keptOf, measured, MOOD_BLACK,
+import { ballName, BALLS, ballsOf, hueId, KEEPS, keepId, keptOf, measured, MOOD_BLACK,
          MOOD_BLACK_WARM, MOOD_IDS, MOOD_LIGHT, MOOD_OWN, MOOD_SUBJECT, MOOD_WHITE,
          MOOD_WHITE_WARM, MOOD_X, MOOD_Y, moodNeutral, moodOn, moodParts, measureOf, oklchHex, padStrength,
          strId, tintId, HARM_AMT, HARM_BAL, HARM_HUE, HARM_RULE, HARM_SHIFT, HARM_SPREAD, harmonyGeometry,
@@ -370,7 +370,7 @@ export function MoodPanel({ values, session, disabled, visible, mapKey, edit, vi
           const b = balls.find((q) => Math.abs(q.hue - hue) < 0.05) ?? { hue, str: 0, tint: 0 };
           const info = ballInfo(hue);
           const strength = padStrength(hue, x, kept, meas.c985) * (1 + b.str);
-          const name = t(`fields.mood.ball.${ballName(info)}`) + (k === ACCENT ? ` (${t("fields.mood.accent")})` : "");
+          const name = t(`fields.mood.ball.${ballName(info)}`);
           const value = `${Math.round(100 * (1 + b.str))}%${b.tint ? ` · ${b.tint > 0 ? "+" : ""}${Math.round(b.tint)}°` : ""}`;
           return <BallButton key={k} kind={{ k }} values={values} disabled={disabled} label={name}
                              face={oklchHex(Math.min(0.85, info.lightness), Math.min(0.2, info.chroma * strength), hue + b.tint)}

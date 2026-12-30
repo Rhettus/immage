@@ -3618,7 +3618,6 @@
   "fields.mood.startOverHint": "ムード全体を取り除きます: パッド、色、黒、白、被写体",
   "fields.mood.balls": "写真の色",
   "fields.mood.ballHint": "{name}: 上下にドラッグで強く・弱く、左右で色合いをずらします。クリックで控えめにするときこの色を残します。ダブルクリックでリセットします。",
-  "fields.mood.accent": "アクセント",
   "fields.mood.black": "黒",
   "fields.mood.white": "白",
   "fields.mood.keepFromPhoto": "写真から残す色を選ぶ",

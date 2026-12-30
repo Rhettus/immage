@@ -3460,7 +3460,6 @@
   "fields.mood.startOverHint": "Remove the whole Mood: pad, colors, Black, White and subject",
   "fields.mood.balls": "The photo’s colors",
   "fields.mood.ballHint": "{name}: drag up or down for stronger or weaker, sideways to shift the tint. Click to keep this color when muting. Double-click resets.",
-  "fields.mood.accent": "accent",
   "fields.mood.black": "Black",
   "fields.mood.white": "White",
   "fields.mood.keepFromPhoto": "Keep a color from the photo",

@@ -97,17 +97,37 @@ test('a paste matches each ball by hue on the photo it lands on', () => {
   assert.equal(got.mood_hue3, -1);
 });
 
-test('measuring finds the main hues and a small vivid accent', () => {
+test('measuring finds the largest colors by area, a large pale one before a small vivid one', () => {
   const w = 100, h = 100, px = new Uint8ClampedArray(w * h * 4);
   for (let i = 0; i < w * h; i++) {
-    const y = Math.floor(i / w);
-    const rgb = i % w === 0 && y < 50 ? [230, 20, 160] : y < 50 ? [60, 110, 190] : [150, 120, 60];
+    const x = i % w, y = Math.floor(i / w);
+    // blue 50%, brown 30%, a pale green 15%, a vivid magenta 3%, a vivid orange 1% (under 2%), gray 1%
+    const rgb = y < 50 ? [60, 110, 190] : y < 80 ? [150, 120, 60] : y < 95 ? [150, 175, 145]
+      : y < 98 ? [230, 20, 160] : y < 99 ? [255, 120, 0] : [128, 128, 128];
     px.set([...rgb, 255], i * 4);
+    void x;
   }
   const { meas, balls } = D.measure(px);
+  const hues = balls.map((b) => b.hue.toFixed(0)).join(',');
   assert.ok(meas.l50 > 0.3 && meas.l50 < 0.8);
-  assert.ok(balls.some((b) => D.hueDist(b.hue, 250) < 25), 'blue: ' + balls.map((b) => b.hue.toFixed(0)));
-  assert.ok(balls.some((b) => D.hueDist(b.hue, 80) < 30), 'brown: ' + balls.map((b) => b.hue.toFixed(0)));
+  assert.equal(balls.length, 4, hues);
+  for (const want of [250, 80, 145, 350]) assert.ok(balls.some((b) => D.hueDist(b.hue, want) < 30), `${want}: ${hues}`);
+  assert.ok(!balls.some((b) => D.hueDist(b.hue, 55) < 12), 'the 1% orange is left out: ' + hues);
+  const green = balls.find((b) => D.hueDist(b.hue, 145) < 30), magenta = balls.find((b) => D.hueDist(b.hue, 350) < 30);
+  assert.ok(green.share > magenta.share, 'the pale green outranks the small vivid magenta');
+  assert.deepEqual([...balls].sort((a, b) => a.hue - b.hue), balls, 'shown in hue order');
+});
+
+test('measuring keeps the five largest colors when a photo has more', () => {
+  const cols = [[200, 40, 40], [200, 160, 40], [60, 170, 60], [40, 160, 200], [70, 70, 210], [190, 60, 190], [240, 150, 170]];
+  const rows = [30, 22, 16, 12, 9, 6, 5];               // percent of the photo
+  const w = 100, px = new Uint8ClampedArray(w * 100 * 4);
+  let y0 = 0;
+  rows.forEach((r, c) => { for (let y = y0; y < y0 + r; y++) for (let x = 0; x < w; x++) px.set([...cols[c], 255], (y * w + x) * 4); y0 += r; });
+  const { balls } = D.measure(px);
+  assert.equal(balls.length, 5);
+  const shares = balls.map((b) => b.share).sort((a, b) => b - a);
+  assert.ok(shares[4] > 0.07, 'the two smallest colors are the ones left out: ' + shares.map((s) => s.toFixed(2)));
 });
 
 test('the Mood copy group leaves out the photo\'s measurements and subject', async () => {
