@@ -232,7 +232,7 @@ import type { MapDropReader, MapGeotagPoint, MapMode, MapPointReader, MapRefineR
 import { GeotagDiscardDialog, GeotagPanel, GeotagTargetStrip } from "./GeotagPanel";
 import { planGeotagApply, planGeotagUndo, runGeotagApply, runGeotagUndo } from "./geotagApply";
 import { geotagPublicationValue, type GeotagWireReply } from "./geotagWire";
-import { geotagTargetEligibility, geotagTargetKey, geotagTargetProposal, geotagTargets, type EngineGeolocation, type GeoCoordinates, type GeolocationValue, type GeotagAuthoritativeRead, type GeotagDraftTarget, type GeotagUndoTarget } from "./geotagModel";
+import { cachedGeotagPhotoIndex, clearCachedGeotagPhotoIndexes, geotagIndexedTargetEligibility, geotagTargetEligibility, geotagTargetKey, geotagTargetProposal, geotagTargets, type EngineGeolocation, type GeoCoordinates, type GeolocationValue, type GeotagAuthoritativeRead, type GeotagDraftTarget, type GeotagUndoTarget } from "./geotagModel";
 import { assignGeotagDraft, clearGeotagDraft, geotagOperationActive, geotagState, labelGeotagGroup, recoverGeotagDraftTarget, revalidateGeotagTarget, rereadGeotagTarget, rereadGeotagUndoTarget, reviewGeotagGroup, useGeotag } from "./geotagStore";
 import { PeoplePane } from "./PeoplePane";
 import { FaceOverlay } from "./FaceOverlay";
@@ -1151,6 +1151,11 @@ export default function App() {
   const geotagJobRef = useRef<number | null>(null);
   const mapModeRef = useRef(mapMode);
   mapModeRef.current = mapMode;
+  useEffect(() => {
+    // Weak keys retire old folder listings; leaving Geotag also releases the
+    // current listing's index when only the panel closes.
+    if (!mapOpen || mapMode !== "geotag") clearCachedGeotagPhotoIndexes();
+  }, [mapOpen, mapMode]);
   const mapPointReader = useRef<MapPointReader["current"]>(null);
   const mapDropReader = useRef<MapDropReader["current"]>(null);
   const mapRefineReader = useRef<MapRefineReader["current"]>(null);
@@ -6451,7 +6456,9 @@ export default function App() {
   const geotagEligibility = (target: GeotagDraftTarget) => {
     if (isOffline(target.path, folderSourceRef.current)) return "index-only";
     const draft = geotagState().draft;
-    return draft ? geotagTargetEligibility(imagesRef.current, target, geotagTargetProposal(draft, target), draft.replaceExisting) : "index-only";
+    if (!draft) return "index-only";
+    const index = cachedGeotagPhotoIndex(imagesRef.current);
+    return geotagIndexedTargetEligibility(index, target, geotagTargetProposal(draft, target), draft.replaceExisting);
   };
   const stopGeotag = () => {
     const id = geotagJobRef.current;

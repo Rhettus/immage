@@ -49,6 +49,7 @@ const {
   parseCoordinates, sameCoordinates, classifyLocationChange, COORDINATE_TOLERANCE,
   geotagTargets, geotagTargetKey, hiddenPartnerCount, filterHiddenCount, countNotInView,
   classifyGeotagTarget, summarizeGeotagTargets, geotagTargetPhoto, geotagTargetEligibility, geotagIntrinsicSkip,
+  indexGeotagPhotos, cachedGeotagPhotoIndex, clearCachedGeotagPhotoIndexes, geotagIndexedTargetEligibility,
   ordinaryAttempt, reviewedAttempt, countGeotagOutcomes, pendingUndoTargets, retainedUndoTargets,
   geotagGroups, geotagTargetProposal, geotagStripWindow, geotagTargetEligibilityWithCurrent,
   isGeotagAttemptActionable, sameFullGeolocation,
@@ -264,6 +265,44 @@ test('panel and coordinator eligibility resolve the exact path+version and skip 
   assert.equal(geotagTargetEligibility([current], target, { latitude: 9, longitude: 9 }, false), 'located');
   assert.equal(geotagTargetEligibility([current], target, { latitude: 9, longitude: 9 }, true), 'replace');
   assert.equal(geotagTargetEligibility([otherVersion], target, { latitude: 9, longitude: 9 }, true), 'index-only');
+});
+
+test('indexed eligibility matches scan resolution, overrides and first-row wins', () => {
+  const first = photo(1, { path: '/folder/a.orf', version: 2, location: { latitude: 1, longitude: 2 } });
+  const duplicate = photo(99, { path: first.path, version: 2, location: null });
+  const photos = [first, duplicate];
+  const index = indexGeotagPhotos(photos);
+  assert.equal(index.get(geotagTargetKey(first)), first, 'the first duplicate wins, as with .find()');
+  const target = { path: first.path, version: 2, outcome: { status: 'pending' } };
+  for (const replace of [false, true]) {
+    for (const proposed of [{ latitude: 1, longitude: 2 }, { latitude: 9, longitude: 9 }]) {
+      assert.equal(geotagIndexedTargetEligibility(index, target, proposed, replace),
+        geotagTargetEligibility(photos, target, proposed, replace));
+    }
+  }
+  const conflict = { ...target, outcome: { status: 'conflicted', current: { latitude: 3, longitude: 4 }, reviewed: false },
+    authoritativeCurrent: { latitude: 5, longitude: 6 } };
+  assert.equal(geotagIndexedTargetEligibility(index, conflict, { latitude: 3, longitude: 4 }, false),
+    geotagTargetEligibility(photos, conflict, { latitude: 3, longitude: 4 }, false), 'conflict current wins');
+  assert.equal(geotagIndexedTargetEligibility(index, target, PROPOSED, false, null),
+    geotagTargetEligibility(photos, target, PROPOSED, false, null), 'explicit current wins');
+  assert.equal(geotagIndexedTargetEligibility(indexGeotagPhotos([]), target, PROPOSED, false), 'index-only');
+});
+
+test('the cached photo index reuses only the same listing identity', () => {
+  const first = photo(1, { path: '/folder/a.orf', version: 2 });
+  const photos = [first];
+  const cached = cachedGeotagPhotoIndex(photos);
+  assert.equal(cachedGeotagPhotoIndex(photos), cached, 'the same array reuses its index');
+  assert.equal(cached.get(geotagTargetKey(first)), first);
+  const replacement = [photo(2, { path: '/folder/b.orf' })];
+  const other = cachedGeotagPhotoIndex(replacement);
+  assert.notEqual(other, cached, 'a new listing gets a new weakly keyed entry');
+  assert.equal(other.has(geotagTargetKey(first)), false);
+  assert.equal(cachedGeotagPhotoIndex(replacement), other);
+  clearCachedGeotagPhotoIndexes();
+  assert.notEqual(cachedGeotagPhotoIndex(photos), cached,
+    'leaving Geotag releases even an index whose listing is still alive');
 });
 
 test('staging snapshots path, version, epoch and imgid, with an explicitly unknown before by default', () => {

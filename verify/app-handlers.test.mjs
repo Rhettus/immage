@@ -149,3 +149,12 @@ test("Heal's eyedropper: a right-click or a press off the photo puts it away, a 
   assert.deepEqual(press({ inside: false }), { cancelled: true, stopped: false }, 'a press on a panel also does its action');
   assert.deepEqual(press({ inside: false, picker: true }), { cancelled: false, stopped: false }, "the eyedropper's own button toggles it");
 });
+test('Geotag keeps mounted-video classification local and does not strongly retain a listing index', () => {
+  const immich = readFileSync(new URL('../app/src/immich.ts', import.meta.url), 'utf8');
+  assert.ok(immich.includes('export const isRemote = (i: ImageEntry) => i.imgid < 0;'),
+    'the shared negative-ID predicate is unchanged for People, Cull and other consumers');
+  assert.ok(app.includes('cachedGeotagPhotoIndex(imagesRef.current)'));
+  assert.match(app, /if \(!mapOpen \|\| mapMode !== "geotag"\) clearCachedGeotagPhotoIndexes\(\);/,
+    'leaving Geotag clears even the current listing index');
+  assert.ok(!app.includes('geotagEligibilityIndex'), 'no strong source+index ref survives folder navigation');
+});

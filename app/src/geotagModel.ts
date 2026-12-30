@@ -212,18 +212,42 @@ export function geotagTargetPhoto(
   return photos.find((photo) => photo.path === target.path && (photo.version ?? 0) === (target.version ?? 0));
 }
 
-/** one eligibility rule for the panel and the Apply coordinator; missing rows stay offline/skipped.
- * A conflict reply's current value is authoritative, even when it is null. An
- * optional explicit current value lets App/panel supply a newer authoritative
- * read without first copying it into ImageEntry.location. */
-export function geotagTargetEligibility(
-  photos: readonly ImageEntry[],
+export type GeotagPhotoIndex = ReadonlyMap<string, ImageEntry>;
+/** First row wins, matching geotagTargetPhoto's existing .find() behavior. */
+export function indexGeotagPhotos(photos: readonly ImageEntry[]): GeotagPhotoIndex {
+  const index = new Map<string, ImageEntry>();
+  for (const photo of photos) {
+    const key = geotagTargetKey(photo);
+    if (!index.has(key)) index.set(key, photo);
+  }
+  return index;
+}
+
+/** Reuse an index only while its source listing is alive. Weak keys let a
+ * closed folder's rows and index be collected instead of retaining a library. */
+let geotagPhotoIndexCache = new WeakMap<readonly ImageEntry[], GeotagPhotoIndex>();
+export function cachedGeotagPhotoIndex(photos: readonly ImageEntry[]): GeotagPhotoIndex {
+  let index = geotagPhotoIndexCache.get(photos);
+  if (!index) {
+    index = indexGeotagPhotos(photos);
+    geotagPhotoIndexCache.set(photos, index);
+  }
+  return index;
+}
+
+/** Drop every entry when Geotag closes, even if its listing stays mounted. */
+export function clearCachedGeotagPhotoIndexes(): void {
+  geotagPhotoIndexCache = new WeakMap<readonly ImageEntry[], GeotagPhotoIndex>();
+}
+
+/** Eligibility from an already resolved row; all callers share override order. */
+export function geotagResolvedTargetEligibility(
+  photo: ImageEntry | undefined,
   target: GeotagDraftTarget,
   proposed: GeoCoordinates,
   replaceExisting: boolean,
   currentOverride?: GeolocationValue | null,
 ): GeotagEligibility {
-  const photo = geotagTargetPhoto(photos, target);
   if (!photo) return "index-only";
   const outcome = target.outcome;
   const conflictCurrent = outcome?.status === "conflicted"
