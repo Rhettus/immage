@@ -368,7 +368,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   x: number; y: number;   // the dot, -100..100, y up: look_x and look_y for the Look pad
   axes?: PadAxes;
   edit: () => string;     // editKey of the photo's values now: see there. asked
-                          // for, so another panel's slider does not draw this one again
+                          // for when needed: a prop would change with every panel's sliders
   resumeBase: () => void; // asks again for a base render the pad stopped
   session: Session | null;
   mapKey: string;         // lookMapKey: a new one renders the map again

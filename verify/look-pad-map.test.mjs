@@ -31,7 +31,13 @@ globalThis.__react = { ...real,
     return [s.v, (n) => { s.v = typeof n === 'function' ? n(s.v) : n; again(); }];
   },
   useEffect: effect, useLayoutEffect: effect,
-  useCallback: (f) => slot(() => ({ f })).f, useMemo: (make) => make(), useSyncExternalStore: (_subscribe, get) => get(),
+  useCallback: (f) => slot(() => ({ f })).f,
+  useMemo: (make, deps) => {
+    const s = slot(() => ({}));
+    if (!s.deps || !deps.every((d, i) => Object.is(d, s.deps[i]))) { s.v = make(); s.deps = deps; }
+    return s.v;
+  },
+  useSyncExternalStore: (_subscribe, get) => get(),
 };
 await import('./load-app-ts.mjs');
 registerHooks({
@@ -288,41 +294,63 @@ test('a drag ends with its photo: the next one is not painted over or edited', a
   }
 });
 
-test('each pad knows the edits of every panel, and no other panel\'s slider draws its panel again', async () => {
+test('each pad knows the edits of every panel, though its panel is given only its own values', async () => {
   const { PanelView, PanelWidget } = await import('../app/src/PanelView.tsx');
   const { MoodPanel } = await import('../app/src/MoodPanel.tsx');
   const { panels } = await import('../app/src/manifest.ts');
-  const session = photo({ neutral: {}, context: {}, raw: true, toneMappable: true, foreign: [], adjustedModules: () => [], cardsShown: new Set() });
-  const values = { exposure: 0, crop_l: 0, cg_mid_sat: 0, vig_amount: 0, mood_x: 0, mood_y: 0, look_x: 0, look_y: 0, look_strength: 100 };
-  // the props PanelView gives its panel, and those the panel gives its pad
-  const draw = (id, view, more) => {
-    const made = [];
-    globalThis.__made = (type, p) => made.push([type, p]);
-    try {
-      slots = []; effects = []; at = 0;
-      PanelView({ panel: panels.find((p) => p.id === id), open: true, session, values: { ...values, ...more },
-        histograms: { subscribe: () => () => {}, get: () => null }, lookView: { size: 1600, aspect: 1.5, show() {}, resumeBase() {} },
-        mood: {}, onToggle() {}, onChange() {}, onChangeMany() {}, onPreview() {} });
-      const outer = effects; effects = []; outer.forEach((f) => f());
-      const widget = made.find(([type]) => type === PanelWidget)[1];
-      slots = []; at = 0; made.length = 0;
-      PanelWidget.type(widget);
-      effects = [];
-      return { widget, pad: made.find(([type]) => type === view)[1] };
-    } finally { globalThis.__made = null; }
-  };
   const { settings } = await import('../app/src/settings.ts');
   settings.set('immage.colorgrading.view', 'mood'); settings.set('immage.basic.view', 'look');
+  const histograms = { subscribe: () => () => {}, get: () => null }, mood = {}, lookView = { size: 1600, aspect: 1.5, show() {}, resumeBase() {} };
+  // Advanced mode's own, passed on as App makes them: they do draw a panel again
+  const PASSED_ON = new Set(['photos', 'onTurn', 'onPicked', 'onAdvancedEdit', 'onToneMapperGuard']);
   for (const [id, view, own, other] of [['colorgrading', MoodPanel, ['mood_x', 'mood_y'], 'exposure'],
                                         ['basic', LookPad, ['look_x', 'look_y'], 'vig_amount']]) {
-    const base = draw(id, view, {});
-    assert.notEqual(draw(id, view, { [other]: 1 }).pad.edit(), base.pad.edit(), `${id}: ${other} in another panel`);
-    for (const pos of own) assert.equal(draw(id, view, { [pos]: 50 }).pad.edit(), base.pad.edit(), `${id}: ${pos}, the dot's own place`);
-    // a crop fills the pad in again, another panel's slider does not
-    assert.ok(base.pad.mapKey, id);
-    assert.notEqual(draw(id, view, { crop_l: 0.1 }).pad.mapKey, base.pad.mapKey, `${id}: a crop`);
-    assert.equal(draw(id, view, { [other]: 1 }).pad.mapKey, base.pad.mapKey, `${id}: ${other} renders no map`);
-    assert.equal(draw(id, view, { [other]: 1 }).widget.lookKey, base.widget.lookKey, id);
-    assert.deepEqual(draw(id, view, { [other]: 1 }).widget.values, base.widget.values, id);
+    let values = { exposure: 0, crop_l: 0, cg_mid_sat: 0, vig_amount: 0, profile: 0, mood_x: 0, mood_y: 0, look_x: 0, look_y: 0, look_strength: 100 };
+    const session = photo({ neutral: {}, context: {}, raw: true, toneMappable: true, foreign: [], adjustedModules: () => [],
+      cardsShown: new Set(), values: { ...values } });
+    const panel = panels.find((p) => p.id === id);
+    // one panel that stays mounted, as App draws it: its handlers new each time
+    let hooks = [], widget = null, drawn = 0, pad = null;
+    const draw = () => {
+      const made = [];
+      globalThis.__made = (type, p) => made.push([type, p]);
+      try {
+        slots = hooks; effects = []; at = 0;
+        PanelView({ panel, open: true, session, sessionRevision: 1, values, histograms, lookView, mood, photos: [], pick: null,
+          onToggle() {}, onChange() {}, onChangeMany() {}, onPreview() {}, onTurn() {}, onPicked() {}, onAdvancedEdit() {},
+          onToneMapperGuard() {}, onJumpAdvanced() {}, onPeek() {}, onOptionPreview() {} });
+        const run = effects; effects = []; run.forEach((f) => f());
+        const next = made.find(([type]) => type === PanelWidget)[1];
+        const changed = widget ? [...new Set([...Object.keys(widget), ...Object.keys(next)])].filter((k) => !Object.is(widget[k], next[k]) && !PASSED_ON.has(k)) : ['mount'];
+        widget = next;
+        // as memo does
+        if (!changed.length) return changed;
+        drawn++; made.length = 0; slots = []; at = 0;
+        PanelWidget.type(widget);
+        effects = [];
+        pad = made.find(([type]) => type === view)[1];
+        return changed;
+      } finally { globalThis.__made = null; }
+    };
+    // the session has an edit at once, the page's values a frame later
+    const edit = (change) => Object.assign(session.values, change);
+    const publish = () => { values = { ...session.values }; return draw(); };
+    draw();
+    let key = pad.edit(), map = pad.mapKey;
+    assert.ok(map, id);
+    assert.deepEqual(draw(), [], `${id}: nothing changed`);
+    edit({ [other]: 1 });
+    assert.notEqual(pad.edit(), key, `${id}: ${other} in another panel, before the page has drawn it`);
+    key = pad.edit();
+    assert.deepEqual(publish(), [], `${id}: ${other} is nothing this panel is given`);
+    assert.equal(drawn, 1, id);
+    assert.equal(pad.edit(), key, id);
+    for (const pos of own) { edit({ [pos]: 50 }); publish(); assert.equal(pad.edit(), key, `${id}: ${pos}, the dot's own place`); }
+    assert.equal(pad.mapKey, map, `${id}: no slider renders the map again`);
+    for (const shape of [{ crop_l: 0.1 }, { profile: 3 }]) {
+      edit(shape); publish();
+      assert.notEqual(pad.mapKey, map, `${id}: ${Object.keys(shape)} does`);
+      map = pad.mapKey;
+    }
   }
 });

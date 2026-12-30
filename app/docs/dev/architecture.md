@@ -287,7 +287,7 @@ The render command runs the synchronous transaction in `crate::blocking`. The en
 | File | Responsibility |
 |---|---|
 | [ColorWheel.tsx](../../src/ColorWheel.tsx), [PointCurve.tsx](../../src/PointCurve.tsx) | Color grading wheels; the point curve editor. |
-| [LookPad.tsx](../../src/LookPad.tsx) | The Look pad: pointer, keyboard and double-click, the edge labels, and the live map (`useLookMap`: its own two `PreviewCache`s, keyed by `lookMapKey`: the photo, crop and transform, Treatment, profile, look and strength, masks, spots, instances and Custom HSL, but no slider, so moving one never renders the map again). Look and Mood share this implementation. During a live drag, the viewer runs the pad’s paint callback synchronously on the overlay canvas while the bitmaps are held. Only a four-way blend needs a scratch row. A drag belongs to the session it began on: another session, or that one closing, drops it (`cancel`) with no edit, and the viewer hides the blend at once (`onShow(null, true)`). The nine positions share a single set of bitmaps when the requested sizes match. Otherwise only small frame arrivals redraw the pad, and the large frames become available for dragging once the set is complete. `surface` holds small frames, as large as the pad needs (`surfaceSize`), for the nine parts it draws; they are asked for 250 ms after a key change, around the dot first (`mapOrderFrom`). `cache` holds frames at the size the photo is shown, for a drag's blend; it waits until `surface` has nothing pending, and starts 600 ms after the change with a GPU, 4 s on the CPU. A zoom or window change renders only the second set again. A slider moved while a set renders leaves frames of two edits side by side; once all are in and editing pauses, those not of the edit now render again (`mixedFrames`, `PreviewCache.expire`). Until the first surface of a photo is in, a base render in flight gives way: the surface's idle check stops it while renders wait (`Session.idleButBase`, `stopBase`), and `resumeBase` (App's) asks for it again when that cache drains (`PreviewCache`'s `onDrained`: the renders done or dropped by a key change or a folded section) or the pad unmounts. The drag's frames never stop a base render. A drag blends the large frames over the photo only while all nine were rendered with the current `editKey` (every panel's values but the pad's own position, asked for through PanelView's `allValues` so that another panel's slider does not draw this one again); otherwise each move goes to the engine. PanelWidget renders it for `look_x`; `look_y` has no row. |
+| [LookPad.tsx](../../src/LookPad.tsx) | The Look pad: pointer, keyboard and double-click, the edge labels, and the live map (`useLookMap`: its own two `PreviewCache`s, keyed by `lookMapKey`: the photo, crop and transform, Treatment, profile, look and strength, masks, spots, instances and Custom HSL, but no slider, so moving one never renders the map again). Look and Mood share this implementation. During a live drag, the viewer runs the pad’s paint callback synchronously on the overlay canvas while the bitmaps are held. Only a four-way blend needs a scratch row. A drag belongs to the session it began on: another session, or that one closing, drops it (`cancel`) with no edit, and the viewer hides the blend at once (`onShow(null, true)`). The nine positions share a single set of bitmaps when the requested sizes match. Otherwise only small frame arrivals redraw the pad, and the large frames become available for dragging once the set is complete. `surface` holds small frames, as large as the pad needs (`surfaceSize`), for the nine parts it draws; they are asked for 250 ms after a key change, around the dot first (`mapOrderFrom`). `cache` holds frames at the size the photo is shown, for a drag's blend; it waits until `surface` has nothing pending, and starts 600 ms after the change with a GPU, 4 s on the CPU. A zoom or window change renders only the second set again. A slider moved while a set renders leaves frames of two edits side by side; once all are in and editing pauses, those not of the edit now render again (`mixedFrames`, `PreviewCache.expire`). Until the first surface of a photo is in, a base render in flight gives way: the surface's idle check stops it while renders wait (`Session.idleButBase`, `stopBase`), and `resumeBase` (App's) asks for it again when that cache drains (`PreviewCache`'s `onDrained`: the renders done or dropped by a key change or a folded section) or the pad unmounts. The drag's frames never stop a base render. A drag blends the large frames over the photo only while all nine were rendered with the current `editKey` (every panel's values but the pad's own position, asked for when needed through PanelView's `allValues`, which reads the session's values, as the page's follow a frame later); otherwise each move goes to the engine. PanelWidget renders it for `look_x`; `look_y` has no row. |
 | [moodModel.ts](../../src/moodModel.ts) | Color Grading's Mood, pure: its value ids (`MOOD_IDS`, append only), the measure of a photo (`measure`), the formula (`padStrength`, `deepCurve`, `airCurve`, `toneCurve`, `nodeStrengths`), the params of its instances, the record in `rgbcurve#mood` (`rgbcurveParams`, `readRecord`), the subject's light (`subjectEv`, `surroundEv`), Color harmony (`harmonyOf`, `harmonySat`, `harmonyPull`, `harmonyParams`, `suggestHarmony`). See [Mood](#mood-color-grading). |
 | [moodMeasure.ts](../../src/moodMeasure.ts) | Mood's measurements of a photo through `Session.preview` with Mood neutral (`measureMood`), the values they become (`measuredValues`), a hue at a point (`hueAt`) and a paste's remapping of the balls (`pasteMoodValues`). |
 | [MoodPanel.tsx](../../src/MoodPanel.tsx) | The Mood tab: the pad (`LookPad` with `moodAxes`), Start over, the balls (`BallButton`: drag, tap to keep, double-click, keys), Black and White, Color harmony (`HarmonySection`, `HarmonyWheel`: rule, wheel handles, eyedropper, Balance, Amount), and the subject's buttons, Light on subject and Subject keeps its own color. Measures when shown; writes the measurements with the first gesture. |
@@ -2012,28 +2012,31 @@ wrote are put back: one changed since by hand, a reset of the photo, undo or
 a paste is left alone (`noteSquareWrite` / `squaresResetEntries` in
 palette.ts, kept in memory by ColorSquares.tsx).
 
-The live map is a `PreviewCache` of its own inside LookPad.tsx: 3 x 3 renders
-at the long side the photo is shown at (App's `lookViewSize`, 800 to 1800 px,
-in 200 px steps; `Session.preview` with `look_x`/`look_y` replaced; the engine
-rolls back named instances a preview makes), the center first, then the
-corners. The pad's surface is one photo at its own screen size, each pixel the
+The live map is 3 x 3 renders in two `PreviewCache`s inside LookPad.tsx: small
+ones for the pad's surface (`surfaceSize`), then a set for a drag's blend at the
+long side the photo is shown at (App's `lookViewSize`, 800 to 1800 px, in 200 px
+steps). One set serves both when the sizes match (`Session.preview` with `look_x`/`look_y` replaced; the engine
+rolls back named instances a preview makes), those around the dot first. The pad's surface is one photo at its own screen size, each pixel the
 look the dot would give at that point: the four frames around it mixed by
 `blendAt`, the weights a drag's `drawBlend` uses, so the looks run into each
 other without seams. An SVG over it draws dashed center lines and a line from
 the center to the dot, so the photo shows every look at once in place; a frame
 not in yet counts as the center frame, and **Preparing live preview** counts
-them. Once all nine are fresh (`PreviewCache.isFresh`), a drag sends
+them. Once all nine are fresh (`PreviewCache.isFresh`) and of the edit now
+(`editKey`: every value but the pad's position), a drag sends
 nothing to the engine: `drawBlend` mixes the four frames around the dot
 (`blendAt`, in the pad's eased units) with canvas alpha, once per animation
 frame, and App's `lookShow` paints it into the hover-preview canvas over the
 photo. On release the position goes to the session as one edit, and the blend
-stays until `Session.idle`, so the render replaces it. Before the nine are in,
-a drag edits live as any slider does.
-Its key (`lookMapKey`) is every value but the pad's, masks, Custom HSL, the look
-and the photo, so moving the dot never re-renders it. PanelView makes it only
-while Basic is open on its Look tab (it keeps the tab, `basicView`), since a
-key from every panel's values changes with every edit and would render Basic
-again past its memo on the Sliders tab. The map runs only while the Basic
+stays until the visible edit is drawn (`Session.settled(true)`), whatever still
+renders in the background. Before the nine are in, or after another edit, a drag
+edits live as any slider does. A drag ends with its photo and makes no edit then.
+The map's own key (`lookMapKey`) is what changes the photo's shape or treatment:
+the photo, crop and transform, Treatment, tone mapper, profile, the look and its
+strength, masks, spots, instances and Custom HSL. A slider or the dot never
+renders it again. PanelView makes it only
+while Basic is open on its Look tab (it keeps the tab, `basicView`), and for
+Color Grading while it is open, as its Mood tab has the same pad. The map runs only while the Basic
 panel and its Look section are open and the window is visible. No locks,
 threads or Rust commands: the queue holds the engine for at most one preview at
 a time, each job waits for `Session.idle`, so it yields to every edit, drag,
