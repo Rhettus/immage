@@ -165,10 +165,11 @@ test('a drag paints the blend straight into the viewer, and keeps its frames unt
     pixels[0] = value(look[LOOK_X] / 100 + 1, 1 - look[LOOK_Y] / 100);
     return { width: size, height: Math.round(size / 1.5), pixels };
   };
-  const shown = [], changes = [], order = [];
+  // painted as the viewer does it, within onShow
+  const changes = [], order = [], target = flat();
   const axes = { snap: 0, edges: {}, label: '', hint: '', text: () => '', parts: () => [],
     values: (x, y) => [[LOOK_X, x], [LOOK_Y, y]] };
-  mount(pad(s, { viewSize: 200, axes, onShow: (p) => { shown.push(p); order.push(p ? 'paint' : 'end'); },
+  mount(pad(s, { viewSize: 200, axes, onShow: (p) => { order.push(p ? 'paint' : 'end'); p?.(target); },
     onChange: (v) => { changes.push(v); order.push('edit'); } }));
   try {
     await until(() => bitmaps.length >= 9, 'the frames');
@@ -177,13 +178,19 @@ test('a drag paints the blend straight into the viewer, and keeps its frames unt
     const event = (x, y) => ({ button: 0, pointerId: 1, currentTarget: el, clientX: x + 100, clientY: 100 - y });
     // the pad's own element, which the hooks here never mount
     __pad.ref.current = el;
-    const target = flat();
     const at = (x, y) => {
       const { i, j, fx, fy } = blendAt(x, y);
       const top = value(i, j) * (1 - fx) + value(i + 1, j) * fx, low = value(i, j + 1) * (1 - fx) + value(i + 1, j + 1) * fx;
       return top * (1 - fy) + low * fy;
     };
-    const paint = () => { raf.splice(0).forEach((f) => f()); target.draws = 0; shown.at(-1)(target); };
+    // each move asks for one paint, in the next animation frame
+    const paint = () => {
+      const before = order.length;
+      target.draws = 0; target.value = null;
+      assert.equal(raf.length, 1, 'one frame asked for');
+      raf.splice(0).forEach((f) => f());
+      assert.deepEqual(order.slice(before), ['paint']);
+    };
     __pad.onPointerDown(event(40, 30));
     paint();
     assert.ok(Math.abs(target.value - at(40, 30)) < 1e-6, `${target.value}`);

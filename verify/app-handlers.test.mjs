@@ -3,8 +3,8 @@
 // Engine-free tests of what App.tsx does with one gesture, its own source run
 // with stand-ins: removing the open virtual copy, a drag of the Graduated
 // density line and its undo step, a cull's photos in another folder, a new
-// raw's camera JPEG crop set up by a paste, a slider's value editor, and what
-// puts Heal's eyedropper away.
+// raw's camera JPEG crop set up by a paste, a slider's value editor, what
+// puts Heal's eyedropper away, and when a pad's blend leaves the photo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -148,4 +148,49 @@ test("Heal's eyedropper: a right-click or a press off the photo puts it away, a 
   assert.deepEqual(press({ x: 1.2 }), { cancelled: true, stopped: true }, 'a press beside the photo only cancels');
   assert.deepEqual(press({ inside: false }), { cancelled: true, stopped: false }, 'a press on a panel also does its action');
   assert.deepEqual(press({ inside: false, picker: true }), { cancelled: false, stopped: false }, "the eyedropper's own button toggles it");
+});
+
+test("a pad's blend stays until the edit it made is drawn, and goes at once when the drag was dropped", async () => {
+  const from = app.indexOf('  const lookShow = (');
+  const source = app.slice(from, app.indexOf('\n  };\n', from) + 5);
+  const tick = () => new Promise((r) => setTimeout(r));
+  const viewer = () => {
+    const v = { hidden: null, painted: 0, waits: [], timers: new Map(), next: 0 };
+    v.lookShow = run(source, 'lookShow', {
+      hoverCanvas: { current: {} }, hoverToken: { current: 0 }, presetHoverBusy: { current: false },
+      lookWait: { current: 0 }, hoverFrom: { current: null }, placeLayers() {},
+      setHoverShown: (from) => { v.hidden = !from; },
+      session: { current: { settled: (foreground) => {
+        assert.equal(foreground, true, 'not held up by background copies');
+        return new Promise((done, failed) => v.waits.push({ done, failed }));
+      } } },
+      window: { setTimeout: (f) => { v.timers.set(++v.next, f); return v.next; }, clearTimeout: (n) => v.timers.delete(n) },
+    });
+    v.paint = () => v.lookShow(() => v.painted++);
+    return v;
+  };
+  // drawn, failed, or never answered: gone then, and not before
+  for (const end of ['done', 'failed', 'timeout']) {
+    const v = viewer();
+    v.paint(); v.paint();
+    assert.deepEqual([v.painted, v.hidden], [2, false]);
+    v.lookShow(null);
+    await tick();
+    assert.equal(v.hidden, false, `${end}: the old frame is not shown first`);
+    if (end === 'timeout') [...v.timers.values()].forEach((f) => f()); else v.waits[0][end](Error('x'));
+    await tick();
+    assert.equal(v.hidden, true, end);
+    assert.equal(v.timers.size, 0, end);
+  }
+  // the next drag began meanwhile: the first one's end does not hide it
+  const again = viewer();
+  again.paint(); again.lookShow(null); again.paint();
+  again.waits[0].done();
+  await tick();
+  assert.equal(again.hidden, false);
+  assert.equal(again.timers.size, 0);
+  const dropped = viewer();
+  dropped.paint(); dropped.lookShow(null, true);
+  assert.equal(dropped.hidden, true);
+  assert.equal(dropped.waits.length, 0, 'the next photo is not waited for');
 });

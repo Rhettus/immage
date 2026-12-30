@@ -241,7 +241,7 @@ and one undo after Done.
 
 For a fresh RAW the viewer can hold the initial render until it submits synchronous defaults. It releases the hold before waiting on additional metadata. During a primary Advanced drag, eligible field writes travel with the render. The page presents the frame before reading mapped values back and keeps Basic controls changed during the request. Geometry, masks, restores and coupled fields keep their ordered writes. A close flushes pending edits without asking for another outgoing view.
 
-Session waiters wake on progress or shutdown. Look and Mood can drop their blend after the visible edit, even if a background copy is still in progress. The idle draft warm-up asks for a header only. The engine processes the draft without writing a display buffer. A newer hover supersedes unsent previews. A clipping job can serve two layers with identical pixels, with each layer checked again before drawing.
+Session waiters wake on progress or shutdown. Look and Mood can drop their blend after the visible edit, even if a background copy is still in progress. The idle draft warm-up asks for a header only. The engine processes the draft and writes no pixels out. Darktable can still make its own copy of the frame when a soft proof is on. A newer hover supersedes unsent previews. A clipping job can serve two layers with identical pixels, with each layer checked again before drawing.
 
 The render command runs the synchronous transaction in `crate::blocking`. The engine guard protects the reusable output through the read and drops before shared-memory delivery. Preview and map commands use `request_then` to read their outputs under the same ownership rule.
 
