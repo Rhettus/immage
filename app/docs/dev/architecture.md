@@ -282,6 +282,10 @@ and one undo after Done.
 |---|---|
 | [ColorWheel.tsx](../../src/ColorWheel.tsx), [PointCurve.tsx](../../src/PointCurve.tsx) | Color grading wheels; the point curve editor. |
 | [LookPad.tsx](../../src/LookPad.tsx) | The Look pad: pointer, keyboard and double-click, the edge labels, and the live map (`useLookMap`: its own two `PreviewCache`s, keyed by `lookMapKey`: the photo, crop and transform, Treatment, profile, look and strength, masks, spots, instances and Custom HSL, but no slider, so moving one never renders the map again). The nine places are rendered twice, in two caches. `surface` holds small frames, as large as the pad needs (`surfaceSize`), for the nine parts it draws; they are asked for 250 ms after a key change, around the dot first (`mapOrderFrom`). `cache` holds frames at the size the photo is shown, for a drag's blend; it waits until `surface` has nothing pending, and starts 600 ms after the change with a GPU, 4 s on the CPU. A zoom or window change renders only the second set again. A slider moved while a set renders leaves frames of two edits side by side; once all are in and editing pauses, those not of the edit now render again (`mixedFrames`, `PreviewCache.expire`). Until the first surface of a photo is in, a base render in flight gives way: the surface's idle check stops it while renders wait (`Session.idleButBase`, `stopBase`), and `resumeBase` (App's) asks for it again when that cache drains (`PreviewCache`'s `onDrained`: the renders done or dropped by a key change or a folded section) or the pad unmounts. The drag's frames never stop a base render. A drag blends the large frames over the photo only while all nine were rendered with the current `editKey` (every value but the pad's); otherwise each move goes to the engine. PanelWidget renders it for `look_x`; `look_y` has no row. |
+| [moodModel.ts](../../src/moodModel.ts) | Color Grading's Mood, pure: its value ids (`MOOD_IDS`, append only), the measure of a photo (`measure`), the formula (`padStrength`, `deepCurve`, `airCurve`, `toneCurve`, `nodeStrengths`), the params of its instances, the record in `rgbcurve#mood` (`rgbcurveParams`, `readRecord`), the subject's light (`subjectEv`, `surroundEv`), Color harmony (`harmonyOf`, `harmonySat`, `harmonyPull`, `harmonyParams`, `suggestHarmony`). See [Mood](#mood-color-grading). |
+| [moodMeasure.ts](../../src/moodMeasure.ts) | Mood's measurements of a photo through `Session.preview` with Mood neutral (`measureMood`), the values they become (`measuredValues`), a hue at a point (`hueAt`) and a paste's remapping of the balls (`pasteMoodValues`). |
+| [MoodPanel.tsx](../../src/MoodPanel.tsx) | The Mood tab: the pad (`LookPad` with `moodAxes`), Start over, the balls (`BallButton`: drag, tap to keep, double-click, keys), Black and White, Color harmony (`HarmonySection`, `HarmonyWheel`: rule, wheel handles, eyedropper, Balance, Amount), and the subject's buttons, Light on subject and Subject keeps its own color. Measures when shown; writes the measurements with the first gesture. |
+| [moodSubject.tsx](../../src/moodSubject.tsx) | `useMoodSubject`: the photo clicks the Mood tab arms (pick, add, keep a color, the harmony's primary color), the candidates for Smaller and Bigger, Clear; `MoodOutline`, the subject's outline for a second after a pick. App.tsx renders its `ObjectBox` and outline. |
 | [ColorSquares.tsx](../../src/ColorSquares.tsx) | Basic > Look's Colors, under the pad: the squares (kept per photo in memory only), their drag and keyboard, and **+**, a point pick through `Session.onModuleAreaPick` sampled from the histogram's small frame. |
 | [CropTool.tsx](../../src/CropTool.tsx) ([cropGuides.ts](../../src/cropGuides.ts), [cropRotate.ts](../../src/cropRotate.ts)), [App.tsx](../../src/App.tsx), [VignetteOverlay.tsx](../../src/VignetteOverlay.tsx) ([vignette.ts](../../src/vignette.ts)), [GraduatedNdOverlay.tsx](../../src/GraduatedNdOverlay.tsx), [LiquifyOverlay.tsx](../../src/LiquifyOverlay.tsx) ([liquify.ts](../../src/liquify.ts)) | Crop overlay and aspects; Crop panel, Transform controls and live straighten angle; vignette guides (Simple mode and expanded Advanced `vignette` cards); graduated density on-photo placement overlay; interactive Liquify path/warp overlay and UI store. |
 | [hsl.ts](../../src/hsl.ts) | Pure HSL/sRGB conversions (`hslToRgb`, `rgbToHsl`, matching darktable `common/colorspaces.h`) and CSS gradient tracks for **Split-toning** and **Colorize** swatches and sliders. |
@@ -2006,11 +2010,12 @@ The live map is a `PreviewCache` of its own inside LookPad.tsx: 3 x 3 renders
 at the long side the photo is shown at (App's `lookViewSize`, 800 to 1800 px,
 in 200 px steps; `Session.preview` with `look_x`/`look_y` replaced; the engine
 rolls back named instances a preview makes), the center first, then the
-corners. The pad's surface is one photo at its own screen size, each ninth of
-it drawn from the frame of that part of the pad, with faint lines between the
-parts and an SVG over it with dashed center lines and a line from the center
-to the dot, so the photo shows every look at once in place; a part whose frame is
-not in yet shows the center frame's, and **Preparing live preview** counts
+corners. The pad's surface is one photo at its own screen size, each pixel the
+look the dot would give at that point: the four frames around it mixed by
+`blendAt`, the weights a drag's `drawBlend` uses, so the looks run into each
+other without seams. An SVG over it draws dashed center lines and a line from
+the center to the dot, so the photo shows every look at once in place; a frame
+not in yet counts as the center frame, and **Preparing live preview** counts
 them. Once all nine are fresh (`PreviewCache.isFresh`), a drag sends
 nothing to the engine: `drawBlend` mixes the four frames around the dot
 (`blendAt`, in the pad's eased units) with canvas alpha, once per animation
@@ -2041,6 +2046,105 @@ Profile or Treatment changes, for at least 2 s and until the session is idle,
 so they come from the photo with its saved edit, and no longer once a square
 of that photo has been used; squares added with **+** live in
 memory per photo. Hidden in B&W.
+
+## Mood (Color Grading)
+
+Color Grading's **Mood** tab (`MoodPanel.tsx`) is a pad, Rich to Muted across
+and Airy to Deep down, the photo's colors as balls, Black and White, and a
+light on a picked subject. Every control is a mapped value (`moodControls`,
+the `#mood` maps in `manifest.ts`), so undo, the compare eye, reset, presets,
+Copy Settings and the assistant treat them as sliders. The formula is pure in
+`moodModel.ts`; the engine proof of it, its renders and the design review are
+in `notes/mood/`.
+
+Modules, all after `agx` and named `mood` unless noted:
+
+| Instance | Does |
+|---|---|
+| `colorequal#mood` | per-hue saturation and hue for the pad and the balls (`colorequalParams`): eight nodes at fixed OKLab hues, `sat = 1 + (desired - 1) / 2` |
+| `colorbalancergb#mood` | Rich's vibrance and chroma, Black and White's warmth (`colorbalanceParams`) |
+| `rgbcurve#mood` | the tone curve (Deep, Airy, Black, White) on channel 0; channels 1 and 2 hold the **record** |
+| `colorequal#moodmute` | the mute, moved here and masked to the surround when a subject exists and `mood_own` is 1 |
+| `exposure#moodlight`, `exposure#mooddark` | after `exposure`: +EV on the subject, -EV on the surround (inverted mask, refine feather 40 and no blur: a blur on the inverted mask haloes the subject) |
+| `colorbalancergb#moodharm` | Color harmony's tint (`harmonyParams`): the partners' center in the shadows and midtones, the primary in the highlights; masked to the surround while there is a subject |
+
+The record: every Mood value, normalized by `RANGE`, as the y of
+`rgbcurve#mood`'s channel 1 and 2 nodes, with `RECORD_MAGIC` in slot 0. The
+instance is on only when its tone curve does something, so the engine keeps it
+while off (`session.c`, `_holds_named_instance`), and the map is read while
+off (`ModuleMap.readOff`). An `rgbcurve#mood` without the magic is foreign and
+left alone. With every instance disabled a render is byte-identical to Mood
+off.
+
+Color harmony: `mood_harm_rule` (off, complementary, split, analogous),
+`mood_harm_hue` (the primary, OKLab degrees), `mood_harm_spread` and
+`mood_harm_shift` (the user's changes to the rule's angles, made by dragging
+a partner), `mood_harm_bal` and `mood_harm_amt`. `harmonyGeometry` places the
+partners in OKLab, so skin pairs with teal and blue rather than an artist's
+green. In `nodeStrengths`, `harmonySat` moves saturation between the primary's
+family and the partners' by Balance and mutes hues in neither, and
+`harmonyPull` turns those hues up to 20 degrees toward the nearest harmony
+color; the muting goes to `colorequal#moodmute` (`muteNodes`) while the
+subject keeps its color. The tint's OKLab hue becomes color balance rgb's
+angle through `cbAngleOf`, which inverts `colorgrading.ts` `displayHue`.
+`suggestHarmony` picks a starting rule from the measured balls: complementary
+when two families are about opposite, analogous otherwise, with skin as the
+primary when the photo has it. The eyedropper is `moodSubject.tsx`'s
+`primary` mode (`primaryEntries`).
+
+Measuring: Mood needs the photo's L22, L50 and chroma 98.5, and its main
+hues. `moodMeasure.ts` takes them from a 320 px `Session.preview` with every
+Mood value neutral, when the tab first shows for a photo, held in page memory
+(`measureMood`) and written with the first gesture (`measuredValues`), so a
+photo nobody moves the pad on gets no edit. They are not taken again after an
+exposure or white balance change; **Start over** clears them.
+
+The subject (`moodSubject.tsx`): Pick, Add, Smaller, Bigger and Clear are the
+only writers of the mask `MOOD_MASK` and the value `mood_subject`, each one
+History step (App's `record` and `holdRecord`). The click goes to
+`commands.aiObjectCandidates` (`ai_cmds.rs`, `ai_object_candidates`), which
+asks the engine's `ai_object` for `candidates`: `ai.c` `_ai_candidates` takes
+every mask SAM's decoder gives for the click (`dt_seg_compute_masks`, added
+in `patches/darktable-engine.patch`), drops near-duplicates and slivers, and
+sorts them by area; Smaller and Bigger step through them in page memory. The
+mask holds only shapes; Mood's maps attach to it through `ModuleMap.mask`,
+and `Session.moduleEdit` leaves an instance off while its mask is missing.
+A photo whose record names a subject without that mask (an edit saved
+without it) opens with `mood_subject` neutral (`Session.open`), so the tab
+offers Pick subject rather than a Light on subject with nothing to light.
+The mask travels in the edit itself, so a render's edits carry it as
+`set_params` does (`ModuleEdit::request` in `typed_session.rs`); without it
+the editor would light the whole photo while a batch paste lit the subject.
+`masks.c` `masks_instance_owner` returns no owner for those instances, so they
+are not shown as a mask's. The mask is hidden from the Masks panel, the
+overlay, Copy Settings (`makeClip`), the assistant (`mcp/masks.ts`
+`listedMasks`), and a paste keeps it (`replaceMasks`' `keep`); undo restores
+it as any mask.
+
+Paste: the **Mood** copy group (`MOOD_GROUP`) carries the user's values and
+the ball hues, not the measurements or the subject. `runPaste` measures each
+target under the rest of the paste (`editOnlyMode` returns null) and maps each
+copied ball to the target's ball nearest in hue (`pasteMoodValues`).
+
+The pad reuses `LookPad.tsx` with Mood's axes (`moodAxes`); one counter,
+`mapRenders`, lets only one pad's live map render at a time.
+
+History: the first change on a photo writes its measurements with it, and
+every later Mood change sends the held measurements again (`heldMeasures`),
+unchanged. A step is keyed by the settings a change names (`editGroup`), so
+without them a drag's first change and the rest would be two steps.
+
+The subject picker's box (`moodBox` in `App.tsx`) is placed over the photo
+by `placeLayers` like the other picker boxes; without it the click reaches
+the canvas and zooms.
+
+Verification: `verify/mood-model.test.mjs` (the formula, the record, paste
+remapping, copy groups; no engine) and `verify/mood-engine.test.mjs` (the
+page's code on the real engine: the center renders as Mood off to the byte,
+the wheels and HSL are untouched, the subject mask does not move with the
+pad, a ball or the light, and reopen, export and paste keep the look).
+`MOOD_PHOTOS=<folder>` runs it on copies of every photo there and
+`MOOD_OUT=<folder>` keeps the renders and `metrics.json`.
 
 ## Where data lives
 

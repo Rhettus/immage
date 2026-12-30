@@ -115,6 +115,19 @@ the submodule: Immage gets the fix when a pin move brings it. Report it upstream
 and handle the Immage side (a workaround in Immage's own engine code, a known
 entry in a test, a note in the docs) instead.
 
+One such workaround: Flip maps a drawn mask's points with the scale it last
+processed at (`flip.c`, `_mirror`; darktable sets `processed_roi_out` only
+when a piece runs). A pipe keeps its cache when darktable rebuilds its nodes
+for an added, removed or moved instance (`dt_dev_pixelpipe_change`,
+`DT_DEV_PIPE_REMOVE`), and a pipe drawn at several sizes keeps lines of each.
+A run that starts from a cache line after Flip then mirrors the mask about
+another axis, and on a turned photo the feather lands a fraction of a pixel
+off, while an export or a reopened photo, on a fresh pipe, is right.
+`session_flip_current` (`session.c`), called before each run of the open
+photo's pipes, invalidates the cache from Flip on when Flip's processed scale
+is not the run's, so Flip runs again. Drop it once upstream keeps Flip's
+scale current.
+
 Inspect upstream GUI changes alongside parameter declarations, defaults and
 conversions. Update exposed controls' mappings, ranges, choices and visibility
 where needed. A new upstream module does not automatically require an Immage UI.

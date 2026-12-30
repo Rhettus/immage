@@ -405,6 +405,7 @@ export const commands = {
 	enhanceRecipe: (path: string) => __TAURI_INVOKE<EnhanceRecipe | null>("enhance_recipe", { path }),
 	mergeCancel: (job: number) => __TAURI_INVOKE<null>("merge_cancel", { job }),
 	aiObject: (points: number[][], box: number[] | null, inset: boolean | null, backdrop: boolean | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object", { points, box, inset, backdrop, pixels }),
+	aiObjectCandidates: (points: number[][], box: number[] | null, pixels: boolean | null) => __TAURI_INVOKE<Value>("ai_object_candidates", { points, box, pixels }),
 	aiModelEnsure: (id: string) => __TAURI_INVOKE<null>("ai_model_ensure", { id }),
 	aiModelReinstall: (id: string) => __TAURI_INVOKE<null>("ai_model_reinstall", { id }),
 	aiModelStatus: (id: string) => __TAURI_INVOKE<AiModelStatus>("ai_model_status", { id }),

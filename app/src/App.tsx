@@ -168,6 +168,8 @@ import { aiRefine, type Backdrop, channelActive, faceAt, faceCenter, flipMode, f
          type RangeMap, type Refine, type Region, type Shape } from "./masks";
 import { fitMaskName } from "./maskName";
 import type { CullUnfinished, CustomHslColor, DtPreset, EnhanceApplyReply, EnhanceChange, EnhanceRecipe, KeptFile, LamaApplyReply, MetaImage } from "./bindings";
+import { MoodOutline, useMoodSubject } from "./moodSubject";
+import { isMoodMask } from "./moodModel";
 import { customHslUndoStep, type CustomHslPickMode } from "./CustomHslSection";
 import { channelTint, type Picked } from "./ParametricEditor";
 import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPresetDialog, getPresetMetadata, presetMetadataDetails, presetHasHsl, presetPartLabels, PresetsPanel, presetsFailure, PreviewCache,
@@ -1161,7 +1163,8 @@ export default function App() {
     setRefining(false);
     return () => { rangeInteracting.current = false; window.clearTimeout(refineTimer.current); };
   }, [maskSel, current, masksMode]);
-  const syncMasks = () => setMasks(session.current?.masks ?? []);
+  // Mood's subject (MOOD_MASK) is Color Grading's, never a mask the user lists or edits
+  const syncMasks = () => setMasks((session.current?.masks ?? []).filter((m) => !isMoodMask(m.name)));
   // Heal and Clone: the image's spots, the selected one, the brush for new
   // ones, and Visualize Spots' threshold (null when off)
   const healMode = rightMode === "heal";
@@ -1369,6 +1372,7 @@ export default function App() {
   const spotRangeBox = useRef<HTMLDivElement>(null);
   const spotRangeCanvas = useRef<HTMLCanvasElement>(null);
   const hslRangeBox = useRef<HTMLDivElement>(null);
+  const moodBox = useRef<HTMLDivElement>(null);
   const hslRangeCanvas = useRef<HTMLCanvasElement>(null);
   // ⌥-dragging a detail slider: the module's mask in black and white, or
   // the photo in grayscale (Control.optionPreview)
@@ -4234,7 +4238,7 @@ export default function App() {
       layerStyle(hc, "height", `${(f.h * z) / dpr}px`);
     }
     // the mask editor, crop overlay and the zone overlay cover the whole image, wherever it is
-    for (const mb of [maskBox.current, liquifyBox.current, faceBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
+    for (const mb of [maskBox.current, liquifyBox.current, faceBox.current, zoneBox.current, spotRangeBox.current, hslRangeBox.current, moodBox.current, detailBox.current, guideBox.current, negBox.current, checkerBox.current, cropOverlayBox.current]) {
       if (!mb) continue;
       layerStyle(mb, "left", `${ox / dpr}px`);
       layerStyle(mb, "top", `${oy / dpr}px`);
@@ -7994,14 +7998,14 @@ export default function App() {
       }
       s.readoutEpoch = () => session.current === s && !lost.current ? engine.current.epoch : null;
       s.lookPath = looksRef.current.find((l) => l.name === s.look)?.path ?? null;
-      setMasks(s.masks);
+      setMasks(s.masks.filter((m) => !isMoodMask(m.name)));
       setCustomHsl(s.customHsl);
       setCustomHslIndex(0);
       setMaskHslIndices({});
       setHslPick(null);
       setSpots(s.spots);
       setSpotSel(null);
-      setMaskSel(s.masks[0]?.name ?? null);
+      setMaskSel(s.masks.find((m) => !isMoodMask(m.name))?.name ?? null);
       setShapeSel(0);
       setMaskTool(null);
       setLookState(s.look);
@@ -8340,7 +8344,7 @@ export default function App() {
       }
       return next;
     });
-    if (!target.some((t) => t.name === maskSel)) setMaskSel(target[0]?.name ?? null);
+    if (!target.some((t) => t.name === maskSel)) setMaskSel(target.find((m) => !isMoodMask(m.name))?.name ?? null);
   };
   const copySource = () =>
     !gridRef.current ? null : copyFromMenu.current ?? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current);
@@ -8553,7 +8557,9 @@ export default function App() {
         message = result.error ? t("app.status.pasteError", { error: result.error })
           : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
           : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
-            + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
+            + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "")
+            // Mood's light needs a subject, which is each photo's own
+            + ((frozen.values.mood_light ?? 0) > 0 ? ` ${t("fields.mood.subjectNotPasted")}` : "");
       } catch (e) { message = t("app.status.pasteError", { error: e }); }
       finally {
         // No normal navigation: preserve selection and both undo stacks.
@@ -12958,6 +12964,24 @@ export default function App() {
   }), [customHsl, customHslIndex, hslPicking, hslPinned]);
   const lookSizeVal = lookViewSize();
   const lookAspectVal = full.current ? full.current.w / full.current.h : 0;
+  const moodHost = {
+    session: () => session.current,
+    runAi: (model: string, working: string, run: () => Promise<ObjectShape["paths"]>, done: (paths: ObjectShape["paths"]) => void) =>
+      runAi(model, working, run, done),
+    changeMany: (entries: [string, number][], label?: string, gesture?: number) => changeMany(entries, label, gesture),
+    step: (label: string, run: () => void) => {
+      record(["mood_subject"], label);
+      holdRecord.current = true;
+      try { run(); } finally { holdRecord.current = false; }
+    },
+    syncMasks: () => syncMasks(),
+    status: (text: string) => setStatus(text),
+  };
+  const mood = useMoodSubject(moodHost, aiBusy);
+  // the Mood picker's box is placed over the photo when it appears
+  useEffect(() => {
+    if (mood.picking || mood.flash) placeLayers();
+  }, [mood.picking, mood.flash]); // eslint-disable-line react-hooks/exhaustive-deps
   const lookViewProp = useMemo(() => ({
     size: lookSizeVal,
     aspect: lookAspectVal,
@@ -13329,6 +13353,12 @@ export default function App() {
             {spotTint && (
               <div className="mask-box" ref={spotRangeBox} aria-hidden="true">
                 <canvas ref={spotRangeCanvas} className="mask-tint" />
+              </div>
+            )}
+            {((mood.picking && !cropping && !preview && full.current) || mood.flash) && (
+              <div className="mask-box" ref={moodBox} aria-hidden={!mood.picking}>
+                {mood.flash && <MoodOutline paths={mood.flash} />}
+                {mood.picking && <ObjectBox onPrompt={mood.onPrompt} adding={mood.picking === "add"} />}
               </div>
             )}
             {(hslTint || (hslPick && !cropping && !preview && full.current)) && (
@@ -14336,7 +14366,8 @@ export default function App() {
                        detailLoupe={p.id === "detail" ? detailLoupeEl : undefined}
                        presenceLoupe={p.id === "basic" ? presenceLoupeEl : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}
-                       lookView={p.id === "basic" ? lookViewProp : undefined}
+                       lookView={p.id === "basic" || p.id === "colorgrading" ? lookViewProp : undefined}
+                       mood={p.id === "colorgrading" ? mood.subject : undefined}
                        toneTools={p.id === "basic" ? toneToolsEl : undefined}
                        denoiseTools={p.id === "detail" ? denoiseToolsEl : undefined}
                        denoiseHidden={p.id === "detail" && !aidnEdit}

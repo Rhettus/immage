@@ -23,6 +23,31 @@ export const lookText = (x: number, y: number) => {
   return parts.length ? parts.join(" · ") : t("fields.look.neutral");
 };
 
+// what a pad is made of: Basic's Look pad, or Color Grading's Mood
+// (MoodPanel.tsx). the dot is (x, y) with y up, -100..100; `values` turns a
+// place on the pad into the controls it sets, `edges` names the four sides
+// (translation keys) and `parts` how far toward each the dot is; `snap`
+// pulls the dot onto the center lines when it is that close to them
+export type PadEdge = "top" | "bottom" | "start" | "end";
+export type PadAxes = {
+  values: (x: number, y: number) => [string, number][];
+  edges: Record<PadEdge, string>;
+  parts: (x: number, y: number) => { edge: PadEdge; amount: number }[];
+  text: (x: number, y: number) => string;
+  label: string;
+  hint: string;
+  snap?: number;
+};
+const LOOK_EDGE: Record<string, PadEdge> = { bright: "top", dark: "bottom", soft: "start", crisp: "end" };
+export const LOOK_AXES: PadAxes = {
+  values: (x, y) => [[LOOK_X, x], [LOOK_Y, y]],
+  edges: { top: "fields.look.bright", bottom: "fields.look.dark", start: "fields.look.soft", end: "fields.look.crisp" },
+  parts: (x, y) => lookParts(x, y).map((p) => ({ edge: LOOK_EDGE[p.side], amount: p.amount })),
+  text: lookText,
+  get label() { return t("fields.look.padLabel"); },
+  get hint() { return t("fields.look.padHint"); },
+};
+
 // a number for each object, so the map's key changes when masks or Custom
 // HSL are replaced (the session replaces them on every change)
 const ids = new WeakMap<object, number>();
@@ -91,9 +116,14 @@ function drawBlend(out: HTMLCanvasElement, row: HTMLCanvasElement, frames: Image
 // how long after the last edit each begins; on the CPU each large frame
 // holds the engine for long enough that they wait for a longer pause
 const SURFACE_AFTER_MS = 250, DRAG_AFTER_MS = 600, DRAG_AFTER_CPU_MS = 4000;
+// map renders in flight across every pad on show (Basic's Look and Color
+// Grading's Mood can both be open): one at a time, so two maps never stack
+// two engine previews ahead of an edit
+let mapRenders = 0;
 function useLookMap(session: Session | null, mapKey: string, size: number, aspect: number, visible: boolean,
                     canvas: React.RefObject<HTMLCanvasElement | null>, dot: React.RefObject<{ x: number; y: number }>,
-                    resumeBase: () => void, edit: React.RefObject<string>, editNow: string) {
+                    resumeBase: () => void, edit: React.RefObject<string>, editNow: string,
+                    axes: React.RefObject<PadAxes>) {
   // the edit (editKey) each frame was rendered with
   const surfaceEdit = useRef(new Map<string, string>());
   const dragEdit = useRef(new Map<string, string>());
@@ -112,7 +142,7 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
   const filled = useRef({ photo: null as number | null, n: 0 });
   const photo = session?.imgid ?? null;
   // not in the Before view or a peek: the engine renders those settings then
-  const free = (s: Session | null) => !!s?.idle && !s.comparing && document.visibilityState === "visible";
+  const free = (s: Session | null) => !!s?.idle && !s.comparing && document.visibilityState === "visible" && !mapRenders;
   const surface = useRef<PreviewCache | null>(null);
   surface.current ??= new PreviewCache(
     () => {
@@ -150,9 +180,12 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
       key: gridKey(i, j),
       run: async () => {
         const e = edit.current;
-        const f = await s.preview(at, { [LOOK_X]: gridLook(i, j).x, [LOOK_Y]: gridLook(i, j).y });
-        edits.set(gridKey(i, j), e);
-        return f;
+        mapRenders++;
+        try {
+          const f = await s.preview(at, Object.fromEntries(axes.current.values(gridLook(i, j).x, gridLook(i, j).y)));
+          edits.set(gridKey(i, j), e);
+          return f;
+        } finally { mapRenders--; }
       },
     }));
   // the size of the surface on show, kept for the frames rendered again
@@ -195,11 +228,12 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     surface.current!.clear(); cache.current!.clear();
     if (stoppedBase.current) resume.current();
   }, []);
-  // the pad's surface: one photo across the whole pad, each ninth of it
-  // from the frame of that part of the pad (top left Bright and Soft,
-  // bottom right Dark and Crisp), at the screen's own pixels, with faint
-  // lines between the parts. a part whose frame is not in yet shows the
-  // center frame's; one of another size (a crop since) is not part of this map
+  // the pad's surface: one photo across the whole pad, each point of it the
+  // look the dot would give there (top left Bright and Soft, bottom right
+  // Dark and Crisp), blended from the four nearest frames by blendAt as a
+  // drag blends them, so the looks run into each other with no seams. at the
+  // screen's own pixels. a frame not in yet counts as the center frame; one
+  // of another size (a crop since) is not part of this map
   useLayoutEffect(() => {
     const el = canvas.current, c = surface.current!;
     if (!el) return;
@@ -211,28 +245,45 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     g.clearRect(0, 0, w, h);
     if (!center) return;
     const rtl = getComputedStyle(el).direction === "rtl";
-    // the part of the photo that covers the pad
+    // the part of the photo that covers the pad, each frame at the pad's pixels
     const k = Math.max(w / center.width, h / center.height);
     const sw = w / k, sh = h / k, sx = (center.width - sw) / 2, sy = (center.height - sh) / 2;
-    g.imageSmoothingQuality = "high";
-    for (let row = 0; row < MAP_GRID; row++) for (let col = 0; col < MAP_GRID; col++) {
-      // right to left, Soft is on the right; the photo is not mirrored
-      const i = rtl ? MAP_GRID - 1 - col : col;
-      const b = c.get(gridKey(i, row));
+    const scratch = document.createElement("canvas");
+    scratch.width = w; scratch.height = h;
+    const sg = scratch.getContext("2d", { willReadFrequently: true })!;
+    sg.imageSmoothingQuality = "high";
+    const pixels = new Map<ImageBitmap, Uint8ClampedArray>();
+    const px: Uint8ClampedArray[] = [];
+    for (let n = 0; n < MAP_GRID * MAP_GRID; n++) {
+      const b = c.get(gridKey(n % MAP_GRID, Math.floor(n / MAP_GRID)));
       const frame = b && b.width === center.width && b.height === center.height ? b : center;
-      const x0 = Math.round((col * w) / MAP_GRID), x1 = Math.round(((col + 1) * w) / MAP_GRID);
-      const y0 = Math.round((row * h) / MAP_GRID), y1 = Math.round(((row + 1) * h) / MAP_GRID);
-      g.drawImage(frame, sx + x0 / k, sy + y0 / k, (x1 - x0) / k, (y1 - y0) / k, x0, y0, x1 - x0, y1 - y0);
+      if (!pixels.has(frame)) {
+        sg.clearRect(0, 0, w, h);
+        sg.drawImage(frame, sx, sy, sw, sh, 0, 0, w, h);
+        pixels.set(frame, sg.getImageData(0, 0, w, h).data);
+      }
+      px.push(pixels.get(frame)!);
     }
-    // fainter than the center lines drawn over it
-    g.strokeStyle = "rgba(255, 255, 255, 0.2)";
-    g.lineWidth = Math.max(1, Math.round(dpr));
-    g.beginPath();
-    for (let n = 1; n < MAP_GRID; n++) {
-      const x = Math.round((n * w) / MAP_GRID) + 0.5, y = Math.round((n * h) / MAP_GRID) + 0.5;
-      g.moveTo(x, 0); g.lineTo(x, h); g.moveTo(0, y); g.lineTo(w, y);
+    // the blend of each column and each row once: a point's weights are
+    // the product of its column's and its row's
+    const across = Array.from({ length: w }, (_, col) => {
+      const u = (col + 0.5) / w;
+      return blendAt(200 * (rtl ? 1 - u : u) - 100, 0);
+    });
+    const down = Array.from({ length: h }, (_, row) => blendAt(0, 100 - 200 * (row + 0.5) / h));
+    const out = g.createImageData(w, h), o = out.data;
+    for (let row = 0; row < h; row++) {
+      const { j, fy } = down[row];
+      for (let col = 0; col < w; col++) {
+        const { i, fx } = across[col];
+        const a = px[j * 3 + i], b = px[j * 3 + i + 1], cc = px[(j + 1) * 3 + i], d = px[(j + 1) * 3 + i + 1];
+        const wa = (1 - fx) * (1 - fy), wb = fx * (1 - fy), wc = (1 - fx) * fy, wd = fx * fy;
+        const at = (row * w + col) * 4;
+        for (let ch = 0; ch < 3; ch++) o[at + ch] = wa * a[at + ch] + wb * b[at + ch] + wc * cc[at + ch] + wd * d[at + ch];
+        o[at + 3] = 255;
+      }
     }
-    g.stroke();
+    g.putImageData(out, 0, 0);
   }, [tick, canvas]);
   // the nine large frames of the current edit, when all are in
   const ready = (): ImageBitmap[] | null => {
@@ -252,8 +303,10 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
   return { ready, done, hold, renderedWith };
 }
 
-export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, aspect, visible, disabled, onChange, onShow, onLive }: {
-  x: number; y: number;   // look_x, look_y: -100..100
+export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, aspect, visible, disabled, onChange, onShow, onLive,
+                          axes = LOOK_AXES }: {
+  x: number; y: number;   // the dot, -100..100, y up: look_x and look_y for the Look pad
+  axes?: PadAxes;
   edit: string;           // editKey of the values: see there
   resumeBase: () => void; // asks again for a base render the pad stopped
   session: Session | null;
@@ -280,7 +333,9 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   dot.current = { x, y };
   const editNow = useRef(edit);
   editNow.current = edit;
-  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, aspect, visible && !disabled, canvas, dot, resumeBase, editNow, edit);
+  const axesNow = useRef(axes);
+  axesNow.current = axes;
+  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, aspect, visible && !disabled, canvas, dot, resumeBase, editNow, edit, axesNow);
   const blend = useRef<{ out: HTMLCanvasElement; row: HTMLCanvasElement; raf: number } | null>(null);
   const hand = useRef({ onShow, onLive });
   hand.current = { onShow, onLive };
@@ -303,14 +358,15 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
       onShow(bl.out);
     });
   };
-  const set = (nx: number, ny: number, gesture?: number) => {
-    const ex = Math.round(clampLook(nx)), ey = Math.round(clampLook(ny));
+  const snapped = (v: number) => (axes.snap && Math.abs(v) < axes.snap ? 0 : v);
+  const set = (nx: number, ny: number, gesture?: number, exact = false) => {
+    const ex = Math.round(clampLook(exact ? nx : snapped(nx))), ey = Math.round(clampLook(exact ? ny : snapped(ny)));
     if (ex === pos.current.x && ey === pos.current.y) return;
     pos.current = { x: ex, y: ey };
     const frames = drag.current?.frames;
     // a blended drag: the page shows it, the engine renders where it ends
     if (frames) { setHeld({ x: ex, y: ey }); onLive({ x: ex, y: ey }); show(frames); return; }
-    onChange([[LOOK_X, ex], [LOOK_Y, ey]], gesture);
+    onChange(axes.values(ex, ey), gesture);
   };
   // the pad position under the pointer; right to left, Soft is on the right
   const at = (e: React.PointerEvent) => {
@@ -329,27 +385,26 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
     d.release?.();
     setHeld(null);
     onLive(null);
-    if (ex !== x || ey !== y) onChange([[LOOK_X, ex], [LOOK_Y, ey]], d.gesture);
+    if (ex !== x || ey !== y) onChange(axes.values(ex, ey), d.gesture);
     onShow(null);
   };
   const shownX = held?.x ?? x, shownY = held?.y ?? y;
-  const parts = lookParts(shownX, shownY);
-  const side = (s: string) => parts.find((p) => p.side === s);
-  const edge = (s: "bright" | "dark" | "soft" | "crisp", cls: string) => {
-    const p = side(s);
+  const parts = axes.parts(shownX, shownY);
+  const edge = (e: PadEdge, cls: string) => {
+    const p = parts.find((q) => q.edge === e);
     return (
       <span className={`look-edge ${cls}${p ? " on" : ""}`} aria-hidden="true">
-        {t(`fields.look.${s}`)}{p && <b>{p.amount}</b>}
+        {t(axes.edges[e])}{p && <b>{p.amount}</b>}
       </span>
     );
   };
   return (
     <div className={`look-pad-box${disabled ? " disabled" : ""}`} data-look-pad>
-      {edge("bright", "top")}
-      {edge("soft", "start")}
+      {edge("top", "top")}
+      {edge("start", "start")}
       <div ref={pad} className="look-pad" role="slider" tabIndex={disabled ? -1 : 0}
-           aria-label={t("fields.look.padLabel")} aria-valuetext={lookText(shownX, shownY)}
-           aria-disabled={disabled || undefined} title={t("fields.look.padHint")}
+           aria-label={axes.label} aria-valuetext={axes.text(shownX, shownY)}
+           aria-disabled={disabled || undefined} title={axes.hint}
            onPointerDown={(e) => {
              if (disabled || e.button !== 0 || drag.current) return;
              e.currentTarget.setPointerCapture(e.pointerId);
@@ -369,7 +424,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
              d.last = p;
            }}
            onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
-           onDoubleClick={() => !disabled && set(0, 0, ++nextGesture)}
+           onDoubleClick={() => !disabled && set(0, 0, ++nextGesture, true)}
            onKeyDown={(e) => {
              if (disabled) return;
              const step = e.shiftKey ? 10 : 1;
@@ -378,13 +433,13 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
                ArrowLeft: [-step * rtl, 0], ArrowRight: [step * rtl, 0], ArrowUp: [0, step], ArrowDown: [0, -step],
              };
              if (e.code === "Backspace" || e.code === "Delete") {
-               e.preventDefault(); e.stopPropagation(); set(0, 0); return;
+               e.preventDefault(); e.stopPropagation(); set(0, 0, undefined, true); return;
              }
              const m = move[e.code];
              if (!m) return;
              e.preventDefault();
              e.stopPropagation();
-             set(pos.current.x + m[0], pos.current.y + m[1]);
+             set(pos.current.x + m[0], pos.current.y + m[1], undefined, true);
            }}>
         <canvas ref={canvas} />
         <svg className="look-guides" viewBox="-100 -100 200 200" preserveAspectRatio="none" aria-hidden="true">
@@ -398,8 +453,8 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
         <span className="look-handle" aria-hidden="true"
               style={{ insetInlineStart: `${(shownX + 100) / 2}%`, top: `${(100 - shownY) / 2}%` }} />
       </div>
-      {edge("crisp", "end")}
-      {edge("dark", "bottom")}
+      {edge("end", "end")}
+      {edge("bottom", "bottom")}
     </div>
   );
 }
