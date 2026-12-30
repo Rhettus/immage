@@ -25,6 +25,9 @@ Improvements
   them. Mood keeps skin tones natural and never changes your wheels, sliders
   or masks.
   Thanks to Satyajit Sarangi.
+- **Look pad:** The pad now shows one photo whose look changes gradually from
+  edge to edge, in place of nine separate tiles.
+  Thanks to Satyajit Sarangi.
 - **AI Denoise:** **Detail** is now beside **Amount** and **Color noise** in the
   dialog, and the section that was called **More controls** is now
   **Sharpening**, with its sliders in the same layout.
