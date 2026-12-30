@@ -205,6 +205,136 @@ pub struct CaptureTimesReply {
     pub updates: Vec<CaptureTimeUpdate>,
 }
 
+// Full engine geolocation for location_set. Unlike the older meta Location,
+// this carries elevation so a failed write or Undo never reconstructs it from
+// the page's coordinates-only ImageEntry. None serializes as JSON null.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+pub struct EngineGeolocationValue {
+    pub latitude: Number,
+    pub longitude: Number,
+    #[serde(default)]
+    pub elevation: Option<Number>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum LocationSetOutcome {
+    Applied,
+    Unchanged,
+    Conflict,
+    Failed,
+    NotAttempted,
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+pub struct LocationGetReply {
+    // The exact engine identity resolved by the meta reply, not a cached handle
+    // or an imgid guessed by the page after an engine restart.
+    pub path: String,
+    pub version: i64,
+    pub imgid: i64,
+    pub epoch: u64,
+    pub current: Option<EngineGeolocationValue>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+pub struct LocationSetReply {
+    pub outcome: LocationSetOutcome,
+    #[serde(default)]
+    pub before: Option<EngineGeolocationValue>,
+    #[serde(default)]
+    pub after: Option<EngineGeolocationValue>,
+    #[serde(default)]
+    pub current: Option<EngineGeolocationValue>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+// `Option<T>` alone cannot tell a missing field from an explicit null. The
+// wire representation uses an outer Option for presence and an inner Option
+// for the nullable value; the public reply keeps the simpler generated API.
+fn present_field<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+struct LocationSetReplyWire {
+    outcome: LocationSetOutcome,
+    #[serde(default, deserialize_with = "present_field")]
+    before: Option<Option<EngineGeolocationValue>>,
+    #[serde(default, deserialize_with = "present_field")]
+    after: Option<Option<EngineGeolocationValue>>,
+    #[serde(default, deserialize_with = "present_field")]
+    current: Option<Option<EngineGeolocationValue>>,
+    #[serde(default, deserialize_with = "present_field")]
+    reason: Option<Option<String>>,
+}
+
+fn required_field<T, E: serde::de::Error>(
+    field: Option<Option<T>>,
+    name: &str,
+) -> Result<Option<T>, E> {
+    field.ok_or_else(|| E::custom(format!("missing field `{name}`")))
+}
+
+fn required_reason<E: serde::de::Error>(field: Option<Option<String>>) -> Result<String, E> {
+    required_field::<_, E>(field, "reason")?
+        .ok_or_else(|| E::custom("field `reason` must be a string"))
+}
+
+impl<'de> Deserialize<'de> for LocationSetReply {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let LocationSetReplyWire {
+            outcome,
+            before,
+            after,
+            current,
+            reason,
+        } = LocationSetReplyWire::deserialize(deserializer)?;
+        let (before, after, current, reason) = match outcome {
+            LocationSetOutcome::Applied | LocationSetOutcome::Unchanged => (
+                required_field::<_, D::Error>(before, "before")?,
+                required_field::<_, D::Error>(after, "after")?,
+                current.flatten(),
+                reason.flatten(),
+            ),
+            LocationSetOutcome::Conflict => (
+                before.flatten(),
+                after.flatten(),
+                required_field::<_, D::Error>(current, "current")?,
+                reason.flatten(),
+            ),
+            LocationSetOutcome::Failed => (
+                required_field::<_, D::Error>(before, "before")?,
+                required_field::<_, D::Error>(after, "after")?,
+                current.flatten(),
+                Some(required_reason::<D::Error>(reason)?),
+            ),
+            LocationSetOutcome::NotAttempted | LocationSetOutcome::Unknown => (
+                before.flatten(),
+                after.flatten(),
+                current.flatten(),
+                Some(required_reason::<D::Error>(reason)?),
+            ),
+        };
+        Ok(Self {
+            outcome,
+            before,
+            after,
+            current,
+            reason,
+        })
+    }
+}
+
 // a geocoding result: south, west, north, east for `bounds`
 #[derive(Serialize, Type)]
 pub struct Place {

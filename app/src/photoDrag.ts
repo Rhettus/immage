@@ -15,6 +15,8 @@ export type PhotoDrag = {
   count: number;
   folder: string | null;
   over: string | null;      // the folder under the pointer, when it takes the drop
+  mapOver: boolean;         // the map under the pointer, when it takes the drop
+  mapActive: boolean;       // this drag belongs to the map, not a folder or set
   rest: string | null;      // the folder under the pointer, taking the drop or not
   copy: boolean;
   from: string[];           // the dragged photos' folders
@@ -59,6 +61,8 @@ export type DragStart = {
   // sets dragged in the review (CullGroups.tsx): only its zones take them, each asked by `accepts` for the zone it
   // stands for (null: none), and the ghost says `name`
   sets?: { accepts: (value: string) => string | null; name: () => string };
+  // a map takes the drag itself, rather than a folder or set
+  map?: { over(x: number, y: number): boolean; drop(x: number, y: number): void };
   folder?: { path: string; name: string };
   count: () => number;          // asked when the drag begins: the photos it takes
   from: () => string[];
@@ -127,6 +131,7 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     }, SPRING_MS) };
   };
   const target = (x: number, y: number) => {
+    if (start.map) return null;
     if (opened) {
       if (Math.hypot(x - opened.x, y - opened.y) < SLOP) return null;
       opened = null;
@@ -160,9 +165,9 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     badge.textContent = start.sets?.name() ?? start.folder?.name ?? formatNumber(count);
     ghost.appendChild(badge);
     document.body.appendChild(ghost);
-    if (start.zone) springs?.begin();
+    if (start.zone && !start.map) springs?.begin();
     document.body.classList.add("dragging-photos");
-    set({ count, folder: start.folder?.path ?? null, over: null, rest: null, copy, from: start.from(), spring: null });
+    set({ count, folder: start.folder?.path ?? null, over: null, mapOver: false, mapActive: !!start.map, rest: null, copy, from: start.from(), spring: null });
     return true;
   };
   // a drag over the review's grid scrolls it when the pointer is near its top or bottom edge, so a set far from the photo can be
@@ -180,17 +185,18 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     if (!edge && scroll !== null) { clearInterval(scroll); scroll = null; }
   };
   const place = (ev: PointerEvent) => {
-    const folded = foldedAt(ev.clientX, ev.clientY);
-    autoscroll(ev.clientY, !!folded);
+    const folded = start.map ? null : foldedAt(ev.clientX, ev.clientY);
+    if (!start.map) autoscroll(ev.clientY, !!folded);
     const waits = folded && !folded.dataset.dropSet ? folded.dataset.folded! : null;
     at.x = ev.clientX; at.y = ev.clientY;
     springOn(waits);
     copy = ev.altKey;
     ghost!.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
     ghost!.classList.toggle("copy", copy);
+    const mapOver = start.map?.over(ev.clientX, ev.clientY) ?? false;
     const over = target(ev.clientX, ev.clientY);
-    const rest = start.sets ? null : start.folder ? over : rowAt(ev.clientX, ev.clientY)?.dataset.folderPath ?? null;
-    if (drag && (drag.over !== over || drag.rest !== rest || drag.copy !== copy || drag.spring !== waits)) set({ ...drag, over, rest, copy, spring: waits });
+    const rest = start.map ? null : start.sets ? null : start.folder ? over : rowAt(ev.clientX, ev.clientY)?.dataset.folderPath ?? null;
+    if (drag && (drag.over !== over || drag.mapOver !== mapOver || drag.rest !== rest || drag.copy !== copy || drag.spring !== waits)) set({ ...drag, over, mapOver, rest, copy, spring: waits });
   };
   const end = () => {
     window.removeEventListener("pointermove", move, true);
@@ -202,7 +208,7 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     window.removeEventListener("blur", cancel);
     if (scroll !== null) { clearInterval(scroll); scroll = null; }
     if (spring) clearTimeout(spring.timer);
-    if (ghost) springs?.end();
+    if (ghost && !start.map) springs?.end();
     ghost?.remove();
     document.body.classList.remove("dragging-photos");
     if (ghost) {
@@ -213,9 +219,11 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
     }
     set(null);
   };
-  // the pointer has left the window: the drag goes to the system, once
+  // the pointer has left the window: a folder drag goes to the system, once;
+  // a map drag cancels instead, since there is no system drop target
   let handedOff = false;
   const handOff = () => {
+    if (start.map) { end(); return; }
     if (handedOff || !ghost || !start.paths) return;
     const paths = start.paths();
     if (!paths.length) return;
@@ -239,10 +247,13 @@ export function pressPhoto(e: React.PointerEvent<HTMLElement>, start: DragStart)
   };
   const up = (ev: PointerEvent) => {
     if (ev.pointerId !== e.pointerId) return;
-    const over = ghost ? target(ev.clientX, ev.clientY) : null;
+    const over = ghost && !start.map ? target(ev.clientX, ev.clientY) : null;
+    const mapOver = ghost && start.map ? start.map.over(ev.clientX, ev.clientY) : false;
     const alt = ev.altKey;
     end();
-    if (over?.startsWith("set:") && start.zone) start.zone(over.slice(4));
+    if (start.map) {
+      if (mapOver) start.map.drop(ev.clientX, ev.clientY);
+    } else if (over?.startsWith("set:") && start.zone) start.zone(over.slice(4));
     else if (over) start.drop(over, alt);
   };
   const cancel = () => end();

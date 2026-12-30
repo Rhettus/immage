@@ -234,6 +234,8 @@ export const commands = {
 	meta: (imgid: number) => __TAURI_INVOKE<MetaReply>("meta", { imgid }),
 	pairedJpegSize: (path: string) => __TAURI_INVOKE<[number, number] | null>("paired_jpeg_size", { path }),
 	metaSet: (imgid: number, fields: { [key in string]: Value }) => __TAURI_INVOKE<null>("meta_set", { imgid, fields }),
+	locationGet: (path: string, version: number, epoch: number) => __TAURI_INVOKE<LocationGetReply>("location_get", { path, version, epoch }),
+	locationSet: (path: string, version: number, epoch: number, expected: EngineGeolocationValue | null, after: EngineGeolocationValue | null, restoring: boolean, force: boolean) => __TAURI_INVOKE<LocationSetReply>("location_set", { path, version, epoch, expected, after, restoring, force }),
 	points: (points: Value, to: string) => __TAURI_INVOKE<Value>("points", { points, to }),
 	pathKind: (path: string) => __TAURI_INVOKE<string | null>("path_kind", { path }),
 	dragOut: (paths: string[]) => __TAURI_INVOKE<null>("drag_out", { paths }),
@@ -1541,6 +1543,12 @@ export type DtPreset = {
  */
 export type DuplicateRatio = "more" | "moderate" | "less";
 
+export type EngineGeolocationValue = {
+	latitude: number,
+	longitude: number,
+	elevation?: number | null,
+};
+
 export type EnhanceApplyReply = {
 	path: string,
 	original: string,
@@ -2394,6 +2402,25 @@ export type LocalSearchArgs = {
 export type Location = {
 	latitude: number,
 	longitude: number,
+	elevation?: number | null,
+};
+
+export type LocationGetReply = {
+	path: string,
+	version: number,
+	imgid: number,
+	epoch: number,
+	current: EngineGeolocationValue | null,
+};
+
+export type LocationSetOutcome = "applied" | "unchanged" | "conflict" | "failed" | "not_attempted" | "unknown";
+
+export type LocationSetReply = {
+	outcome: LocationSetOutcome,
+	before?: EngineGeolocationValue | null,
+	after?: EngineGeolocationValue | null,
+	current?: EngineGeolocationValue | null,
+	reason?: string | null,
 };
 
 export type LookInfo = {

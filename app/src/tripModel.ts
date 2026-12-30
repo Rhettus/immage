@@ -15,6 +15,26 @@ export interface TripPhoto {
 }
 /** longitude, latitude: MapLibre's order */
 export type LngLat = [number, number];
+
+/** Wrap a finite longitude to the location payload's ±180 range. */
+export function wrapLongitude(longitude: number): number {
+  return ((longitude + 180) % 360 + 360) % 360 - 180;
+}
+
+/** Shortest absolute longitude separation, including across the dateline. */
+export function longitudeDistance(a: number, b: number): number {
+  return Math.abs(wrapLongitude(a - b));
+}
+
+/** A finite location suitable for a draft, or null for an invalid map read. */
+export function normalizeLngLat(longitude: number, latitude: number): LngLat | null {
+  if (!Number.isFinite(longitude) || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return null;
+  return [wrapLongitude(longitude), latitude];
+}
+
+/** CSS-pixel distance used to verify that unproject/project round-trips. */
+export const screenDistance = (a: LngLat, b: LngLat): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
 export interface Stop { at: LngLat; photos: number[]; from: string; to: string }
 
 export const EARTH_KM = 6371;

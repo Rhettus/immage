@@ -1,0 +1,562 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+// Engine-free tests for GeotagPanel.tsx: the pure per-row decision helpers
+// (retained Undo actions, reviewable draft rows, the outcome-first strip row
+// model) and the mounted panel over the real geotag store — the explicit
+// Review dialog flow, retained Undo per-target actions, stale-epoch guards,
+// and the strip's outcome-first badges and busy guards. Runs on plain Node
+// with rolldown transforming the TSX (verify/load-app-ts.mjs); react, i18n,
+// library.ts and the Tauri bridge are stubbed, and t() returns its key so
+// assertions name the exact translation keys the panel uses.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+globalThis.window ??= globalThis;
+globalThis.HTMLElement ??= class HTMLElement {};
+globalThis.requestAnimationFrame ??= () => 1;
+globalThis.cancelAnimationFrame ??= () => {};
+globalThis.addEventListener ??= () => {};
+globalThis.removeEventListener ??= () => {};
+globalThis.document ??= {
+  body: { nodeType: 1 },
+  activeElement: null,
+  documentElement: { lang: '', dir: '' },
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+  removeEventListener: () => {},
+};
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+
+// --- the react stub: slot-based hooks, as verify/catalog-pack-dialogs.test.mjs //
+let activeSlots = null, cursor = 0, rerender = null, pendingEffects = [];
+function sameDeps(a, b) { return a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i])); }
+function state(init) {
+  const slots = activeSlots, idx = cursor++;
+  if (!(idx in slots)) slots[idx] = typeof init === 'function' ? init() : init;
+  return [slots[idx], (v) => {
+    const next = typeof v === 'function' ? v(slots[idx]) : v;
+    if (!Object.is(next, slots[idx])) { slots[idx] = next; if (rerender) rerender(); }
+  }];
+}
+function ref(init) { const slots = activeSlots, idx = cursor++; if (!(idx in slots)) slots[idx] = { current: init }; return slots[idx]; }
+const reactStub = {
+  useState: state,
+  useRef: ref,
+  useCallback: (f) => f,
+  useMemo: (f) => f(),
+  useId: () => 'stub-id',
+  useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+  useEffect: (fn, deps) => {
+    const slots = activeSlots, idx = cursor++, prev = slots[idx];
+    if (!prev || !deps || !sameDeps(prev.deps, deps)) {
+      pendingEffects.push(() => {
+        prev?.clean?.();
+        const rec = { deps, clean: undefined };
+        slots[idx] = rec;
+        rec.clean = fn();
+      });
+    }
+  },
+  useLayoutEffect: (fn, deps) => reactStub.useEffect(fn, deps),
+  Fragment: Symbol.for('react.fragment'),
+};
+
+await import('./load-app-ts.mjs');
+
+const libraryShim = `export const LABEL_COLORS = ["#e5484d", "#f5c518", "#46a758", "#3e7bfa", "#9b5de5"];
+export const isPicked = (photo) => photo.keywords?.includes("Pick") ?? false;
+const VIDEO_EXTENSIONS = new Set(["mov", "mp4", "m4v", "mts", "m2ts", "avi", "webm", "mkv"]);
+export const isVideo = (item) => item.media_kind
+  ? item.media_kind === "video"
+  : VIDEO_EXTENSIONS.has(item.filename.match(/\\.([^.]+)$/)?.[1].toLowerCase() ?? "");`;
+
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec === 'react') return { url: 'stub:react', shortCircuit: true };
+    if (spec === 'react/jsx-runtime') return { url: 'stub:jsx', shortCircuit: true };
+    if (spec === 'react-dom') return { url: 'stub:react-dom', shortCircuit: true };
+    if (spec.endsWith('.css')) return { url: 'stub:css', shortCircuit: true };
+    if (spec === './i18n' && ctx.parentURL?.includes('/app/src/')) return { url: 'stub:i18n', shortCircuit: true };
+    if (spec === './library' && ctx.parentURL?.includes('/app/src/')) {
+      return { url: 'data:text/javascript,' + encodeURIComponent(libraryShim), shortCircuit: true };
+    }
+    if (spec === '@tauri-apps/api/core') return { url: 'data:text/javascript,export const invoke=async()=>({});export class Channel{}', shortCircuit: true };
+    if (spec === '@tauri-apps/api/event') return { url: 'data:text/javascript,export const listen=async()=>()=>{};', shortCircuit: true };
+    if (spec === '@immporter/api') return { url: 'data:text/javascript,export const api={};', shortCircuit: true };
+    return next(spec, ctx);
+  },
+  load(url, ctx, next) {
+    if (url === 'stub:react') return { format: 'module', shortCircuit: true, source: 'export const { useState, useRef, useCallback, useMemo, useId, useSyncExternalStore, useEffect, useLayoutEffect, Fragment } = globalThis.__react;' };
+    if (url === 'stub:jsx') return { format: 'module', shortCircuit: true, source: 'export const Fragment = Symbol.for("react.fragment"); export const jsx = (type, props, key) => ({ type, props, key }); export const jsxs = jsx;' };
+    if (url === 'stub:react-dom') return { format: 'module', shortCircuit: true, source: 'export const createPortal = (el) => el;' };
+    if (url === 'stub:css') return { format: 'module', shortCircuit: true, source: 'export default {};' };
+    if (url === 'stub:i18n') return { format: 'module', shortCircuit: true, source: 'export const t = (key) => key; export const formatNumber = (n) => String(n);' };
+    return next(url, ctx);
+  },
+});
+globalThis.__react = reactStub;
+
+const panel = await import('../app/src/GeotagPanel.tsx');
+const { GeotagPanel, GeotagTargetStrip, geotagDraftCanReread, geotagUndoRowActions, geotagReviewableTargets, geotagStripRowModel } = panel;
+const store = await import('../app/src/geotagStore.ts');
+const { geotagTargetKey } = await import('../app/src/geotagModel.ts');
+
+// --- the deep-render helpers, as verify/catalog-pack-dialogs.test.mjs ---------
+function expand(node, storeMap, path = 'root') {
+  if (!node || typeof node !== 'object') return node;
+  if (Array.isArray(node)) return node.map((c, i) => expand(c, storeMap, `${path}[${c?.key ?? i}]`));
+  if (typeof node.type === 'function') {
+    const k = `${path}:${node.type.name}:${node.key ?? ''}`;
+    if (!storeMap.has(k)) storeMap.set(k, []);
+    const prevSlots = activeSlots, prevCursor = cursor;
+    activeSlots = storeMap.get(k);
+    cursor = 0;
+    const out = node.type(node.props);
+    activeSlots = prevSlots;
+    cursor = prevCursor;
+    return expand(out, storeMap, k);
+  }
+  if (node.props?.children !== undefined) {
+    return { ...node, props: { ...node.props, children: expand(node.props.children, storeMap, path) } };
+  }
+  return node;
+}
+function walk(node, visit) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { for (const c of node) walk(c, visit); return; }
+  visit(node);
+  if (node.props?.children !== undefined) walk(node.props.children, visit);
+}
+function findAll(tree, pred) { const out = []; walk(tree, (n) => { if (pred(n)) out.push(n); }); return out; }
+function textOf(node) {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  return textOf(node.props?.children);
+}
+function mount(Comp, initialProps) {
+  const storeMap = new Map();
+  let props = initialProps, tree = null;
+  const render = () => {
+    pendingEffects = [];
+    tree = expand({ type: Comp, props, key: null }, storeMap);
+    const effs = pendingEffects;
+    pendingEffects = [];
+    for (const run of effs) run();
+    return tree;
+  };
+  rerender = render;
+  render();
+  return {
+    get tree() { return tree; },
+    rerender: () => render(),
+    setProps: (next) => { props = next; render(); },
+    unmount() { for (const s of storeMap.values()) for (const slot of s) slot?.clean?.(); rerender = null; },
+  };
+}
+
+// --- fixtures ------------------------------------------------------------------
+const PROPOSED = { latitude: 38.7121, longitude: -9.1301 };
+const photo = (imgid, name, extra = {}) => ({
+  imgid, path: `/photos/${name}`, version: 0, filename: name, location: null, ...extra,
+});
+const draftTarget = (key, outcome) => ({
+  path: `/photos/${key}`, version: 0, epoch: 7, imgid: 1, before: { known: false },
+  expected: { known: true, value: null }, outcome,
+});
+const undoTarget = (name, outcome, epoch = 7) => ({
+  path: `/photos/${name}`, version: 0, epoch, imgid: 1,
+  before: { latitude: 1, longitude: 2, elevation: 30 }, after: { ...PROPOSED, elevation: null }, outcome,
+});
+
+function resetGeotag() {
+  store.reviewGeotagGroup(null);
+  store.dismissGeotagRun();
+  store.clearGeotagDraft();
+  store.beginGeotagRun('apply'); // an empty apply run clears the Undo entry
+  store.dismissGeotagRun();
+  assert.deepEqual(store.geotagState(), { draft: null, run: null, undo: null });
+}
+
+// --- pure helper: retained Undo row actions ------------------------------------
+test('retained Undo rows: unknown re-reads only, stale epoch re-reads only, conflict reviews then retries', () => {
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'pending' }), 7), []);
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'undone' }), 7), []);
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'unknown', reason: 'reply-lost' }), 7), ['reread']);
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'unknown', reason: 'reply-lost' }), 8), ['reread']);
+  // a stale epoch never retries, whatever the retained outcome
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'failed', reason: 'write-failed' }, 6), 7), ['reread']);
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'conflicted', current: null, reviewed: true }, 6), 7), ['reread']);
+  // current-epoch outcomes retry explicitly, one row at a time
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'failed', reason: 'write-failed' }), 7), ['retry']);
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'not-attempted', reason: 'stopped' }), 7), ['retry']);
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'unchanged' }), 7), ['retry']);
+  // a conflict offers Review and Re-read, and Retry only after the review
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'conflicted', current: null, reviewed: false }), 7), ['review', 'reread']);
+  assert.deepEqual(geotagUndoRowActions(undoTarget('a.jpg', { status: 'conflicted', current: null, reviewed: true }), 7), ['reread', 'retry']);
+});
+
+test('reviewable draft rows: unreviewed failures and conflicts with a current value only', () => {
+  const rows = [
+    { target: draftTarget('a.jpg', { status: 'failed', reason: 'write-failed', reviewed: false }) },
+    { target: draftTarget('b.jpg', { status: 'failed', reason: 'write-failed', reviewed: true }) },
+    { target: draftTarget('c.jpg', { status: 'conflicted', current: null, reviewed: false }) },
+    { target: draftTarget('d.jpg', { status: 'conflicted', reviewed: false }) }, // no current value: cannot move the baseline
+    { target: draftTarget('e.jpg', { status: 'conflicted', current: { latitude: 1, longitude: 2 }, reviewed: true }) },
+    { target: draftTarget('f.jpg', { status: 'unknown', reason: 'reply-lost' }) },
+    { target: draftTarget('g.jpg', { status: 'pending' }) },
+    { target: draftTarget('h.jpg', { status: 'skipped', category: 'located' }) },
+    { target: draftTarget('i.jpg', { status: 'not-attempted', reason: 'stopped' }) },
+  ];
+  assert.deepEqual(geotagReviewableTargets(rows).map((target) => target.path),
+    ['/photos/a.jpg', '/photos/c.jpg']);
+});
+
+test('draft Re-read covers every stale epoch and current unknown/conflict rows only', () => {
+  for (const outcome of [
+    { status: 'pending' },
+    { status: 'failed', reason: 'write-failed', reviewed: false },
+    { status: 'skipped', category: 'located' },
+    { status: 'not-attempted', reason: 'stopped' },
+  ]) {
+    assert.equal(geotagDraftCanReread(draftTarget('a.jpg', outcome), 7), false);
+    assert.equal(geotagDraftCanReread({ ...draftTarget('a.jpg', outcome), epoch: 6 }, 7), true,
+      'every stale outcome can be revalidated manually');
+  }
+  assert.equal(geotagDraftCanReread(draftTarget('a.jpg', { status: 'unknown', reason: 'reply-lost' }), 7), true);
+  assert.equal(geotagDraftCanReread(draftTarget('a.jpg', { status: 'conflicted', current: null, reviewed: false }), 7), true);
+});
+
+// --- pure helper: the outcome-first strip row model -----------------------------
+test('strip rows with a draft target never fall through to the Draft badge', () => {
+  const base = { photo: photo(1, 'a.jpg'), group: { id: 1, proposed: PROPOSED }, eligibility: 'eligible', undoTarget: undefined };
+  const failed = geotagStripRowModel({ ...base, target: draftTarget('a.jpg', { status: 'failed', reason: 'write-failed', reviewed: false }) });
+  assert.equal(failed.badge, 'failed');
+  assert.equal(failed.cellClass, ' outcome-failed');
+  assert.deepEqual(failed.status, { kind: 'reason', reason: 'write-failed' });
+  assert.equal(failed.place, null);
+  const conflicted = geotagStripRowModel({ ...base, target: draftTarget('a.jpg', { status: 'conflicted', current: null, reviewed: false }) });
+  assert.equal(conflicted.badge, 'conflicted');
+  assert.deepEqual(conflicted.status, { kind: 'current', current: null });
+  const unknown = geotagStripRowModel({ ...base, target: draftTarget('a.jpg', { status: 'unknown', reason: 'reply-lost' }) });
+  assert.equal(unknown.badge, 'unknown');
+  const notAttempted = geotagStripRowModel({ ...base, target: draftTarget('a.jpg', { status: 'not-attempted', reason: 'stopped' }) });
+  assert.equal(notAttempted.badge, 'not-attempted');
+  assert.deepEqual(notAttempted.status, { kind: 'not-attempted', reason: 'stopped' });
+  const skipped = geotagStripRowModel({ ...base, target: draftTarget('a.jpg', { status: 'skipped', category: 'located' }) });
+  assert.equal(skipped.badge, 'skipped');
+  assert.deepEqual(skipped.status, { kind: 'eligibility', eligibility: 'located' });
+  // only a pending draft shows the Draft badge and its place line
+  const pending = geotagStripRowModel({ ...base, target: draftTarget('a.jpg', { status: 'pending' }) });
+  assert.equal(pending.badge, 'draft');
+  assert.equal(pending.place, base.group);
+  assert.deepEqual(pending.status, { kind: 'eligibility', eligibility: 'eligible' });
+});
+
+test('strip rows with no draft target show retained Undo outcomes, then Saved or Skip', () => {
+  const base = { target: undefined, group: null, eligibility: null };
+  const undoFailed = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg', { location: { ...PROPOSED } }), undoTarget: undoTarget('a.jpg', { status: 'failed', reason: 'write-failed' }) });
+  assert.equal(undoFailed.badge, 'failed');
+  assert.equal(undoFailed.undo, true);
+  const undoConflicted = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg'), undoTarget: undoTarget('a.jpg', { status: 'conflicted', current: null, reviewed: false }) });
+  assert.equal(undoConflicted.badge, 'conflicted');
+  assert.equal(undoConflicted.undo, true);
+  const undoUnknown = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg'), undoTarget: undoTarget('a.jpg', { status: 'unknown', reason: 'reply-lost' }) });
+  assert.equal(undoUnknown.badge, 'unknown');
+  assert.equal(undoUnknown.undo, true);
+  const undoNotAttempted = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg'), undoTarget: undoTarget('a.jpg', { status: 'not-attempted', reason: 'stopped' }) });
+  assert.equal(undoNotAttempted.badge, 'not-attempted');
+  assert.equal(undoNotAttempted.undo, true);
+  const undoUnchanged = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg'), undoTarget: undoTarget('a.jpg', { status: 'unchanged' }) });
+  assert.equal(undoUnchanged.badge, 'unchanged');
+  assert.equal(undoUnchanged.undo, true);
+  // a draft outcome wins over a retained Undo outcome for the same photo
+  const both = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg'), target: draftTarget('a.jpg', { status: 'pending' }), group: { id: 1, proposed: PROPOSED }, eligibility: 'eligible', undoTarget: undoTarget('a.jpg', { status: 'failed', reason: 'write-failed' }) });
+  assert.equal(both.badge, 'draft');
+  assert.equal(both.undo, false);
+  // no draft and no retained Undo outcome: the photo's own state
+  const saved = geotagStripRowModel({ ...base, photo: photo(1, 'a.jpg', { location: { latitude: 1, longitude: 2 } }), undoTarget: undefined });
+  assert.equal(saved.badge, 'saved');
+  assert.equal(saved.cellClass, ' saved');
+  const remote = geotagStripRowModel({ ...base, photo: photo(-1, 'b.jpg', { location: { latitude: 1, longitude: 2 } }), undoTarget: undefined });
+  assert.equal(remote.badge, 'skip');
+  assert.deepEqual(remote.status, { kind: 'eligibility', eligibility: 'remote' });
+  const video = geotagStripRowModel({ ...base, photo: photo(2, 'c.mov'), undoTarget: undefined });
+  assert.equal(video.badge, 'skip');
+  assert.deepEqual(video.status, { kind: 'eligibility', eligibility: 'video' });
+  const indexOnly = geotagStripRowModel({ ...base, photo: photo(3, 'd.jpg', { indexOnly: true }), undoTarget: undefined });
+  assert.equal(indexOnly.badge, 'skip');
+  assert.deepEqual(indexOnly.status, { kind: 'eligibility', eligibility: 'index-only' });
+  const plain = geotagStripRowModel({ ...base, photo: photo(4, 'e.jpg'), undoTarget: undefined });
+  assert.equal(plain.badge, null);
+  assert.equal(plain.status, null);
+});
+
+// --- the mounted panel over the real store --------------------------------------
+function panelProps(photos, spies, epoch = 7) {
+  return {
+    photos, view: photos, selection: new Set(photos.map((p) => p.imgid)), companions: new Map(),
+    busy: false, epoch,
+    onStage() {}, onApply(mode) { spies.apply.push(mode); }, onStop() {},
+    onUndo(selection) { spies.undo.push(selection); }, onReread(target) { spies.reread.push(geotagTargetKey(target)); },
+  };
+}
+const buttons = (tree) => findAll(tree, (n) => n.type === 'button');
+const buttonTexts = (tree) => buttons(tree).map(textOf);
+
+test('a failed draft row opens the explicit Review dialog, which marks the group reviewed and leaves Retry to the user', () => {
+  resetGeotag();
+  const photos = [photo(1, 'a.jpg'), photo(2, 'b.jpg'), photo(3, 'c.jpg')];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  const [keyA, keyB] = photos.map((p) => geotagTargetKey(p));
+  store.recordGeotagOutcome(keyA, { status: 'failed', reason: 'write-failed' }, runId);
+  store.recordGeotagOutcome(keyB, { status: 'unknown', reason: 'reply-lost' }, runId);
+  store.finishGeotagRun(runId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    // the failed row offers Review, not an inline reviewed mark; unknown offers Re-read only
+    const reviewButtons = buttons(m.tree).filter((b) => textOf(b) === 'geotag.review');
+    assert.equal(reviewButtons.length, 1, 'one unreviewed failure offers Review');
+    const rereadButtons = buttons(m.tree).filter((b) => textOf(b) === 'geotag.reread');
+    assert.equal(rereadButtons.length, 1, 'the unknown row offers Re-read');
+    assert.ok(!buttonTexts(m.tree).some((text) => text === 'geotag.retry'), 'nothing reviewed yet, so no Retry');
+    assert.ok(!textOf(m.tree).includes('geotag.reviewed'), 'nothing is marked reviewed inline');
+
+    // Review opens the group dialog with old/current/proposed columns and the explicit action
+    reviewButtons[0].props.onClick();
+    m.rerender();
+    const dialog = findAll(m.tree, (n) => n.props?.className?.includes('geotag-review-dialog'))[0];
+    assert.ok(dialog, 'the Review dialog opens');
+    const dialogText = textOf(dialog);
+    assert.ok(dialogText.includes('geotag.oldValue') && dialogText.includes('geotag.currentValue') && dialogText.includes('geotag.proposedValue'));
+    const mark = buttons(dialog).find((b) => textOf(b) === 'geotag.markReviewed');
+    assert.ok(mark, 'the dialog has the explicit review action');
+    assert.equal(store.geotagState().draft.targets.find((t) => geotagTargetKey(t) === keyA).outcome.reviewed, false,
+      'opening the dialog does not mark anything reviewed');
+
+    // the explicit action marks the group's failed row reviewed, then closes
+    mark.props.onClick();
+    m.rerender();
+    assert.equal(store.geotagState().draft.targets.find((t) => geotagTargetKey(t) === keyA).outcome.reviewed, true);
+    assert.equal(findAll(m.tree, (n) => n.props?.className?.includes('geotag-review-dialog')).length, 0, 'the dialog closes');
+    assert.ok(textOf(m.tree).includes('geotag.reviewed'), 'the row shows its reviewed mark');
+
+    // only now does Retry appear, and it sends the reviewed Retry mode
+    const retry = buttons(m.tree).find((b) => textOf(b) === 'geotag.retry');
+    assert.ok(retry, 'Retry appears after the review');
+    retry.props.onClick();
+    assert.deepEqual(spies.apply, ['retry']);
+    assert.deepEqual(spies.reread, [], 'no implicit re-read');
+  } finally { m.unmount(); }
+});
+
+test('stale drafts and current conflicts offer manual Re-read without an implicit Retry', () => {
+  resetGeotag();
+  const photos = [photo(1, 'a.jpg'), photo(2, 'b.jpg')];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  const [keyA, keyB] = photos.map((p) => geotagTargetKey(p));
+  store.recordGeotagOutcome(keyA, { status: 'conflicted', current: { latitude: 9, longitude: 9 } }, runId);
+  store.recordGeotagOutcome(keyB, { status: 'failed', reason: 'write-failed' }, runId);
+  store.finishGeotagRun(runId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies, 7));
+  try {
+    const rows = () => findAll(m.tree, (n) => n.type === 'li' && n.props?.className === 'geotag-target');
+    assert.deepEqual(buttons(rows()[0]).map(textOf), ['geotag.review', 'geotag.reread'],
+      'a current conflict offers Review and Re-read');
+    assert.deepEqual(buttons(rows()[1]).map(textOf), ['geotag.review'],
+      'a current failure has no App revalidation path');
+    buttons(rows()[0]).find((b) => textOf(b) === 'geotag.reread').props.onClick();
+    assert.deepEqual(spies.reread, [keyA]);
+
+    m.setProps(panelProps(photos, spies, 8));
+    assert.deepEqual(buttons(rows()[1]).map(textOf), ['geotag.review', 'geotag.reread'],
+      'a stale failure can be re-read before any Retry');
+    assert.ok(textOf(rows()[1]).includes('geotag.staleEpoch'));
+    assert.ok(!buttonTexts(m.tree).some((text) => text === 'geotag.retry'), 'nothing is reviewed, so no Retry');
+    buttons(rows()[1]).find((b) => textOf(b) === 'geotag.reread').props.onClick();
+    assert.deepEqual(spies.reread, [keyA, keyB]);
+    assert.deepEqual(spies.apply, [], 'Re-read never starts Apply or Retry');
+  } finally { m.unmount(); }
+});
+
+test('retained Undo outcomes render per-target actions; the main Undo covers pending targets only', () => {
+  resetGeotag();
+  const photos = [photo(1, 'a.jpg'), photo(2, 'b.jpg'), photo(3, 'c.jpg'), photo(4, 'd.jpg')];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const applyId = store.beginGeotagRun('apply');
+  for (const p of photos) {
+    store.recordGeotagOutcome(geotagTargetKey(p), {
+      status: 'applied', before: { latitude: 1, longitude: 2, elevation: 30 }, after: { ...PROPOSED, elevation: null },
+    }, applyId);
+  }
+  store.finishGeotagRun(applyId);
+  assert.equal(store.geotagState().undo.targets.length, 4);
+
+  // an Undo run retains one failed, one conflicted, one unknown; one stays pending
+  const keys = photos.map((p) => geotagTargetKey(p));
+  const undoId = store.beginGeotagRun('undo', keys.slice(0, 3));
+  store.recordGeotagUndoOutcome(keys[0], { status: 'failed', reason: 'write-failed' }, undoId);
+  store.recordGeotagUndoOutcome(keys[1], { status: 'conflicted', current: { latitude: 9, longitude: 9, elevation: null } }, undoId);
+  store.recordGeotagUndoOutcome(keys[2], { status: 'unknown', reason: 'reply-lost' }, undoId);
+  store.finishGeotagRun(undoId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    const undoList = findAll(m.tree, (n) => n.props?.className === 'geotag-targets geotag-undo-targets')[0];
+    assert.ok(undoList, 'the retained Undo list renders');
+    const rows = findAll(undoList, (n) => n.type === 'li');
+    assert.equal(rows.length, 3, 'every retained outcome is visible');
+    const rowButtons = rows.map((row) => buttons(row).map(textOf));
+    assert.deepEqual(rowButtons[0], ['geotag.retryUndo'], 'a current-epoch failure retries explicitly');
+    assert.deepEqual(rowButtons[1], ['geotag.review', 'geotag.reread'], 'a conflict reviews and re-reads, no Retry yet');
+    assert.deepEqual(rowButtons[2], ['geotag.reread'], 'unknown re-reads only, never Retry');
+
+    // the main Undo button counts the one still-pending target and sends no selection
+    const undo = buttons(m.tree).find((b) => textOf(b) === 'geotag.undo');
+    assert.ok(undo, 'the main Undo button shows the pending count');
+    undo.props.onClick();
+    assert.deepEqual(spies.undo, [undefined], 'main Undo sends no selection');
+
+    // the per-row Retry sends exactly that row's key
+    buttons(rows[0]).find((b) => textOf(b) === 'geotag.retryUndo').props.onClick();
+    assert.deepEqual(spies.undo, [undefined, [keys[0]]]);
+
+    // reviewing the Undo conflict shows current and the full location to restore
+    buttons(rows[1]).find((b) => textOf(b) === 'geotag.review').props.onClick();
+    m.rerender();
+    const dialog = findAll(m.tree, (n) => n.props?.className?.includes('geotag-review-dialog'))[0];
+    assert.ok(dialog, 'the Undo conflict dialog opens');
+    const dialogText = textOf(dialog);
+    assert.ok(dialogText.includes('geotag.reviewUndoTitle'));
+    assert.ok(dialogText.includes('geotag.currentValue') && dialogText.includes('geotag.restoreValue'));
+    assert.ok(dialogText.includes('geotag.elevationValue'), 'the restore value keeps its elevation');
+    buttons(dialog).find((b) => textOf(b) === 'geotag.markReviewed').props.onClick();
+    m.rerender();
+    const conflicted = store.geotagState().undo.targets.find((t) => geotagTargetKey(t) === keys[1]);
+    assert.equal(conflicted.outcome.reviewed, true, 'the review moved the conflict baseline');
+    // after the review the row offers its explicit Retry
+    const updatedRows = findAll(findAll(m.tree, (n) => n.props?.className === 'geotag-targets geotag-undo-targets')[0], (n) => n.type === 'li');
+    assert.deepEqual(buttons(updatedRows[1]).map(textOf), ['geotag.reread', 'geotag.retryUndo']);
+    buttons(updatedRows[1]).find((b) => textOf(b) === 'geotag.retryUndo').props.onClick();
+    assert.deepEqual(spies.undo.at(-1), [keys[1]]);
+  } finally { m.unmount(); }
+});
+
+test('a stale engine epoch leaves retained Undo rows with Re-read only', () => {
+  resetGeotag();
+  const photos = [photo(1, 'a.jpg')];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const applyId = store.beginGeotagRun('apply');
+  const key = geotagTargetKey(photos[0]);
+  store.recordGeotagOutcome(key, { status: 'applied', before: null, after: { ...PROPOSED, elevation: null } }, applyId);
+  store.finishGeotagRun(applyId);
+  const undoId = store.beginGeotagRun('undo', [key]);
+  store.recordGeotagUndoOutcome(key, { status: 'failed', reason: 'write-failed' }, undoId);
+  store.finishGeotagRun(undoId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies, 8)); // the engine restarted: epoch 8
+  try {
+    const undoList = findAll(m.tree, (n) => n.props?.className === 'geotag-targets geotag-undo-targets')[0];
+    const rows = findAll(undoList, (n) => n.type === 'li');
+    assert.equal(rows.length, 1);
+    assert.deepEqual(buttons(rows[0]).map(textOf), ['geotag.reread'], 'a stale snapshot never offers Retry');
+    assert.ok(textOf(rows[0]).includes('geotag.staleEpoch'), 'the row says why');
+    buttons(rows[0])[0].props.onClick();
+    assert.deepEqual(spies.reread, [key]);
+    assert.deepEqual(spies.undo, [], 'no implicit Undo run');
+  } finally { m.unmount(); }
+});
+
+test('the strip renders outcome-first badges, data-strip-index cells, and guards actions while busy', () => {
+  resetGeotag();
+  const photos = [
+    photo(1, 'saved.jpg', { location: { latitude: 1, longitude: 2 } }),
+    photo(-2, 'remote.jpg', { location: { latitude: 1, longitude: 2 } }),
+    photo(3, 'clip.mov'),
+    photo(4, 'index.jpg', { indexOnly: true }),
+    photo(5, 'plain.jpg'),
+  ];
+  const thumbs = { get: () => undefined, request() {}, watch: () => () => {} };
+  const picks = [], presses = [];
+  let needsOnly = false;
+  const props = {
+    photos, thumbs, selection: new Set([1]), busy: false, needsOnly,
+    onNeedsOnly(on) { needsOnly = on; }, onSelectAll() {},
+    onPick(p) { picks.push(p.imgid); }, onPress(p) { presses.push(p.imgid); },
+  };
+  const m = mount(GeotagTargetStrip, props);
+  try {
+    const cells = findAll(m.tree, (n) => n.props?.['data-geotag-target'] !== undefined);
+    assert.equal(cells.length, photos.length, 'every photo mounts at this width');
+    assert.deepEqual(cells.map((c) => c.props['data-strip-index']), [0, 1, 2, 3, 4]);
+    const badgeOf = (cell) => textOf(findAll(cell, (n) => n.props?.className === 'geotag-strip-badge')[0]);
+    assert.equal(badgeOf(cells[0]), 'geotag.savedBadge', 'a saved local location gets the Saved badge');
+    assert.equal(badgeOf(cells[1]), 'geotag.skipBadge', 'a remote photo gets Skip');
+    assert.ok(textOf(cells[1]).includes('geotag.statusRemote'), 'Skip names its reason');
+    assert.equal(badgeOf(cells[2]), 'geotag.skipBadge');
+    assert.ok(textOf(cells[2]).includes('geotag.statusVideo'));
+    assert.equal(badgeOf(cells[3]), 'geotag.skipBadge');
+    assert.ok(textOf(cells[3]).includes('geotag.statusIndexOnly'));
+    assert.equal(badgeOf(cells[4]), '', 'a plain local photo without a location has no badge');
+
+    // the scroll region is labelled and focusable
+    const region = findAll(m.tree, (n) => n.props?.className === 'geotag-target-strip-list')[0];
+    assert.equal(region.props.tabIndex, 0);
+    assert.equal(region.props.role, 'region');
+    assert.equal(region.props['aria-label'], 'geotag.targetStrip');
+
+    // selection and drag props stay exact while idle
+    cells[4].props.onClick({});
+    cells[4].props.onPointerDown({});
+    assert.deepEqual(picks, [5]);
+    assert.deepEqual(presses, [5]);
+  } finally { m.unmount(); }
+
+  // busy disables the head actions and guards pick and drag
+  const busyProps = { ...props, busy: true };
+  const busyMount = mount(GeotagTargetStrip, busyProps);
+  try {
+    const headButtons = findAll(busyMount.tree, (n) => n.props?.className?.includes('btn small'));
+    assert.ok(headButtons.length >= 2 && headButtons.every((b) => b.props.disabled), 'strip actions disable while busy');
+    const cell = findAll(busyMount.tree, (n) => n.props?.['data-geotag-target'] !== undefined)[4];
+    cell.props.onClick({});
+    cell.props.onPointerDown({});
+    assert.deepEqual(picks, [5], 'a busy strip does not pick');
+    assert.deepEqual(presses, [5], 'a busy strip does not drag');
+  } finally { busyMount.unmount(); }
+});
+
+test('the strip shows retained Undo outcomes with their origin named', () => {
+  resetGeotag();
+  const photos = [photo(1, 'a.jpg', { location: { ...PROPOSED } })];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const applyId = store.beginGeotagRun('apply');
+  const key = geotagTargetKey(photos[0]);
+  store.recordGeotagOutcome(key, { status: 'applied', before: null, after: { ...PROPOSED, elevation: null } }, applyId);
+  store.finishGeotagRun(applyId);
+  const undoId = store.beginGeotagRun('undo', [key]);
+  store.recordGeotagUndoOutcome(key, { status: 'conflicted', current: { latitude: 9, longitude: 9, elevation: null } }, undoId);
+  store.finishGeotagRun(undoId);
+
+  const thumbs = { get: () => undefined, request() {}, watch: () => () => {} };
+  const m = mount(GeotagTargetStrip, {
+    photos, thumbs, selection: new Set(), busy: false, needsOnly: false,
+    onNeedsOnly() {}, onSelectAll() {}, onPick() {}, onPress() {},
+  });
+  try {
+    const cell = findAll(m.tree, (n) => n.props?.['data-geotag-target'] !== undefined)[0];
+    const badge = textOf(findAll(cell, (n) => n.props?.className === 'geotag-strip-badge')[0]);
+    assert.equal(badge, 'geotag.undoBadge: geotag.outcomeConflicted', 'the retained Undo outcome stays visible and names its origin');
+    assert.ok(cell.props.className.includes('outcome-conflicted'));
+  } finally { m.unmount(); }
+});

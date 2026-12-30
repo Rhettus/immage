@@ -103,7 +103,7 @@ import { EngineTurns } from "./engineTurn";
 import { QuitDialog, StopWorkDialog, type StopWork } from "./QuitDialog";
 import { Quitting, type QuitView } from "./quitting";
 import { begin, end, track, useWorking } from "./activity";
-import { nextJobId, runCull, runningWork, runInBackground, runInBackgroundStaged, runMerge, runMove, runPhotoBatch, runRenderedEditIn, useJobs } from "./background";
+import { nextJobId, runCull, runGeotagJob, runningWork, runInBackground, runInBackgroundStaged, runMerge, runMove, runPhotoBatch, runRenderedEditIn, stopJob, useJobs } from "./background";
 import { CullReviewBar } from "./CullReviewBar";
 import { runCovers, arrange, arrangeCompact, arrangeProvisional, exifSeconds, decisionKey, displayedIds, underGrid, blurStopState, firstToReview, lightboxScopes, planIsOf, samePlace, restorable, reviewProgress, reviewOrder, scopeFor, scopeSource, scopeOf, scopeKey, setAll, viewFor, folderKeyPath, type CullAsk, type Row } from "./cullModel";
 import { barShown, blurCheckedFor, clearedSessions, cullState, discardReview, keywordUndoNext, passKeywordUndo, startFill, openMenu, openSet, pickUp, setCull, setFolds, setNumberOf, showPlan, loadUnfinished, toggleFold, undoKeywords, useCull } from "./cullStore";
@@ -187,7 +187,7 @@ import { splitKept } from "./trashPlan";
 import { ACTION_IDS, disabledViewActions, forPlatform, MENUS, nativeSpec, type ActionId } from "./menu";
 import { followRename, followSelection, NO_FOLLOW, type Followed } from "./selectionIdentity";
 import { videoIdentity } from "./VideoMedia";
-import { gridActivePhoto, photoToOpenOnLeaveGrid, shouldOpenOnPick, stepGridSelection } from "./gridSelection";
+import { gridActivePhoto, gridSelectionRange, photoToOpenOnLeaveGrid, shouldOpenOnPick, stepGridSelection } from "./gridSelection";
 import { perf } from "./perf";
 import { renderDimensions } from "./renderDimensions";
 import { draftScale, settledScale } from "./pixelRatio";
@@ -228,6 +228,12 @@ import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon
 // Statistics and its styles load with the view, not with the shell
 const Statistics = lazy(() => import("./Statistics"));
 const MapPanel = lazy(() => import("./MapPanel").then((m) => ({ default: m.MapPanel })));
+import type { MapDropReader, MapGeotagPoint, MapMode, MapPointReader, MapRefineReader } from "./MapPanel";
+import { GeotagDiscardDialog, GeotagPanel, GeotagTargetStrip } from "./GeotagPanel";
+import { planGeotagApply, planGeotagUndo, runGeotagApply, runGeotagUndo } from "./geotagApply";
+import { geotagPublicationValue, type GeotagWireReply } from "./geotagWire";
+import { geotagTargetEligibility, geotagTargetKey, geotagTargetProposal, geotagTargets, type EngineGeolocation, type GeoCoordinates, type GeolocationValue, type GeotagAuthoritativeRead, type GeotagDraftTarget, type GeotagUndoTarget } from "./geotagModel";
+import { assignGeotagDraft, clearGeotagDraft, geotagOperationActive, geotagState, labelGeotagGroup, recoverGeotagDraftTarget, revalidateGeotagTarget, rereadGeotagTarget, rereadGeotagUndoTarget, reviewGeotagGroup, useGeotag } from "./geotagStore";
 import { PeoplePane } from "./PeoplePane";
 import { FaceOverlay } from "./FaceOverlay";
 import { PeopleCard } from "./PeopleCard";
@@ -536,6 +542,10 @@ export default function App() {
     slideTimer.current = window.setTimeout(() => setSliding(false), 260);
   };
   const toggleSide = (k: PanelKey) => {
+    if (k === "right" && layoutRef.current.right && rightMode === "map" && geotagState().draft) {
+      askMapClose(() => toggleSide(k));
+      return;
+    }
     slide();
     if ((k === "find" || k === "right") && !layout[k]) revealRightPanel();
     setLayout((l) => ({ ...l, [k]: !l[k] }));
@@ -552,6 +562,11 @@ export default function App() {
   const stashed = useRef<Record<string, Partial<Layout>>>({});
   const hidePanels = (keys: PanelKey[]) => {
     const l = layoutRef.current, id = keys.join();
+    if (keys.includes("right") && l.right && rightMode === "map" && geotagState().draft
+      && keys.some((key) => l[key])) {
+      askMapClose(() => hidePanels(keys));
+      return;
+    }
     let next: Partial<Layout>;
     if (keys.some((k) => l[k])) {
       stashed.current[id] = Object.fromEntries(keys.map((k) => [k, l[k]]));
@@ -564,11 +579,27 @@ export default function App() {
     setLayout((old) => ({ ...old, ...next }));
   };
   const leaveGridRef = useRef<() => void>(() => setGrid(false));
+  const [confirmMapClose, setConfirmMapClose] = useState(false);
+  const mapCloseAction = useRef<(() => void) | null>(null);
+  const geotagExitBlocked = () => {
+    if (!geotagOperationActive() && !geotagRecoveryRef.current) return false;
+    setStatus(t("geotag.operationActive"));
+    return true;
+  };
+  const askMapClose = (action: () => void) => {
+    if (geotagExitBlocked()) return;
+    mapCloseAction.current = action;
+    setConfirmMapClose(true);
+  };
   const inspectedRef = useRef<ImageEntry | null>(null);
   // a rail button: switch the right-hand panel to its mode, or, already
   // showing it, slide the panel shut
   const showRight = (mode: RightMode, forceOpen = false) => {
     if (mode !== "tether" && mode !== "map" && gridRef.current && inspectedRef.current && isVideo(inspectedRef.current)) return;
+    if (layoutRef.current.right && rightMode === "map" && geotagState().draft && !(mode === "map" && forceOpen)) {
+      askMapClose(() => showRight(mode, forceOpen));
+      return;
+    }
     cropRequestRef.current++;
     // leaving the crop tool for the mode it was opened over is not a second click
     const wasCropping = croppingRef.current;
@@ -1029,6 +1060,17 @@ export default function App() {
   const [cropping, setCropping] = useState(false);
   // what the right-hand panel shows: the adjustments, or the presets
   const [rightMode, setRightMode] = useState<RightMode>("adjust");
+  const previousRightMode = useRef(rightMode);
+  useEffect(() => {
+    const previous = previousRightMode.current;
+    previousRightMode.current = rightMode;
+    // Direct Library/open-photo switches also pass through the same draft guard.
+    if (previous === "map" && rightMode !== "map" && geotagState().draft) {
+      const destination = rightMode;
+      setRightMode("map");
+      askMapClose(() => setRightMode(destination));
+    }
+  }, [rightMode]);
   const [manageEditingPresets, setManageEditingPresets] = useState(false);
   const [editingPresetPick, setEditingPresetPick] = useState<string>();
   const [modulePresets, setModulePresets] = useState<DtPreset[]>([]);
@@ -1101,11 +1143,33 @@ export default function App() {
   // tethering and the map are not about the open photo: without its histogram, edit buttons and Copy and Paste
   const photoTools = !tetherPanel && !mapOpen;
   const trip = useTrip();
+  const geotag = useGeotag();
+  const [mapMode, setMapMode] = useState<MapMode>("places");
+  const [geotagNeedsOnly, setGeotagNeedsOnly] = useState(false);
+  const [geotagRecovering, setGeotagRecovering] = useState(false);
+  const geotagRecoveryRef = useRef<{ epoch: number; promise: Promise<void> } | null>(null);
+  const geotagJobRef = useRef<number | null>(null);
+  const mapModeRef = useRef(mapMode);
+  mapModeRef.current = mapMode;
+  const mapPointReader = useRef<MapPointReader["current"]>(null);
+  const mapDropReader = useRef<MapDropReader["current"]>(null);
+  const mapRefineReader = useRef<MapRefineReader["current"]>(null);
+  useEffect(() => { if (!mapOpen && mapMode !== "places") setMapMode("places"); }, [mapOpen, mapMode]);
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!geotagState().draft) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
   const [mapSlot, setMapSlot] = useState<HTMLElement | null>(null);
   const [mapThumbs] = useState(() => ({
     get: (id: number) => loader.current?.get(id),
     request: (ids: number[]) => loader.current?.request(ids, true),
     watch: (id: number, on: () => void) => loader.current?.watch(id, on) ?? (() => {}),
+    retain: (id: number) => loader.current?.retain(id) ?? (() => {}),
   }));
   const rightPanelRef = useRef<"find" | "right">(rightPanel);
   rightPanelRef.current = rightPanel;
@@ -5918,6 +5982,9 @@ export default function App() {
         snapsCleared.current = true;
       }
       restoreGen.current++;
+      // A recovery from an older engine can never publish into this one.
+      geotagRecoveryRef.current = null;
+      setGeotagRecovering(false);
       userEdits.current++;
       openclStatusRef.current = null;
       knownKeywordsLoadedRef.current = false;
@@ -5929,6 +5996,7 @@ export default function App() {
     setEngineNotice(r.state.notice);
     if (r.restore) {
       const restored = restoreEngine();
+      if (e.state === "ready") scheduleGeotagRecovery(e.epoch, restored);
       // said once the restore's own messages are done
       if (e.state === "ready" && e.gpu_off) {
         const epoch = e.epoch;
@@ -6208,19 +6276,27 @@ export default function App() {
   // the last cell clicked is the run's start, since the open photo only
   // follows once its open finishes and a quick second click would find it stale
   const pickAnchor = useRef<number | null>(null);
-  const pickPhoto = (i: ImageEntry, e: React.MouseEvent) => {
+  // The large map's strip has its own order and anchor; the grid may be hidden
+  // or filtered differently while the strip is being used.
+  const stripPickAnchor = useRef<number | null>(null);
+  const pickPhoto = (i: ImageEntry, e: React.MouseEvent, order?: readonly ImageEntry[], anchorRef?: { current: number | null }) => {
     // Secondary-button clicks belong to the context menu and must not change
     // selection before showFileMenu captures its targets.
     if (e.button !== 0) return;
     keyboardFocus.current = null;
-    const baseAnchor = gridRef.current
-      ? (gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current)?.imgid ?? listedEntry?.imgid ?? null)
-      : (listedEntry?.imgid ?? null);
-    const from = e.shiftKey && !cmd(e) ? (pickAnchor.current ?? baseAnchor) : null;
-    if (!(from !== null && shownRef.current.some((x) => x.imgid === from))) pickAnchor.current = i.imgid;
+    const list = order ?? shownRef.current;
+    const anchor = anchorRef ?? pickAnchor;
+    const baseAnchor = order
+      ? (gridActivePhoto(list, selectionRef.current, anchor.current)?.imgid ?? listedEntry?.imgid ?? null)
+      : gridRef.current
+        ? (gridActivePhoto(list, selectionRef.current, anchor.current)?.imgid ?? listedEntry?.imgid ?? null)
+        : (listedEntry?.imgid ?? null);
+    const from = e.shiftKey && !cmd(e) ? (anchor.current ?? baseAnchor) : null;
+    if (!(from !== null && list.some((x) => x.imgid === from))) anchor.current = i.imgid;
     if (cmd(e)) {
       setSelection((old) => {
         const seed = old.size ? old
+          : order ? []
           : gridRef.current ? (inspectedRef.current ? [inspectedRef.current.imgid] : [])
           : listedEntry ? [listedEntry.imgid] : [];
         const next = new Set(seed);
@@ -6230,12 +6306,8 @@ export default function App() {
       return;
     }
     if (from !== null) {
-      const list = shownRef.current;
-      const a = list.findIndex((x) => x.imgid === from), b = list.findIndex((x) => x.imgid === i.imgid);
-      if (a >= 0 && b >= 0) {
-        setSelection(new Set(list.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.imgid)));
-        return;
-      }
+      const range = gridSelectionRange(list, from, i.imgid);
+      if (range) { setSelection(range); return; }
     }
     // comparing, a click picks the candidate; the open photo stays
     if (compareRef.current !== null) {
@@ -6243,7 +6315,9 @@ export default function App() {
       return;
     }
     setSelection(new Set([i.imgid]));
-    if (!isVideo(i) && shouldOpenOnPick(gridRef.current)) void openEntry(i);
+    // A strip click selects a target; it does not open the editor behind the
+    // large map. The ordinary grid/filmstrip keeps its existing behavior.
+    if (!isVideo(i) && shouldOpenOnPick(order ? true : gridRef.current)) void openEntry(i);
   };
   const setMeta = async (imgid: number, fields: Partial<ImageEntry> & Record<string, unknown>, patch: Partial<ImageEntry> | null = fields) => {
     if (patch) patchImage(imgid, patch);
@@ -6286,8 +6360,10 @@ export default function App() {
     }));
   };
 
-  // Location for several photos (the Metadata card in the grid): one write per
-  // photo, failures counted as for the text fields
+  // Location for several photos (the older Metadata card in the grid): one
+  // write per photo, failures counted as for the text fields. This immediate
+  // single-editor path is intentionally separate from the Map's reviewed,
+  // concurrency-1 bulk coordinator below; do not reuse its fan-out for drafts.
   const setLocationForSelection = async (targets: ImageEntry[], location: ImageEntry["location"]) => {
     const snapshot = targets.filter(localPhoto);
     if (!snapshot.length) return;
@@ -6303,6 +6379,279 @@ export default function App() {
     if (failed) setStatus(t("app.status.metadataBatchPartial", {
       n: failed, failed: formatNumber(failed), total: formatNumber(snapshot.length),
     }));
+  };
+
+  // Bulk geotagging shares the Map's draft store with the form, pin clicks and
+  // photo drops. Cached coordinates are a conflict baseline only; the engine's
+  // applied reply supplies the full before-value (including elevation) for Undo.
+  const geotagExpected = (photo: ImageEntry): EngineGeolocation => ({
+    known: true,
+    value: photo.location ? { ...photo.location, elevation: photo.location.elevation ?? null } : null,
+  });
+  const stageGeotagTargets = (proposed: GeoCoordinates, targets: ImageEntry[], options: { approximate?: boolean; label?: string } = {}) => {
+    if (geotagOperationActive() || geotagRecoveryRef.current) return;
+    if (!targets.length) { setStatus(t("geotag.noSelection")); return; }
+    const assignment = assignGeotagDraft({
+      proposed, photos: targets, epoch: engine.current.epoch, expected: geotagExpected, ...options,
+    });
+    // An Apply/Retry/Undo attempt owns the draft until its in-flight reply
+    // settles. Do not stage over it or look up a label for a rejected assignment.
+    if (!assignment) return;
+    const moved = assignment.moved.reduce((sum, group) => sum + group.count, 0);
+    setStatus(t(moved ? "geotag.stagedMoved" : "geotag.staged", {
+      n: targets.length, count: formatNumber(targets.length), moved: formatNumber(moved),
+    }));
+    // The draft is usable immediately; the existing offline lookup only adds
+    // its optional label when it answers, and cannot rename a newer group.
+    void commands.placeNames([[proposed.latitude, proposed.longitude]]).then(([place]) => {
+      if (place?.name) labelGeotagGroup(assignment.groupId, proposed, place.name);
+    }).catch(() => {});
+  };
+  const stageGeotagPoint = (point: MapGeotagPoint, from: ImageEntry | null = null) => {
+    stageGeotagTargets(point.coordinates, geotagTargets(from, imagesRef.current, selectionRef.current), point);
+  };
+
+  // Queue identity and authoritative values, not numeric ids resolved at write
+  // time. At flush, resolve path+version again and drop a reply from an older
+  // engine generation. Missing fields never become a real null location.
+  const geotagPublication = () => {
+    const patches = new Map<string, {
+      path: string; version: number; epoch: number; location: GeolocationValue | null;
+    }>();
+    let timer: number | null = null;
+    const flush = () => {
+      const pending = [...patches.values()];
+      patches.clear();
+      const byId = new Map<number, Partial<ImageEntry>>();
+      for (const item of pending) {
+        if (item.epoch !== engine.current.epoch) continue;
+        const photo = imagesRef.current.find((candidate) =>
+          candidate.path === item.path && (candidate.version ?? 0) === item.version);
+        if (photo) byId.set(photo.imgid, { location: item.location });
+      }
+      if (byId.size) patchImages(byId);
+    };
+    const queue = (target: { path: string; version?: number; epoch: number }, location: GeolocationValue | null) => {
+      patches.set(geotagTargetKey(target), {
+        path: target.path, version: target.version ?? 0, epoch: target.epoch,
+        location: location ? { ...location } : null,
+      });
+      if (timer === null) timer = window.setTimeout(() => { timer = null; flush(); }, 250);
+    };
+    const queueReply = (target: { path: string; version?: number; epoch: number }, reply: GeotagWireReply) => {
+      const location = geotagPublicationValue(reply);
+      if (location !== undefined) queue(target, location);
+    };
+    const finish = () => {
+      if (timer !== null) { window.clearTimeout(timer); timer = null; }
+      flush();
+    };
+    return { queue, queueReply, finish };
+  };
+  const geotagEligibility = (target: GeotagDraftTarget) => {
+    if (isOffline(target.path, folderSourceRef.current)) return "index-only";
+    const draft = geotagState().draft;
+    return draft ? geotagTargetEligibility(imagesRef.current, target, geotagTargetProposal(draft, target), draft.replaceExisting) : "index-only";
+  };
+  const stopGeotag = () => {
+    const id = geotagJobRef.current;
+    const job = backgroundJobs.find((candidate) => candidate.id === id
+      && candidate.cancel === "geotag" && candidate.summary === null);
+    if (job) stopJob(job);
+  };
+
+  const applyGeotag = (mode: "apply" | "retry") => {
+    const draft = geotagState().draft;
+    if (!draft || geotagOperationActive() || geotagRecoveryRef.current) return;
+    const planned = planGeotagApply(mode, geotagEligibility);
+    if (!planned.length) return;
+    const publication = geotagPublication();
+    void runGeotagJob(t("geotag.jobApply"), planned.length, async (advance, stopping, jobId) => {
+      geotagJobRef.current = jobId;
+      try {
+        return await runGeotagApply(mode, {
+          candidates: planned,
+          epoch: () => engine.current.epoch,
+          eligibility: geotagEligibility,
+          stopped: stopping,
+          progress: (done) => advance(done),
+          write: async (target, epoch, proposed) => {
+            const expected = target.expected.known ? target.expected.value : null;
+            if (!proposed) throw new Error(t("geotag.draftDisappeared"));
+            const after = { ...proposed, elevation: null };
+            const saved = commands.locationSet(target.path, target.version, epoch, expected, after, false, false);
+            pendingSearchMetadata.current.add(saved);
+            try {
+              const reply = await saved;
+              publication.queueReply(target, reply);
+              return reply;
+            } finally { pendingSearchMetadata.current.delete(saved); }
+          },
+        });
+      } finally {
+        publication.finish();
+        if (geotagJobRef.current === jobId) geotagJobRef.current = null;
+      }
+    }, (id) => {
+      if (id === null) return null;
+      const run = geotagState().run;
+      const incomplete = !!run && !!(run.counts.failed || run.counts.conflicted || run.counts.unknown || run.counts.notAttempted);
+      return { text: t(incomplete ? "geotag.jobFailed" : "geotag.jobDone"), ok: !incomplete };
+    });
+  };
+
+  const undoGeotag = (selection?: readonly string[]) => {
+    const entry = geotagState().undo;
+    if (!entry || geotagOperationActive() || geotagRecoveryRef.current) return;
+    const planned = planGeotagUndo(selection);
+    if (!planned.length) return;
+    const publication = geotagPublication();
+    void runGeotagJob(t("geotag.jobUndo"), planned.length, async (advance, stopping, jobId) => {
+      geotagJobRef.current = jobId;
+      try {
+        return await runGeotagUndo({
+          epoch: () => engine.current.epoch,
+          stopped: stopping,
+          progress: (done) => advance(done),
+          write: async (target: GeotagUndoTarget, epoch) => {
+            const saved = commands.locationSet(target.path, target.version, epoch, target.after, target.before, true, false);
+            pendingSearchMetadata.current.add(saved);
+            try {
+              const reply = await saved;
+              // Only the outcome's authoritative value is published. The
+              // coordinator separately verifies the complete restoring value.
+              publication.queueReply(target, reply);
+              return reply;
+            } finally { pendingSearchMetadata.current.delete(saved); }
+          },
+        }, planned);
+      } finally {
+        publication.finish();
+        if (geotagJobRef.current === jobId) geotagJobRef.current = null;
+      }
+    }, (id) => {
+      if (id === null) return null;
+      // An entry remains when any target was stopped, failed, conflicted or
+      // became unknown. Never report that as a completely successful Undo.
+      const complete = !geotagState().undo;
+      return { text: t(complete ? "geotag.jobUndone" : "geotag.jobFailed"), ok: complete };
+    });
+  };
+
+  const readGeotagLocation = async (target: { path: string; version: number }, epoch: number) => {
+    const saved = commands.locationGet(target.path, target.version, epoch);
+    pendingSearchMetadata.current.add(saved);
+    try { return await saved; }
+    finally { pendingSearchMetadata.current.delete(saved); }
+  };
+  const acceptGeotagRead = (target: GeotagDraftTarget | GeotagUndoTarget, read: GeotagAuthoritativeRead): boolean => {
+    if ("expected" in target) {
+      if (target.outcome.status === "unknown") return rereadGeotagTarget(target, read, target.runId);
+      if (read.epoch > target.epoch) return recoverGeotagDraftTarget(target, read);
+      // A conflict may move its baseline only while it remains blocked pending
+      // review. Failed and pending rows never inherit a new baseline silently.
+      if (target.outcome.status === "conflicted") return revalidateGeotagTarget(target, read);
+      return false;
+    }
+    if (target.outcome.status === "unknown" || read.epoch > target.epoch)
+      return rereadGeotagUndoTarget(target, read, target.runId);
+    if (target.outcome.status === "conflicted") return revalidateGeotagTarget(target, read);
+    return false;
+  };
+  const rereadGeotag = async (target: GeotagDraftTarget | GeotagUndoTarget) => {
+    const publication = geotagPublication();
+    const epoch = engine.current.epoch;
+    try {
+      const reply = await readGeotagLocation(target, epoch);
+      if (reply.epoch !== epoch || engine.current.epoch !== epoch) return;
+      const accepted = acceptGeotagRead(target, {
+        path: reply.path, version: reply.version, imgid: reply.imgid, epoch: reply.epoch, current: reply.current,
+      });
+      if (accepted) publication.queue(reply, reply.current);
+    } catch (error) { setStatus(t("geotag.rereadFailed", { error: String(error) })); }
+    finally { publication.finish(); }
+  };
+
+  // After the new engine has restored the folder, re-read every unknown or
+  // epoch-stale snapshot sequentially by path+version. A drive/engine failure
+  // leaves the remaining targets blocked for an explicit later Re-read.
+  const recoverGeotagAfterRestore = async (epoch: number) => {
+    const publication = geotagPublication();
+    try {
+      for (const snapshot of geotagState().draft?.targets ?? []) {
+        if (engine.current.epoch !== epoch) return;
+        const target = geotagState().draft?.targets.find((candidate) => candidate.revision === snapshot.revision);
+        if (!target || (target.outcome.status !== "unknown" && target.epoch === epoch)) continue;
+        const reply = await readGeotagLocation(target, epoch);
+        if (reply.epoch !== epoch || engine.current.epoch !== epoch) return;
+        const accepted = acceptGeotagRead(target, {
+          path: reply.path, version: reply.version, imgid: reply.imgid, epoch: reply.epoch, current: reply.current,
+        });
+        if (accepted) publication.queue(reply, reply.current);
+      }
+      for (const snapshot of geotagState().undo?.targets ?? []) {
+        if (engine.current.epoch !== epoch) return;
+        const target = geotagState().undo?.targets.find((candidate) => candidate.revision === snapshot.revision);
+        if (!target || (target.outcome.status !== "unknown" && target.epoch === epoch)) continue;
+        const reply = await readGeotagLocation(target, epoch);
+        if (reply.epoch !== epoch || engine.current.epoch !== epoch) return;
+        const accepted = acceptGeotagRead(target, {
+          path: reply.path, version: reply.version, imgid: reply.imgid, epoch: reply.epoch, current: reply.current,
+        });
+        if (accepted) publication.queue(reply, reply.current);
+      }
+    } catch (error) {
+      if (engine.current.epoch === epoch) setStatus(t("geotag.rereadFailed", { error: String(error) }));
+    } finally { publication.finish(); }
+  };
+  const scheduleGeotagRecovery = (epoch: number, restored: Promise<void>) => {
+    if (geotagRecoveryRef.current?.epoch === epoch) return;
+    setGeotagRecovering(true);
+    const entry: { epoch: number; promise: Promise<void> } = { epoch, promise: Promise.resolve() };
+    entry.promise = restored.then(() => recoverGeotagAfterRestore(epoch)).finally(() => {
+      if (geotagRecoveryRef.current !== entry) return;
+      geotagRecoveryRef.current = null;
+      setGeotagRecovering(false);
+    });
+    geotagRecoveryRef.current = entry;
+  };
+
+  // The grid keeps its folder drag everywhere except Geotag mode. There the
+  // same pointer gesture reads the map, with no file paths and no OS handoff.
+  const pressPhotoForMap = (photo: ImageEntry, event: React.PointerEvent<HTMLElement>) => {
+    if (mapModeRef.current !== "geotag" || !mapOpen) {
+      pressPhoto(event, {
+        // By set, a set's header or tiles, the singles or a set's rejects take the drop
+        zone: bySet ? (value) => {
+          const sel = selectionRef.current;
+          void dropOn(value, sel.size > 1 && sel.has(photo.imgid) ? [...sel] : [photo.imgid]);
+        } : undefined,
+        count: () => dragSet(photo).filter(photoOnly).length,
+        from: () => [...new Set(dragSet(photo).filter(localPhoto).map((p) => parentDir(p.path)))],
+        paths: () => dragSet(photo).filter(localPhoto).map((p) => p.path),
+        drop: (to, copy) => void askMove(dragSet(photo), to, copy),
+      });
+      return;
+    }
+    // Capture the exact targets at pointer-down. A selection or folder change
+    // while the pointer is travelling must not change what this drag means.
+    const targets = geotagTargets(photo, imagesRef.current, selectionRef.current);
+    pressPhoto(event, {
+      count: () => targets.length,
+      from: () => [],
+      drop: () => {},
+      map: {
+        over: (x, y) => mapModeRef.current === "geotag" && !!mapDropReader.current?.over(x, y),
+        drop: (x, y) => {
+          if (mapModeRef.current !== "geotag") return;
+          void mapDropReader.current?.drop(x, y).then((point) => {
+            // Cluster leaves are read asynchronously. Mode may have changed
+            // meanwhile; the exact pointer-down targets never change.
+            if (point && mapModeRef.current === "geotag") stageGeotagTargets(point.coordinates, targets, point);
+          }).catch(() => {});
+        },
+      },
+    });
   };
 
   // Hide confirmed deletions immediately while the Trash job runs. The
@@ -11815,6 +12164,19 @@ export default function App() {
     const wanted = { ...NO_FILTER, kinds: filter.kinds, rejected: filter.rejected };
     return splitStacks(passingAlone, coverPartners(stackGroups(images), (i) => matching.has(i)), (i) => passes(i, wanted));
   }, [splitting, passingAlone, images, filter.kinds, filter.rejected]);
+  // The large-map strip can show only photos that still need a location. Its
+  // selection and Shift ranges use this same order, not the hidden grid's.
+  const mapTargetPhotos = useMemo(() => geotagNeedsOnly
+    ? filtered.filter((photo) => !photo.location)
+    : filtered, [filtered, geotagNeedsOnly]);
+  // The folder-source event supplies offline eligibility before a write is
+  // attempted. Clones keep the original rows for target resolution and picks.
+  const geotagImages = useMemo(() => images.map((photo) =>
+    !photo.indexOnly && isOffline(photo.path, folderSource) ? { ...photo, indexOnly: true } : photo),
+  [images, folderSource]);
+  const geotagMapTargetPhotos = useMemo(() => mapTargetPhotos.map((photo) =>
+    !photo.indexOnly && isOffline(photo.path, folderSource) ? { ...photo, indexOnly: true } : photo),
+  [mapTargetPhotos, folderSource]);
   const allPartners = useMemo(() => {
     if (originalHeaded) return originalPartners(versionGroups);
     const shownFiles = new Set(filtered);
@@ -13716,17 +14078,7 @@ export default function App() {
                        libraryLayout={libraryLayout} navigation={libraryNavigation} arranged={arranged} timeline={newest}
                        reviewFiltered={reviewing && cull.chip !== "all"}
                        revealThumb={thumbRevealKey} source={folderSource}
-                       onPress={(i, e) => pressPhoto(e, {
-                         // By set, a set's header or tiles, the singles or a set's rejects take the drop
-                         zone: bySet ? (value) => {
-                           const sel = selectionRef.current;
-                           void dropOn(value, sel.size > 1 && sel.has(i.imgid) ? [...sel] : [i.imgid]);
-                         } : undefined,
-                         count: () => dragSet(i).filter(photoOnly).length,
-                         from: () => [...new Set(dragSet(i).filter(localPhoto).map((p) => parentDir(p.path)))],
-                         paths: () => dragSet(i).filter(localPhoto).map((p) => p.path),
-                         drop: (to, copy) => void askMove(dragSet(i), to, copy),
-                       })}
+                       onPress={pressPhotoForMap}
                        candidate={compare}
                        onDouble={(i) => {
                          // during a review a photo opens in the lightbox, where Compare shows it beside its set's best
@@ -14151,7 +14503,25 @@ export default function App() {
                            : c.kind === "toggle" ? <Toggle key={id} {...props} /> : <Slider key={id} {...props} />;
                        }} />
           )}
-          {mapOpen && <Suspense fallback={null}><MapPanel images={mapImages} thumbs={mapThumbs} largeSlot={mapSlot} folder={folder ? baseName(folder) : ""} /></Suspense>}
+          {mapOpen && <Suspense fallback={null}><MapPanel
+            images={mapImages} thumbs={mapThumbs} largeSlot={mapSlot} folder={folder ? baseName(folder) : ""}
+            mode={mapMode} onMode={setMapMode} pointReader={mapPointReader} dropReader={mapDropReader}
+            refineReader={mapRefineReader} geotagBusy={geotagOperationActive(geotag) || geotagRecovering}
+            onGeotagBusy={() => setStatus(t("geotag.operationActive"))}
+            onGeotagPoint={(point) => stageGeotagPoint(point)}
+            onGeotagDraft={reviewGeotagGroup}
+            geotag={<GeotagPanel photos={geotagImages} view={filtered} selection={selection} companions={partners}
+              busy={geotagOperationActive(geotag) || geotagRecovering} recovering={geotagRecovering}
+              epoch={engine.current.epoch} onStage={stageGeotagTargets} onApply={applyGeotag}
+              onRefine={() => mapRefineReader.current?.()}
+              onStop={stopGeotag} onUndo={undoGeotag} onReread={(target) => void rereadGeotag(target)} />}
+            targetStrip={<GeotagTargetStrip photos={geotagMapTargetPhotos} thumbs={mapThumbs} selection={selection}
+              busy={geotagOperationActive(geotag) || geotagRecovering}
+              needsOnly={geotagNeedsOnly} onNeedsOnly={setGeotagNeedsOnly}
+              onSelectAll={() => setSelection(new Set(geotagMapTargetPhotos.map((photo) => photo.imgid)))}
+              onPick={(photo, event) => pickPhoto(photo, event, geotagMapTargetPhotos, stripPickAnchor)}
+              onPress={pressPhotoForMap} />}
+          /></Suspense>}
           {rightMode === "print" && !cropping && (
             <PrintPanel settings={printSettings} onSettings={setPrintSettings} available={printAvailable}
                         printers={printers} info={printInfo?.name === printSettings.printer ? printInfo.info : null}
@@ -14463,6 +14833,19 @@ export default function App() {
       </nav>
     </div>
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+    {!!confirmMapClose && <GeotagDiscardDialog text={t("geotag.leaveConfirmText")}
+      onClose={() => { setConfirmMapClose(false); mapCloseAction.current = null; }} onDiscard={() => {
+        if (geotagExitBlocked()) { setConfirmMapClose(false); mapCloseAction.current = null; return; }
+        clearGeotagDraft();
+        const action = mapCloseAction.current;
+        mapCloseAction.current = null;
+        setConfirmMapClose(false);
+        action?.();
+      }} onReview={() => {
+        setConfirmMapClose(false);
+        mapCloseAction.current = null;
+        document.querySelector<HTMLElement>(".geotag-apply")?.scrollIntoView({ block: "nearest" });
+      }} />}
     {unsavedPhoto && <UnsavedPhotoDialog {...unsavedPhoto} />}
     {/* that question is answered first: quitting waits for it */}
     {quitView && !unsavedPhoto && <QuitDialog view={quitView} name={baseName(current?.path ?? "")}

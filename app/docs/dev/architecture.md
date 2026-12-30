@@ -128,10 +128,11 @@ given memory it didn't allocate.
 
 ## Front end
 
-State lives in React `useState` and refs, mostly in `App`, plus four small
-module stores: [activity.ts](../../src/activity.ts),
-[background.ts](../../src/background.ts), [probe.ts](../../src/probe.ts) and
-[perf.ts](../../src/perf.ts). Preferences
+State lives in React `useState` and refs, mostly in `App`, plus small module
+stores including [activity.ts](../../src/activity.ts),
+[background.ts](../../src/background.ts), [probe.ts](../../src/probe.ts),
+[perf.ts](../../src/perf.ts), [tripStore.ts](../../src/tripStore.ts) and
+[geotagStore.ts](../../src/geotagStore.ts). Preferences
 are keys named `immage.*` in the settings store
 ([settings.ts](../../src/settings.ts)), which is kept in `settings.json` by
 Rust (see Where data lives).
@@ -383,8 +384,8 @@ Grid’s bottom toolbar can override the saved pair-stacking preference for the 
 | [FrameImage.tsx](../../src/FrameImage.tsx) | `FrameImage`: one photo on a canvas at the size shown, from the thumbnail on disk else a render. Keeps the last picture until the next arrives, and never sizes its box. Used by the cull merge dialog and the move menu (CullEditDialogs.tsx, CullMenus.tsx). |
 | [timeline.ts](../../src/timeline.ts), [GridTimeline.tsx](../../src/GridTimeline.tsx) | The dates at the Library grid's edge. `timeline.ts` is pure: `timelineDays` (each photo's date to the minute, made to never get newer down the list, as derived files sit beside their sources), `runs` and `timelineMarks` (year, month or day labels by the span of the dates, then `filled` puts months, days, hours and minutes in the stretches left without a mark, for folders mostly from one month or day; a label names the coarsest part of its date that differs from the label above; the tag names days once they have 4 px each), and `fixedPlace`/`justifiedPlace`, which match a photo and a height of the grid's content in each layout. Pointing at a fraction of the strip scrolls the grid to that fraction of its range, so the photo pointed at is always in view. `GridTimeline` draws it, follows the grid's scroll and takes the pointer and its own arrow keys. Filmstrip.tsx mounts it beside the grid (`.timed` hides the scrollbar) and keeps the first photo in view in place when it comes or goes. App.tsx offers it only for a folder (`inDateOrder`): a search is ranked, and a review and Statistics' photos have their own order. While it is on, `newestFirst` (library.ts) turns the list the grid, filmstrip and arrow keys share, keeping pairs, copies, derived files and open stacks in their order; `images` stays oldest first, and `oldestFirst` gives Rename and Export their numbering. The choice is `getGridTimeline`/`setGridTimeline` in settings.ts, off by default. Tests: `verify/timeline.test.mjs`, GUI case `grid-timeline`. |
 | [tripModel.ts](../../src/tripModel.ts) | A trip on the map without its drawing, for the Map view. Pure: `tripStops` groups dated photos into stops in the order of their capture times, by a radius that follows the size of the trip and grows until at most `MAX_STOPS` are left; `along`, `path` and `heading` follow the shortest path over the globe, with lines that run on past the date line; `timeline` and `moment` say where the trip is at a given second, so playback, the slider and a video's frames give the same picture; `photoShown` fades a stop's photo, and `overview`, `flight` and `camera` say how near the map is |
-| [MapPanel.tsx](../../src/MapPanel.tsx), [map.css](../../src/map.css), [tripStore.ts](../../src/tripStore.ts) | The Map panel: its map, looks, playback, and the list of places, which is the map's keyboard form and works without WebGL 2. `tripStore` holds what outlives the panel: the picked photos, whether the map is large, its look and shape. The map lives in one element that moves between the panel and the middle of the window, so it never reloads. See [Map view](#map-view) |
-| [tripScene.ts](../../src/tripScene.ts), [mapStyles.ts](../../src/mapStyles.ts) | The one file that imports MapLibre, loaded on first use. `browse`/`look` show the photos as clustered pins, `showMoment` the trip at a second, `frame` the same drawn whole for a video. `mapStyles` holds the dark, light and satellite styles and the credit each must show |
+| [MapPanel.tsx](../../src/MapPanel.tsx), [map.css](../../src/map.css), [tripStore.ts](../../src/tripStore.ts) | The Map panel: its Places/Geotag tabs, map, looks, playback, and the list of places, which is the map's keyboard form and works without WebGL 2. `tripStore` holds what outlives the panel: the picked photos, whether the map is large, its look and shape. The map lives in one element that moves between the panel and the middle of the window, so it never reloads. See [Map view](#map-view) and [Manual bulk geotagging](#manual-bulk-geotagging) |
+| [tripScene.ts](../../src/tripScene.ts), [mapStyles.ts](../../src/mapStyles.ts) | The one file that imports MapLibre, loaded on first use. `browse`/`look` show the photos as clustered pins, `showMoment` the trip at a second, `frame` the same drawn whole for a video. Geotag adds a separate draft-pin source, saved/draft/empty-map location dispatch, drag suspension and validated `pointAt` reads. `mapStyles` holds the dark, light and satellite styles and the credit each must show |
 | [tripVideo.ts](../../src/tripVideo.ts), [TripVideoDialog.tsx](../../src/TripVideoDialog.tsx), [tripOverlay.ts](../../src/tripOverlay.ts) | A trip's video: the dialog, the frame loop on a second map out of sight, and the photo card and credit, drawn by the same code in the panel and the video |
 | [LibraryLayoutToggle.tsx](../../src/LibraryLayoutToggle.tsx) | The Grid / Justified switch of the library view (`LibraryLayoutToggle`, over `LibraryLayoutMode`); the choice is kept by `getLibraryLayout` and `setLibraryLayout` in settings.ts. Mounted by App.tsx. |
 | [FolderMoveDialog.tsx](../../src/FolderMoveDialog.tsx) | The confirmation for moving or copying a whole folder: shows the `FolderMovePlan` (counts, bytes, whether the move is instant on one volume, free space, clashes to overwrite one by one) with a Move or Copy choice. App.tsx builds the plan with `folderMovePlan` and runs `folderMove` on confirm; the Rust side is move_cmds.rs. |
@@ -602,7 +603,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 | [main.rs](../../src-tauri/src/main.rs) | `AppState` (the engine, scratch file paths, looks and models folders, the folder-read token, perf state) and its `engine(op)` helper, `main()` and its setup. Every command lives in one of the `*_cmds.rs` files below, which `bindings.rs` lists in `collect_commands!`. |
 | [frame_output.rs](../../src-tauri/src/frame_output.rs) | Where the engine writes pixel output (`frame.rgba`, `preview.rgba`, `range.bin`, `denoise-preview.f32`, thumbnails), kept apart from the runtime folder's persistent data. `FrameOutput::new` makes the store (`AppState._frame_output`), `path(name)` names an output for the engine, `read` / `append` read it back, `remove` drops it. Linux: a private 0700 folder in `/dev/shm` (`immage-engine-XXXXXX`, an `owner.lock` held while the app runs, and `sweep` removing folders no running app holds after a 60 s grace), falling back to the runtime folder. macOS and Windows: named shared-memory objects (`shm:` paths, `shm_open` on macOS), read through `shared_read`. Callers: session_cmds.rs, export_cmds.rs, edit_cmds.rs, ai_cmds.rs, library_cmds.rs, cull_cmds.rs. |
 | [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `snapshot`, `history_discard`, `baseline_end`, `before_view`, `rawoverexposed` and `preview`. |
-| [library_cmds.rs](../../src-tauri/src/library_cmds.rs) | Folders and their import (`open_folder`, snapshots, the folder-read token), `list_subfolders`, `create_folder` (the tree's New Folder: one new folder, the name checked as a single, visible folder), `folder_volumes`, thumbnails and their caches (`thumb_known_current`: whether the thumbnail shown from the folder's snapshot is the file the fresh listing names, so the page keeps it instead of reading and decoding it again), the opening preview (`opening_preview` and `opening_preview_put`: a photo's last sharp frame, kept in the thumbnail cache at up to 2048 px, shown with the camera's embedded preview as the fallback while the photo opens and at the next start), `photo_id` (a listed photo's handle from the cache alone, so the early open at start matches the filmstrip's cell), `meta` and `meta_set`, keywords, `capture_times`, trash and virtual copies, `path_exists`, `path_kind`, `sample_folder` and launch-file handling (`Launch`, `launch_path`). |
+| [library_cmds.rs](../../src-tauri/src/library_cmds.rs) | Folders and their import (`open_folder`, snapshots, the folder-read token), `list_subfolders`, `create_folder` (the tree's New Folder: one new folder, the name checked as a single, visible folder), `folder_volumes`, thumbnails and their caches (`thumb_known_current`: whether the thumbnail shown from the folder's snapshot is the file the fresh listing names, so the page keeps it instead of reading and decoding it again), the opening preview (`opening_preview` and `opening_preview_put`: a photo's last sharp frame, kept in the thumbnail cache at up to 2048 px, shown with the camera's embedded preview as the fallback while the photo opens and at the next start), `photo_id` (a listed photo's handle from the cache alone, so the early open at start matches the filmstrip's cell), `meta` and `meta_set`, keywords, `capture_times`, `location_set`/`location_get` (exact path+version identity, drive check before import/engine, applied-only index/mirror refresh), trash and virtual copies, `path_exists`, `path_kind`, `sample_folder` and launch-file handling (`Launch`, `launch_path`). |
 | [export_cmds.rs](../../src-tauri/src/export_cmds.rs) | Export (naming conflicts, `export_images` and `export_cancel`), HDR and Panorama merges, `positive_export`, `export_preview`, `shared_import`, the export and look presets files, and the file pickers (`pick_files`, `pick_save`) with `path_inside`. |
 | [immich_cmds.rs](../../src-tauri/src/immich_cmds.rs) | The `immich_*` commands: albums, the browse and export checks, search, libraries, suggestions, people, tags, thumbnails and path resolving, over `immich_call`. |
 | [print_cmds.rs](../../src-tauri/src/print_cmds.rs) | Print profiles, `softproof`, printers, `print_photo` and `print_sheet`, `fonts` and the PDF picker. |
@@ -674,7 +675,7 @@ Commands by what they reach:
 | Reaches | Commands |
 |---|---|
 | The open photo, through the engine | `open_image`, `get_params`, `set_params`, `module_state`, `render`, `cancel_base`, `preview`, `save`, `before_view`, `rawoverexposed`, `history`, `masks`, `mask_shapes`, `combine`, `mask_delete`, `mask_rename`, `mask_map`, `range_map`, `sample`, `zones`, `lenses`, `agx_auto`, `spots`, `spots_enable`, `spot_source`, `look_apply`, `look_amount`, `positive_export`, `ai_object`, `ai_mask`, `ai_depth`, `ai_denoise`, `ai_denoise_preview` |
-| The library, through the engine | `open_folder` (engine `import` in batches), `thumb`, `thumb_cached`, `thumb_known`, `thumbs_saved`, `prefetch`, `meta`, `meta_set`, `capture_times`, `keywords`, `keywords_set`, `create_virtual_copy`, `remove_virtual_copy`, `hdr_merge`, `hdr_can_align`, `pano_merge`, `pano_can_merge`, `trash_files`, `export_images`, `export_cancel`, `export_preview`, `export_formats`, `fonts`, `print_photo`, `print_profiles`, `printers`, `printer_info`, `softproof`, `spektra_stocks`, `spektra_fetch`, `ai_accel`, `about` |
+| The library, through the engine | `open_folder` (engine `import` in batches), `thumb`, `thumb_cached`, `thumb_known`, `thumbs_saved`, `prefetch`, `meta`, `meta_set`, `location_set`, `location_get`, `capture_times`, `keywords`, `keywords_set`, `create_virtual_copy`, `remove_virtual_copy`, `hdr_merge`, `hdr_can_align`, `pano_merge`, `pano_can_merge`, `trash_files`, `export_images`, `export_cancel`, `export_preview`, `export_formats`, `fonts`, `print_photo`, `print_profiles`, `printers`, `printer_info`, `softproof`, `spektra_stocks`, `spektra_fetch`, `ai_accel`, `about` |
 | Files only | `list_subfolders`, `create_folder`, `folder_volumes`, `path_exists`, `path_kind`, `export_existing`, `presets_load`, `presets_save`, `export_presets_load`, `export_presets_save`, `looks_list`, `sample_folder`, `launch_file` |
 | Files the user picks (the dialog opens in Rust, so the page never names the path; each returns null or false on cancel) | `export_presets_export`, `export_presets_import`, `shared_import` (presets and looks), `look_export`, `print_profile_add`, `agx_presets_pick`, and the PDF of `print_photo` and `print_sheet` (the page sends only a suggested `pdf_name`, any `pdf` in the request is dropped by `without_pdf`, and the reply carries the chosen path as `pdf`; the capability grants `dialog:allow-open` and `allow-message` but not `allow-save`) (and `agx_presets` for darktable's own data.db). `look_apply`, `look_export` and `look_delete` accept only a path inside the looks folders (`path_inside`) |
 | AI models (download, then the engine's `version`) | `ai_model_ensure`, `ai_model_reinstall` |
@@ -1751,7 +1752,7 @@ The commands in the `_commands[]` table, each a `_cmd_<name>` handler in main.c 
 | Group | Commands |
 |---|---|
 | Session | `open`, `history`, `module_state`, `save`, `baseline_end`, `before`, `close`, `quit`, `version`, `unpack`, `ai_accel`, `opencl`, `parity`, `fonts`, `export_formats`, `spektra_stocks`, `spektra_packs`, `spektra_fetch` |
-| Library (no photo needed) | `folder`, `import`, `thumb`, `prefetch`, `meta`, `meta_set`, `capture_times`, `keywords`, `keywords_set`, `copy`, `remove_copy`, `sidecars`, `forget`, `export`, `export_hold`, `export_release`, `hdr_merge`, `pano_merge` |
+| Library (no photo needed) | `folder`, `import`, `thumb`, `prefetch`, `meta`, `meta_set`, `location_set`, `capture_times`, `keywords`, `keywords_set`, `copy`, `remove_copy`, `sidecars`, `forget`, `export`, `export_hold`, `export_release`, `hdr_merge`, `pano_merge` |
 | Backup | `data_backup` (`library_data_backup` in library.c): `VACUUM data INTO` a new file, with darktable's data.db attached as schema `data` |
 | Edit | `set`, `get`, `render`, `preview`, `look`, `look_amount` |
 | Advanced mode (session.c) | `module_schema {op}` (`session_module_schema`): darktable's introspection of a module in the open photo's pipe, so a client draws its parameters without a map: `op`, `name`, `version` (params version), `params_size`, `groups` (default groups), `flags` (`one_instance`, `deprecated`, `hidden`, `supports_blending`, `no_masks`, `no_history`, `no_switch`) and `fields`, the params' leaves in struct order, each with the `path` `set` and `get` take (`exposure`, `look.slope`, `tonecurve_nodes[0]`), `type` (float, int, uint, bool, enum, string, array, ...), `min` and `max` (null: unbounded), `default` (from default_params), `description` (darktable's $DESCRIPTION) and, for an enum, `values` (`name`, `value`, `description`). An array is one entry with `dims`, `element` and, up to 64 numbers, `defaults`; one of structs adds `members` with paths relative to an element (`x` of `curve[1][3].x`) and, up to 64 elements, `member_defaults`: one object per element in row-major order, keyed by those paths (`[{"x":0,"y":0}, ...]`; array and string members are left out). It needs an open photo (`no image open` otherwise) and the module in its pipe (any instance). `instances` (`session_instances`): the open photo's modules in pipe order, each `{ op, priority (multi_priority), name (the user's label, "" for none), hand_edited, enabled, default_enabled, iop_order, owner }`; `owner` is `mask`, `shared` or `look` for the instances Immage's tools manage (`masks_instance_owner`: a mask's own, `immage local: ` shared, `look: `), null for the user's, so a client hides the others. `set` takes `priority` to name an existing instance (0 or absent: the first, as before; an unknown one is an error, as is one with `instance`), and `get` the key `op@N` beside `op#name`. `presets {op, priority}` (`session_presets`): the presets darktable's module preset menu lists for that instance, `{ presets: [{ name, description, builtin, applicable, active }] }` (the library's `data.presets` filtered by this photo's camera, lens and exposure, built-ins last unless `modules/default_presets_first`; `name` keeps darktable's `\|` levels; `applicable` is false for another module version). `module_state` takes `preset` (a name from `presets`) beside `enabled`, `reset` and `restore` (`_apply_preset`: as `dt_gui_presets_apply_preset`, on the session's instance; a preset with a drawn or raster mask is refused). In Rust: `module_schema`, `instances` and `presets` in edit_cmds.rs, `priority` in `ModuleEdit` |
@@ -2061,6 +2062,8 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | Data | Location | Lifetime | In Backup |
 |---|---|---|---|
 | Edits (history, masks, spots, looks) | the photo's XMP sidecar, written by the engine's `save` | permanent, beside the photo | with the photos |
+| Photo locations | the photo's XMP sidecar, written by the engine's `location_set` for bulk Geotag (the Metadata editor uses `meta_set`) | permanent, beside the photo | with the photos |
+| Bulk-geotag drafts, outcomes and metadata Undo | module memory in [geotagStore.ts](../../src/geotagStore.ts); no settings or data file | session only; a page reload clears them, and the next ordinary Apply replaces the previous Undo entry | no |
 | darktable's library | in memory (`--library :memory:`) | the engine's run; rebuilt from sidecars on import | no |
 | Preferences, layout, library folders, export settings | `settings.json` in the runtime folder, written only by Rust ([settings.rs](../../src-tauri/src/settings.rs)); keys `immage.*` from the page (for example `immage.preview`, `immage.export`, `immage.library`) and `native.*` from Rust only. The page reads and writes it through [settings.ts](../../src/settings.ts). On first start the web view's `localStorage` is copied in once (marked `immage.settings-migrated`) and left as it was | permanent; survives a reset of the web view's storage | yes: Preferences & library |
 | Develop presets | `presets.json` in the runtime folder | permanent | yes: Edit presets |
@@ -2115,6 +2118,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/mcp-film.test.mjs](../../../verify/mcp-film.test.mjs) | The MCP film simulation tools without an engine: what a film, paper or preset sends, and the refusals. |
 | [verify/mcp-host-allowlist.test.mjs](../../../verify/mcp-host-allowlist.test.mjs) | `cli/host.ts` `COMMANDS` lists none of the engine commands that write beside a photo or to the app's data (`save` and `meta_set` excepted by name, as `process` uses them); the MCP page files (`cli/mcp*.ts`) call none, and `module_schema` and `toneequal_auto` are the read-only additions for the MCP tools. |
 | [verify/engine-protocol.py](../../../verify/engine-protocol.py) | The engine's protocol, headless: sends every command in four states (no photo, photo open, unsaved, closed) and records the replies to a file (`--record FILE`) or compares them with one (`--compare FILE`), so a change to the engine's structure shows as a changed reply. |
+| [verify/geotag-model.test.mjs](../../../verify/geotag-model.test.mjs), [verify/geotag-apply.test.mjs](../../../verify/geotag-apply.test.mjs), [verify/geotag-wire.test.mjs](../../../verify/geotag-wire.test.mjs), [verify/photo-drag-map.test.mjs](../../../verify/photo-drag-map.test.mjs) | Engine-free coordinate/target/draft/store, wire adaptation, ordered Apply/Stop/Retry/re-read/Undo, and map-drop/cancellation checks. [location_set.json](../../src-tauri/tests/engine-replies/location_set.json) is the typed engine-reply fixture; [verify/location.test.mjs](../../../verify/location.test.mjs) covers real-engine XMP round trips, elevation, failed-write restoration and restart identity. |
 | [verify/session-switch.test.mjs](../../../verify/session-switch.test.mjs) | Every editing method of the page's Session on a held and on a closed photo: nothing changes and nothing is sent to the engine, whose next photo keeps its sidecar. Every method of the class is listed there as an edit or not, so a new one must be added. |
 | [verify/engine-turn.test.mjs](../../../verify/engine-turn.test.mjs) | The queue's order, and App.tsx read as source: nothing opens, closes or replaces the engine's photo outside a turn, and no turn waits for another, which would never end. No engine needed (it is in CI). |
 | [verify/quitting.test.mjs](../../../verify/quitting.test.mjs) | The page's part of quitting: the save takes its turn and keeps it, a batch goes first, a failed save asks, Quit anyway. The waits and limits are tested in quit.rs. No engine needed (it is in CI). |
@@ -2433,8 +2437,13 @@ checks TypeScript and the front-end bundle.
 entries for a shared offset, skipping invalid recorded times. App.tsx retains
 the last batch for confirmed restoration. Rust `capture_times` forwards to
 engine `library_capture_times`, which checks expected times before writing sidecars.
-[LocationEditor.tsx](../../src/LocationEditor.tsx) saves GPS through `meta_set`;
-[map_tiles.rs](../../src-tauri/src/map_tiles.rs) supplies the optional map tiles from a seven-day disk cache, with one shared HTTP client, a lock per tile (so a tile asked for twice is fetched once) and at most two downloads at a time.
+[LocationEditor.tsx](../../src/LocationEditor.tsx) saves its single-photo and
+Metadata-batch GPS edits through `meta_set` and shares its coordinate parser
+with `geotagModel.ts`; manual bulk geotagging uses the separate `location_set`
+path below. [map_tiles.rs](../../src-tauri/src/map_tiles.rs) supplies the
+optional map tiles from a seven-day disk cache, with one shared HTTP client, a
+lock per tile (so a tile asked for twice is fetched once) and at most two
+downloads at a time.
 
 ### Map view
 
@@ -2458,6 +2467,147 @@ the app's own font, so there is no font server.
 [place_names.rs](../../src-tauri/src/place_names.rs) finds the nearest town in
 `data/places.tsv`, a cut of GeoNames that `app/scripts/places/build_places.py`
 makes.
+
+#### Manual bulk geotagging
+
+`App.tsx` owns `mapMode`, the selection, `mapPointReader`, staging and result
+publication. The `mapImages` above remains the Places input. Geotag receives
+the unfiltered `images` for target resolution and the `filtered` view for the
+large-map target strip and not-in-view counts, so a filter cannot silently
+remove a selected target. Entering Geotag clears the Places pick and suppresses
+automatic map refitting. The target strip is portaled into the large map and
+uses the existing thumbnail cache directly, not a second Filmstrip visibility
+owner.
+
+| File | Responsibility |
+|---|---|
+| [GeotagPanel.tsx](../../src/GeotagPanel.tsx) | The presentational Geotag coordinate form, selection summary, independent draft-place cards, per-target eligibility/outcomes, Review, Retry, Re-read metadata, Done and Undo location changes actions, and `GeotagTargetStrip`. It sends actions through props and reads draft state through `useGeotag`; it does not write photos itself. |
+| [geotag.css](../../src/geotag.css) | Geotag summary, form, draft/target rows, progress and large-map target-strip layout. Theme tokens and logical properties support the existing themes and RTL; coordinates remain left-to-right. |
+| [geotagModel.ts](../../src/geotagModel.ts) | Pure coordinate parsing shared with `LocationEditor.tsx`, coordinate-only comparison, exact target selection and path+version identity, eligibility categories, draft/outcome types, and ordinary/reviewed attempt rules. No React, engine, filesystem or network access. |
+| [geotagStore.ts](../../src/geotagStore.ts) | The module-level in-memory store behind `useSyncExternalStore`: independent draft groups and target snapshots, run candidates/results, reviewed flags, unknown re-reads, and the latest metadata-Undo entry. Listeners publish immutable state transitions; drafts are not persisted. |
+| [geotagWire.ts](../../src/geotagWire.ts) | The only adapter between Rust/engine `location_set` wire outcomes and normalized store outcomes. It preserves nullable full geolocation values and reason codes; `skipped` is produced by the client, never by the wire. |
+| [geotagApply.ts](../../src/geotagApply.ts) | The ordered Apply/Retry and metadata-Undo coordinators. They own candidate selection, concurrency 1, Stop between operations, first-unknown/engine-restart termination, stale-run identities and per-item progress, with no React, filesystem, network or direct engine calls. |
+
+**Staging and target identity.** The form and `LocationEditor.tsx` share
+`parseCoordinates`. Every input then calls `geotagTargets`: a form or map click
+uses the whole current selection from the unfiltered list, including selected
+photos hidden by the filter; a drag from a selected photo uses `markScope`'s
+selection, and a drag from an unselected photo uses that photo alone. It never
+calls `withPartners`, so RAW+JPEG partners and other versions are not added
+silently. `assignGeotagDraft` stores path, version, engine epoch, the expected
+baseline and a place-group id. Equal coordinates reuse a group, different
+coordinates create an independent group, and reassignment gives the moved
+target a fresh pending snapshot. Selection and filter changes do not retarget
+it. `replaceExisting` starts false. `refreshGeotagEpoch` is a deprecated
+compatibility no-op: engine `ready` never rewrites a snapshot's epoch or
+reauthorizes its old baseline. The post-restart recovery below revalidates the
+exact path+version identity at the current epoch before any write.
+
+[photoDrag.ts](../../src/photoDrag.ts) supplies the map's `over`/`drop` target
+without file paths or an OS handoff. Escape, pointer cancellation, window blur,
+leaving the window, or release outside the map ends the drag without a drop;
+`TripScene.setDragSuspended` suspends MapLibre's own handlers meanwhile.
+[tripModel.ts](../../src/tripModel.ts) validates and wraps map coordinates.
+`TripScene.pointAt` requires a point on the canvas and a successful
+project/unproject round-trip, rejecting MapLibre's outside-globe horizon snap;
+a Globe read below zoom 3 is marked approximate. One click dispatcher separates
+draft pins, saved pins/clusters and empty map. Every visible glow, room, count
+and label layer keeps its pin's identity, so a drop on a badge cannot fall
+through to the empty map underneath. A cluster is a place only when all its
+leaves have equal coordinates; otherwise the click zooms in. Saved-place
+keyboard choices group representatives through nine neighboring twice-tolerance
+coordinate buckets, mount at most 24 choices per page, and reuse the trip's bounded
+`place_names` lookups with coordinate fallback. Previous/Next buttons keep the
+complete set, including undated photos, keyboard reachable.
+
+**Apply, publication and recovery.** The write path is:
+
+1. `runGeotagJob` in [background.ts](../../src/background.ts) supplies the
+   activity row and page-side `stopping` flag. `runGeotagApply` recomputes
+   eligibility and ordinary or reviewed attempts, then awaits each one-photo
+   write before starting the next: **concurrency 1**, in draft order. Stop is
+   checked between operations, so the in-flight reply settles and no later
+   operation starts. The first `unknown`, or a not-attempted engine-restart
+   refusal, ends the run and marks only the remaining candidates not attempted.
+2. `recordGeotagOutcome` records each target independently. Applied and
+   unchanged targets leave the draft; failed, conflicted, unknown, not-attempted
+   and skipped targets retain their outcomes. Done dismisses the run summary,
+   not those outcomes, and resets reviewed flags. Ordinary Apply continues to
+   block failed/conflicted/unknown targets. Review marks a failure reviewed;
+   conflict review moves `expected` to the current value shown. Retry then uses
+   `reviewedAttempt` and the same replacement rule. Unknown targets instead
+   require the re-read below.
+3. For each target, `App.tsx` calls
+   `commands.locationSet(path, version, epoch, expected, after, restoring, false)`.
+   Each item's promise is added individually to `pendingSearchMetadata`;
+   `localSearch` awaits a snapshot of those **per-item search promises**, not a
+   promise for the whole Apply. Applied and unchanged replies publish `after`,
+   conflicts publish `current`, and failed, not-attempted and unknown replies
+   publish nothing; an absent field never becomes a null location. Replies enter
+   `geotagPublication`, which resolves the current row by path+version and groups
+   **UI patches** into `patchImages` at most every 250 ms, with a final flush. One patch updates
+   `folderEdits`, `imagesRef`/`images` and `openCell`. Undo uses the same ordered
+   coordinator and grouped publication.
+4. Rust `location_set` in [library_cmds.rs](../../src-tauri/src/library_cmds.rs)
+   first validates path/version/nonzero epoch and obtains the cached handle and
+   known `Photo`. `location_drive` then runs `volumes::answering` in
+   `spawn_blocking` **before** `request_in_epoch`; an unavailable drive returns
+   not-attempted, and the drive-check wait holds no import or engine lock.
+   `request_in_epoch` next runs `Tagged::resolve`'s import gate without the
+   engine mutex, takes the engine mutex, refuses a stale epoch before sending,
+   maps the handle to the current id with `prepare_cached`, and sends one
+   `location_set`. The mutex is released between photos, never held across the
+   batch. [typed_library.rs](../../src-tauri/src/typed_library.rs) carries the
+   full nullable geolocation and outcome types; [bindings.rs](../../src-tauri/src/bindings.rs)
+   registers `location_set` and `location_get`.
+5. [main.c](../../../engine/main.c) dispatches to `library_location_set` in
+   [library.c](../../../engine/library.c). The engine reads the full previous
+   geolocation, including elevation, rather than reconstructing it from
+   `ImageEntry`. Coordinates alone are compared with approximately 1e-6 degree
+   tolerance, null remains distinct from coordinates, and unchanged is checked
+   before the expected-value conflict. A write uses
+   `_write_sidecar_location(imgid, TRUE, force)`; failure restores the complete
+   previous in-memory and open-image values. Applied replies return full
+   before/after values. An ordinary write that changes coordinates leaves
+   elevation unset, clearing the old position's elevation; a coordinate-only
+   unchanged reply returns before mutation. Undo sends `after` as expected and
+   full `before` as the restoring value, preserving elevation when it was
+   captured; it does not delete an Apply-created sidecar.
+6. Only an `applied` reply makes `LibraryIds::changed` in
+   [library_ids.rs](../../src-tauri/src/library_ids.rs) return the affected
+   photo. After the engine mutex is released, `update_catalog_index` invalidates
+   those catalog rows. Back in `location_set`, an applied reply also defers the
+   Accelerator mirror override through `mirror_notes::fields` and schedules
+   `queue_search_metadata_refresh` on a blocking thread. That refresh takes its
+   index snapshot there, then uses the bounded analysis queue for a second
+   tagged `meta` read and a guarded metadata commit; the write result does not
+   wait for it. [morf_mirror.rs](../../src-tauri/src/morf_mirror.rs) maps the
+   override's coordinates with no elevation, which remains in the engine and
+   sidecar. The resulting order is **drive check (lock released) → import gate
+   → engine mutex/request → engine release → applied-only catalog invalidation
+   → mirror override and search-index refresh scheduling**.
+7. For re-reads and recovery, `location_get` repeats the path+version identity,
+   drive check, import gate and epoch-checked request, but sends the existing
+   engine `meta` read and returns the full current in-engine geolocation with
+   path, version, imgid and epoch. It is not an independent fresh XMP/disk
+   verification. `rereadGeotagTarget` classifies an unknown target's proposed
+   coordinates as applied, expected coordinates as failed/not written, and
+   anything else as conflicted. `recoverGeotagDraftTarget` revalidates a stale
+   non-unknown snapshot without fabricating an applied write or Undo, and
+   `rereadGeotagUndoTarget` compares complete Undo values, including elevation.
+   The panel offers Re-read metadata for unknown and conflicted rows and every
+   epoch-stale draft, so an interrupted automatic recovery can be resumed one
+   target at a time without re-staging. An unavailable drive or engine leaves
+   the target blocked. An unknown target
+   joins Undo only when its full old value is known. Metadata Undo covers the
+   latest ordinary Apply and any following Retry, remains after Done, and is
+   replaced by the next ordinary Apply; unresolved drafts and retained Undo
+   outcomes are preserved, with explicit per-target Review/Re-read/Retry actions.
+
+This path is manual only. Immich reference suggestions and GPX/interpolation
+have no staging or write path. Remote Immich entries, videos, and index-only or
+missing rows remain visible as ineligible and are skipped with per-target
+reasons.
 
 A video is drawn by the page and encoded by Rust, as WebKitGTK has no encoder.
 [tripVideo.ts](../../src/tripVideo.ts) redraws its map itself in place of

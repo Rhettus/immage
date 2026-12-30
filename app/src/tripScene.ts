@@ -12,7 +12,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { commands, type MapSource } from "./commands";
 import { language } from "./i18n";
 import { FONT, MAP_SCHEME, mapStyle, type MapLook, type MapProjection } from "./mapStyles";
-import { camera, distanceKm, flight, moment, overview, path, timeline, type Flight, type LngLat, type Moment, type Stop, type Timeline } from "./tripModel";
+import { camera, distanceKm, flight, longitudeDistance, moment, normalizeLngLat, overview, path, screenDistance, timeline, type Flight, type LngLat, type Moment, type Stop, type Timeline } from "./tripModel";
 
 let ready = false;
 function setUp() {
@@ -36,13 +36,29 @@ export const canDrawMap = (): boolean => {
 };
 
 export interface MapPhoto { id: number; at: LngLat }
+export interface MapDraft { id: number; at: LngLat; count: number; approximate?: boolean; label?: string }
+export interface ScenePoint { at: LngLat; approximate: boolean }
+/** What one Geotag pointer action at a client point resolves to. The click
+ * dispatcher and the photo-drop reader share it, so both mean the same target:
+ * a draft pin, a saved place (an exact pin, an identical-coordinate cluster or
+ * a validated empty-map point), or a mixed cluster that only expands. */
+export type GeotagTarget =
+  | { kind: "draft"; id: number; at: LngLat; approximate: boolean; label?: string }
+  | { kind: "place"; at: LngLat; approximate: boolean }
+  | { kind: "expand"; at: LngLat; clusterId: number };
 export interface SceneOptions {
   look: MapLook;
   projection: MapProjection;
   /** a map to look at only, of an exact size: a video's */
   still?: { pixelRatio: number };
+  /** Geotag mode turns pin and empty-map clicks into location choices. */
+  geotag?: boolean;
   /** the photos of a pin that was clicked */
   onPick?: (ids: number[]) => void;
+  /** a pin's own coordinates, or a validated empty-map position */
+  onLocation?: (at: LngLat, approximate: boolean) => void;
+  /** an existing draft pin asks to review that group, not retarget the selection */
+  onDraft?: (id: number) => void;
   /** the user took hold of the map */
   onGrab?: () => void;
   onTrouble?: (offline: boolean) => void;
@@ -50,11 +66,28 @@ export interface SceneOptions {
 export interface Shown { plane: boolean; route: boolean; names: boolean }
 
 const ACCENT = "#f2a33a", ON_ACCENT = "#1a1206";
+/** every visible layer a click or a photo drop can land on, topmost first.
+ * Glow, room and count badges belong to their pin too: dropping on one must
+ * never fall through to an empty-map coordinate underneath it. */
+const PICK_LAYERS = [
+  "draft-pin-label", "draft-pin-count", "draft-pin", "draft-pin-glow",
+  "stop-count", "stop-room", "stop", "stop-glow",
+  "pin-count", "pin-room", "pin", "pin-glow",
+];
+const pickKind = (layer: string): "draft" | "stop" | "pin" | null =>
+  layer.startsWith("draft-pin") ? "draft" : layer.startsWith("stop") ? "stop" : layer.startsWith("pin") ? "pin" : null;
 /** shorter ways than this have a dot, not a plane */
 const FLIGHT_KM = 300;
 type Feature = { type: "Feature"; id?: number; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } };
+type ClusterLeaf = { geometry: unknown; properties?: Record<string, unknown> | null };
 const collection = (features: Feature[]) => ({ type: "FeatureCollection", features }) as never;
 const point = (at: LngLat, properties: Record<string, unknown> = {}): Feature => ({ type: "Feature", properties, geometry: { type: "Point", coordinates: at } });
+const featureAt = (feature: { geometry: unknown }): LngLat | null => {
+  const geometry = feature.geometry as { type?: string; coordinates?: unknown };
+  return geometry?.type === "Point" ? geometry.coordinates as LngLat : null;
+};
+const sameAt = (a: LngLat, b: LngLat) =>
+  longitudeDistance(a[0], b[0]) <= 1e-6 && Math.abs(a[1] - b[1]) <= 1e-6;
 
 function planeIcon(): ImageData {
   const c = document.createElement("canvas");
@@ -71,8 +104,10 @@ function planeIcon(): ImageData {
 export class TripScene {
   readonly map: maplibre.Map;
   private photos: Feature[] = [];
+  private drafts: Feature[] = [];
   private stops: Stop[] = [];
   private times: Timeline = { legs: [], duration: 0 };
+  private dragSuspended = false;
   private plan: { side: number; flight: Flight } | null = null;
   private playing = false;
   private shown: Shown = { plane: true, route: true, names: true };
@@ -106,21 +141,135 @@ export class TripScene {
       this.styled = true;
       this.applyVisibility();
       this.set("photos", this.photos);
+      this.set("drafts", this.drafts);
       this.set("stops", this.stopFeatures());
       this.set("route", this.route);
       this.set("mover", this.mover);
     });
     if (options.still) return;
     for (const event of ["mousedown", "wheel", "touchstart"] as const) this.map.on(event, () => this.options.onGrab?.());
-    for (const layer of ["pin", "stop"]) {
+    for (const layer of PICK_LAYERS) {
       this.map.on("mouseenter", layer, () => { this.map.getCanvas().style.cursor = "pointer"; });
       this.map.on("mouseleave", layer, () => { this.map.getCanvas().style.cursor = ""; });
     }
-    this.map.on("click", "pin", (e) => void this.pickPin(e.features?.[0]));
-    this.map.on("click", "stop", (e) => {
-      const stop = this.stops[Number(e.features?.[0]?.properties.stop)];
+    // One dispatcher prevents a pin click from also becoming an empty-map drop.
+    this.map.on("click", (e) => void this.click(e));
+  }
+
+  private async click(e: maplibre.MapMouseEvent) {
+    if (this.options.geotag) {
+      // One dispatcher for clicks and photo drops, so a pin click never also
+      // becomes an empty-map drop and both read the same target.
+      const target = await this.geotagTargetAt(e.originalEvent.clientX, e.originalEvent.clientY);
+      if (!target) return;
+      if (target.kind === "draft") {
+        // a click reviews the draft's group; only a photo drop stages there
+        if (this.options.onDraft) this.options.onDraft(target.id);
+        else this.options.onLocation?.(target.at, target.approximate);
+      } else if (target.kind === "expand") await this.expandCluster(target.clusterId, target.at);
+      else this.options.onLocation?.(target.at, target.approximate);
+      return;
+    }
+    const feature = this.map.queryRenderedFeatures(e.point, { layers: PICK_LAYERS })[0];
+    if (!feature) return;
+    const kind = pickKind(feature.layer.id);
+    if (kind === "stop") {
+      const stop = this.stops[Number(feature.properties.stop)];
       if (stop) this.options.onPick?.(stop.photos);
-    });
+      return;
+    }
+    if (kind === "draft") {
+      // draft pins are hidden outside Geotag; kept so a style in flight cannot misread a click
+      const id = Number(feature.properties?.draft);
+      if (this.options.onDraft && Number.isFinite(id)) this.options.onDraft(id);
+      return;
+    }
+    if (kind === "pin") await this.pickPin(feature);
+  }
+
+  /** The shared Geotag click/drop dispatcher: what a pointer action at a client
+   * point means. Draft pins come first, then a saved pin or cluster — one place
+   * when every leaf shares its coordinates within the comparison tolerance, an
+   * expansion when they differ — then a validated empty-map point. Overlays,
+   * points outside the canvas and reads the globe cannot back all reject. A pin
+   * always means its own coordinates, never the pointer's. */
+  async geotagTargetAt(clientX: number, clientY: number): Promise<GeotagTarget | null> {
+    const local = this.localPoint(clientX, clientY);
+    if (!local) return null;
+    const feature = this.map.queryRenderedFeatures(local, { layers: PICK_LAYERS })[0];
+    if (feature) {
+      const kind = pickKind(feature.layer.id);
+      if (kind === "draft") {
+        const at = featureAt(feature), id = Number(feature.properties?.draft);
+        if (!at || !Number.isFinite(id)) return null;
+        const label = feature.properties?.label;
+        return { kind: "draft", id, at, approximate: feature.properties?.approximate === true,
+          ...(typeof label === "string" && label ? { label } : {}) };
+      }
+      if (kind === "stop") {
+        const at = featureAt(feature);
+        return at ? { kind: "place", at, approximate: false } : null;
+      }
+      return kind === "pin" ? this.pinTarget(feature) : null;
+    }
+    const point = this.pointAt(clientX, clientY);
+    return point ? { kind: "place", at: point.at, approximate: point.approximate } : null;
+  }
+
+  /** Whether a photo drag may drop at a client point: on the map surface rather
+   * than an overlay, and on a pin, cluster or draft as much as on valid empty
+   * map. Synchronous, so the drag can track the pointer. */
+  geotagOver(clientX: number, clientY: number): boolean {
+    const local = this.localPoint(clientX, clientY);
+    if (!local) return false;
+    if (this.map.queryRenderedFeatures(local, { layers: PICK_LAYERS }).length) return true;
+    return this.pointAt(clientX, clientY) !== null;
+  }
+
+  /** A photo drop reads the same dispatcher as a click, but stages: a draft
+   * means its own coordinates, so the photos join that group, and a mixed
+   * cluster only expands — a drop there never stages or changes a draft. */
+  async geotagDrop(clientX: number, clientY: number): Promise<(ScenePoint & { label?: string }) | null> {
+    const target = await this.geotagTargetAt(clientX, clientY);
+    if (!target) return null;
+    if (target.kind === "expand") { await this.expandCluster(target.clusterId, target.at); return null; }
+    return { at: target.at, approximate: target.approximate,
+      ...(target.kind === "draft" && target.label ? { label: target.label } : {}) };
+  }
+
+  /** A saved pin or cluster as a Geotag target: an exact pin means its own
+   * coordinates; a cluster is one place only when every leaf agrees within the
+   * comparison tolerance, and expands otherwise. */
+  private async pinTarget(pin: maplibre.MapGeoJSONFeature): Promise<GeotagTarget | null> {
+    const { cluster_id, point_count } = pin.properties;
+    if (cluster_id === undefined) {
+      const at = featureAt(pin);
+      return at ? { kind: "place", at, approximate: false } : null;
+    }
+    try {
+      const clusterId = Number(cluster_id), count = Number(point_count);
+      const state: { first: LngLat | null; same: boolean } = { first: null, same: true };
+      const leaves = await this.clusterLeaves(clusterId, count, (leaf) => {
+        const at = featureAt(leaf);
+        if (!state.first) { state.first = at; return !!at; }
+        if (!at || !sameAt(state.first, at)) { state.same = false; return false; }
+        return true;
+      });
+      // A cluster is a place only when every leaf has the same coordinates.
+      // Otherwise expand around the cluster, never the arbitrary pointer point.
+      if (state.first && state.same && leaves.length === count) return { kind: "place", at: state.first, approximate: false };
+      const at = featureAt(pin);
+      return at && Number.isFinite(clusterId) ? { kind: "expand", at, clusterId } : null;
+    } catch { return null; }   // the photos changed under the pointer: the pin is gone
+  }
+
+  /** Zoom a mixed cluster's leaves apart; never a staging target. */
+  private async expandCluster(clusterId: number, at: LngLat) {
+    try {
+      const source = this.source("photos");
+      const expansion = source ? await source.getClusterExpansionZoom(clusterId) : this.map.getZoom() + 2;
+      this.map.easeTo({ center: at, zoom: Math.max(this.map.getZoom() + 1, expansion) });
+    } catch { /* the photos changed under the pointer: the pin is gone */ }
   }
 
   private async pickPin(pin: maplibre.MapGeoJSONFeature | undefined) {
@@ -128,9 +277,28 @@ export class TripScene {
     const { cluster_id, point_count, photo } = pin.properties;
     if (cluster_id === undefined) { this.options.onPick?.([Number(photo)]); return; }
     try {
-      const leaves = await this.source("photos")!.getClusterLeaves(cluster_id, point_count, 0);
+      const leaves = await this.clusterLeaves(Number(cluster_id), Number(point_count));
       this.options.onPick?.(leaves.map((f) => Number(f.properties?.photo)));
     } catch { /* the photos changed under the click: the pin is gone */ }
+  }
+
+  /** Read cluster leaves in bounded pages; Geotag can stop at the first
+   * mismatch instead of fetching a whole large cluster. */
+  private async clusterLeaves(clusterId: number, count: number, visit?: (leaf: ClusterLeaf) => boolean): Promise<ClusterLeaf[]> {
+    const source = this.source("photos");
+    if (!source || !Number.isFinite(clusterId) || !Number.isFinite(count) || count <= 0) return [];
+    const leaves: ClusterLeaf[] = [];
+    const pageSize = 256;
+    for (let offset = 0; offset < count; offset += pageSize) {
+      const limit = Math.min(pageSize, count - offset);
+      const page = await source.getClusterLeaves(clusterId, limit, offset);
+      for (const leaf of page) {
+        leaves.push(leaf);
+        if (visit && !visit(leaf)) return leaves;
+      }
+      if (page.length < limit) break;
+    }
+    return leaves;
   }
 
   private source(id: string) { return this.map.getSource<GeoJSONSource>(id); }
@@ -151,8 +319,20 @@ export class TripScene {
         layout: { "text-field": ["to-string", count], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
         paint: { "text-color": ON_ACCENT } }];
     const radius = (count: unknown) => ["step", count, 6, 2, 11, 10, 13, 100, 16, 1000, 19];
+    // Drafts use the same amber family but a dark centre and a small pixel
+    // offset, so a saved and a draft pin at one coordinate both remain visible.
+    const draftDisc = (id: string, source: string, count: unknown) => [
+      { id: `${id}-glow`, type: "circle", source, paint: { "circle-radius": ["+", 7, radius(count)], "circle-color": ACCENT, "circle-opacity": 0.28, "circle-blur": 0.4, "circle-translate": [4, -4] } },
+      { id, type: "circle", source, paint: { "circle-radius": radius(count), "circle-color": ON_ACCENT, "circle-stroke-color": ACCENT, "circle-stroke-width": 2, "circle-translate": [4, -4] } },
+      { id: `${id}-count`, type: "symbol", source, filter: [">", count, 1],
+        layout: { "text-field": ["to-string", count], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
+        paint: { "text-color": ACCENT, "text-translate": [4, -4] } },
+      { id: `${id}-label`, type: "symbol", source,
+        layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
+        paint: { "text-color": ACCENT, "text-halo-color": "#000", "text-halo-width": 1, "text-translate": [4, 18] } }];
     Object.assign(style.sources, {
       photos: { type: "geojson", data: collection(this.photos), cluster: true, clusterRadius: 42, clusterMaxZoom: 17 },
+      drafts: { type: "geojson", data: collection(this.drafts) },
       stops: { type: "geojson", data: collection(this.stopFeatures()) },
       route: { type: "geojson", data: collection([]) },
       mover: { type: "geojson", data: collection([]) },
@@ -160,6 +340,7 @@ export class TripScene {
     const count = ["coalesce", ["get", "point_count"], 1];
     style.layers.push(line("route-glow", 11, 0.3, 8), line("route", 2.5, 1, 0),
       ...disc("pin", "photos", count) as never[], ...disc("stop", "stops", ["get", "count"]) as never[],
+      ...draftDisc("draft-pin", "drafts", ["get", "count"]) as never[],
       { id: "dot", type: "circle", source: "mover", filter: ["!", ["get", "flies"]],
         paint: { "circle-radius": 7, "circle-color": "#fff", "circle-stroke-color": ACCENT, "circle-stroke-width": 3 } },
       { id: "plane", type: "symbol", source: "mover", filter: ["get", "flies"],
@@ -170,6 +351,7 @@ export class TripScene {
   }
 
   private visible(layer: string): boolean {
+    if (layer.startsWith("draft-")) return !!this.options.geotag;
     if (layer.startsWith("pin")) return !this.playing;
     if (layer.startsWith("stop")) return this.playing;
     if (layer.startsWith("name-")) return this.shown.names;
@@ -188,6 +370,70 @@ export class TripScene {
   setPhotos(photos: readonly MapPhoto[]) {
     this.photos = photos.map((p) => point(p.at, { photo: p.id }));
     this.set("photos", this.photos);
+  }
+
+  setDrafts(drafts: readonly MapDraft[]) {
+    this.drafts = drafts.map((draft) => point(draft.at, {
+      draft: draft.id, count: draft.count, approximate: !!draft.approximate, label: draft.label ?? "",
+    }));
+    this.set("drafts", this.drafts);
+  }
+
+  setGeotag(on: boolean) {
+    if (this.options.geotag === on) return;
+    this.options.geotag = on;
+    if (on) this.browse();
+    this.applyVisibility();
+  }
+
+  /** Suspend MapLibre's handlers while the shared photo drag is active. */
+  setDragSuspended(on: boolean) {
+    if (this.dragSuspended === on) return;
+    this.dragSuspended = on;
+    const handlers = [this.map.dragPan, this.map.scrollZoom, this.map.doubleClickZoom,
+      this.map.dragRotate, this.map.boxZoom, this.map.touchZoomRotate, this.map.keyboard];
+    for (const handler of handlers) {
+      if (on) handler.disable();
+      else handler.enable();
+    }
+  }
+
+  /** A client pointer as canvas coordinates, or null when it is outside the
+   * canvas or on an overlay above it. */
+  private localPoint(clientX: number, clientY: number): [number, number] | null {
+    const canvas = this.map.getCanvas();
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left, y = clientY - rect.top;
+    if (x < 0 || y < 0 || x > rect.width || y > rect.height) return null;
+    // The stage also contains tools, the target strip and credit. A drop on
+    // one of those overlays is not a drop on the map underneath it.
+    if (typeof document !== "undefined") {
+      const hit = document.elementFromPoint(clientX, clientY);
+      if (hit && hit !== canvas && !canvas.contains(hit)) return null;
+    }
+    return [x, y];
+  }
+
+  /** Read a client pointer as a location only when it is on the map surface.
+   * MapLibre snaps an outside-globe point to the horizon, so also require the
+   * project(unproject(point)) round-trip to return to the same screen point. */
+  pointAt(clientX: number, clientY: number): ScenePoint | null {
+    const local = this.localPoint(clientX, clientY);
+    if (!local) return null;
+    const screen: LngLat = local;
+    try {
+      const read = this.map.unproject(screen);
+      const at = normalizeLngLat(read.lng, read.lat);
+      if (!at) return null;
+      // Try adjacent world copies as well: wrapping at the antimeridian must
+      // not make a valid drop look like a failed round-trip.
+      const distance = Math.min(...[-360, 0, 360].map((turn) => {
+        const projected = this.map.project({ lng: at[0] + turn, lat: at[1] });
+        return screenDistance([projected.x, projected.y], screen);
+      }));
+      if (!Number.isFinite(distance) || distance > 3) return null;
+      return { at, approximate: this.options.projection === "globe" && this.map.getZoom() < 3 };
+    } catch { return null; }
   }
 
   setTrip(stops: Stop[], speed = 1) {

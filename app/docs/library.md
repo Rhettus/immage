@@ -263,7 +263,64 @@ Select photos, choose **Adjust Capture Time…**, enter correct time for referen
 <a id="location"></a>
 ### Set a photo’s location
 
-Enter lat/long decimal degrees in the Metadata panel or use **Show map** (expand/collapse). Apply saves to XMP sidecar. Optional Geoapify API key in **Preferences › General › Map search** enables place-name search.
+Add or correct the coordinates saved with a local photo.
+
+1. Select the photo and open the **Metadata** card.
+2. Under **Location**, enter the latitude and longitude in decimal degrees.
+   Or select **Show map**, then click the map or drag the pin. Place-name search
+   needs a Geoapify API key in **Preferences › General › Map search**.
+3. Select **Apply**. Immage saves the location in the photo’s XMP sidecar. Select
+   **Remove location** to clear it.
+
+With several photos selected, **Metadata** can apply one shared location after
+confirmation. To stage different places and review each photo’s result, use
+**Geotag** instead.
+
+#### Set several photos’ locations
+
+Stage the exact selected versions as one or more draft places, then apply them
+after review.
+
+1. Select photos in the grid. Open **Map** under **People** and choose
+   **Geotag**. Map browsing and trip playback remain in **Places**.
+2. Enter coordinates and select **Set location**, click a saved pin or an empty
+   point on the map, or drag photos onto the map. A drag from a selected photo
+   uses the whole selection; a drag from an unselected photo uses that photo
+   alone. Select **Large map** to drag from the target strip along the bottom.
+3. Check the draft targets. Repeat assignments to reuse a place at the same
+   coordinates or create independent places at different coordinates. Only the
+   exact selected versions are included; RAW+JPEG partners and other versions
+   are not added silently. The drafts do not change photo locations until you
+   select **Apply**.
+4. Leave **Replace existing locations** off to skip photos that already have a
+   location. It is off by default. Turn it on to replace them, then select
+   **Apply**. Immage writes one photo at a time, in order, with an outcome for
+   each target. **Stop** lets the current photo finish and prevents the next
+   write.
+5. Select **Review** for each failed or conflicted photo, then **Retry** the
+   eligible photos. Select **Re-read metadata** when an outcome is unknown or
+   conflicted, or when an engine restart leaves a stale row after automatic
+   recovery could not finish. Immage and the photo’s drive must be available.
+   **Done** keeps unresolved
+   outcomes. **Undo location changes** restores the previous locations from
+   the latest Apply and any Retry that follows it. Photo edits are not undone.
+   An unresolved Undo keeps its own actions on the photo’s row; the main Undo
+   button does not retry it implicitly.
+
+Moving a photo to a new position clears elevation saved at the old position.
+**Undo location changes** restores the complete previous value, including
+elevation when it was captured. Saved-place choices appear 24 at a time, with
+previous and next buttons for the rest.
+
+Press **Escape** or release a photo drag outside the map to cancel without
+changing the drafts. A drop on a zoomed-out **Globe** is marked
+**Approximate location**; zoom in and stage the point again for more
+precision.
+
+The **Geotag** tab does not use Immich reference photos or GPX tracks, and it
+cannot write to Immich entries. Videos, Immich entries, and photos known only
+from the Library Index are skipped with a reason. See [Add locations to selected
+photos](map.md#add-locations-to-selected-photos) for the complete Map workflow.
 
 <a id="keywords"></a>
 ## Add keywords

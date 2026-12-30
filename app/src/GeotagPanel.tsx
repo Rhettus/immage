@@ -1,0 +1,1012 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 the Immage authors
+
+// The Phase 1 bulk-geotag panel, presented inside the Map panel's Geotag tab.
+// Presentational only: it stages one draft location for the exact selected
+// versions through onStage, shows the draft's per-target eligibility and
+// outcomes, and sends Apply/Retry, Stop, Done and metadata Undo through props.
+// Draft, run and Undo state live in geotagStore (useGeotag); the Apply
+// coordinator owns the writes, and applied or unchanged targets leave the
+// draft through the store's recordGeotagOutcome, never through this panel.
+//
+// Failures and conflicts are never marked reviewed inline: their Review action
+// opens the explicit Review dialog, whose own action marks the group's rows
+// reviewed and leaves the Retry press to the user. Unknown rows offer Re-read
+// only, never Retry. Retained Undo outcomes list per-target explicit actions,
+// and the main Undo button covers pending targets only, so no retained outcome
+// is ever retried implicitly.
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { GroupHeading } from "./GroupHeading";
+import { formatNumber, t } from "./i18n";
+import { isRemote } from "./immich";
+import { isVideo, type ImageEntry } from "./library";
+import {
+  countNotInView,
+  filterHiddenCount,
+  geotagGroups,
+  geotagTargetEligibility,
+  geotagTargetGroup,
+  geotagTargetKey,
+  geotagTargetPhoto,
+  geotagTargetProposal,
+  geotagTargets,
+  geotagStripWindow,
+  hiddenPartnerCount,
+  isGeotagAttemptActionable,
+  ordinaryAttempt,
+  parseCoordinates,
+  pendingUndoTargets,
+  retainedUndoTargets,
+  reviewedAttempt,
+  type EngineGeolocation,
+  type GeoCoordinates,
+  type GeolocationValue,
+  type GeotagDraftGroup,
+  type GeotagDraftTarget,
+  type GeotagEligibility,
+  type GeotagNotAttemptedReason,
+  type GeotagRunCounts,
+  type GeotagUndoTarget,
+} from "./geotagModel";
+import {
+  clearGeotagDraft,
+  dismissGeotagRun,
+  geotagOperationActive,
+  removeGeotagGroup,
+  reviewGeotagConflict,
+  reviewGeotagFailure,
+  reviewGeotagGroup,
+  reviewGeotagUndoConflict,
+  setGeotagReplaceExisting,
+  useGeotag,
+  useGeotagReview,
+} from "./geotagStore";
+import { baseName } from "./paths";
+import { PanelCard } from "./PanelCard";
+import { useDialogFocus } from "./useDialogFocus";
+import "./geotag.css";
+
+export type GeotagPanelProps = {
+  photos: readonly ImageEntry[];
+  view: readonly ImageEntry[];
+  selection: ReadonlySet<number>;
+  companions: ReadonlyMap<number, readonly ImageEntry[]>;
+  busy: boolean;
+  /** true while the post-restart recovery re-reads unknown or epoch-stale snapshots */
+  recovering?: boolean;
+  /** the current engine epoch; a retained Undo snapshot from an older epoch is stale */
+  epoch: number;
+  onStage(proposed: GeoCoordinates, targets: ImageEntry[], options?: { approximate?: boolean; label?: string }): void;
+  onApply(mode: "apply" | "retry"): void;
+  onRefine?(): void;
+  onStop(): void;
+  /** no selection undoes every pending target; keys retry one retained outcome explicitly */
+  onUndo(selection?: readonly string[]): void;
+  onReread(target: GeotagDraftTarget | GeotagUndoTarget): void;
+};
+
+const hasOwn = (value: object, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key);
+
+/** coordinates stay left-to-right and keep the comparison rule's six decimals */
+const COORDINATE_FORMAT: Intl.NumberFormatOptions = { maximumFractionDigits: 6 };
+const coordinateText = (value: GeoCoordinates): string =>
+  `${formatNumber(value.latitude, COORDINATE_FORMAT)}, ${formatNumber(value.longitude, COORDINATE_FORMAT)}`;
+
+/** a full engine value: coordinates plus elevation when the engine recorded it.
+ * Missing stays distinct from an explicit null location. */
+const geolocationText = (value: GeolocationValue | null | undefined): string => {
+  if (value === undefined) return t("geotag.valueUnknown");
+  if (value === null) return t("geotag.currentNone");
+  const elevation = value.elevation;
+  return coordinateText(value) + (elevation === null || elevation === undefined
+    ? ""
+    : ` · ${t("geotag.elevationValue", { value: formatNumber(elevation) })}`);
+};
+
+/** an engine-supplied before/expected baseline; unknown is never invented from a cached row */
+const engineValueText = (value: EngineGeolocation): string =>
+  value.known ? geolocationText(value.value) : t("geotag.valueUnknown");
+
+/** the current value a row shows, in the model's resolution order: a conflict
+ * reply's current is authoritative (missing stays distinct from null), then a
+ * revalidation read, then the cached row */
+const rowCurrent = (target: GeotagDraftTarget, photo: ImageEntry | undefined): GeolocationValue | null | undefined => {
+  const outcome = target.outcome;
+  if (outcome.status === "conflicted" && hasOwn(outcome, "current")) return outcome.current;
+  if (hasOwn(target, "authoritativeCurrent") && target.authoritativeCurrent !== undefined) return target.authoritativeCurrent;
+  return photo?.location ?? null;
+};
+
+/** reason codes the model defines are translated; engine detail passes through as data */
+const reasonText = (reason: string): string => {
+  switch (reason) {
+    case "baseline-unknown": return t("geotag.reasonBaselineUnknown");
+    case "not-written": return t("geotag.reasonNotWritten");
+    case "write-failed": return t("geotag.reasonWriteFailed");
+    case "reply-lost": return t("geotag.reasonReplyLost");
+    default: return reason;
+  }
+};
+
+const notAttemptedText = (reason: GeotagNotAttemptedReason): string => {
+  switch (reason) {
+    case "stopped": return t("geotag.notAttemptedStopped");
+    case "unknown-stop": return t("geotag.notAttemptedUnknownStop");
+    case "engine-restarted": return t("geotag.notAttemptedEngineRestarted");
+    case "drive-unavailable": return t("geotag.notAttemptedDriveUnavailable");
+    case "request-refused": return t("geotag.notAttemptedRequestRefused");
+  }
+};
+
+/** one category vocabulary for a pending target's eligibility and a recorded skip */
+const eligibilityText = (eligibility: GeotagEligibility): string => {
+  switch (eligibility) {
+    case "eligible": return t("geotag.statusEligible");
+    case "replace": return t("geotag.statusReplace");
+    case "unchanged": return t("geotag.statusUnchanged");
+    case "located": return t("geotag.statusLocated");
+    case "remote": return t("geotag.statusRemote");
+    case "video": return t("geotag.statusVideo");
+    case "index-only": return t("geotag.statusIndexOnly");
+  }
+};
+
+/** the run's result counts, in a fixed order, each named only when non-zero */
+const RESULT_KEYS: [keyof GeotagRunCounts, string][] = [
+  ["applied", "geotag.resultApplied"],
+  ["undone", "geotag.resultUndone"],
+  ["unchanged", "geotag.resultUnchanged"],
+  ["skipped", "geotag.resultSkipped"],
+  ["failed", "geotag.resultFailed"],
+  ["conflicted", "geotag.resultConflicted"],
+  ["unknown", "geotag.resultUnknown"],
+  ["notAttempted", "geotag.resultNotAttempted"],
+];
+
+/** composed lines keep their separators here, out of the translation rules */
+const joinParts = (parts: (string | false)[]): string =>
+  parts.filter((part): part is string => !!part).join(" · ");
+
+/** A draft row can be authoritatively re-read after an engine restart, and a
+ * current-epoch unknown or conflict can be revalidated manually. Other
+ * current-epoch outcomes have no read path in App and do not offer the action. */
+export function geotagDraftCanReread(target: GeotagDraftTarget, epoch: number): boolean {
+  return target.epoch !== epoch || target.outcome.status === "unknown" || target.outcome.status === "conflicted";
+}
+
+/** The explicit per-target actions for a retained Undo outcome. Unknown is
+ * never retried — it needs a re-read. A stale epoch (the engine restarted)
+ * allows only a re-read, which reclassifies the outcome at the current epoch.
+ * A conflict offers Review and Re-read, and Retry only once the review moved
+ * the baseline through reviewGeotagUndoConflict. Every other retained
+ * current-epoch outcome retries explicitly through onUndo([key]); no action
+ * here retries all retained outcomes at once. */
+export type GeotagUndoRowAction = "review" | "reread" | "retry";
+export function geotagUndoRowActions(target: GeotagUndoTarget, epoch: number): GeotagUndoRowAction[] {
+  const outcome = target.outcome;
+  if (outcome.status === "pending" || outcome.status === "undone") return [];
+  if (outcome.status === "unknown") return ["reread"];
+  if (target.epoch !== epoch) return ["reread"];
+  if (outcome.status === "conflicted") return outcome.reviewed ? ["reread", "retry"] : ["review", "reread"];
+  return ["retry"];
+}
+
+/** The draft rows a Review dialog's explicit action marks reviewed: the
+ * group's unreviewed failed targets and its unreviewed conflicted targets
+ * whose current value the engine supplied. Unknown rows never appear — they
+ * offer Re-read, never Retry — and a conflict without a current value cannot
+ * move its baseline, so the review action skips it. */
+export function geotagReviewableTargets(rows: readonly { target: GeotagDraftTarget }[]): GeotagDraftTarget[] {
+  return rows.map((row) => row.target).filter((target) => {
+    const outcome = target.outcome;
+    if (outcome.status === "failed") return !outcome.reviewed;
+    if (outcome.status === "conflicted") {
+      return !outcome.reviewed && hasOwn(outcome, "current") && outcome.current !== undefined;
+    }
+    return false;
+  });
+}
+
+/** The outcome-first state of one strip row, as codes the cell turns into
+ * text through t(). Draft outcomes win over the Draft badge, retained Undo
+ * outcomes stay visible, and a row with no draft target shows Saved for a
+ * local location or Skip with its reason. */
+export type GeotagStripStatus =
+  | { kind: "reason"; reason: string }
+  | { kind: "not-attempted"; reason: GeotagNotAttemptedReason }
+  | { kind: "eligibility"; eligibility: GeotagEligibility }
+  | { kind: "current"; current: GeolocationValue | null | undefined };
+
+export type GeotagStripRowModel = {
+  badge: "failed" | "conflicted" | "unknown" | "not-attempted" | "unchanged" | "skipped" | "draft" | "saved" | "skip" | null;
+  /** true when the outcome belongs to a retained Undo target, not the draft */
+  undo: boolean;
+  status: GeotagStripStatus | null;
+  /** the place line, only for a pending draft row */
+  place: GeotagDraftGroup | null;
+  /** extra cell class with its leading space, e.g. " outcome-failed" */
+  cellClass: string;
+};
+
+export function geotagStripRowModel(input: {
+  photo: ImageEntry;
+  target: GeotagDraftTarget | undefined;
+  group: GeotagDraftGroup | null;
+  eligibility: GeotagEligibility | null;
+  undoTarget: GeotagUndoTarget | undefined;
+}): GeotagStripRowModel {
+  const { photo, target, group, eligibility, undoTarget } = input;
+  if (target) {
+    const outcome = target.outcome;
+    switch (outcome.status) {
+      case "failed":
+        return { badge: "failed", undo: false, status: { kind: "reason", reason: outcome.reason }, place: null, cellClass: " outcome-failed" };
+      case "conflicted":
+        return { badge: "conflicted", undo: false, status: { kind: "current", current: outcome.current }, place: null, cellClass: " outcome-conflicted" };
+      case "unknown":
+        return { badge: "unknown", undo: false, status: { kind: "reason", reason: outcome.reason }, place: null, cellClass: " outcome-unknown" };
+      case "not-attempted":
+        return { badge: "not-attempted", undo: false, status: { kind: "not-attempted", reason: outcome.reason }, place: null, cellClass: " outcome-not-attempted" };
+      case "skipped":
+        return { badge: "skipped", undo: false, status: { kind: "eligibility", eligibility: outcome.category }, place: null, cellClass: " outcome-skipped" };
+      case "pending":
+        return { badge: "draft", undo: false, status: eligibility ? { kind: "eligibility", eligibility } : null, place: group, cellClass: "" };
+    }
+  }
+  const undoOutcome = undoTarget?.outcome;
+  if (undoOutcome && undoOutcome.status !== "pending" && undoOutcome.status !== "undone") {
+    switch (undoOutcome.status) {
+      case "failed":
+        return { badge: "failed", undo: true, status: { kind: "reason", reason: undoOutcome.reason }, place: null, cellClass: " outcome-failed" };
+      case "conflicted":
+        return { badge: "conflicted", undo: true, status: { kind: "current", current: undoOutcome.current }, place: null, cellClass: " outcome-conflicted" };
+      case "unknown":
+        return { badge: "unknown", undo: true, status: { kind: "reason", reason: undoOutcome.reason }, place: null, cellClass: " outcome-unknown" };
+      case "not-attempted":
+        return { badge: "not-attempted", undo: true, status: { kind: "not-attempted", reason: undoOutcome.reason }, place: null, cellClass: " outcome-not-attempted" };
+      case "unchanged":
+        return { badge: "unchanged", undo: true, status: null, place: null, cellClass: " outcome-unchanged" };
+    }
+  }
+  // no draft target and no retained Undo outcome: the photo's own state, in
+  // the eligibility rule's order — ineligible reasons before the location
+  if (isRemote(photo)) return { badge: "skip", undo: false, status: { kind: "eligibility", eligibility: "remote" }, place: null, cellClass: " skipped" };
+  if (isVideo(photo)) return { badge: "skip", undo: false, status: { kind: "eligibility", eligibility: "video" }, place: null, cellClass: " skipped" };
+  if (photo.indexOnly) return { badge: "skip", undo: false, status: { kind: "eligibility", eligibility: "index-only" }, place: null, cellClass: " skipped" };
+  if (photo.location) return { badge: "saved", undo: false, status: null, place: null, cellClass: " saved" };
+  return { badge: null, undo: false, status: null, place: null, cellClass: "" };
+}
+
+function Modal({ title, onClose, children, foot, onSubmit, className = "" }: {
+  title: ReactNode;
+  onClose(): void;
+  children: ReactNode;
+  foot: ReactNode;
+  onSubmit?(): void;
+  className?: string;
+}) {
+  const ref = useDialogFocus<HTMLDivElement>(onClose), id = useId();
+  const body = <>
+    <div className="modal-head"><h2 id={id}>{title}</h2></div>
+    <div className="modal-body">{children}</div>
+    <div className="modal-foot">{foot}</div>
+  </>;
+  return createPortal(<div className="modal-backdrop" onPointerDown={(event) => {
+    if (event.target === event.currentTarget) onClose();
+  }}><div ref={ref} className={`modal ${className}`} role="dialog" aria-modal="true" aria-labelledby={id}>
+    {onSubmit ? <form onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>{body}</form> : body}
+  </div></div>, document.body);
+}
+
+function LocationDialog({ busy, count, onClose, onCreate }: {
+  busy: boolean;
+  count: number;
+  onClose(): void;
+  onCreate(proposed: GeoCoordinates): void;
+}) {
+  const [text, setText] = useState("");
+  const { latitude, longitude, valid } = parseCoordinates(text);
+  const id = useId();
+  const create = () => { if (valid && count && !busy) onCreate({ latitude, longitude }); };
+  return <Modal title={t("geotag.locationDialogTitle")} onClose={onClose} onSubmit={create}
+    foot={<><button type="button" className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
+      <button type="submit" className="btn primary" disabled={busy || !valid || !count}>{t("geotag.createDraft")}</button></>}>
+    <p>{t("geotag.locationDialogHelp")}</p>
+    <label className="geotag-dialog-field" htmlFor={id}>{t("geotag.coordinates")}</label>
+    <input id={id} className="field" dir="ltr" value={text} disabled={busy} autoComplete="off"
+      placeholder={t("geotag.coordinatesPlaceholder")} onChange={(event) => setText(event.target.value)} />
+    {!!text && !valid && <p className="geotag-error" role="alert">{t("geotag.invalidCoordinates")}</p>}
+  </Modal>;
+}
+
+export function GeotagDiscardDialog({ text, onClose, onDiscard, onReview }: {
+  text: string;
+  onClose(): void;
+  onDiscard(): void;
+  onReview?(): void;
+}) {
+  return <Modal title={t("geotag.clearConfirmTitle")} onClose={onClose}
+    foot={<><button type="button" className="btn" onClick={onClose}>{t("geotag.keepEditing")}</button>
+      <button type="button" className="btn danger" onClick={onDiscard}>{t("geotag.discardDraft")}</button>
+      {!!onReview && <button type="button" className="btn primary" onClick={onReview}>{t("geotag.reviewApply")}</button>}</>}>
+    <p>{text}</p>
+  </Modal>;
+}
+
+const reviewDecision = (target: GeotagDraftTarget, eligibility: GeotagEligibility): string => {
+  const outcome = target.outcome;
+  if (outcome.status === "failed") return `${t("geotag.outcomeFailed")} · ${t("geotag.excluded")}`;
+  if (outcome.status === "conflicted") return `${t("geotag.outcomeConflicted")} · ${t("geotag.excluded")}`;
+  if (outcome.status === "unknown") return `${t("geotag.outcomeUnknown")} · ${t("geotag.excluded")}`;
+  if (outcome.status === "not-attempted") return notAttemptedText(outcome.reason);
+  if (outcome.status === "skipped") return eligibilityText(outcome.category);
+  return eligibilityText(eligibility);
+};
+
+/** The draft group's explicit Review dialog: old, current and proposed values
+ * per row, and — when the group holds unreviewed failures or conflicts — the
+ * explicit action that marks those rows reviewed. It never retries: the user
+ * presses Retry afterwards. */
+function ReviewDialog({ group, rows, photos, onClose, onMarkReviewed }: {
+  group: GeotagDraftGroup;
+  rows: { target: GeotagDraftTarget; eligibility: GeotagEligibility }[];
+  photos: readonly ImageEntry[];
+  onClose(): void;
+  /** the explicit review action; null when no row in the group needs review */
+  onMarkReviewed: (() => void) | null;
+}) {
+  return <Modal title={`${t("geotag.reviewTitle")}${group.label ? `: ${group.label}` : ""}`} onClose={onClose}
+    className="geotag-review-dialog" foot={<>
+      <button type="button" className={onMarkReviewed ? "btn" : "btn primary"} onClick={onClose}>{t("geotag.close")}</button>
+      {!!onMarkReviewed && <button type="button" className="btn primary" onClick={onMarkReviewed}>{t("geotag.markReviewed")}</button>}
+    </>}>
+    <p dir="ltr">{coordinateText(group.proposed)}{group.approximate ? ` · ${t("geotag.approximate")}` : ""}</p>
+    <div className="geotag-review-scroll" tabIndex={0} role="region" aria-label={t("geotag.reviewTitle")}>
+      <table className="geotag-review-table">
+        <thead><tr><th>{t("menu.title.photo")}</th><th>{t("geotag.oldValue")}</th>
+          <th>{t("geotag.currentValue")}</th><th>{t("geotag.proposedValue")}</th><th>{t("geotag.decision")}</th></tr></thead>
+        <tbody>{rows.map(({ target, eligibility }) => {
+          const photo = geotagTargetPhoto(photos, target);
+          return <tr key={geotagTargetKey(target)}>
+            <td>{photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}</td>
+            <td dir="ltr">{engineValueText(target.expected)}</td>
+            <td dir="ltr">{geolocationText(rowCurrent(target, photo))}</td>
+            <td dir="ltr">{coordinateText(group.proposed)}</td>
+            <td>{reviewDecision(target, eligibility)}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+  </Modal>;
+}
+
+/** The explicit Review dialog for one retained Undo conflict: the current
+ * value and the full location to restore, elevation included. Its action moves
+ * the conflict baseline through reviewGeotagUndoConflict; the row's own Retry
+ * button afterwards sends onUndo([key]). */
+function UndoReviewDialog({ target, photo, onClose, onReviewed }: {
+  target: GeotagUndoTarget;
+  photo: ImageEntry | undefined;
+  onClose(): void;
+  onReviewed(): void;
+}) {
+  const outcome = target.outcome;
+  const current = outcome.status === "conflicted" ? outcome.current : undefined;
+  return <Modal title={t("geotag.reviewUndoTitle")} onClose={onClose} className="geotag-review-dialog"
+    foot={<><button type="button" className="btn" onClick={onClose}>{t("geotag.close")}</button>
+      <button type="button" className="btn primary" onClick={() => {
+        reviewGeotagUndoConflict(geotagTargetKey(target));
+        onReviewed();
+      }}>{t("geotag.markReviewed")}</button></>}>
+    <p>{photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}</p>
+    <div className="geotag-review-scroll" tabIndex={0} role="region" aria-label={t("geotag.reviewUndoTitle")}>
+      <table className="geotag-review-table"><tbody>
+        <tr><th>{t("geotag.currentValue")}</th><td dir="ltr">{geolocationText(current)}</td></tr>
+        <tr><th>{t("geotag.restoreValue")}</th><td dir="ltr">{geolocationText(target.before)}</td></tr>
+      </tbody></table>
+    </div>
+  </Modal>;
+}
+
+export function GeotagPanel({ photos, view, selection, companions, busy, recovering = false, epoch, onStage, onApply, onRefine, onStop, onUndo, onReread }: GeotagPanelProps) {
+  const state = useGeotag();
+  const draft = state.draft;
+  const run = state.run;
+  // one operation boundary for Apply, Retry and Undo, including a stopped run
+  // whose in-flight reply has not settled yet
+  const operating = geotagOperationActive(state);
+  const activeRun = operating ? run : null;
+  // busy disables every action except Stop, which stays live while a run applies
+  const locked = busy || operating;
+
+  // the one target function for the form: the whole current selection, exact versions
+  const targets = geotagTargets(null, photos, selection);
+  // the summary's split mirrors classifyGeotagTarget's proposed-independent
+  // prefix: ineligible reasons first, then located versus without a location
+  let withoutLocation = 0, alreadyLocated = 0, remote = 0, video = 0, indexOnly = 0;
+  for (const photo of targets) {
+    if (isRemote(photo)) remote++;
+    else if (isVideo(photo)) video++;
+    else if (photo.indexOnly) indexOnly++;
+    else if (photo.location) alreadyLocated++;
+    else withoutLocation++;
+  }
+  const ineligible = remote + video + indexOnly;
+  const hiddenPartners = hiddenPartnerCount(targets, companions);
+  const filterHidden = filterHiddenCount(selection, view);
+
+  // Apply and Retry enablement and counts share the coordinator's attempt rules
+  const rows = draft?.targets.map((target) => {
+    const eligibility = geotagTargetEligibility(photos, target, geotagTargetProposal(draft, target), draft.replaceExisting);
+    return {
+      target,
+      key: geotagTargetKey(target),
+      eligibility,
+      attempt: ordinaryAttempt(target, eligibility),
+      retryAttempt: reviewedAttempt(target, eligibility),
+    };
+  }) ?? [];
+  const groups = draft ? geotagGroups(draft) : [];
+  const willWrite = rows.filter((row) => row.attempt === "write").length;
+  // counted independently of the skips, so replacing never hides the warning
+  const replacing = rows.filter((row) => row.attempt === "write" && row.eligibility === "replace").length;
+  const locatedSkips = rows.filter((row) => row.attempt === "skip" && row.eligibility === "located").length;
+  // every actionable reviewed decision counts, including skip and unchanged:
+  // the Retry run records them, so the button offers exactly what the plan holds
+  const retryable = rows.filter((row) => isGeotagAttemptActionable(row.retryAttempt)).length;
+  const notInView = draft ? countNotInView(draft.targets, view) : 0;
+  // the main Undo covers pending targets only; retained outcomes act per row
+  const pendingUndo = pendingUndoTargets(state).length;
+  const retainedUndo = retainedUndoTargets(state);
+
+  const reviewId = useGeotagReview();
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [draftOpen, setDraftOpen] = useState(true);
+  const [listOpen, setListOpen] = useState(true);
+  const [undoOpen, setUndoOpen] = useState(true);
+  const [undoReviewKey, setUndoReviewKey] = useState<string | null>(null);
+  const applyRef = useRef<HTMLDivElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const doneRef = useRef<HTMLButtonElement>(null);
+  const undoListRef = useRef<HTMLUListElement>(null);
+  const reviewGroup = groups.find((group) => group.id === reviewId) ?? null;
+  const reviewRows = reviewGroup
+    ? rows.filter(({ target }) => (target.groupId ?? 0) === reviewGroup.id)
+    : [];
+  const reviewable = reviewGroup ? geotagReviewableTargets(reviewRows) : [];
+  const undoReviewTarget = retainedUndo.find((target) => geotagTargetKey(target) === undoReviewKey) ?? null;
+  useEffect(() => {
+    if (reviewId !== null && !reviewGroup) reviewGeotagGroup(null);
+  }, [reviewId, reviewGroup]);
+  // a retained Undo row can leave the entry behind its open dialog
+  useEffect(() => {
+    if (undoReviewKey !== null && !undoReviewTarget) setUndoReviewKey(null);
+  }, [undoReviewKey, undoReviewTarget]);
+
+  // focus returns sensibly: when a run settles, the Apply/Retry button that
+  // held focus is gone, so Done takes it unless the user already moved on
+  const wasOperating = useRef(false);
+  useEffect(() => {
+    if (wasOperating.current && !operating && run) {
+      const active = document.activeElement;
+      if (!active || active === document.body || applyRef.current?.contains(active)) doneRef.current?.focus();
+    }
+    wasOperating.current = operating;
+  }, [operating, run]);
+
+  const stage = (proposed: GeoCoordinates) => {
+    if (locked || !targets.length) return;
+    onStage(proposed, targets);
+    setLocationOpen(false);
+  };
+
+  const completed = run ? Object.keys(run.results).length : 0;
+  const planned = run?.candidates.length ?? 0;
+  const resultParts = !run ? [] : RESULT_KEYS.flatMap(([field, key]) => {
+    const count = run.counts[field] ?? 0;
+    return count > 0 ? [t(key, { n: count, count: formatNumber(count) })] : [];
+  });
+  const hasIssues = !!run && (run.counts.failed > 0 || run.counts.conflicted > 0 || run.counts.unknown > 0);
+
+  // the Review dialog's explicit action marks the group's failed/conflicted
+  // rows reviewed, then leaves the Retry press to the user
+  const markGroupReviewed = () => {
+    for (const target of reviewable) {
+      const key = geotagTargetKey(target);
+      const outcome = target.outcome;
+      if (outcome.status === "failed") reviewGeotagFailure(key);
+      else if (outcome.status === "conflicted") reviewGeotagConflict(key, outcome.current);
+    }
+    reviewGeotagGroup(null);
+    window.setTimeout(() => { (retryRef.current ?? applyRef.current)?.focus(); }, 0);
+  };
+
+  const handleDone = () => {
+    dismissGeotagRun();
+    // Done unmounts itself; land on the next sensible action: an issue's
+    // Review, the draft, or Set location
+    window.setTimeout(() => {
+      const next = document.querySelector<HTMLElement>("[data-geotag-review-issue]")
+        ?? document.querySelector<HTMLElement>("[data-geotag-draft-main]")
+        ?? document.querySelector<HTMLElement>("[data-geotag-set-location]");
+      next?.focus();
+    }, 0);
+  };
+
+  return (
+    <div className="geotag-panel">
+      <section className="geotag-summary">
+        {targets.length ? <>
+          <strong>{t("geotag.summaryTitle", { n: targets.length, count: formatNumber(targets.length) })}</strong>
+          <span>{joinParts([
+            t("geotag.summaryWithoutLocation", { n: withoutLocation, count: formatNumber(withoutLocation) }),
+            t("geotag.summaryAlreadyLocated", { n: alreadyLocated, count: formatNumber(alreadyLocated) }),
+            t("geotag.summaryIneligible", { n: ineligible, count: formatNumber(ineligible) }),
+          ])}</span>
+          {!!ineligible && <span className="geotag-ineligible">{joinParts([
+            remote > 0 && t("geotag.ineligibleRemote", { n: remote, count: formatNumber(remote) }),
+            video > 0 && t("geotag.ineligibleVideo", { n: video, count: formatNumber(video) }),
+            indexOnly > 0 && t("geotag.ineligibleIndexOnly", { n: indexOnly, count: formatNumber(indexOnly) }),
+          ])}</span>}
+          <small>{joinParts([
+            t("geotag.exactVersions"),
+            hiddenPartners > 0 && t("geotag.hiddenPartners", { n: hiddenPartners, count: formatNumber(hiddenPartners) }),
+            filterHidden > 0 && t("geotag.filterHidden", { n: filterHidden, count: formatNumber(filterHidden) }),
+          ])}</small>
+        </> : <p>{t("geotag.noSelection")}</p>}
+      </section>
+
+      <p className="geotag-hint">{t("geotag.dragInstructions")}</p>
+      <div className="geotag-form-actions">
+        <button type="button" className="btn small" data-geotag-set-location
+          disabled={locked || !targets.length} onClick={() => setLocationOpen(true)}>
+          {t("geotag.setLocation")}
+        </button>
+        <button type="button" className="btn small" disabled={locked || !draft}
+          onClick={() => setConfirmClear(true)}>{t("geotag.clearDraft")}</button>
+      </div>
+
+      <PanelCard title={t("geotag.draftLocations")} open={draftOpen}
+        onToggle={() => setDraftOpen((open) => !open)} className="geotag-drafts"
+        actions={<span className="geotag-draft-count">{t("geotag.draftCount", { n: groups.length, count: formatNumber(groups.length) })}</span>}>
+        {!groups.length ? <p className="geotag-empty">{t("geotag.noDrafts")}</p> : groups.map((group, index) => {
+          const groupRows = rows.filter(({ target }) => (target.groupId ?? 0) === group.id);
+          return <section className="geotag-draft" key={group.id}>
+            <div className="geotag-draft-heading">
+              <button type="button" className="geotag-draft-main" data-geotag-draft-main disabled={locked}
+                onClick={() => reviewGeotagGroup(group.id)}>
+                <strong>{group.label ?? t("geotag.draftTitle")}</strong>
+                <span dir="ltr">{coordinateText(group.proposed)}</span>
+              </button>
+              <span className="geotag-draft-count">{formatNumber(groupRows.length)}</span>
+              <button type="button" className="btn small" disabled={locked} onClick={() => {
+                removeGeotagGroup(group.id);
+                window.setTimeout(() => {
+                  const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-geotag-draft-main]")];
+                  const next = buttons[Math.min(index, buttons.length - 1)];
+                  (next ?? document.querySelector<HTMLElement>("[data-geotag-set-location]"))?.focus();
+                }, 0);
+              }}>{t("geotag.removeGroup")}</button>
+            </div>
+            {!!group.approximate && <p className="geotag-hint">
+              {t("geotag.approximate")}
+              {!!onRefine && <button type="button" className="btn small" disabled={locked} onClick={onRefine}>
+                {t("geotag.refine")}
+              </button>}
+            </p>}
+            <GroupHeading label={t("geotag.targets")} open={listOpen} count={groupRows.length}
+              onToggle={() => setListOpen((open) => !open)} />
+            {!!listOpen && <ul className="geotag-targets" tabIndex={0} role="region" aria-label={t("geotag.targets")}>
+              {groupRows.map(({ target, key, eligibility }) => {
+                const photo = geotagTargetPhoto(photos, target);
+                const outcome = target.outcome;
+                return <li className="geotag-target" key={key}>
+                  <span className="geotag-target-name">
+                    {photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}
+                  </span>
+                  {outcome.status === "pending" ? <span className="geotag-target-status">{eligibilityText(eligibility)}</span>
+                    : outcome.status === "skipped" ? <span className="geotag-target-status">{eligibilityText(outcome.category)}</span>
+                    : outcome.status === "not-attempted" ? <span className="geotag-target-status">{notAttemptedText(outcome.reason)}</span>
+                    : outcome.status === "failed" ? <>
+                        <span className="geotag-target-status warn">{t("geotag.outcomeFailed")}</span>
+                        <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
+                      </>
+                    : outcome.status === "conflicted" ? <>
+                        <span className="geotag-target-status warn">{t("geotag.outcomeConflicted")}</span>
+                        <span className="geotag-target-detail">
+                          {hasOwn(outcome, "current")
+                            ? outcome.current
+                              ? <>{t("geotag.currentValue")}: <span dir="ltr">{coordinateText(outcome.current)}</span></>
+                              : t("geotag.currentNone")
+                            : t("geotag.valueUnknown")}
+                        </span>
+                      </>
+                    : <>
+                        <span className="geotag-target-status warn">{t("geotag.outcomeUnknown")}</span>
+                        <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
+                      </>}
+                  {(outcome.status === "failed" || outcome.status === "conflicted") && (outcome.reviewed
+                    ? <span className="geotag-reviewed">{t("geotag.reviewed")}</span>
+                    : <button type="button" className="btn small" data-geotag-review-issue disabled={locked}
+                        onClick={() => reviewGeotagGroup(target.groupId ?? 0)}>{t("geotag.review")}</button>)}
+                  {target.epoch !== epoch && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
+                  {geotagDraftCanReread(target, epoch) && <button type="button" className="btn small" disabled={locked}
+                    data-geotag-reread={key} onClick={() => onReread(target)}>{t("geotag.reread")}</button>}
+                </li>;
+              })}
+            </ul>}
+          </section>;
+        })}
+      </PanelCard>
+
+      {/* retained Undo outcomes stay visible, each with its own explicit actions */}
+      {!!retainedUndo.length && <PanelCard title={t("geotag.undoCard")} open={undoOpen}
+        onToggle={() => setUndoOpen((open) => !open)} className="geotag-undo"
+        actions={<span className="geotag-draft-count">{formatNumber(retainedUndo.length)}</span>}>
+        <ul className="geotag-targets geotag-undo-targets" tabIndex={0} role="region"
+          aria-label={t("geotag.undoCard")} ref={undoListRef}>
+          {retainedUndo.map((target) => {
+            const key = geotagTargetKey(target);
+            const photo = geotagTargetPhoto(photos, target);
+            const outcome = target.outcome;
+            if (outcome.status === "pending" || outcome.status === "undone") return null;
+            const actions = geotagUndoRowActions(target, epoch);
+            const stale = target.epoch !== epoch;
+            return <li className="geotag-target" key={key}>
+              <span className="geotag-target-name">
+                {photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}
+              </span>
+              {outcome.status === "failed" ? <>
+                  <span className="geotag-target-status warn">{t("geotag.outcomeFailed")}</span>
+                  <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
+                </>
+                : outcome.status === "conflicted" ? <>
+                    <span className="geotag-target-status warn">{t("geotag.outcomeConflicted")}</span>
+                    <span className="geotag-target-detail">
+                      {hasOwn(outcome, "current")
+                        ? outcome.current
+                          ? <>{t("geotag.currentValue")}: <span dir="ltr">{coordinateText(outcome.current)}</span></>
+                          : t("geotag.currentNone")
+                        : t("geotag.valueUnknown")}
+                    </span>
+                  </>
+                : outcome.status === "unknown" ? <>
+                    <span className="geotag-target-status warn">{t("geotag.outcomeUnknown")}</span>
+                    <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
+                  </>
+                : outcome.status === "not-attempted"
+                  ? <span className="geotag-target-status">{notAttemptedText(outcome.reason)}</span>
+                  : <span className="geotag-target-status">{t("geotag.outcomeUnchanged")}</span>}
+              {!!stale && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
+              {outcome.status === "conflicted" && outcome.reviewed && <span className="geotag-reviewed">{t("geotag.reviewed")}</span>}
+              {actions.includes("review") && <button type="button" className="btn small" disabled={locked}
+                onClick={() => setUndoReviewKey(key)}>{t("geotag.review")}</button>}
+              {actions.includes("reread") && <button type="button" className="btn small" disabled={locked}
+                onClick={() => onReread(target)}>{t("geotag.reread")}</button>}
+              {actions.includes("retry") && <button type="button" className="btn small" disabled={locked}
+                data-geotag-undo-retry={key} onClick={() => onUndo([key])}>{t("geotag.retryUndo")}</button>}
+            </li>;
+          })}
+        </ul>
+      </PanelCard>}
+
+      <label className="row check geotag-replace">
+        <input type="checkbox" checked={draft?.replaceExisting ?? false} disabled={locked || !draft}
+          onChange={(event) => setGeotagReplaceExisting(event.target.checked)} />
+        <span>{t("geotag.replaceExisting")}</span>
+      </label>
+      <p className={`geotag-hint${draft?.replaceExisting && replacing ? " warn" : ""}`}>
+        {draft?.replaceExisting
+          ? replacing
+            ? t("geotag.replaceWarning", { n: replacing, count: formatNumber(replacing) })
+            : t("geotag.replaceNone")
+          : locatedSkips
+            ? t("geotag.skipHint", { n: locatedSkips, count: formatNumber(locatedSkips) })
+            : t("geotag.replaceHintDefault")}
+      </p>
+      {!!notInView && <p className="geotag-hint">
+        {t("geotag.notInView", { n: notInView, count: formatNumber(notInView) })}
+      </p>}
+
+      <div className="geotag-apply" ref={applyRef} tabIndex={-1}>
+        {activeRun ? <>
+          <p className="geotag-applying" role="status">
+            {activeRun.mode === "undo"
+              ? t("geotag.undoing", { done: formatNumber(completed), total: formatNumber(planned) })
+              : t("geotag.applying", { done: formatNumber(completed), total: formatNumber(planned) })}
+          </p>
+          <div className="geotag-progress" role="progressbar" aria-valuemin={0}
+            aria-valuemax={planned} aria-valuenow={completed}>
+            <span style={{ inlineSize: planned ? `${Math.round((100 * completed) / planned)}%` : "0%" }} />
+          </div>
+          <div className="geotag-apply-buttons">
+            <button type="button" className="btn" onClick={onStop}>{t("geotag.stop")}</button>
+          </div>
+        </> : <>
+          {!!recovering && <p className="geotag-applying" role="status">{t("geotag.recovering")}</p>}
+          {!!resultParts.length && <p className={`geotag-results${hasIssues ? " warn" : " good"}`} role="status">
+            {resultParts.join(" · ")}
+          </p>}
+          <div className="geotag-apply-buttons">
+            {!run && !!draft && <button type="button" className="btn primary" disabled={locked || !willWrite}
+              onClick={() => onApply("apply")}>
+              {t("geotag.apply", { n: willWrite, count: formatNumber(willWrite) })}
+              {!!replacing && ` · ${t("geotag.replaces", { n: replacing, count: formatNumber(replacing) })}`}
+            </button>}
+            {!!retryable && <button type="button" className="btn" disabled={locked} ref={retryRef}
+              data-geotag-retry onClick={() => onApply("retry")}>
+              {t("geotag.retry", { n: retryable, count: formatNumber(retryable) })}
+            </button>}
+            {!run && !!draft && <button type="button" className="btn" disabled={locked}
+              onClick={() => setConfirmClear(true)}>{t("dialogs.common.cancel")}</button>}
+            {!!pendingUndo && <button type="button" className="btn" disabled={locked} onClick={() => onUndo()}>
+              {t("geotag.undo", { n: pendingUndo, count: formatNumber(pendingUndo) })}
+            </button>}
+            {!!run && <button type="button" className="btn primary" disabled={locked} ref={doneRef}
+              onClick={handleDone}>{t("geotag.done")}</button>}
+          </div>
+        </>}
+      </div>
+      {!!locationOpen && <LocationDialog busy={locked} count={targets.length}
+        onClose={() => setLocationOpen(false)} onCreate={stage} />}
+      {!!confirmClear && !!draft && <GeotagDiscardDialog text={t("geotag.clearConfirmText")}
+        onClose={() => setConfirmClear(false)} onDiscard={() => { clearGeotagDraft(); setConfirmClear(false); }}
+        onReview={() => {
+          setConfirmClear(false);
+          document.querySelector<HTMLElement>(".geotag-apply")?.scrollIntoView({ block: "nearest" });
+        }} />}
+      {!!reviewGroup && <ReviewDialog group={reviewGroup} rows={reviewRows} photos={photos}
+        onClose={() => reviewGeotagGroup(null)}
+        onMarkReviewed={reviewable.length ? markGroupReviewed : null} />}
+      {!!undoReviewTarget && <UndoReviewDialog target={undoReviewTarget}
+        photo={geotagTargetPhoto(photos, undoReviewTarget)}
+        onClose={() => setUndoReviewKey(null)}
+        onReviewed={() => {
+          const key = undoReviewKey;
+          setUndoReviewKey(null);
+          // the reviewed row now offers its own Retry; focus moves to it
+          window.setTimeout(() => {
+            const button = [...(undoListRef.current?.querySelectorAll<HTMLElement>("[data-geotag-undo-retry]") ?? [])]
+              .find((element) => element.dataset.geotagUndoRetry === key);
+            (button ?? undoListRef.current)?.focus();
+          }, 0);
+        }} />}
+    </div>
+  );
+}
+
+export type GeotagThumbs = {
+  get(id: number): ImageBitmap | undefined;
+  request(ids: number[]): void;
+  watch(id: number, on: () => void): () => void;
+  /** Keep a shared-cache bitmap alive while this strip cell is mounted. */
+  retain?(id: number): () => void;
+};
+
+function StripThumb({ id, thumbs }: { id: number; thumbs: GeotagThumbs }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const draw = () => {
+      const canvas = ref.current, bitmap = thumbs.get(id);
+      if (!canvas || !bitmap) return;
+      const scale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
+      const width = bitmap.width * scale, height = bitmap.height * scale;
+      canvas.getContext("2d")!.drawImage(bitmap, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+    };
+    draw();
+    const unwatch = thumbs.watch(id, draw);
+    const release = thumbs.retain?.(id);
+    thumbs.request([id]);
+    return () => { unwatch(); release?.(); };
+  }, [id, thumbs]);
+  return <canvas ref={ref} width={88} height={60} aria-hidden="true" />;
+}
+
+export type GeotagTargetStripProps = {
+  photos: readonly ImageEntry[];
+  thumbs: GeotagThumbs;
+  selection: ReadonlySet<number>;
+  /** an Apply/Retry/Undo run or a recovery is active: actions and drags pause */
+  busy?: boolean;
+  needsOnly: boolean;
+  onNeedsOnly(on: boolean): void;
+  onSelectAll(): void;
+  onPick(photo: ImageEntry, event: MouseEvent<HTMLElement>): void;
+  onPress(photo: ImageEntry, event: PointerEvent<HTMLElement>): void;
+};
+
+const STRIP_STRIDE = 136;
+const STRIP_OVERSCAN = 4;
+
+/** the corner badge text for a strip row model; a retained Undo outcome names
+ * its origin, so it never looks like a draft outcome */
+const stripBadgeText = (model: GeotagStripRowModel): string | null => {
+  const base = model.badge === "failed" ? t("geotag.outcomeFailed")
+    : model.badge === "conflicted" ? t("geotag.outcomeConflicted")
+    : model.badge === "unknown" ? t("geotag.outcomeUnknown")
+    : model.badge === "not-attempted" ? t("geotag.outcomeNotAttempted")
+    : model.badge === "unchanged" ? t("geotag.outcomeUnchanged")
+    : model.badge === "skipped" || model.badge === "skip" ? t("geotag.skipBadge")
+    : model.badge === "draft" ? t("geotag.draftBadge")
+    : model.badge === "saved" ? t("geotag.savedBadge")
+    : null;
+  return base === null ? null : model.undo ? `${t("geotag.undoBadge")}: ${base}` : base;
+};
+
+/** the status line under the name; coordinates keep their own dir="ltr" */
+const stripStatusText = (model: GeotagStripRowModel): ReactNode => {
+  const status = model.status;
+  if (!status) return null;
+  switch (status.kind) {
+    case "reason": return reasonText(status.reason);
+    case "not-attempted": return notAttemptedText(status.reason);
+    case "eligibility": return eligibilityText(status.eligibility);
+    case "current": return status.current === undefined ? t("geotag.valueUnknown")
+      : status.current === null ? t("geotag.currentNone")
+      : <>{t("geotag.currentValue")}: <span dir="ltr">{coordinateText(status.current)}</span></>;
+  }
+};
+
+/** The large map's windowed target strip. Only the visible cells mount, and
+ * each mounted cell holds a balanced shared-cache thumbnail retention. The
+ * scroll offset is measured from the scroller/spacer bounding rectangles, and
+ * reset and focus use scrollIntoView, so negative and positive RTL scroll
+ * models both work without reading or writing scrollLeft. */
+export function GeotagTargetStrip({ photos, thumbs, selection, busy = false, needsOnly, onNeedsOnly, onSelectAll, onPick, onPress }: GeotagTargetStripProps) {
+  const state = useGeotag();
+  const draft = state.draft;
+  const scroller = useRef<HTMLDivElement>(null);
+  const spacer = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ left: 0, width: 0 });
+  const [pendingFocus, setPendingFocus] = useState<number | null>(null);
+
+  // path+version lookup maps, built once per state change: no mounted cell
+  // scans the draft's or the Undo entry's target list
+  const draftByKey = useMemo(() => {
+    const map = new Map<string, GeotagDraftTarget>();
+    for (const target of draft?.targets ?? []) map.set(geotagTargetKey(target), target);
+    return map;
+  }, [draft]);
+  const groupByKey = useMemo(() => {
+    const map = new Map<string, GeotagDraftGroup>();
+    if (draft) for (const target of draft.targets) map.set(geotagTargetKey(target), geotagTargetGroup(draft, target));
+    return map;
+  }, [draft]);
+  const undoByKey = useMemo(() => {
+    const map = new Map<string, GeotagUndoTarget>();
+    for (const target of retainedUndoTargets(state)) map.set(geotagTargetKey(target), target);
+    return map;
+  }, [state]);
+
+  // the inline scroll offset from physical rectangles: positive toward the
+  // inline end in both writing directions, whatever the RTL scroll model
+  const measure = useCallback(() => {
+    const scrollerEl = scroller.current, spacerEl = spacer.current;
+    if (!scrollerEl || !spacerEl) return;
+    const scrollerRect = scrollerEl.getBoundingClientRect();
+    const spacerRect = spacerEl.getBoundingClientRect();
+    const rtl = getComputedStyle(scrollerEl).direction === "rtl";
+    const left = Math.max(0, rtl ? spacerRect.right - scrollerRect.right : scrollerRect.left - scrollerRect.left);
+    const width = scrollerEl.clientWidth;
+    setView((old) => old.left === left && old.width === width ? old : { left, width });
+  }, []);
+
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [measure]);
+
+  // a filter change resets to the inline start through scrollIntoView, never
+  // scrollLeft = 0, which means different things in each RTL scroll model
+  const lastNeedsOnly = useRef(needsOnly);
+  useEffect(() => {
+    if (lastNeedsOnly.current === needsOnly) return;
+    lastNeedsOnly.current = needsOnly;
+    spacer.current?.scrollIntoView({ block: "nearest", inline: "start" });
+    measure();
+  }, [needsOnly, measure]);
+
+  // focus lands once the window has mounted the target cell
+  useEffect(() => {
+    if (pendingFocus === null) return;
+    if (pendingFocus >= photos.length) { setPendingFocus(null); return; }
+    const cell = scroller.current?.querySelector<HTMLElement>(`[data-strip-index="${pendingFocus}"]`);
+    if (!cell) return;
+    cell.focus();
+    cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+    setPendingFocus(null);
+  }, [pendingFocus, view, photos.length]);
+
+  const focusIndex = (index: number) => {
+    if (!photos.length) return;
+    const clamped = Math.max(0, Math.min(photos.length - 1, index));
+    setPendingFocus(clamped);
+    // widen the window to the target so its cell mounts; scrollIntoView then
+    // reveals it with the least scrolling in either direction
+    setView((old) => {
+      const width = old.width || 800;
+      const cellStart = clamped * STRIP_STRIDE;
+      if (cellStart >= old.left && cellStart + STRIP_STRIDE <= old.left + width) return old;
+      const left = cellStart + STRIP_STRIDE > old.left + width ? cellStart + STRIP_STRIDE - width : cellStart;
+      return { left: Math.max(0, left), width };
+    });
+  };
+
+  // arrows mirror with the writing direction, as the SegmentedControl does;
+  // Home and End jump to the first and last photo. Navigation moves focus
+  // only: selection stays with the click and pointer rules in onPick/onPress.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+    const step = event.code === "ArrowDown" ? 1
+      : event.code === "ArrowUp" ? -1
+      : event.code === "ArrowRight" ? (rtl ? -1 : 1)
+      : event.code === "ArrowLeft" ? (rtl ? 1 : -1)
+      : event.code === "Home" ? "home"
+      : event.code === "End" ? "end"
+      : 0;
+    if (!step || !photos.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (step === "home") { focusIndex(0); return; }
+    if (step === "end") { focusIndex(photos.length - 1); return; }
+    const active = document.activeElement;
+    const cell = active instanceof HTMLElement ? active.closest<HTMLElement>("[data-strip-index]") : null;
+    const at = cell?.dataset.stripIndex;
+    focusIndex(at === undefined ? Math.floor(view.left / STRIP_STRIDE) : Number(at) + step);
+  };
+
+  const { start, end } = geotagStripWindow(photos.length, view.left, view.width || 800, STRIP_STRIDE, STRIP_OVERSCAN);
+  let selectedCount = 0;
+  for (const photo of photos) if (selection.has(photo.imgid)) selectedCount++;
+  return <div className="geotag-target-strip">
+    <div className="geotag-target-strip-head">
+      <strong>{t("geotag.targets")}</strong>
+      <span>{t("geotag.summaryTitle", { n: selectedCount, count: formatNumber(selectedCount) })}</span>
+      <div className="geotag-target-strip-actions">
+        <button type="button" className="btn small" disabled={busy || !photos.length} onClick={onSelectAll}>{t("menu.select-all")}</button>
+        <button type="button" className={`btn small${needsOnly ? " active" : ""}`} aria-pressed={needsOnly}
+          disabled={busy} onClick={() => onNeedsOnly(!needsOnly)}>{t("geotag.needsLocation")}</button>
+      </div>
+    </div>
+    <div className="geotag-target-strip-list" ref={scroller} tabIndex={0} role="region"
+      aria-label={t("geotag.targetStrip")} onKeyDown={onKeyDown} onScroll={measure}>
+      <div className="geotag-target-strip-spacer" ref={spacer} style={{ inlineSize: `${photos.length * STRIP_STRIDE}px` }}>
+        {photos.slice(start, end).map((photo, offset) => {
+          const index = start + offset;
+          const key = geotagTargetKey(photo);
+          const target = draftByKey.get(key);
+          const group = target ? groupByKey.get(key) ?? null : null;
+          // the cell's own photo is the target's row, so eligibility stays O(1)
+          const eligibility = target && draft
+            ? geotagTargetEligibility([photo], target, geotagTargetProposal(draft, target), draft.replaceExisting)
+            : null;
+          const model = geotagStripRowModel({ photo, target, group, eligibility, undoTarget: undoByKey.get(key) });
+          const selected = selection.has(photo.imgid);
+          const badge = stripBadgeText(model);
+          const status = stripStatusText(model);
+          return <button type="button" key={key}
+            className={`geotag-strip-photo${selected ? " selected" : ""}${target ? " drafted" : ""}${model.cellClass}`}
+            style={{ insetInlineStart: `${index * STRIP_STRIDE}px` }}
+            data-imgid={photo.imgid} data-geotag-target="" data-strip-index={index} aria-pressed={selected}
+            aria-disabled={busy || undefined}
+            onClick={(event) => { if (!busy) onPick(photo, event); }}
+            onPointerDown={(event) => { if (!busy) onPress(photo, event); }}>
+            <StripThumb id={photo.imgid} thumbs={thumbs} />
+            {!!badge && <span className="geotag-strip-badge">{badge}</span>}
+            <span className="geotag-strip-name">{photo.filename}</span>
+            {!!model.place && <span className="geotag-strip-place" dir="ltr">
+              {model.place.label ?? coordinateText(model.place.proposed)}
+            </span>}
+            {!!status && <span className="geotag-strip-status">{status}</span>}
+          </button>;
+        })}
+      </div>
+    </div>
+  </div>;
+}

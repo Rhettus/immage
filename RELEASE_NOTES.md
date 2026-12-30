@@ -7,6 +7,14 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Stage exact selected photo versions as draft places by
+  entering coordinates, clicking a saved pin or empty map, or dragging photos.
+  Review each target, then **Apply** writes in order with **Stop**, per-photo
+  outcomes, reviewed **Retry** and **Undo location changes** for metadata.
+  **Replace existing locations** is off by default. Moving a photo clears the
+  old position’s elevation; Undo restores the complete previous value. Immich
+  references and GPX tracks are not included. See
+  [Map](app/docs/map.md#add-locations-to-selected-photos).
 - **Map:** See where the photos in the open folder were taken, on a globe or a
   flat map, in dark, light or satellite style. Open it from the Map button under
   People. Select a place to show only its photos in the grid.
