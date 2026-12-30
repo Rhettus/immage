@@ -31,6 +31,11 @@ Improvements
 - **AI Denoise:** **Detail** is now beside **Amount** and **Color noise** in the
   dialog, and the section that was called **More controls** is now
   **Sharpening**, with its sliders in the same layout.
+- **AI Denoise:** The preview dialog now shows a visible hint for comparing
+  before and after and adds a **Split** view with a draggable divider. In-place
+  mode keeps the **Enable** switch visible when turned off, and the status line
+  now reads **Denoise applied** instead of **Ready** once finished. Suggested
+  by @cjoliprsf (#195).
 - **Auto Cull:** **Apply** can now tag each look-alike set with its own keyword
   and give each set a color label, so you can still find the sets after the
   cull. **Undo** takes both back. Suggested by @fourdogslong (#181), thanks to

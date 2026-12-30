@@ -198,8 +198,8 @@ export async function removalInPlace(t) {
   await textButton(t, '[data-panel-id="detail"]', 'Denoise…');
   await until(() => t.driver.observe(() => !!document.querySelector('.modal.denoise .nav-rect')), 'the loupe', LONG);
   await textButton(t, '.modal.denoise .modal-foot', 'Denoise');
-  await until(() => t.driver.observe(() => /Ready/.test(document.querySelector('.aidn-text')?.textContent ?? '')),
-    'AI Denoise is ready', LONG);
+  await until(() => t.driver.observe(() => /Denoise applied/.test(document.querySelector('.aidn-text')?.textContent ?? '')),
+    'AI Denoise is applied', LONG);
   const denoised = await shot(t);
   // denoising moves the noise, not the object back
   const kept = compare(again, denoised, [core(FIRST)], true);
@@ -216,8 +216,8 @@ export async function removalInPlace(t) {
   // removed areas show without it (ai.c, _plane_skip)
   await panel(t, 'detail');
   const status = () => t.driver.observe(() => document.querySelector('.aidn-text')?.textContent ?? '');
-  await until(async () => { const text = await status(); return text && !/Ready/.test(text); }, 'AI Denoise prepares again', 30000);
-  await until(async () => /Ready/.test(await status()), 'AI Denoise is ready with both removals', LONG);
+  await until(async () => { const text = await status(); return text && !/Denoise applied/.test(text); }, 'AI Denoise prepares again', 30000);
+  await until(async () => /Denoise applied/.test(await status()), 'AI Denoise is applied with both removals', LONG);
   const both = await shot(t);
   assertRemoved(t, 'second removal with AI Denoise', denoised, both, OTHER, [FIRST]);
   assertSame(t, 'the first object stays gone', denoised, both, FIRST, 2);

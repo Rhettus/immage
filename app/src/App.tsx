@@ -12439,12 +12439,13 @@ export default function App() {
   const isRaw = !!current && (session.current?.raw ?? false);
   // an Immich photo not saved locally is denoised neither way
   const aidnRemote = !!currentEntry?.remote && !currentEntry.remote.localPath;
-  // the edit's controls, in either mode on a photo that has the edit, so it
-  // can be changed and turned off. Denoise... opens the same dialog in both
-  // modes; a denoised DNG is changed or undone in it too
+  // the edit's controls: always shown in in-place mode on a local photo so the
+  // switch stays put when turned off, and in DNG mode while a photo still has
+  // the edit. Denoise... opens the same dialog in both modes; a denoised DNG
+  // is changed or undone in it too
   const aidnDenoised = sharedRecipe?.denoise != null;
-  const aidnEdit = hasPhoto && !aidnRemote && values.aidn_on === 1;
   const aidnDng = denoiseMode === "dng" || aidnDenoised;
+  const aidnEdit = hasPhoto && !aidnRemote && (!aidnDng || values.aidn_on === 1);
   const openDenoise = () => {
     if (current && session.current) setDenoising({ path: current.path, imgid: session.current.imgid,
                                                    recipe: aidnDng ? sharedRecipe : null, inPlace: !aidnDng });
@@ -14426,7 +14427,7 @@ export default function App() {
                        toneTools={p.id === "basic" ? toneToolsEl : undefined}
                        denoiseTools={p.id === "detail" ? denoiseToolsEl : undefined}
                        denoiseHidden={p.id === "detail" && !aidnEdit}
-                       colorNoise={p.id === "detail" && (aidnEdit || aidnDenoised || (values.cn_amount ?? 0) > 0)}
+                       colorNoise={p.id === "detail" && (values.aidn_on === 1 || aidnDenoised || (values.cn_amount ?? 0) > 0)}
                        wbTools={p.id === "basic" ? wbToolsEl : undefined}
                        onOptionPreview={setOptPreview}
                        customHsl={p.id === "hsl" ? customHslProp : undefined}

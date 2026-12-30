@@ -206,7 +206,8 @@ Reduce noise in a RAW photo and save the result beside the original.
 
 1. Open the RAW and choose **Denoise…** in **Detail**.
 2. Drag on the small photo to preview a noisy area. Adjust **Amount**, then
-   hold the preview to compare it with the original.
+   hold the preview to compare it with the original, or choose **Split** below
+   the preview and drag the divider.
 3. If you see blotches of color, raise **Color noise** until they fade.
 4. If fine texture looks too smooth, raise **Detail**. To adjust sharpening,
    open **Sharpening**. Immage remembers if it is open. See
@@ -279,13 +280,13 @@ edits. Use a DNG file for a photo you share with other apps.
    remove** and select **In place**. Read the message, then select **Turn on in
    place**. This applies to all photos until you select **DNG file** again, and
    to [Generative remove](heal.md#remove-in-place) too.
-2. Open a photo and choose **Denoise…** in **Detail**. Set **Amount**,
-   **Color noise** and the other sliders in the preview, as for a
-   [DNG file](#ai-denoise), and click **Denoise**.
+2. Open a photo and turn on **Enable** under **AI Denoise** in **Detail**, or
+   choose **Denoise…** to set **Amount**, **Color noise** and the other sliders
+   in the preview first, as for a [DNG file](#ai-denoise), and click **Denoise**.
 3. Immage prepares the photo in the background, and you can keep editing. If you are
-   zoomed in, the part in view is denoised first. The line under the switch says **Ready** when the whole photo is done.
+   zoomed in, the part in view is denoised first. The line under the switch says **Denoise applied** when the whole photo is done.
 4. To change the result later, move **Amount**, **Detail** and **Color noise** in the panel. The
-   photo changes at once. To remove the denoise, turn off **Enable**.
+   photo changes at once. Turn **Enable** off and on again to compare or disable it.
 
 Preparing runs once for each photo. It can take several minutes on a computer
 without a fast graphics card. Select **Stop** to end it, and **Prepare** to start
