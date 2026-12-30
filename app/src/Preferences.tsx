@@ -513,6 +513,8 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
     { tab: "general", cardTitle: t("prefs.card.cullLearn"), label: t("prefs.row.cullLearn"), summary: t("prefs.row.cullLearn.hint"), rowId: "Learn from my reviews", keywords: "auto cull learning" },
     { tab: "general", cardTitle: t("prefs.card.startup"), label: t("prefs.row.tour"), summary: t("prefs.row.tour.hint"), rowId: "Quick start guide", keywords: "tour onboarding" },
     { tab: "general", cardTitle: t("prefs.card.assistant"), label: t("prefs.row.assistant"), summary: t("prefs.row.assistant.hint"), rowId: "Let an assistant edit the open photo", card: "assistant", keywords: "mcp ai assistant" },
+    { tab: "general", cardTitle: t("prefs.card.assistant"), label: t("prefs.row.assistantLibrary"), summary: t("prefs.row.assistantLibrary.hint"), rowId: "Let assistants see your library", card: "assistant", keywords: "mcp ai assistant library books photo book folders" },
+    { tab: "general", cardTitle: t("prefs.card.assistant"), label: t("prefs.row.assistantApps"), summary: t("prefs.row.assistantApps.hint"), rowId: "Connect AI apps", card: "assistant", keywords: "mcp ai assistant connect claude desktop code codex chatgpt gemini antigravity cursor windsurf lm studio vs code setup command" },
     { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.autoIndex"), rowId: "Automatic indexing", card: "catalog", keywords: "catalog index" },
     { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("library.cache.background"), rowId: "Background analysis", card: "catalog", keywords: "smart search pause resume background" },
     { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.clearEmbeddings"), rowId: "Clear embeddings", card: "catalog", keywords: "smart search embeddings analysis clear" },
@@ -835,7 +837,13 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
         : null;
       const el = byRow ?? byCard;
       if (el) {
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        // a row taller than half the view (Connect AI apps and its list) is shown from its top;
+        // again once a card's late content (that list) has arrived, which stops a smooth scroll
+        const view = el.closest<HTMLElement>(".prefs-scroll") ?? root;
+        const show = () => el.scrollIntoView({ block: el.offsetHeight > view.clientHeight / 2 ? "start" : "center", behavior: "smooth" });
+        show();
+        // not cleared with the effect: clearing the target below reruns it at once
+        setTimeout(() => { if (el.isConnected) show(); }, 450);
         el.classList.add("pref-search-hit");
         clearTimer = setTimeout(() => el.classList.remove("pref-search-hit"), 1400);
       }

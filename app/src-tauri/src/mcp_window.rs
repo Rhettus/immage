@@ -596,6 +596,11 @@ fn spawn_reader(mut reader: Reader, gen: u64, tx: Sender<Event>) {
 
 impl<H: Headless> Tools for Router<H> {
     fn call(&mut self, name: &str, args: &Value) -> Option<Result<Vec<Value>, String>> {
+        // the book tools are the server's own, whether or not a window is open
+        // (books_mcp.rs); the window is never asked
+        if let Some(r) = self.headless.books(name, args) {
+            return Some(r);
+        }
         if !mcp::tool_names().iter().any(|n| n == name) {
             return None;
         }

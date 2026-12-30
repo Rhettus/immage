@@ -10,5 +10,5 @@ export const initialChoice = (ids: readonly string[]): Set<string> => new Set(id
 
 // the Preferences-style id a component's text is keyed by
 export const COMPONENT_KEY: Record<string, string> = {
-  settings: "settings", presets: "presets", export_presets: "exportPresets", looks: "looks", plugins: "plugins", darktable: "darktable", cull_learning: "cullLearning", faces: "faces",
+  settings: "settings", presets: "presets", export_presets: "exportPresets", looks: "looks", plugins: "plugins", darktable: "darktable", cull_learning: "cullLearning", faces: "faces", books: "books",
 };

@@ -224,6 +224,12 @@ export const commands = {
 	 *  random one) or is not there.
 	 */
 	assistantProgram: () => __TAURI_INVOKE<string | null>("assistant_program"),
+	/**  Every AI app Immage knows, found on this computer or not. */
+	assistantClients: () => __TAURI_INVOKE<AssistantClient[]>("assistant_clients"),
+	/**  Adds this Immage to the app's MCP servers. */
+	assistantClientConnect: (id: string) => __TAURI_INVOKE<AssistantClient>("assistant_client_connect", { id }),
+	/**  Takes Immage out of the app's MCP servers. */
+	assistantClientDisconnect: (id: string) => __TAURI_INVOKE<AssistantClient>("assistant_client_disconnect", { id }),
 	/**  The page's listeners are in place (`true`), or it is leaving. */
 	assistantReady: (ready: boolean) => __TAURI_INVOKE<void>("assistant_ready", { ready }),
 	/**
@@ -522,6 +528,102 @@ export const commands = {
 	 *  is recorded.
 	 */
 	cullCancel: (job: number) => __TAURI_INVOKE<void>("cull_cancel", { job }),
+	booksList: () => __TAURI_INVOKE<BookList>("books_list"),
+	bookRead: (id: string) => __TAURI_INVOKE<BookView>("book_read", { id }),
+	/**  The book's revision now, for the editor's poll; null when it is gone. */
+	bookRevision: (id: string) => __TAURI_INVOKE<number | null>("book_revision", { id }),
+	/**
+	 *  A new book from `photos` in the order given, laid out with no assistant and
+	 *  nothing left out (`book_create_smart` chooses).
+	 */
+	bookCreate: (title: string, binding: BookBinding, size: string | null, photos: BookPhotoRef[]) => __TAURI_INVOKE<BookView>("book_create", { title, binding, size, photos }),
+	/**
+	 *  A new book from `photos`: each is measured, then the smart draft chooses and
+	 *  lays them out (books_smart.rs), heeding the owner's stars, rejects, picks,
+	 *  labels and keywords and what Faces stored (`owners`). `target` is how many
+	 *  photos it should hold (36 when null); `focus`, what it should be about (none
+	 *  when null). Progress and cancel as `book_analyse`.
+	 */
+	bookCreateSmart: (job: number, title: string, binding: BookBinding, size: string | null, photos: BookPhotoRef[], target: number | null, focus: BookFocus | null) => __TAURI_INVOKE<BookDrafted>("book_create_smart", { job, title, binding, size, photos, target, focus }),
+	/**
+	 *  `photos` with what Immage measured of each (`insight`; none for a photo it could
+	 *  not read), and their sizes filled in where they were 0. `job` names the run for
+	 *  `book_analysis_cancel` and the `book-analysis-progress` events.
+	 */
+	bookAnalyse: (job: number, photos: BookPhotoRef[]) => __TAURI_INVOKE<BookPhotoRef[]>("book_analyse", { job, photos }),
+	/**  Stops a running `book_analyse` or `book_create_smart`; it ends with "cancelled". */
+	bookAnalysisCancel: (job: number) => __TAURI_INVOKE<void>("book_analysis_cancel", { job }),
+	/**
+	 *  Every photo in the folders of a book's photos (not their subfolders), in name
+	 *  order: those on its pages, and those left out with why. Folders that do not
+	 *  answer (an offline drive) are skipped. Only listed and read from the insight
+	 *  cache: a photo not measured yet says `not_analysed`, and `book_analyse` of it
+	 *  fills the cache.
+	 */
+	bookEligible: (id: string) => __TAURI_INVOKE<BookEligible[]>("book_eligible", { id }),
+	/**
+	 *  The user's change, made on `base`. When an assistant changed the book
+	 *  meanwhile, the change is made again on top of the current book: the user's
+	 *  edit is never refused for that.
+	 */
+	bookApply: (id: string, base: number, ops: BookOp[], label: string) => __TAURI_INVOKE<BookApplied>("book_apply", { id, base, ops, label }),
+	/**
+	 *  A whole book state (Undo and Redo), made on `base`; refused when the book
+	 *  changed since, so the editor reads it again.
+	 */
+	bookPut: (book: Book, base: number, label: string) => __TAURI_INVOKE<BookView>("book_put", { book, base, label }),
+	bookDuplicate: (id: string, title: string) => __TAURI_INVOKE<BookView>("book_duplicate", { id, title }),
+	bookDelete: (id: string) => __TAURI_INVOKE<null>("book_delete", { id }),
+	bookUndelete: (id: string) => __TAURI_INVOKE<null>("book_undelete", { id }),
+	bookVersions: (id: string) => __TAURI_INVOKE<BookVersion[]>("book_versions", { id }),
+	bookRestore: (id: string, name: string, base: number) => __TAURI_INVOKE<BookView>("book_restore", { id, name, base }),
+	/**  The sizes a book can have, for the size menu. */
+	bookSizes: () => __TAURI_INVOKE<BookSize[]>("book_sizes"),
+	/**
+	 *  The handle a book's photo goes by in the engine (as the grid's photos do;
+	 *  the thumbnail command reads the file when it first needs it), so its
+	 *  thumbnail can be drawn. Null when its drive does not answer or it is gone.
+	 */
+	bookPhotoId: (path: string, version: number) => __TAURI_INVOKE<number | null>("book_photo_id", { path, version }),
+	/**
+	 *  Page `page` of a book as a JPEG, drawn at `px_per_mm` (up to 300 ppi), at
+	 *  the trim or with the bleed. An error for a page the book does not have.
+	 */
+	bookPagePicture: (id: string, page: number, pxPerMm: number | null, bleed: boolean) => __TAURI_INVOKE<ArrayBuffer>("book_page_picture", { id, page, pxPerMm, bleed }),
+	/**  The targets and whether each takes the book as it is. */
+	bookExportTargets: (id: string) => __TAURI_INVOKE<BookExportTarget[]>("book_export_targets", { id }),
+	/**
+	 *  Writes the files for target `target` into a new folder inside `folder`, emitting
+	 *  `book-export-progress` ({ done, of }) as pages are drawn.
+	 */
+	bookExport: (id: string, target: string, folder: string) => __TAURI_INVOKE<BookExportResult>("book_export", { id, target, folder }),
+	/**
+	 *  A copy of one of the book's photos (`media[i].key`), as JPEG: the screen
+	 *  copy, or the print copy when `print` and there is one.
+	 */
+	bookPhoto: (id: string, key: string, print: boolean) => __TAURI_INVOKE<ArrayBuffer>("book_photo", { id, key, print }),
+	/**
+	 *  The book an assistant asked Immage to show (`open_in_immage`), if it asked
+	 *  in the last two minutes; the app asks every few seconds.
+	 */
+	bookOpenRequest: () => __TAURI_INVOKE<string | null>("book_open_request"),
+	assistantLibrary: () => __TAURI_INVOKE<AssistantLibrary>("assistant_library"),
+	/**
+	 *  Turning it on asks here, in Rust, never in the page: the user chooses the folder, then answers
+	 *  a question that names it, and only Yes grants access. Off removes nothing else: books made by an
+	 *  assistant stay. `native.` keys are Rust's alone, so no assistant can set them.
+	 */
+	assistantLibrarySet: (on: boolean) => __TAURI_INVOKE<AssistantLibrary>("assistant_library_set", { on }),
+	/**
+	 *  Starts a turn: the reply comes as `books-chat-event`s with the turn number returned.
+	 *  "library-off" when the user has not let assistants see the library.
+	 */
+	booksChatSend: (setup: ChatSetup, text: string) => __TAURI_INVOKE<number>("books_chat_send", { setup, text }),
+	booksChatStop: () => __TAURI_INVOKE<void>("books_chat_stop"),
+	/**  Forgets the conversation and ends the tools' child. */
+	booksChatReset: () => __TAURI_INVOKE<null>("books_chat_reset"),
+	/**  The models the local server offers (GET {base}/models), for the model field. */
+	booksChatModels: (baseUrl: string) => __TAURI_INVOKE<string[]>("books_chat_models", { baseUrl }),
 	/**
 	 *  How many of `items` a Very accurate run would still have to embed itself: the ones neither
 	 *  Smart search's cache nor the cull's own holds a current vector for. The setup dialog turns it
@@ -808,6 +910,18 @@ export type AssetExif = {
 	datetime: string | null,
 };
 
+export type AssistantClient = {
+	id: string,
+	name: string,
+	installed: boolean,
+	state: ClientState,
+	/**  The config file, for display. */
+	config: string,
+	/**  The app reads the change only after a restart. */
+	restart: boolean,
+	error: string | null,
+};
+
 /**  What the page shows of the link, and the payload of `assistant-state`. */
 export type AssistantInfo = {
 	on: boolean,
@@ -821,6 +935,13 @@ export type AssistantInfo = {
 	 *  closes, and the next start reads the old one.
 	 */
 	unsaved: string | null,
+};
+
+/**  Preferences > General > AI assistant > Let assistants see your library: on only with a folder the user chose. */
+export type AssistantLibrary = {
+	on: boolean,
+	/**  the one folder (and its subfolders) assistants may see */
+	folder: string | null,
 };
 
 export type AutomaticMetadata = {
@@ -900,6 +1021,479 @@ export type BodyTimeline = {
 	last: string,
 	perYear: number[],
 };
+
+export type Book = {
+	format: number,
+	id: string,
+	revision: number,
+	created: string,
+	updated: string,
+	title: string,
+	subtitle?: string,
+	binding: BookBinding,
+	size: string,
+	custom_size?: BookCustomSize | null,
+	text_style?: BookTextStyle,
+	/**  Lift for print, 0..1; export only */
+	lift?: number,
+	/**
+	 *  the paper the printer is asked for, by Blurb.com's name for it ("standard",
+	 *  "premium-matte", ...); empty: the binding's usual paper. A Blurb.com spine depends on it.
+	 */
+	paper?: string,
+	cover: BookCover,
+	/**  page 1, alone on the right */
+	first: BookPage,
+	spreads: BookSpread[],
+	/**  the last page, alone on the left */
+	last: BookPage,
+	photos: BookPhotoRef[],
+	pool?: number[],
+};
+
+export type BookApplied = {
+	view: BookView,
+	/**  the book had changed (an assistant) and the change was made on top of it */
+	rebased: boolean,
+	/**  changes left out because what they were for is gone */
+	dropped: number,
+	/**  what Immage fixed by itself after the change (books_smart.rs `normalise`), for one toast */
+	fixed: BookFix[],
+};
+
+export type BookBinding = "hardcover" | "layflat" | "softcover" | "zine";
+
+/**
+ *  Something to know before printing: a code with its values, so the app says
+ *  it in the user's language and an assistant reads the English (`text`), the
+ *  same words as the app's English (a test compares them with en.json).
+ */
+export type BookCheck = {
+	code: string,
+	level: BookLevel,
+	/**  the page it is about (0 = cover); the one action goes there */
+	page: number | null,
+	values: { [key in string]: string },
+	text: string,
+};
+
+export type BookCover = {
+	photo?: BookSlot | null,
+	/**  "plain" or "photo" */
+	back?: string,
+	back_photo?: BookSlot | null,
+	spine_text?: boolean,
+};
+
+export type BookCustomSize = {
+	width_mm: number,
+	height_mm: number,
+	bleed_mm?: number,
+	separate_cover?: boolean,
+};
+
+/**  A book file that cannot be read: kept as it is, named so the user knows. */
+export type BookDamagedBook = {
+	id: string,
+	error: string,
+};
+
+/**  A new book made by the smart draft, with what it left out and what it fixed. */
+export type BookDrafted = {
+	view: BookView,
+	/**  the photos not on a page, and why, by index into `view.book.photos` */
+	left_out: BookLeftOut[],
+	fixed: BookFix[],
+};
+
+/**  A photo in one of a book's folders, for Eligible photos. */
+export type BookEligible = {
+	/**  with its insight when it was measured; add it with `add_photos` */
+	photo: BookPhotoRef,
+	/**  its index in `book.photos` when it is in the book's photo table */
+	index: number | null,
+	/**  the first page it is on (0 the cover); none when it is on no page */
+	page: number | null,
+	in_pool: boolean,
+	/**  why it is not on a page; none when it is */
+	why: BookWhyOut | null,
+	/**  for a near-duplicate, the page of the photo it is like (0 the cover) */
+	like_page: number | null,
+};
+
+/**  Why a target cannot take the book as it is; the page lists name what to look at. */
+export type BookExportProblem = 
+/**  the book's size is not one this printer makes */
+{ kind: "size"; trims: ([number, number])[] } | { kind: "binding"; bindings: BookBinding[] } | 
+/**  too few or too many pages for this binding */
+{ kind: "pages"; min: number; max: number; have: number } | 
+/**  the book's paper is not one this printer offers for its size and binding */
+{ kind: "paper"; papers: string[] };
+
+export type BookExportResult = {
+	files: string[],
+	warnings: BookExportWarning[],
+};
+
+export type BookExportTarget = {
+	id: string,
+	printer: string,
+	problems: BookExportProblem[],
+	warnings: BookExportWarning[],
+	source: string,
+	checked: string,
+	/**  the papers this printer offers for the book's size and binding (empty: no choice) */
+	papers: string[],
+	/**  the paper the files are made for */
+	paper: string,
+};
+
+/**  Something the printer may not like, which does not stop the files being made. */
+export type BookExportWarning = 
+/**  words closer to the trim than the printer's safe margin, on these pages */
+{ kind: "safe"; safe_mm: number; pages: number[] } | 
+/**  photos printed below 200 ppi, on these pages */
+{ kind: "sharpness"; pages: number[] } | 
+/**  the book is laid out with less bleed than the printer asks for; photos are stretched to cover it */
+{ kind: "bleed"; want_mm: number; have_mm: number } | 
+/**  Lulu prints no words on a paperback spine of 80 pages or fewer */
+{ kind: "no_spine_text" } | 
+/**  the printer's own tool makes the cover; upload the pages file and design it there */
+{ kind: "cover_in_printer_tool" } | 
+/**  Prodigi and Peecho print an identification mark in these corners of the last page and the back cover */
+{ kind: "id_marks"; pages: number[] } | 
+/**  a page of white is added so the count is even */
+{ kind: "blank_added" } | 
+/**  these pages have no panel in the printer's layout, and what is on them is left out */
+{ kind: "left_out"; pages: number[] };
+
+/**  How a photo meets its frame: filling it (cropped round its focus) or whole inside it. */
+export type BookFit = "fill" | "whole";
+
+/**
+ *  Something Immage changed by itself after a draft or an edit, said as a
+ *  check is: a code with its values and the English (the same as en.json's
+ *  `books.fixed.<code>`).
+ */
+export type BookFix = {
+	code: string,
+	page: number | null,
+	values: { [key in string]: string },
+	text: string,
+};
+
+/**
+ *  What a draft is asked to be about. Words match a keyword's level or an automatic
+ *  word, people a name in Faces, both without regard to case. Empty asks nothing.
+ */
+export type BookFocus = {
+	/**  only photos with one of these keywords */
+	keywords?: string[],
+	/**  no photo with one of these keywords */
+	leave_out?: string[],
+	/**  only photos of one of these people; ignored when no photo has faces stored */
+	people?: string[],
+};
+
+export type BookGeometry = {
+	width_mm: number,
+	height_mm: number,
+	bleed_mm: number,
+	pages: BookPageGeom[],
+	/**  pages whose drawn layout differs from the one chosen */
+	adapted: number[],
+};
+
+/**
+ *  A photo as a book judges it. Every number is from the photo's analysis
+ *  preview (about 1024 pixels on the long side), as the photo was shot (its
+ *  edits are not applied), which is why `aspect` is kept: a subject box is
+ *  used only while the photo's edited shape is the same.
+ */
+export type BookInsight = {
+	v?: number,
+	/**  cull_measure.rs's merit, 0..1 */
+	merit: number,
+	/**  whole-frame crispness, and that of the frame's sharpest tenth */
+	crispness: number,
+	peak: number,
+	/**  tonal health, 0..1, 1 meaning nothing clipped */
+	tone: number,
+	/**  mean lightness, 0 (black) .. 1 (white), CIE L* / 100 */
+	brightness: number,
+	/**  the share of the frame that is near black, and near white */
+	dark: number,
+	light: number,
+	/**  the subject finder ran (faces, then the subject mask), whatever it found */
+	looked?: boolean,
+	/**  the subject's box in the photo's own frame, 0..1: x, y, width, height */
+	subject?: [number, number, number, number] | null,
+	/**  the subject is faces */
+	face?: boolean,
+	subject_share?: number | null,
+	/**  the subject's crispness on the scale of `crispness` */
+	subject_crispness?: number | null,
+	/**  how well the subject stands out from what is round it, 0..1 (`visibility`) */
+	visibility?: number | null,
+	/**  the subject's own mean lightness, 0..1 */
+	subject_light?: number | null,
+	/**  capture time as wall-clock seconds read as UTC (cull_cmds.rs `parse_capture`) */
+	captured?: number | null,
+	/**  cull_measure.rs's fingerprint, as text */
+	look?: string,
+	/**  width / height of the preview measured */
+	aspect?: number,
+	/**
+	 *  cull_features.rs's color layout (8x8 cells of mean R, G and B), as hex: tells
+	 *  two frames of one scene apart from two scenes better than `look` does where
+	 *  the frame is busy, as bare branches are (`scene_distance`)
+	 */
+	layout?: string,
+};
+
+export type BookItem = { kind: "photo"; 
+/**  the slot's index on its page, or 0 for a photo across the spread */
+slot: number; photo: number; box: BookRect; 
+/**  the part of the photo shown, as fractions of its width and height */
+crop: BookRect; 
+/**  the share of the photo's area that shows */
+keep: number; across: boolean; 
+/**  the white edge round a photo lying over another, in mm; 0 for none */
+border: number } | { kind: "text"; box: BookRect; text: string; style: BookTextStyle; 
+/**  "title", "subtitle" or "caption" */
+role: string };
+
+export type BookLayout = 
+/**  one photo to all edges */
+"full" | 
+/**  one photo filling the safe area: nothing near the trim or in the fold */
+"safe" | 
+/**  one photo, whole, with white space round it */
+"border" | 
+/**  two photos sharing the page */
+"two" | 
+/**  one large photo and two small */
+"three" | 
+/**  four photos in a grid of two by two */
+"four" | 
+/**  six photos in a grid, three across on a wide page */
+"six" | 
+/**  three photos overlapping like loose prints */
+"collage" | 
+/**  frames placed by hand (each slot's `frame`) */
+"free" | 
+/**  a short text */
+"text" | 
+/**  deliberate rest */
+"blank";
+
+/**
+ *  A photo the draft did not put in the book, and why. `like` is the photo
+ *  (an index into `book.photos`) it is a near-duplicate of.
+ */
+export type BookLeftOut = {
+	photo: number,
+	why: BookWhyOut,
+	like?: number | null,
+};
+
+export type BookLevel = "must_fix" | "warning" | "note";
+
+export type BookList = {
+	books: BookSummary[],
+	damaged: BookDamagedBook[],
+};
+
+/**  A photo's copy, as the editor needs it. */
+export type BookMedia = {
+	state: BookMediaState,
+	/**  the copy's name in the book; empty when there is no screen copy yet */
+	key: string,
+	/**  changes whenever the screen copy does */
+	stamp: string,
+};
+
+export type BookMediaState = 
+/**  the copy is the original as it is now */
+"saved" | 
+/**  the original can be read and its copy is being made or brought up to date */
+"saving" | 
+/**  the original can't be read now; the book uses its copy */
+"offline" | 
+/**  no copy, and the original can't be read */
+"missing";
+
+export type BookOp = { op: "set_title"; title: string } | { op: "set_subtitle"; subtitle: string } | { op: "set_binding"; binding: BookBinding } | { op: "set_size"; size: string } | { op: "set_text_style"; style: BookTextStyle } | { op: "set_lift"; lift: number | null } | { op: "set_paper"; paper: string } | 
+/**  a page's layout, photos (table indexes) and text */
+{ op: "set_page"; page: BookPageRef; layout: BookLayout; photos?: number[]; text?: string | null } | { op: "set_focus"; page: BookPageRef; slot?: number; focus: [(number | null), (number | null)] } | 
+/**  a photo filling its frame or whole in it; null for the layout's own way */
+{ op: "set_fit"; page: BookPageRef; slot?: number; fit: BookFit | null } | 
+/**  the page placed by hand: a frame (x, y, width, height in mm) for each of its photos, in order */
+{ op: "set_frames"; page: BookPageRef; frames: ([(number | null), (number | null), (number | null), (number | null)])[] } | 
+/**  a photo moved in the page's order (and so in front of or behind the others): `to` is its new place */
+{ op: "arrange_slot"; page: BookPageRef; slot: number; to: number } | 
+/**  one photo over both pages of a spread, or null to give it two pages again */
+{ op: "set_across"; spread: string; photo: number | null } | { op: "set_reason"; spread: string; reason: string } | { op: "move_spread"; spread: string; to: number } | 
+/**  a new spread of two blank pages after the one named, or first */
+{ op: "add_spread"; after: string | null } | { op: "duplicate_spread"; spread: string } | { op: "remove_spread"; spread: string } | { op: "set_cover"; photo: number | null; focus?: [(number | null), (number | null)] | null } | 
+/**  photos into the pool (and the book's photo table) */
+{ op: "add_photos"; photos: BookPhotoRef[] } | { op: "remove_from_pool"; photo: number };
+
+export type BookPage = {
+	layout: BookLayout,
+	photos?: BookSlot[],
+	text?: string,
+};
+
+export type BookPageGeom = {
+	/**  0 is the front cover, then 1.. as a printer counts them */
+	number: number,
+	/**
+	 *  the layout drawn, which may differ from the one chosen (a full page
+	 *  that would lose too much of its photo is drawn with a border)
+	 */
+	layout: BookLayout | null,
+	chosen: BookLayout | null,
+	items: BookItem[],
+};
+
+/**
+ *  A page of a book: page 1 (`first`), the last page (`last`), or one side of
+ *  a spread (0 left, 1 right).
+ */
+export type BookPageRef = string | { spread: string; side: number };
+
+/**
+ *  Where a book's photo is. Found by `asset` (the Library Index's id, kept
+ *  across renames and moves), then by path and version.
+ */
+export type BookPhotoRef = {
+	path: string,
+	version?: number,
+	asset?: number | null,
+	/**  the photo's size as edited, in pixels, when it was added; 0 when unknown */
+	w?: number,
+	h?: number,
+	/**  what Immage measured of it (books_insight.rs); none until it was analysed */
+	insight?: BookInsight | null,
+};
+
+/**
+ *  x, y, width, height in millimetres from the page's top left at the trim
+ *  line; a full-bleed box starts at minus the bleed.
+ */
+export type BookRect = {
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+};
+
+export type BookSize = {
+	id: string,
+	printer: string,
+	width_mm: number,
+	height_mm: number,
+	bleed_mm: number,
+	bindings: BookBinding[],
+	source?: string | null,
+	checked?: string | null,
+};
+
+/**
+ *  A photo on a page: an index into the book's photo table, and the centre of
+ *  interest in the photo's own frame (0..1), which a crop keeps in view.
+ */
+export type BookSlot = {
+	ref: number,
+	focus?: [number, number],
+	/**  fill the frame or show the photo whole; none is the layout's own way */
+	fit?: BookFit | null,
+	/**
+	 *  where a page placed by hand has it: x, y, width, height in mm from the
+	 *  page's top left; the slots' order is the order they lie in, last on top
+	 */
+	frame?: [number, number, number, number] | null,
+};
+
+/**  Two facing pages, or one photo across both (`across`, then `pages` is null). */
+export type BookSpread = {
+	id: string,
+	reason?: string,
+	across?: BookSlot | null,
+	pages?: [BookPage, BookPage] | null,
+};
+
+/**  A book in the Books view's grid. */
+export type BookSummary = {
+	id: string,
+	title: string,
+	binding: BookBinding,
+	size: string,
+	pages: number,
+	updated: string,
+	revision: number,
+	cover: BookPhotoRef | null,
+	/**  how many Must fix checks it has now */
+	must_fix: number,
+	/**  the trimmed page, for the cover's shape */
+	width_mm: number,
+	height_mm: number,
+};
+
+export type BookTextStyle = "classic" | "modern" | "quiet";
+
+export type BookVersion = {
+	name: string,
+	revision: number,
+	saved: string,
+	/**  taken before an assistant changed the book */
+	before_assistant: boolean,
+	label: string,
+};
+
+/**
+ *  A book as the editor shows it: the plan, where everything goes, what to
+ *  know before printing, and which of its photos can't be found now.
+ */
+export type BookView = {
+	book: Book,
+	geometry: BookGeometry,
+	checks: BookCheck[],
+	/**  indexes into `book.photos` with no copy in the book whose original can't be read */
+	missing: number[],
+	/**  each photo's copy in the book (books_media.rs), by its index in `book.photos` */
+	media: BookMedia[],
+};
+
+/**  Why a photo is not in the book. */
+export type BookWhyOut = 
+/**  soft where it matters: the subject, or the whole frame when there is none */
+"blurry" | 
+/**  the subject finder found nothing, and the frame is not crisp either */
+"no_subject" | "too_dark" | "too_bright" | 
+/**  the subject hardly stands out from what is round it */
+"hidden" | 
+/**  a near-duplicate of a photo kept (`like`) */
+"duplicate" | 
+/**  too few pixels to print sharp anywhere in this book (`prints_soft_everywhere`) */
+"small" | 
+/**  good, and left for the owner to bring in: the book had enough */
+"spare" | 
+/**  not measured yet */
+"not_analysed" | 
+/**  the owner rejected it */
+"rejected" | 
+/**  it has none of the keywords or people the draft was asked to show, or one it was asked to leave out */
+"off_topic" | 
+/**  the owner rated or picked another frame of this moment (`like`) above it */
+"preferred" | 
+/**  the eyes of its main face are closed */
+"eyes_closed" | 
+/**  the owner gave it one star */
+"low_rating" | 
+/**  good, but the book has its share of photos of this subject (by keyword) already */
+"repeat";
 
 export type BuildInfo = {
 	app: string,
@@ -1042,6 +1636,17 @@ export type ChannelStats = {
 	max: number,
 };
 
+/**  The chat's settings, as the page keeps them (`immage.booksChat`). */
+export type ChatSetup = {
+	/**  ollama, llamacpp, lmstudio or custom: the server's kind, for the page */
+	preset: string,
+	/**  the OpenAI-compatible server's address, ending in /v1; on this computer */
+	baseUrl: string,
+	model: string,
+	/**  the model is sent the tools' pictures */
+	seesPictures: boolean,
+};
+
 export type CheckerReply = {
 	radius: number | null,
 	ratio: number | null,
@@ -1056,6 +1661,15 @@ export type ChosenFile = {
 	label?: string | null,
 	hash: number | null,
 };
+
+/**  What a config file holds for Immage. */
+export type ClientState = "notInstalled" | "notConnected" | 
+/**  The entry runs this Immage. */
+"connected" | 
+/**  The entry runs another program: an older copy, or one moved since. */
+"otherPath" | 
+/**  The file is there but does not parse; Immage does not change it. */
+"unreadable";
 
 export type ClipProvider = "morfPhoto" | "immich" | "local";
 

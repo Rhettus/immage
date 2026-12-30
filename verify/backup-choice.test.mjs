@@ -28,6 +28,6 @@ test('every backup component has its label, and People & face data its warning, 
 
 test('the component ids the page knows match the ones backup.rs lists', () => {
   const rs = readFileSync(new URL('../app/src-tauri/src/backup.rs', import.meta.url), 'utf8');
-  const ids = [...rs.slice(rs.indexOf('const COMPONENTS'), rs.indexOf('];', rs.indexOf('const COMPONENTS'))).matchAll(/\((?:"(\w+)"|(CULL_LEARNING)),/g)].map((m) => m[1] ?? 'cull_learning');
+  const ids = [...rs.slice(rs.indexOf('const COMPONENTS'), rs.indexOf('];', rs.indexOf('const COMPONENTS'))).matchAll(/\((?:"(\w+)"|(CULL_LEARNING|BOOKS)),/g)].map((m) => m[1] ?? m[2].toLowerCase());
   assert.deepEqual(Object.keys(COMPONENT_KEY).sort(), ids.sort());
 });
