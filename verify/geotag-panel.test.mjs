@@ -854,6 +854,51 @@ test('groupGeotagPanelRows groups rows by group id with the legacy default', () 
   assert.deepEqual(grouped.get(0).map((r) => r.key), ['d'], 'a missing group id keeps the legacy group 0');
 });
 
+test('geotagRowOffsets and geotagListWindow bound the mounted range at start, middle and end', () => {
+  const keys = Array.from({ length: 200 }, (_, i) => `0:/photos/p${i}.jpg`);
+  const { starts, total } = geotagRowOffsets(keys, new Map(), GEOTAG_ROW_ESTIMATE);
+  assert.equal(starts.length, 201);
+  assert.equal(total, 200 * GEOTAG_ROW_ESTIMATE);
+  const viewport = 200;
+  const bound = Math.ceil(viewport / GEOTAG_ROW_ESTIMATE) + 2 * GEOTAG_ROW_OVERSCAN + 1;
+  for (const offset of [0, 3000, total - viewport, total + 5000, -50]) {
+    const { start, end } = geotagListWindow(starts, offset, viewport, GEOTAG_ROW_OVERSCAN);
+    assert.ok(end > start, `a non-empty window at offset ${offset}`);
+    assert.ok(end - start <= bound, `bounded at offset ${offset}: ${end - start} <= ${bound}`);
+    assert.ok(start >= 0 && end <= 200, 'clamped to the list');
+  }
+  assert.deepEqual(geotagListWindow(starts, 0, viewport, GEOTAG_ROW_OVERSCAN), { start: 0, end: 13 });
+  assert.deepEqual(geotagListWindow(starts, 3000, viewport, GEOTAG_ROW_OVERSCAN), { start: 94, end: 113 });
+  assert.equal(geotagListWindow(starts, total - viewport, viewport, GEOTAG_ROW_OVERSCAN).end, 200,
+    'the last row mounts at the end');
+  assert.deepEqual(geotagListWindow([0], 0, viewport, GEOTAG_ROW_OVERSCAN), { start: 0, end: 0 },
+    'an empty list mounts nothing');
+  // measured sizes replace the estimate per row key
+  const measured = geotagRowOffsets(keys, new Map([[keys[0], 60], [keys[1], 10]]), GEOTAG_ROW_ESTIMATE);
+  assert.equal(measured.starts[1], 60);
+  assert.equal(measured.starts[2], 70);
+  assert.equal(measured.total, total - 60 + 70);
+  assert.equal(geotagRowOffsets(keys, new Map(), 0).total, 200, 'a zero estimate falls back to 1px rows');
+  assert.ok(geotagListWindow(starts, Number.NaN, Number.NaN, GEOTAG_ROW_OVERSCAN).start >= 0, 'NaN inputs stay safe');
+});
+
+test('row measurement batches use one pre-measurement anchor in either ref order', () => {
+  const starts = [2820, 3000, 3030, 3060];
+  const measurements = [
+    { index: 0, size: 300, estimated: GEOTAG_ROW_ESTIMATE },
+    { index: 1, size: 45, estimated: GEOTAG_ROW_ESTIMATE },
+    { index: 2, size: 90, estimated: GEOTAG_ROW_ESTIMATE },
+  ];
+  // Row 0 starts above 3000 and grows by 270. Row 1 starts exactly at the
+  // original anchor, so it must not join merely because row 0 moved the
+  // browser to 3270. Row 2 is below the anchor and also contributes nothing.
+  assert.equal(geotagRowAnchorDelta(starts, 3000, measurements), 270);
+  assert.equal(geotagRowAnchorDelta(starts, 3000, [...measurements].reverse()), 270,
+    'ref callback order cannot change the accumulated anchor');
+  assert.equal(geotagRowAnchorDelta(starts, 3001, measurements), 285,
+    'a row genuinely above the fixed anchor contributes exactly once');
+});
+
 test('run-only updates rebuild neither the photo index nor the view scan', () => {
   resetGeotag();
   // operation counters: every photo.path read is an index-build operation
@@ -907,6 +952,264 @@ test('run-only updates rebuild neither the photo index nor the view scan', () =>
     m.setProps({ ...props, photos: nextPhotos });
     assert.equal(photoBucket.path, builtPath + photos.length, 'new photos rebuild the index once');
   } finally { m.unmount(); }
+});
+
+test('scroll helpers include DOM chrome, center whole rows and accept visible oversized actions', () => {
+  assert.equal(geotagRowRevealOffset(3000, 3030, 200, 5800), 2915,
+    'a 30px row is centered using both boundaries in a 200px viewport');
+  assert.equal(geotagRowRevealOffset(3000, 3240, 180, 6000), 3000,
+    'an oversized row starts at its top for action-level reveal');
+  assert.equal(geotagScrollMaximum({ scrollHeight: 6040, clientHeight: 200 }, 6000), 5840,
+    'a 40px Review header remains in the actual scroll extent');
+  assert.equal(geotagScrollMaximum({ clientHeight: 200 }, 6000), 5800,
+    'the row-total fallback remains available to test doubles');
+  assert.equal(geotagRectVisible({ top: 150, bottom: 180 }, { top: 0, bottom: 180 }), true);
+  assert.equal(geotagRectVisible({ top: 100, bottom: 300 }, { top: 0, bottom: 180 }), true,
+    'an oversized action can be focused once its top is visible');
+  assert.equal(geotagRectVisible({ top: 200, bottom: 230 }, { top: 0, bottom: 180 }), false);
+});
+
+test('large draft lists mount bounded rows at start, middle and end with counts and actions intact', () => {
+  resetGeotag();
+  const N = 200;
+  const photos = Array.from({ length: N }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  const keys = photos.map((p) => geotagTargetKey(p));
+  for (const key of keys) store.recordGeotagOutcome(key, { status: 'failed', reason: 'write-failed' }, runId);
+  store.finishGeotagRun(runId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    const draftList = () => findAll(m.tree, (n) => n.props?.className === 'geotag-targets')[0];
+    const mountedRows = () => findAll(draftList(), (n) => n.type === 'li' && n.props?.className === 'geotag-target');
+    const mountedIndexes = () => mountedRows().map((li) => li.props['data-geotag-row-index']);
+    const BOUND = 40;
+    const { starts, total } = geotagRowOffsets(keys, new Map(), GEOTAG_ROW_ESTIMATE);
+
+    // start: bounded window, counts computed from all 200 rows
+    let indexes = mountedIndexes();
+    assert.ok(indexes.length > 0 && indexes.length <= BOUND, `start mounts a bounded window (${indexes.length})`);
+    assert.equal(indexes[0], 0);
+    assert.ok(indexes.length < N, 'not every row mounts');
+    const counts = findAll(m.tree, (n) => n.props?.className === 'geotag-draft-count').map(textOf);
+    assert.ok(counts.includes(String(N)), 'the group count names all 200 targets');
+    assert.ok(mountedRows().every((li) => buttons(li).some((b) => textOf(b) === 'geotag.review')),
+      'mounted rows keep their Review action');
+
+    // middle: the window tracks the scroll offset and spacers keep the scroll height
+    draftList().props.onScroll({ currentTarget: { scrollTop: 3000, clientHeight: 200 } });
+    indexes = mountedIndexes();
+    const expected = geotagListWindow(starts, 3000, 200, GEOTAG_ROW_OVERSCAN);
+    assert.ok(indexes.length > 0 && indexes.length <= BOUND, `middle mounts a bounded window (${indexes.length})`);
+    assert.equal(indexes[0], expected.start, 'the window starts where the pure computation says');
+    assert.equal(indexes.at(-1), expected.end - 1, 'the window ends where the pure computation says');
+    assert.ok(indexes[0] > 0 && indexes.at(-1) < N - 1, 'the middle window sits between the ends');
+    const spacers = findAll(draftList(), (n) => n.type === 'li' && n.props?.['aria-hidden'] === 'true');
+    assert.ok(spacers.length >= 1 && spacers.length <= 2, 'at most two spacer rows');
+    assert.ok(spacers[0].props.style.blockSize > 0, 'a top spacer keeps the full scroll height');
+    assert.ok(mountedRows().every((li) => buttons(li).some((b) => textOf(b) === 'geotag.review')),
+      'middle rows keep their Review action');
+
+    // end: the last row mounts, still bounded
+    draftList().props.onScroll({ currentTarget: { scrollTop: total - 200, clientHeight: 200 } });
+    indexes = mountedIndexes();
+    assert.ok(indexes.length > 0 && indexes.length <= BOUND, `end mounts a bounded window (${indexes.length})`);
+    assert.equal(indexes.at(-1), N - 1, 'the last row mounts at the end');
+    assert.ok(mountedRows().every((li) => buttons(li).some((b) => textOf(b) === 'geotag.review')),
+      'end rows keep their Review action');
+  } finally { m.unmount(); }
+});
+
+test('the retained Undo list mounts bounded rows with its count and per-row actions intact', () => {
+  resetGeotag();
+  const N = 100;
+  const photos = Array.from({ length: N }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const applyId = store.beginGeotagRun('apply');
+  const keys = photos.map((p) => geotagTargetKey(p));
+  for (const key of keys) {
+    store.recordGeotagOutcome(key, {
+      status: 'applied', before: { latitude: 1, longitude: 2, elevation: 30 }, after: { ...PROPOSED, elevation: null },
+    }, applyId);
+  }
+  store.finishGeotagRun(applyId);
+  const undoId = store.beginGeotagRun('undo', keys);
+  for (const key of keys) store.recordGeotagUndoOutcome(key, { status: 'failed', reason: 'write-failed' }, undoId);
+  store.finishGeotagRun(undoId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    const undoList = () => findAll(m.tree, (n) => n.props?.className === 'geotag-targets geotag-undo-targets')[0];
+    const mountedRows = () => findAll(undoList(), (n) => n.type === 'li' && n.props?.className === 'geotag-target');
+    let indexes = mountedRows().map((li) => li.props['data-geotag-row-index']);
+    assert.ok(indexes.length > 0 && indexes.length <= 40 && indexes.length < N,
+      `bounded Undo window (${indexes.length})`);
+    assert.equal(indexes[0], 0);
+    const counts = findAll(m.tree, (n) => n.props?.className === 'geotag-draft-count').map(textOf);
+    assert.ok(counts.includes(String(N)), 'the Undo card counts all 100 retained outcomes');
+
+    // scroll to the end: the last row mounts and keeps its explicit Retry
+    undoList().props.onScroll({ currentTarget: { scrollTop: N * GEOTAG_ROW_ESTIMATE - 200, clientHeight: 200 } });
+    indexes = mountedRows().map((li) => li.props['data-geotag-row-index']);
+    assert.equal(indexes.at(-1), N - 1, 'the last retained row mounts at the end');
+    const retryButton = buttons(mountedRows().at(-1)).find((b) => textOf(b) === 'geotag.retryUndo');
+    assert.ok(retryButton, 'the row keeps its explicit Retry action');
+    retryButton.props.onClick();
+    assert.deepEqual(spies.undo, [[keys[N - 1]]], 'the per-row Retry sends exactly that row key');
+  } finally { m.unmount(); }
+});
+
+test('a scrolled draft restores its viewport through two collapse and reopen cycles', () => {
+  resetGeotag();
+  const N = 200;
+  const photos = Array.from({ length: N }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  for (const p of photos) store.recordGeotagOutcome(geotagTargetKey(p), { status: 'failed', reason: 'write-failed' }, runId);
+  store.finishGeotagRun(runId);
+
+  const OriginalObserver = globalThis.ResizeObserver;
+  const observers = [];
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(element) { this.element = element; }
+    disconnect() { this.disconnected = true; }
+  };
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    const draftList = () => findAll(m.tree, (n) => n.props?.className === 'geotag-targets')[0];
+    const toggle = () => findAll(m.tree, (n) => n.type === 'button'
+      && findAll(n, (child) => child.props?.className === 'group-heading-label'
+        && textOf(child) === 'geotag.targets').length > 0)[0];
+    const mountedIndexes = () => findAll(draftList(), (n) => n.type === 'li'
+      && n.props?.className === 'geotag-target').map((li) => li.props['data-geotag-row-index']);
+    const first = { scrollTop: 0, clientHeight: 200 };
+    draftList().props.ref(first);
+    assert.ok(observers.some((observer) => observer.element === first), 'the actual first element is observed');
+    first.scrollTop = 3000;
+    draftList().props.onScroll({ currentTarget: first });
+    let offset = 3000;
+
+    for (let cycle = 0; cycle < 2; cycle++) {
+      const detach = draftList().props.ref;
+      toggle().props.onClick({ altKey: false });
+      detach(null);
+      assert.equal(draftList(), undefined, `cycle ${cycle} closes the list`);
+      toggle().props.onClick({ altKey: false });
+      const replacement = { scrollTop: 0, clientHeight: cycle === 1 ? 0 : 200 };
+      draftList().props.ref(replacement);
+      if (cycle === 1) {
+        assert.equal(replacement.scrollTop, 0, 'a zero-height Collapse frame does not erase the saved offset');
+        draftList().props.onScroll({ currentTarget: replacement });
+        replacement.clientHeight = 200;
+        observers.findLast((observer) => observer.element === replacement).callback();
+      }
+      assert.equal(replacement.scrollTop, offset, `cycle ${cycle} restores the old offset before measurement`);
+      const { starts } = geotagRowOffsets(photos.map((p) => geotagTargetKey(p)), new Map(), GEOTAG_ROW_ESTIMATE);
+      const expected = geotagListWindow(starts, offset, 200, GEOTAG_ROW_OVERSCAN);
+      assert.deepEqual(mountedIndexes(), Array.from({ length: expected.end - expected.start },
+        (_, index) => expected.start + index), `cycle ${cycle} never renders only a spacer`);
+      if (cycle === 0) {
+        offset = 5000;
+        replacement.scrollTop = offset;
+        draftList().props.onScroll({ currentTarget: replacement });
+      }
+    }
+  } finally {
+    m.unmount();
+    globalThis.ResizeObserver = OriginalObserver;
+  }
+});
+
+test('row measurement anchors once without reattaching the element restoration effect', () => {
+  resetGeotag();
+  const photos = Array.from({ length: 200 }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  for (const p of photos) store.recordGeotagOutcome(geotagTargetKey(p), { status: 'failed', reason: 'write-failed' }, runId);
+  store.finishGeotagRun(runId);
+
+  const OriginalObserver = globalThis.ResizeObserver;
+  const observers = [];
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(element) { this.element = element; }
+    disconnect() { this.disconnected = true; }
+  };
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    const list = () => findAll(m.tree, (n) => n.props?.className === 'geotag-targets')[0];
+    const element = { scrollTop: 0, clientHeight: 200 };
+    list().props.ref(element);
+    element.scrollTop = 3000;
+    list().props.onScroll({ currentTarget: element });
+    const attached = () => observers.filter((observer) => observer.element === element);
+    assert.equal(attached().length, 1);
+
+    const row = findAll(list(), (n) => n.type === 'li' && n.props?.className === 'geotag-target')[0];
+    row.props.ref({ offsetHeight: GEOTAG_ROW_ESTIMATE + 15 });
+    assert.equal(element.scrollTop, 3015, 'the above-viewport measurement anchors by its delta once');
+    assert.equal(attached().length, 1,
+      'a total change must not reconnect the observer and reapply an older offset');
+    assert.equal(attached()[0].disconnected, undefined, 'the original observer remains live');
+
+    row.props.ref({ offsetHeight: GEOTAG_ROW_ESTIMATE + 15 });
+    assert.equal(element.scrollTop, 3015, 'remeasuring the same size has no second anchoring effect');
+    assert.equal(attached().length, 1);
+  } finally {
+    m.unmount();
+    globalThis.ResizeObserver = OriginalObserver;
+  }
+});
+
+test('a retained Undo list is measured when it first appears after panel mount', () => {
+  resetGeotag();
+  const N = 100;
+  const photos = Array.from({ length: N }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  const OriginalObserver = globalThis.ResizeObserver;
+  const observers = [];
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(element) { this.element = element; }
+    disconnect() { this.disconnected = true; }
+  };
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    assert.equal(findAll(m.tree, (n) => n.props?.className === 'geotag-targets geotag-undo-targets').length, 0);
+    assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+    const applyId = store.beginGeotagRun('apply');
+    for (const p of photos) store.recordGeotagOutcome(geotagTargetKey(p), {
+      status: 'applied', before: null, after: PROPOSED,
+    }, applyId);
+    store.finishGeotagRun(applyId);
+    const undoId = store.beginGeotagRun('undo');
+    for (const p of photos) store.recordGeotagUndoOutcome(geotagTargetKey(p), {
+      status: 'failed', reason: 'write-failed',
+    }, undoId);
+    store.finishGeotagRun(undoId);
+    m.rerender();
+
+    const list = findAll(m.tree, (n) => n.props?.className === 'geotag-targets geotag-undo-targets')[0];
+    const element = { scrollTop: 0, clientHeight: 180 };
+    list.props.ref(element);
+    const observer = observers.find((candidate) => candidate.element === element);
+    assert.ok(observer, 'the late-mounted element gets its own ResizeObserver');
+    element.scrollTop = N * GEOTAG_ROW_ESTIMATE - 180;
+    observer.callback();
+    const rows = findAll(m.tree, (n) => n.type === 'li' && n.props?.className === 'geotag-target'
+      && n.props?.['data-geotag-row-index'] !== undefined);
+    assert.equal(rows.at(-1).props['data-geotag-row-index'], N - 1,
+      'observer measurement alone moves the window to the last row');
+  } finally {
+    m.unmount();
+    globalThis.ResizeObserver = OriginalObserver;
+  }
 });
 
 test('a stale pending Undo row keeps Re-read while the main Undo counts only current rows', () => {
@@ -976,4 +1279,37 @@ test('a mounted negative video id reaches the video branch, not the remote one',
       'strip badges use the same mounted-video exception as the summary');
     assert.equal(geotagStripRowModel({ photo: photos[1], epoch: 7 }).status.eligibility, 'remote');
   } finally { m.unmount(); }
+});
+
+test('draft scrolling moves focus from an unmounting row to its scroller', () => {
+  resetGeotag();
+  const photos = Array.from({ length: 200 }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  for (const p of photos) store.recordGeotagOutcome(geotagTargetKey(p), { status: 'failed', reason: 'write-failed' }, runId);
+  store.finishGeotagRun(runId);
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  const original = document.activeElement;
+  const active = new HTMLElement();
+  active.closest = () => ({ dataset: { geotagRowIndex: '0' } });
+  let focused = 0;
+  const element = {
+    scrollTop: 0, clientHeight: 200, contains: () => true, querySelectorAll: () => [],
+    focus: () => { focused++; document.activeElement = element; },
+  };
+  try {
+    const list = findAll(m.tree, (n) => n.props?.className === 'geotag-targets')[0];
+    list.props.ref(element);
+    document.activeElement = active;
+    list.props.onScroll({ currentTarget: element });
+    assert.equal(focused, 0, 'row zero is inside the initial window');
+    element.scrollTop = 3000;
+    list.props.onScroll({ currentTarget: element });
+    assert.equal(focused, 1, 'row zero leaves the middle window, so the scroller receives focus');
+    assert.equal(document.activeElement, element);
+  } finally {
+    document.activeElement = original;
+    m.unmount();
+  }
 });

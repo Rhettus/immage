@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Large draft and Undo lists load rows as you scroll, while
+  counts and actions cover every target. Reopening a list keeps your place.
 - **Bulk geotagging:** **Apply** and **Retry** show independent replacement
   counts and action-specific hints.
 - **Bulk geotagging:** Releasing a photo drag no longer cancels its

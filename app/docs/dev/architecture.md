@@ -2673,6 +2673,20 @@ keyboard reachable.
    retained Undo outcomes are preserved, with explicit per-target
    Review/Re-read/Retry actions.
 
+**Window lifetime and focus.** The draft and retained-Undo row windows bind the
+actual scroll element, so conditional lists are measured when they mount. Their
+outer `PanelCard`s use `keepMounted`, preserving window state while folded.
+Offset restoration belongs to element attachment and an explicit reset; later
+extent changes clamp the element's actual position instead of reapplying an
+older render's offset. A `ResizeObserver` measures the scrollport, and a hidden
+zero-height frame waits without accepting its scroll event as zero. Measured
+row sizes are cached per path+version key. Each ref-callback batch captures one
+pre-measurement offset and prefix layout, accumulates only rows above that fixed
+anchor, and applies the summed delta once after the commit; native scroll
+anchoring is disabled to avoid a competing adjustment. A new Undo entry starts
+at offset zero. If scrolling would unmount the focused row, focus moves to the
+list's `tabIndex=0` scroller instead of the document body.
+
 This path is manual only. Immich reference suggestions and GPX/interpolation
 have no staging or write path. Remote Immich entries, videos, and index-only or
 missing rows remain visible as ineligible and are skipped with per-target

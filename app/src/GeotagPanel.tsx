@@ -15,7 +15,7 @@
 // only, never Retry. Retained Undo outcomes list per-target explicit actions,
 // and the main Undo button covers pending targets only, so no retained outcome
 // is ever retried implicitly.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { GroupHeading } from "./GroupHeading";
 import { formatNumber, t } from "./i18n";
@@ -326,6 +326,417 @@ export function summarizeGeotagAttempts(
   return { apply, retry };
 }
 
+/** Estimated block size of one target row before it is measured; a measured
+ * size replaces the estimate for that row key, so variable-height rows stay
+ * aligned once they have mounted. */
+export const GEOTAG_ROW_ESTIMATE = 30;
+/** extra rows mounted beyond the visible range on each side */
+export const GEOTAG_ROW_OVERSCAN = 6;
+/** viewport assumed before the scroll container has measured itself */
+const GEOTAG_WINDOW_VIEWPORT = 480;
+
+/**
+ * Prefix block-offsets for windowed rows. Measured sizes (per row key) win;
+ * the estimate fills rows not measured yet. `starts` has keys.length + 1
+ * entries and starts[keys.length] === total, the full scroll height.
+ */
+export function geotagRowOffsets(
+  keys: readonly string[],
+  sizes: ReadonlyMap<string, number>,
+  estimate: number,
+): { starts: number[]; total: number } {
+  const gap = Number.isFinite(estimate) && estimate > 0 ? estimate : 1;
+  const starts = new Array<number>(keys.length + 1);
+  let at = 0;
+  starts[0] = 0;
+  for (let index = 0; index < keys.length; index++) {
+    const measured = sizes.get(keys[index]);
+    at += measured !== undefined && Number.isFinite(measured) && measured > 0 ? measured : gap;
+    starts[index + 1] = at;
+  }
+  return { starts, total: at };
+}
+
+export type GeotagRowMeasurement = { index: number; size: number; estimated: number };
+/** Anchor a whole ref-callback batch against one pre-measurement layout. In
+ * particular, a row starting exactly at the anchor is not above it, even when
+ * an earlier row's positive delta has already moved the browser's offset. */
+export function geotagRowAnchorDelta(
+  starts: readonly number[], offset: number, measurements: readonly GeotagRowMeasurement[],
+  leadingExtent = 0,
+): number {
+  // `offset` includes leading chrome such as Review's thead; row starts do not.
+  const anchor = offset - (Number.isFinite(leadingExtent) ? Math.max(0, leadingExtent) : 0);
+  let delta = 0;
+  for (const measurement of measurements) {
+    if ((starts[measurement.index] ?? 0) < anchor) delta += measurement.size - measurement.estimated;
+  }
+  return delta;
+}
+
+/**
+ * The mounted half-window of a vertical list, in row indexes: every row
+ * intersecting [offset, offset + viewport), widened by overscan rows on both
+ * sides and clamped to the list. Binary searches over the prefix offsets keep
+ * this O(log n) whatever the list length.
+ */
+export function geotagListWindow(
+  starts: readonly number[],
+  offset: number,
+  viewport: number,
+  overscan: number,
+): { start: number; end: number } {
+  const count = Math.max(0, starts.length - 1);
+  if (!count) return { start: 0, end: 0 };
+  const scroll = Math.max(0, Number.isFinite(offset) ? offset : 0);
+  const view = Math.max(0, Number.isFinite(viewport) ? viewport : 0);
+  const extra = Math.max(0, Math.floor(Number.isFinite(overscan) ? overscan : 0));
+  // first row whose block end lies below the scroll offset
+  let lo = 0, hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid + 1] <= scroll) lo = mid + 1;
+    else hi = mid;
+  }
+  const first = lo;
+  // first row whose block start lies at or beyond the viewport end
+  lo = first; hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (starts[mid] < scroll + view) lo = mid + 1;
+    else hi = mid;
+  }
+  const last = lo;
+  const start = Math.max(0, Math.min(count, first - extra));
+  const end = Math.max(start, Math.min(count, Math.max(last, view > 0 ? first + 1 : first) + extra));
+  return { start, end };
+}
+
+/** The scroll position a windowed list reads from its own scroll container. */
+export type GeotagScrollEvent = { currentTarget: HTMLElement };
+
+/** Use the real DOM extent when it is available, so a Review header or other
+ * chrome is included in clamping. The row total is a fallback for test doubles
+ * and for the commit before new spacers have reached the DOM. */
+export function geotagScrollMaximum(element: { scrollHeight?: number; clientHeight: number }, rowTotal: number): number {
+  const domExtent = typeof element.scrollHeight === "number" && Number.isFinite(element.scrollHeight)
+    ? element.scrollHeight : 0;
+  return Math.max(0, Math.max(0, rowTotal, domExtent) - Math.max(0, element.clientHeight));
+}
+
+/** Center the whole row when it fits; an oversized row starts at its top and
+ * the mounted action button can then be revealed independently. */
+export function geotagRowRevealOffset(rowStart: number, rowEnd: number, viewport: number, maximum: number): number {
+  const free = Math.max(0, viewport - Math.max(0, rowEnd - rowStart));
+  return Math.max(0, Math.min(rowStart - Math.floor(free / 2), Math.max(0, maximum)));
+}
+
+type GeotagRect = { top: number; bottom: number };
+/** A normal target must fit completely. An oversized action remains focusable
+ * once its top is inside the scrollport, rather than retrying forever. */
+export function geotagRectVisible(target: GeotagRect, view: GeotagRect): boolean {
+  const targetHeight = target.bottom - target.top, viewHeight = view.bottom - view.top;
+  return targetHeight > viewHeight
+    ? target.top >= view.top - 1 && target.top <= view.bottom + 1
+    : target.top >= view.top - 1 && target.bottom <= view.bottom + 1;
+}
+
+/** Move a clipped target to the nearest edge without an extra pixel that can
+ * overshoot the one-pixel visibility tolerance and oscillate on the next pass. */
+export function geotagRevealDelta(target: GeotagRect, view: GeotagRect): number {
+  if (target.top < view.top - 1) return Math.floor(target.top - view.top);
+  const targetHeight = target.bottom - target.top, viewHeight = view.bottom - view.top;
+  if (targetHeight <= viewHeight && target.bottom > view.bottom + 1) {
+    return Math.ceil(target.bottom - view.bottom);
+  }
+  return Math.ceil(target.top - view.top);
+}
+
+export type GeotagRowWindow = {
+  /** mounted row index range [start, end) */
+  start: number;
+  end: number;
+  /** actual element and measured viewport, for post-mount focus retries */
+  scrollElement: HTMLElement | null;
+  viewport: number;
+  /** spacer block sizes that keep the full scroll height */
+  topPad: number;
+  bottomPad: number;
+  /** current offset and measurement revision, for post-layout focus retries */
+  offset: number;
+  measureVersion: number;
+  /** true when every mounted row's DOM height matches its recorded measurement */
+  settled(): boolean;
+  onScroll(event: GeotagScrollEvent): void;
+  /** attach the actual scroll element, including conditional remounts */
+  bindRef(node: HTMLElement | null): void;
+  /** record a mounted row's measured block size; node null is an unmount */
+  measureRow(key: string, index: number, node: HTMLElement | null): void;
+  /** record leading chrome, such as Review's table header, outside row offsets */
+  measureLeading(node: HTMLElement | null): void;
+  /** widen the window so the key's row mounts, e.g. before focusing it */
+  reveal(key: string, button?: HTMLElement): void;
+};
+
+/** Keep keyboard focus inside a windowed list when its focused child is about
+ * to unmount. The scroller itself is the fallback, so strip arrows and End keep
+ * working and vertical-list users do not lose focus to the document body. */
+export function geotagFocusScrollerOutside(element: HTMLElement, start: number, end: number, kind: "row" | "strip" = "row"): void {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || typeof element.contains !== "function" || !element.contains(active)) return;
+  if (typeof active.closest !== "function") return;
+  const row = active.closest<HTMLElement>(kind === "strip" ? "[data-strip-index]" : "[data-geotag-row-index]");
+  if (!row) return;
+  const value = kind === "strip" ? row.dataset.stripIndex : row.dataset.geotagRowIndex;
+  if (value === undefined) return;
+  const index = Number(value);
+  if (Number.isInteger(index) && (index < start || index >= end)) element.focus();
+}
+
+/**
+ * Windowed mounting for one vertical target list, following the target
+ * strip's measured-window pattern. The existing scroll container keeps its
+ * role: it owns the scroll offset (read from the scroll event itself, and
+ * from the element on mount and resize), and spacer rows preserve the full
+ * scroll height while only the visible rows plus overscan mount. Measured
+ * row sizes are cached per row key; a row above the viewport that measures
+ * differently anchors the scroll offset by the delta so reading content
+ * does not jump. Counts and actions always come from the full row list,
+ * never from the mounted window.
+ */
+function useGeotagRowWindow(keys: readonly string[], scrollRef: RefObject<HTMLElement | null>, resetKey: unknown = null): GeotagRowWindow {
+  const [view, setView] = useState({ offset: 0, viewport: 0 });
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [leadingExtent, setLeadingExtent] = useState(0);
+  const [leadingElement, setLeadingElement] = useState<HTMLElement | null>(null);
+  const leadingRef = useRef(0);
+  const sizesRef = useRef<Map<string, number>>(new Map());
+  const [sizesVersion, setSizesVersion] = useState(0);
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const resetRef = useRef(resetKey);
+  // Row refs can publish the browser's newly clamped offset in a render before
+  // the reset layout effect runs. Keep the reset explicit until it is applied,
+  // rather than letting that render overwrite the intended zero.
+  const pendingResetRef = useRef<number | null>(null);
+  if (!Object.is(resetRef.current, resetKey)) {
+    resetRef.current = resetKey;
+    pendingResetRef.current = 0;
+    viewRef.current = { offset: 0, viewport: viewRef.current.viewport };
+  }
+  const bindRef = useCallback((node: HTMLElement | null) => {
+    scrollRef.current = node;
+    setElement(node);
+  }, [scrollRef]);
+  const measureLeading = useCallback((node: HTMLElement | null) => {
+    setLeadingElement(node);
+    if (!node) return; // detach the observer but retain the closed Review's extent
+    const size = Math.max(0, node.offsetHeight);
+    if (leadingRef.current === size) return;
+    leadingRef.current = size;
+    setLeadingExtent(size);
+  }, []);
+  useLayoutEffect(() => {
+    if (!leadingElement) return;
+    measureLeading(leadingElement);
+    const observer = new ResizeObserver(() => measureLeading(leadingElement));
+    observer.observe(leadingElement);
+    return () => observer.disconnect();
+  }, [leadingElement, measureLeading]);
+
+  // forget measurements of rows that left the list
+  useEffect(() => {
+    const sizes = sizesRef.current;
+    const live = new Set(keys);
+    let changed = false;
+    for (const key of [...sizes.keys()]) {
+      if (!live.has(key)) { sizes.delete(key); changed = true; }
+    }
+    if (changed) setSizesVersion((version) => version + 1);
+  }, [keys]);
+
+  const { starts, total } = useMemo(
+    () => geotagRowOffsets(keys, sizesRef.current, GEOTAG_ROW_ESTIMATE),
+    [keys, sizesVersion],
+  );
+  const offsetsRef = useRef(starts);
+  offsetsRef.current = starts;
+  const totalRef = useRef(total);
+  totalRef.current = total;
+  const measurementBatchRef = useRef<{
+    element: HTMLElement;
+    offset: number;
+    starts: readonly number[];
+    measurements: GeotagRowMeasurement[];
+  } | null>(null);
+
+  const viewport = view.viewport > 0 ? view.viewport : GEOTAG_WINDOW_VIEWPORT;
+  const { start, end } = geotagListWindow(starts, view.offset - leadingExtent, viewport, GEOTAG_ROW_OVERSCAN);
+
+  // read the offset from the scroll event itself; the effect below covers
+  // mount and container resize in the real DOM
+  const onScroll = useCallback((event: GeotagScrollEvent) => {
+    const { scrollTop, clientHeight } = event.currentTarget;
+    // A hidden Collapse frame can report zero after the browser clears its
+    // scrollTop. That is not a user scroll and must not erase the saved offset.
+    if (clientHeight <= 0) return;
+    const next = geotagListWindow(offsetsRef.current, scrollTop - leadingRef.current,
+      clientHeight, GEOTAG_ROW_OVERSCAN);
+    geotagFocusScrollerOutside(event.currentTarget, next.start, next.end);
+    setView((old) => old.offset === scrollTop && old.viewport === clientHeight
+      ? old : { offset: scrollTop, viewport: clientHeight });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!element) return;
+    let live = true;
+    // Restoration belongs to element attachment and an explicit reset, not to
+    // every row measurement. Reapplying an old offset when `total` changes can
+    // mount more rows above the viewport and feed back into further measurements.
+    let restore: number | null = pendingResetRef.current ?? viewRef.current.offset;
+    let hidden = element.clientHeight <= 0;
+    const measure = () => {
+      if (!live) return;
+      const height = element.clientHeight;
+      if (height <= 0) { hidden = true; return; }
+      // If a zero-height frame interrupted restoration, resume from the latest
+      // saved offset when the element gains a real viewport again.
+      if (hidden && restore === null) restore = viewRef.current.offset;
+      hidden = false;
+      if (restore !== null) {
+        const maximum = geotagScrollMaximum(element, totalRef.current + leadingRef.current);
+        element.scrollTop = Math.max(0, Math.min(restore, maximum));
+        pendingResetRef.current = null;
+        restore = null;
+      }
+      const next = { offset: element.scrollTop, viewport: height };
+      setView((old) => old.offset === next.offset && old.viewport === next.viewport ? old : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => { live = false; observer.disconnect(); };
+  }, [element, resetKey]);
+
+  useLayoutEffect(() => {
+    if (!element || element.clientHeight <= 0) return;
+    // A shorter replacement list still needs clamping, but read the position
+    // the browser actually has now rather than restoring an older render's offset.
+    const maximum = geotagScrollMaximum(element, total + leadingExtent);
+    if (element.scrollTop <= maximum) return;
+    element.scrollTop = maximum;
+    const next = { offset: element.scrollTop, viewport: element.clientHeight };
+    setView((old) => old.offset === next.offset && old.viewport === next.viewport ? old : next);
+  }, [element, total, leadingExtent]);
+
+  // Row refs all see the same pre-measurement offset and prefix layout. Apply
+  // their accumulated anchor once after the commit, rather than letting each
+  // callback compare against an offset already changed by its predecessor.
+  useLayoutEffect(() => {
+    const batch = measurementBatchRef.current;
+    measurementBatchRef.current = null;
+    if (!batch || scrollRef.current !== batch.element || batch.element.clientHeight <= 0) return;
+    const delta = geotagRowAnchorDelta(batch.starts, batch.offset, batch.measurements, leadingRef.current);
+    if (delta) {
+      const maximum = geotagScrollMaximum(batch.element, totalRef.current + leadingRef.current);
+      batch.element.scrollTop = Math.max(0, Math.min(batch.offset + delta, maximum));
+    }
+    const next = { offset: batch.element.scrollTop, viewport: batch.element.clientHeight };
+    setView((old) => old.offset === next.offset && old.viewport === next.viewport ? old : next);
+  });
+
+  const measureRow = useCallback((key: string, index: number, node: HTMLElement | null) => {
+    if (!node) return;
+    const size = node.offsetHeight;
+    if (!size) return;
+    const sizes = sizesRef.current;
+    const previous = sizes.get(key);
+    if (previous === size) return;
+    // Record the first measurement even when it equals the estimate; the focus
+    // settled check must be able to distinguish that row from an unmeasured one.
+    const estimated = previous ?? GEOTAG_ROW_ESTIMATE;
+    const element = scrollRef.current;
+    if (element) {
+      let batch = measurementBatchRef.current;
+      if (!batch || batch.element !== element || batch.starts !== offsetsRef.current) {
+        batch = { element, offset: element.scrollTop, starts: offsetsRef.current, measurements: [] };
+        measurementBatchRef.current = batch;
+      }
+      batch.measurements.push({ index, size, estimated });
+    }
+    sizes.set(key, size);
+    setSizesVersion((version) => version + 1);
+  }, [scrollRef]);
+
+  const reveal = useCallback((key: string, button?: HTMLElement) => {
+    const index = keysRef.current.indexOf(key);
+    if (index < 0) return;
+    const rowStart = offsetsRef.current[index] ?? 0;
+    const rowEnd = offsetsRef.current[index + 1] ?? rowStart;
+    const element = scrollRef.current;
+    // A collapsed or not-yet-mounted list keeps the focus request pending; the
+    // caller retries after its element and viewport arrive.
+    if (!element || element.clientHeight <= 0) return;
+    const height = element.clientHeight;
+    if (button && typeof button.getBoundingClientRect === "function"
+        && typeof element.getBoundingClientRect === "function") {
+      const viewRect = element.getBoundingClientRect();
+      const row = typeof button.closest === "function"
+        ? button.closest<HTMLElement>("[data-geotag-row-index]") : null;
+      const rowRect = row && typeof row.getBoundingClientRect === "function" ? row.getBoundingClientRect() : null;
+      const buttonRect = button.getBoundingClientRect();
+      const viewHeight = viewRect.bottom - viewRect.top;
+      // A row that fits keeps the whole-row contract. For an oversized row,
+      // only its action must be visible, using real rectangles that include
+      // any Review header above the rows.
+      const target = rowRect && rowRect.bottom - rowRect.top <= viewHeight ? rowRect : buttonRect;
+      if (geotagRectVisible(target, viewRect)) {
+        setView((old) => old.offset === element.scrollTop && old.viewport === height
+          ? old : { offset: element.scrollTop, viewport: height });
+        return;
+      }
+      const delta = geotagRevealDelta(target, viewRect);
+      const maximum = geotagScrollMaximum(element, totalRef.current + leadingRef.current);
+      element.scrollTop = Math.max(0, Math.min(element.scrollTop + delta, maximum));
+      setView({ offset: element.scrollTop, viewport: height });
+      return;
+    }
+    const offsetNow = element.scrollTop;
+    const leading = leadingRef.current;
+    if (rowStart + leading >= offsetNow && rowEnd + leading <= offsetNow + height) {
+      // The browser may already have moved the element before React's view
+      // caught up. Synchronize it so the visible row actually mounts.
+      setView((old) => old.offset === offsetNow && old.viewport === height
+        ? old : { offset: offsetNow, viewport: height });
+      return;
+    }
+    const maximum = geotagScrollMaximum(element, totalRef.current + leading);
+    element.scrollTop = geotagRowRevealOffset(rowStart + leading, rowEnd + leading, height, maximum);
+    setView({ offset: element.scrollTop, viewport: height });
+  }, [scrollRef]);
+
+  const settled = useCallback(() => {
+    const element = scrollRef.current;
+    if (!element) return false;
+    for (const row of element.querySelectorAll<HTMLElement>("[data-geotag-row-index]")) {
+      const index = Number(row.dataset.geotagRowIndex);
+      const key = keysRef.current[index];
+      if (key === undefined || sizesRef.current.get(key) !== row.offsetHeight) return false;
+    }
+    return true;
+  }, [scrollRef]);
+
+  return {
+    start, end, scrollElement: element, viewport: view.viewport,
+    offset: view.offset, measureVersion: sizesVersion, settled,
+    topPad: starts[start] ?? 0,
+    bottomPad: Math.max(0, total - (starts[end] ?? total)),
+    onScroll, bindRef, measureRow, measureLeading, reveal,
+  };
+}
+
 /** The outcome-first state of one strip row, as codes the cell turns into
  * text through t(). Draft outcomes win over the Draft badge, retained Undo
  * outcomes stay visible, and a row with no draft target shows Saved for a
@@ -529,6 +940,143 @@ function UndoReviewDialog({ target, photo, onClose, onReviewed }: {
   </Modal>;
 }
 
+/** One mounted draft target row. The content is unchanged; the photo comes
+ * from the row's indexed resolution, and the ref feeds the window's size
+ * cache. Rows key by path+version. */
+function draftRow(row: GeotagPanelRow, index: number, rowWindow: GeotagRowWindow, epoch: number, locked: boolean,
+  onReread: (target: GeotagDraftTarget) => void): ReactNode {
+  const { target, key, photo, eligibility } = row;
+  const outcome = target.outcome;
+  return <li className="geotag-target" key={key} data-geotag-row-index={index}
+    ref={(node) => rowWindow.measureRow(key, index, node)}>
+    <span className="geotag-target-name">
+      {photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}
+    </span>
+    {outcome.status === "pending" ? <span className="geotag-target-status">{eligibilityText(eligibility)}</span>
+      : outcome.status === "skipped" ? <span className="geotag-target-status">{eligibilityText(outcome.category)}</span>
+      : outcome.status === "not-attempted" ? <span className="geotag-target-status">{notAttemptedText(outcome.reason)}</span>
+      : outcome.status === "failed" ? <>
+          <span className="geotag-target-status warn">{t("geotag.outcomeFailed")}</span>
+          <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
+        </>
+      : outcome.status === "conflicted" ? <>
+          <span className="geotag-target-status warn">{t("geotag.outcomeConflicted")}</span>
+          <span className="geotag-target-detail">
+            {hasOwn(outcome, "current")
+              ? outcome.current
+                ? <>{t("geotag.currentValue")}: <span dir="ltr">{coordinateText(outcome.current)}</span></>
+                : t("geotag.currentNone")
+              : t("geotag.valueUnknown")}
+          </span>
+        </>
+      : <>
+          <span className="geotag-target-status warn">{t("geotag.outcomeUnknown")}</span>
+          <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
+        </>}
+    {(outcome.status === "failed" || outcome.status === "conflicted") && (outcome.reviewed
+      ? <span className="geotag-reviewed">{t("geotag.reviewed")}</span>
+      : <button type="button" className="btn small" data-geotag-review-issue disabled={locked}
+          onClick={() => reviewGeotagGroup(target.groupId ?? 0)}>{t("geotag.review")}</button>)}
+    {target.epoch !== epoch && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
+    {geotagDraftCanReread(target, epoch, photo) && <button type="button" className="btn small" disabled={locked}
+      data-geotag-reread={key} onClick={() => onReread(target)}>{t("geotag.reread")}</button>}
+  </li>;
+}
+
+/** One mounted retained-Undo row with its explicit per-target actions. */
+function undoRow(target: GeotagUndoTarget, index: number, rowWindow: GeotagRowWindow, photo: ImageEntry | undefined,
+  epoch: number, locked: boolean, onReread: (target: GeotagUndoTarget) => void,
+  onUndo: (selection?: readonly string[]) => void, onReview: (key: string) => void): ReactNode {
+  const key = geotagTargetKey(target);
+  const outcome = target.outcome;
+  const actions = geotagUndoRowActions(target, epoch, photo);
+  const stale = target.epoch !== epoch;
+  return <li className="geotag-target" key={key} data-geotag-row-index={index}
+    ref={(node) => rowWindow.measureRow(key, index, node)}>
+    <span className="geotag-target-name">
+      {photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}
+    </span>
+    {outcome.status === "failed" ? <>
+        <span className="geotag-target-status warn">{t("geotag.outcomeFailed")}</span>
+        <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
+      </>
+      : outcome.status === "conflicted" ? <>
+          <span className="geotag-target-status warn">{t("geotag.outcomeConflicted")}</span>
+          <span className="geotag-target-detail">
+            {hasOwn(outcome, "current")
+              ? outcome.current
+                ? <>{t("geotag.currentValue")}: <span dir="ltr">{coordinateText(outcome.current)}</span></>
+                : t("geotag.currentNone")
+              : t("geotag.valueUnknown")}
+          </span>
+        </>
+      : outcome.status === "unknown" ? <>
+          <span className="geotag-target-status warn">{t("geotag.outcomeUnknown")}</span>
+          <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
+        </>
+      : outcome.status === "not-attempted"
+        ? <span className="geotag-target-status">{notAttemptedText(outcome.reason)}</span>
+        : outcome.status === "pending"
+          ? <span className="geotag-target-status">{t("geotag.valueUnknown")}</span>
+          : <span className="geotag-target-status">{t("geotag.outcomeUnchanged")}</span>}
+    {!!stale && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
+    {outcome.status === "conflicted" && outcome.reviewed && <span className="geotag-reviewed">{t("geotag.reviewed")}</span>}
+    {actions.includes("review") && <button type="button" className="btn small" disabled={locked}
+      onClick={() => onReview(key)}>{t("geotag.review")}</button>}
+    {actions.includes("reread") && <button type="button" className="btn small" disabled={locked}
+      onClick={() => onReread(target)}>{t("geotag.reread")}</button>}
+    {actions.includes("retry") && <button type="button" className="btn small" disabled={locked}
+      data-geotag-undo-retry={key} onClick={() => onUndo([key])}>{t("geotag.retryUndo")}</button>}
+  </li>;
+}
+
+/** One draft place section: its heading and its windowed target list. Only
+ * the visible rows mount; the count, the Review dialog and every action still
+ * use the group's full row list. */
+function DraftGroupSection({ group, rows, listOpen, onToggleList, epoch, locked, onReread, onRemove, onRefine }: {
+  group: GeotagDraftGroup;
+  rows: readonly GeotagPanelRow[];
+  listOpen: boolean;
+  onToggleList(): void;
+  epoch: number;
+  locked: boolean;
+  onReread(target: GeotagDraftTarget): void;
+  onRemove(): void;
+  onRefine?: () => void;
+}) {
+  const scrollRef = useRef<HTMLUListElement>(null);
+  const keys = useMemo(() => rows.map((row) => row.key), [rows]);
+  const rowWindow = useGeotagRowWindow(keys, scrollRef);
+  return <section className="geotag-draft">
+    <div className="geotag-draft-heading">
+      <button type="button" className="geotag-draft-main" data-geotag-draft-main={group.id} disabled={locked}
+        onClick={() => reviewGeotagGroup(group.id)}>
+        <strong>{group.label ?? t("geotag.draftTitle")}</strong>
+        <span dir="ltr">{coordinateText(group.proposed)}</span>
+      </button>
+      <span className="geotag-draft-count">{formatNumber(rows.length)}</span>
+      <button type="button" className="btn small" disabled={locked} onClick={onRemove}>{t("geotag.removeGroup")}</button>
+    </div>
+    {!!group.approximate && <p className="geotag-hint">
+      {t("geotag.approximate")}
+      {!!onRefine && <button type="button" className="btn small" disabled={locked} onClick={onRefine}>
+        {t("geotag.refine")}
+      </button>}
+    </p>}
+    <GroupHeading label={t("geotag.targets")} open={listOpen} count={rows.length}
+      onToggle={onToggleList} />
+    {!!listOpen && <ul className="geotag-targets" tabIndex={0} role="region" aria-label={t("geotag.targets")}
+      ref={rowWindow.bindRef} onScroll={rowWindow.onScroll}>
+      {rowWindow.topPad > 0 && <li aria-hidden="true" style={{ blockSize: rowWindow.topPad }} />}
+      {rows.slice(rowWindow.start, rowWindow.end).map((row, offset) =>
+        draftRow(row, rowWindow.start + offset, rowWindow, epoch, locked, onReread))}
+      {rowWindow.bottomPad > 0 && <li aria-hidden="true" style={{ blockSize: rowWindow.bottomPad }} />}
+    </ul>}
+  </section>;
+}
+
+const NO_ROWS: readonly GeotagPanelRow[] = [];
+
 export function GeotagPanel({ photos, view, selection, companions, busy, recovering = false, epoch, onStage, onApply, onRefine, onStop, onUndo, onReread }: GeotagPanelProps) {
   const state = useGeotag();
   const draft = state.draft;
@@ -566,6 +1114,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
   const photoIndex = useMemo(() => indexGeotagPhotos(photos), [photos]);
   const rows = useMemo(() => geotagPanelRows(draft, photoIndex), [draft, photoIndex]);
   const groups = useMemo(() => (draft ? geotagGroups(draft) : []), [draft]);
+  const rowsByGroup = useMemo(() => groupGeotagPanelRows(rows), [rows]);
   const draftTargets = draft?.targets;
   const notInView = useMemo(() => (draftTargets ? countNotInView(draftTargets, view) : 0), [draftTargets, view]);
 
@@ -612,6 +1161,11 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
   const retryRef = useRef<HTMLButtonElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
   const undoListRef = useRef<HTMLUListElement>(null);
+  // The shared filter keeps finished and current pending rows out; stale
+  // pending rows remain above with their explicit Re-read action.
+  const undoRows = retainedUndo;
+  const undoKeys = useMemo(() => undoRows.map((target) => geotagTargetKey(target)), [undoRows]);
+  const undoWindow = useGeotagRowWindow(undoKeys, undoListRef, state.undo?.id ?? null);
   const reviewGroup = groups.find((group) => group.id === reviewId) ?? null;
   const reviewRows = reviewGroup
     ? rows.filter(({ target }) => (target.groupId ?? 0) === reviewGroup.id)
@@ -709,128 +1263,34 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
           onClick={() => setConfirmClear(true)}>{t("geotag.clearDraft")}</button>
       </div>
 
-      <PanelCard title={t("geotag.draftLocations")} open={draftOpen}
+      <PanelCard title={t("geotag.draftLocations")} open={draftOpen} keepMounted
         onToggle={() => setDraftOpen((open) => !open)} className="geotag-drafts"
         actions={<span className="geotag-draft-count">{t("geotag.draftCount", { n: groups.length, count: formatNumber(groups.length) })}</span>}>
-        {!groups.length ? <p className="geotag-empty">{t("geotag.noDrafts")}</p> : groups.map((group, index) => {
-          const groupRows = rows.filter(({ target }) => (target.groupId ?? 0) === group.id);
-          return <section className="geotag-draft" key={group.id}>
-            <div className="geotag-draft-heading">
-              <button type="button" className="geotag-draft-main" data-geotag-draft-main disabled={locked}
-                onClick={() => reviewGeotagGroup(group.id)}>
-                <strong>{group.label ?? t("geotag.draftTitle")}</strong>
-                <span dir="ltr">{coordinateText(group.proposed)}</span>
-              </button>
-              <span className="geotag-draft-count">{formatNumber(groupRows.length)}</span>
-              <button type="button" className="btn small" disabled={locked} onClick={() => {
-                removeGeotagGroup(group.id);
-                window.setTimeout(() => {
-                  const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-geotag-draft-main]")];
-                  const next = buttons[Math.min(index, buttons.length - 1)];
-                  (next ?? document.querySelector<HTMLElement>("[data-geotag-set-location]"))?.focus();
-                }, 0);
-              }}>{t("geotag.removeGroup")}</button>
-            </div>
-            {!!group.approximate && <p className="geotag-hint">
-              {t("geotag.approximate")}
-              {!!onRefine && <button type="button" className="btn small" disabled={locked} onClick={onRefine}>
-                {t("geotag.refine")}
-              </button>}
-            </p>}
-            <GroupHeading label={t("geotag.targets")} open={listOpen} count={groupRows.length}
-              onToggle={() => setListOpen((open) => !open)} />
-            {!!listOpen && <ul className="geotag-targets" tabIndex={0} role="region" aria-label={t("geotag.targets")}>
-              {groupRows.map(({ target, key, eligibility, photo }) => {
-                const outcome = target.outcome;
-                return <li className="geotag-target" key={key}>
-                  <span className="geotag-target-name">
-                    {photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}
-                  </span>
-                  {outcome.status === "pending" ? <span className="geotag-target-status">{eligibilityText(eligibility)}</span>
-                    : outcome.status === "skipped" ? <span className="geotag-target-status">{eligibilityText(outcome.category)}</span>
-                    : outcome.status === "not-attempted" ? <span className="geotag-target-status">{notAttemptedText(outcome.reason)}</span>
-                    : outcome.status === "failed" ? <>
-                        <span className="geotag-target-status warn">{t("geotag.outcomeFailed")}</span>
-                        <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
-                      </>
-                    : outcome.status === "conflicted" ? <>
-                        <span className="geotag-target-status warn">{t("geotag.outcomeConflicted")}</span>
-                        <span className="geotag-target-detail">
-                          {hasOwn(outcome, "current")
-                            ? outcome.current
-                              ? <>{t("geotag.currentValue")}: <span dir="ltr">{coordinateText(outcome.current)}</span></>
-                              : t("geotag.currentNone")
-                            : t("geotag.valueUnknown")}
-                        </span>
-                      </>
-                    : <>
-                        <span className="geotag-target-status warn">{t("geotag.outcomeUnknown")}</span>
-                        <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
-                      </>}
-                  {(outcome.status === "failed" || outcome.status === "conflicted") && (outcome.reviewed
-                    ? <span className="geotag-reviewed">{t("geotag.reviewed")}</span>
-                    : <button type="button" className="btn small" data-geotag-review-issue disabled={locked}
-                        onClick={() => reviewGeotagGroup(target.groupId ?? 0)}>{t("geotag.review")}</button>)}
-                  {target.epoch !== epoch && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
-                  {geotagDraftCanReread(target, epoch, photo) && <button type="button" className="btn small" disabled={locked}
-                    data-geotag-reread={key} onClick={() => onReread(target)}>{t("geotag.reread")}</button>}
-                </li>;
-              })}
-            </ul>}
-          </section>;
-        })}
+        {!groups.length ? <p className="geotag-empty">{t("geotag.noDrafts")}</p> : groups.map((group, index) =>
+          <DraftGroupSection key={group.id} group={group} rows={rowsByGroup.get(group.id) ?? NO_ROWS}
+            listOpen={listOpen} onToggleList={() => setListOpen((open) => !open)}
+            epoch={epoch} locked={locked} onReread={onReread} onRefine={onRefine}
+            onRemove={() => {
+              removeGeotagGroup(group.id);
+              window.setTimeout(() => {
+                const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-geotag-draft-main]")];
+                const next = buttons[Math.min(index, buttons.length - 1)];
+                (next ?? document.querySelector<HTMLElement>("[data-geotag-set-location]"))?.focus();
+              }, 0);
+            }} />)}
       </PanelCard>
 
       {/* retained Undo outcomes stay visible, each with its own explicit actions */}
-      {!!retainedUndo.length && <PanelCard title={t("geotag.undoCard")} open={undoOpen}
+      {!!retainedUndo.length && <PanelCard title={t("geotag.undoCard")} open={undoOpen} keepMounted
         onToggle={() => setUndoOpen((open) => !open)} className="geotag-undo"
         actions={<span className="geotag-draft-count">{formatNumber(retainedUndo.length)}</span>}>
         <ul className="geotag-targets geotag-undo-targets" tabIndex={0} role="region"
-          aria-label={t("geotag.undoCard")} ref={undoListRef}>
-          {retainedUndo.map((target) => {
-            const key = geotagTargetKey(target);
-            const photo = photoIndex.get(geotagTargetKey(target));
-            const outcome = target.outcome;
-            if (outcome.status === "undone") return null;
-            const actions = geotagUndoRowActions(target, epoch, photo);
-            const stale = target.epoch !== epoch;
-            return <li className="geotag-target" key={key}>
-              <span className="geotag-target-name">
-                {photo?.filename ?? baseName(target.path)}{photo?.version_name ? ` · ${photo.version_name}` : ""}
-              </span>
-              {outcome.status === "failed" ? <>
-                  <span className="geotag-target-status warn">{t("geotag.outcomeFailed")}</span>
-                  <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
-                </>
-                : outcome.status === "conflicted" ? <>
-                    <span className="geotag-target-status warn">{t("geotag.outcomeConflicted")}</span>
-                    <span className="geotag-target-detail">
-                      {hasOwn(outcome, "current")
-                        ? outcome.current
-                          ? <>{t("geotag.currentValue")}: <span dir="ltr">{coordinateText(outcome.current)}</span></>
-                          : t("geotag.currentNone")
-                        : t("geotag.valueUnknown")}
-                    </span>
-                  </>
-                : outcome.status === "unknown" ? <>
-                    <span className="geotag-target-status warn">{t("geotag.outcomeUnknown")}</span>
-                    <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
-                  </>
-                : outcome.status === "not-attempted"
-                  ? <span className="geotag-target-status">{notAttemptedText(outcome.reason)}</span>
-                  : outcome.status === "pending"
-                    ? <span className="geotag-target-status">{t("geotag.valueUnknown")}</span>
-                    : <span className="geotag-target-status">{t("geotag.outcomeUnchanged")}</span>}
-              {!!stale && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
-              {outcome.status === "conflicted" && outcome.reviewed && <span className="geotag-reviewed">{t("geotag.reviewed")}</span>}
-              {actions.includes("review") && <button type="button" className="btn small" disabled={locked}
-                onClick={() => setUndoReviewKey(key)}>{t("geotag.review")}</button>}
-              {actions.includes("reread") && <button type="button" className="btn small" disabled={locked}
-                onClick={() => onReread(target)}>{t("geotag.reread")}</button>}
-              {actions.includes("retry") && <button type="button" className="btn small" disabled={locked}
-                data-geotag-undo-retry={key} onClick={() => onUndo([key])}>{t("geotag.retryUndo")}</button>}
-            </li>;
-          })}
+          aria-label={t("geotag.undoCard")} ref={undoWindow.bindRef} onScroll={undoWindow.onScroll}>
+          {undoWindow.topPad > 0 && <li aria-hidden="true" style={{ blockSize: undoWindow.topPad }} />}
+          {undoRows.slice(undoWindow.start, undoWindow.end).map((target, offset) =>
+            undoRow(target, undoWindow.start + offset, undoWindow, photoIndex.get(geotagTargetKey(target)),
+              epoch, locked, onReread, onUndo, setUndoReviewKey))}
+          {undoWindow.bottomPad > 0 && <li aria-hidden="true" style={{ blockSize: undoWindow.bottomPad }} />}
         </ul>
       </PanelCard>}
 

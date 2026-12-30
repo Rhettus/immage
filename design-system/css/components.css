@@ -1388,6 +1388,7 @@ label.om-exposure-row { cursor: pointer; }
 .geotag-targets {
   list-style: none; margin: 0; padding: 0; min-block-size: 0;
   max-block-size: 220px; overflow-y: auto; overscroll-behavior: contain;
+  overflow-anchor: none;
 }
 .geotag-undo-targets { max-block-size: 180px; }
 .geotag-targets:focus-visible, .geotag-review-scroll:focus-visible, .geotag-target-strip-list:focus-visible {
