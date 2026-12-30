@@ -126,7 +126,7 @@ Appears when **Treatment** is **B&W**. Sets grayscale brightness per color band.
 
 ## Color Grading
 
-Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Shadows**, **Midtones**, **Highlights**, and **Global**. Switch between the **Mood**, **3-Way**, **Global**, and **Sliders** views. Double-click wheels to reset saturation. Immage remembers the view you last used.
+Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Shadows**, **Midtones**, **Highlights**, and **Global**. Switch between the **3-Way**, **Global**, **Sliders**, and **Mood** views. Double-click wheels to reset saturation. Immage remembers the view you last used.
 
 ![Color Grading, 3-Way view, with the shadows toward teal and the highlights toward orange](images/color-grading.png)
 <!-- screenshot: Color Grading, 3-Way view, warm highlights and cool shadows set -->
