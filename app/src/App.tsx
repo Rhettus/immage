@@ -7732,7 +7732,10 @@ export default function App() {
     // are dropped: only the frames of this open may paint from here on
     const token = {}, previousOwner = frameOwner.current;
     frameOwner.current = token;
-    if (!reload) showOpening(remote?.previewId ?? originalId(path), remote ? undefined : path);
+    if (!reload) {
+      lookShow(null, true);
+      showOpening(remote?.previewId ?? originalId(path), remote ? undefined : path);
+    }
     if (!reload) loader.current?.deferEngine(path);
     // an edit made from here on was meant for the photo being opened
     session.current?.hold();

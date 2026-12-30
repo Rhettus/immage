@@ -422,6 +422,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
     if (bl.raf) return;
     bl.raf = requestAnimationFrame(() => {
       bl.raf = 0;
+      if (drag.current && left(drag.current)) { cancel(); return; }
       onShow(target => drawBlend(target, bl.row, frames, pos.current.x, pos.current.y));
     });
   };

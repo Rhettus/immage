@@ -225,20 +225,30 @@ test('a drag paints the blend straight into the viewer, and keeps its frames unt
 });
 
 test('a drag ends with its photo: the next one is not painted over or edited', async () => {
-  const was = { style: globalThis.getComputedStyle, raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame };
+  const was = { style: globalThis.getComputedStyle, raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame,
+    bitmap: globalThis.createImageBitmap, element: document.createElement };
   const raf = [];
+  let bitmaps = [];
+  globalThis.createImageBitmap = async (i) => {
+    const b = { width: i.width, height: i.height, closed: false, close() { b.closed = true; } };
+    bitmaps.push(b);
+    return b;
+  };
+  document.createElement = flat;
   globalThis.getComputedStyle = () => ({ direction: 'ltr' });
   globalThis.requestAnimationFrame = (f) => raf.push(f);
   globalThis.cancelAnimationFrame = () => { raf.length = 0; };
   const el = { setPointerCapture() {}, focus() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 200 }) };
   const event = (x, y) => ({ button: 0, pointerId: 1, currentTarget: el, clientX: x + 100, clientY: 100 - y });
-  const axes = { snap: 0, edges: {}, label: '', hint: '', text: () => '', parts: () => [],
+  const axes = { snap: 0, edges: {}, label: '', hint: '', text: (x, y) => `${x},${y}`, parts: () => [],
     values: (x, y) => [[LOOK_X, x], [LOOK_Y, y]] };
   try {
     // blended from the frames, or sent to the engine at each move; the photo
-    // replaced in the page, or only on its way out
-    for (const blended of [true, false]) for (const leaving of [false, true]) {
-      const what = `${blended ? 'blended' : 'sent'}, ${leaving ? 'leaving' : 'replaced'}`;
+    // replaced in the page, or only on its way out, noticed by the next move,
+    // the release or a paint already asked for
+    for (const blended of [true, false]) for (const by of ['replaced', 'move', 'release', 'paint']) {
+      const what = `${blended ? 'blended' : 'sent'}, ${by}`, leaving = by !== 'replaced';
+      bitmaps = [];
       const shown = [], live = [], changes = [], first = photo();
       mount(pad(first, { viewSize: 200, axes, onShow: (p, dropped) => shown.push(p ? 'paint' : dropped ? 'dropped' : 'end'),
         onLive: (v) => live.push(v), onChange: (v) => changes.push(v) }));
@@ -251,14 +261,18 @@ test('a drag ends with its photo: the next one is not painted over or edited', a
       changes.length = 0;
       if (leaving) first.closing = true;
       else { props = { ...props, session: photo({ imgid: 8 }), mapKey: 'k8' }; render(); }
-      if (leaving) __pad.onPointerMove(event(60, 60));
+      if (by === 'move') __pad.onPointerMove(event(60, 60));
+      if (by === 'release') __pad.onPointerUp(event(50, 30));
       raf.splice(0).forEach((f) => f());
+      if (blended) assert.deepEqual(shown, ['paint', 'dropped'], `${what}: at once`);
       __pad.onPointerMove(event(70, 70));
       __pad.onPointerUp(event(70, 70));
       raf.splice(0).forEach((f) => f());
       assert.deepEqual(changes, [], `${what}: no edit for the next photo`);
       assert.deepEqual(shown, blended ? ['paint', 'dropped'] : [], what);
       if (blended) assert.equal(live.at(-1), null, what);
+      render();
+      assert.equal(__pad['aria-valuetext'], '0,0', `${what}: the dot is back at the photo's own place`);
       // the pad works on the new photo
       if (!leaving) {
         __pad.onPointerDown(event(-20, 10));
@@ -266,9 +280,11 @@ test('a drag ends with its photo: the next one is not painted over or edited', a
         assert.deepEqual(changes, [[[LOOK_X, -20], [LOOK_Y, 10]]], what);
       }
       unmount();
+      assert.ok(bitmaps.every((b) => b.closed), `${what}: no frame left open`);
     }
   } finally {
     globalThis.getComputedStyle = was.style; globalThis.requestAnimationFrame = was.raf; globalThis.cancelAnimationFrame = was.caf;
+    globalThis.createImageBitmap = was.bitmap; document.createElement = was.element;
   }
 });
 

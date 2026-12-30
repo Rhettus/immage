@@ -193,4 +193,7 @@ test("a pad's blend stays until the edit it made is drawn, and goes at once when
   dropped.paint(); dropped.lookShow(null, true);
   assert.equal(dropped.hidden, true);
   assert.equal(dropped.waits.length, 0, 'the next photo is not waited for');
+  // a dot held still sends the pad nothing: opening a photo hides the blend
+  // before the next one's thumbnail is shown
+  assert.ok(/if \(!reload\) \{\s*lookShow\(null, true\);\s*showOpening\(/.test(app), 'opening a photo drops the blend');
 });
