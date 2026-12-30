@@ -11,7 +11,7 @@ import { Session, applyClip, applyPresetMetadata, pasteTargets, runPaste, runRes
 
 const require = createRequire(new URL('../app/package.json', import.meta.url));
 const { transformSync } = await import(require.resolve('rolldown/experimental'));
-const { metadataFieldIncomplete } = await import('../app/src/library.ts');
+const { metadataFieldIncomplete, metadataErrorText } = await import('../app/src/library.ts');
 
 test('paste targets are exactly selected local versions, including a single non-active target', () => {
   const images=[{imgid:1,path:'a'}, {imgid:2,path:'b'}, {imgid:3,path:'a'}, {imgid:-4,path:'remote'}];
@@ -78,12 +78,14 @@ test('Preferences defaults cannot overwrite actual unreadable IPTC metadata', { 
       loadEditedMeta: () => defaults,
       metaTextRef: { current: null },
       imagesRef: { current: [{ imgid: opened.imgid, exif: image.exif, metadata: image.metadata }] },
+      currentEntryOf: (id) => id === opened.imgid ? image : null,
       commands: {
         meta: (id) => commands.meta(id),
         metaSet: async (id, fields) => { writes.push({ id, fields }); return commands.metaSet(id, fields); },
       },
       editedMetaFor: () => defaults,
       metadataFieldIncomplete,
+      metadataErrorText,
       patchImage: () => {}, session: { current: null }, setMetaText: () => {},
       setStatus: (message) => errors.push(message), t: (key, params) => params?.error ?? key,
     };

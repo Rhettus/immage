@@ -2824,8 +2824,13 @@ work.
 keyword writes and preset writes check the field IDs, so an unrelated bad EXIF
 value does not suppress a valid default. A successful explicit edit clears only
 its own ID. An older reply with only the boolean fails closed for automatic
-writes. `pasteSaved` refreshes both markers and does not start an automatic fill
-after an error.
+writes. `currentEntryOf` reads the synchronously patched open cell before the
+listed entry, so an open photo absent from the list and a same-render reply
+cannot authorize a write with stale flags. `pasteSaved` waits for a fresh `meta`
+reply when metadata changed; automatic writes use the latest entry's text and
+keywords, and a missing or failed fresh read fails closed. Remote resolution
+carries the fresh markers into the open cell, or marks them incomplete when
+that read fails.
 
 After a writer failure, `library_invalid_metadata_error` reads the real
 `main.meta_data` row with `sqlite3_column_blob`, `sqlite3_column_bytes` and UTF-8

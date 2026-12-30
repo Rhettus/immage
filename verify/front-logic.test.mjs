@@ -384,6 +384,29 @@ test('unreadable metadata IDs guard only their own automatic writes', () => {
   assert.deepEqual(L.clearedMetadataFields({ metadata_incomplete: true }, ['rights']), {});
   assert.equal(L.metadataFieldId('rejected'), 'rating');
   assert.equal(L.metadataFieldId('lens_override'), 'metadata.lens_override');
+
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  const guards = app.match(/incomplete: inspectedEntry \?\? \{ metadata_incomplete: true \}/g) ?? [];
+  assert.equal(guards.length, 2, 'metadata and keyword refs use the current inspected entry and fail closed');
+  assert.ok(!app.includes('incomplete: imagesRef.current.find((i) => i.imgid === inspectedId)'));
+
+  const start = app.indexOf('  const currentEntryOf =');
+  const end = app.indexOf('\n  };', start) + 5;
+  assert.ok(start >= 0 && end > 5);
+  const source = transformSync('app.ts', app.slice(start, end)).code;
+  const open = { imgid: 1 }, listed = { imgid: 2 };
+  const lookup = new Function('env', `with(env) { ${source}; return currentEntryOf; }`)({
+    openCellRef: { current: open }, entryOf: (id) => id === 2 ? listed : undefined,
+  });
+  assert.equal(lookup(1), open, 'the open cell survives its removal from the list');
+  assert.equal(lookup(2), listed);
+  assert.equal(lookup(3), null, 'another photo’s flags never authorize this write');
+  assert.ok(app.includes('void metadataReady.then((ready) => {'), 'automatic writes wait for fresh metadata');
+  const remote = app.slice(app.indexOf('const opened: Partial<ImageEntry> = m ?'));
+  assert.ok(remote.includes('metadata: m.metadata') && remote.includes('metadata_incomplete: m.metadata_incomplete')
+    && remote.includes('metadata_incomplete_fields: m.metadata_incomplete_fields'),
+  'resolving a remote photo keeps its fresh metadata flags in the open cell');
+  assert.ok(remote.includes(': { metadata_incomplete: true }'), 'a failed remote metadata read fails closed');
 });
 
 test('named metadata save errors use localized Metadata panel labels', () => {
@@ -396,27 +419,35 @@ test('named metadata save errors use localized Metadata panel labels', () => {
     'Immage could not read the engine’s reply. Check the photo before trying the action again.');
 });
 
-test('Preferences metadata fills valid fields beside an unreadable one', async () => {
+test('Preferences metadata uses fresh open-cell flags and fills valid fields beside an unreadable one', async () => {
   const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
   const start = app.indexOf('  const fillEditedMeta = async');
   const end = app.indexOf('\n  };', start) + 5;
   assert.ok(start >= 0 && end > 5);
   const source = transformSync('app.ts', app.slice(start, end)).code;
-  const run = async (incomplete, fallback = false) => {
+  const run = async (incomplete, options = {}) => {
     const writes = [];
     const text = { rights: '', creator: '' };
-    const entry = { imgid: 1, exif: { datetime: '' }, metadata: text, ...incomplete };
+    const entry = { imgid: 1, exif: { datetime: '' },
+      metadata: options.entryText ?? text, ...(options.entryIncomplete ?? incomplete) };
     const image = { metadata: text, exif: { datetime: '' }, ...incomplete };
     const env = {
       loadEditedMeta: () => ({ rights: 'Default copyright', creator: 'Default creator' }),
-      metaTextRef: { current: fallback ? null : { imgid: 1, text, incomplete } },
-      imagesRef: { current: [entry] },
+      metaTextRef: { current: options.fallback ? null : { imgid: 1,
+        text: options.refText ?? text, incomplete: options.refIncomplete ?? incomplete } },
+      // No listed entry: currentEntryOf supplies the kept open cell instead.
+      imagesRef: { current: [] },
+      currentEntryOf: () => options.fallback ? null : entry,
       commands: {
-        meta: async () => ({ image }),
+        meta: async () => {
+          if (options.readFails) throw Error('read failed');
+          return { image };
+        },
         metaSet: async (imgid, fields) => writes.push({ imgid, fields }),
       },
       editedMetaFor: () => ({ rights: 'Default copyright', creator: 'Default creator' }),
       metadataFieldIncomplete: L.metadataFieldIncomplete,
+      metadataErrorText: L.metadataErrorText,
       patchImage: () => {}, session: { current: null }, setMetaText: () => {},
       setStatus: () => {}, t: (key) => key,
     };
@@ -424,44 +455,66 @@ test('Preferences metadata fills valid fields beside an unreadable one', async (
     await fill(1);
     return writes;
   };
+  const both = [{ imgid: 1, fields: { rights: 'Default copyright', creator: 'Default creator' } }];
   const offset = { metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'] };
-  assert.deepEqual(await run(offset), [{ imgid: 1,
-    fields: { rights: 'Default copyright', creator: 'Default creator' } }]);
-  assert.deepEqual(await run(offset, true), [{ imgid: 1,
-    fields: { rights: 'Default copyright', creator: 'Default creator' } }]);
+  assert.deepEqual(await run(offset), both);
+  assert.deepEqual(await run(offset, { fallback: true }), both, 'a fresh read still allows valid fields');
   assert.deepEqual(await run({ metadata_incomplete: true,
     metadata_incomplete_fields: ['metadata.rights'] }), [{ imgid: 1, fields: { creator: 'Default creator' } }]);
   assert.deepEqual(await run({ metadata_incomplete: true }), []);
+  assert.deepEqual(await run({ metadata_incomplete: false }, { entryIncomplete: { metadata_incomplete: true,
+    metadata_incomplete_fields: ['metadata.rights'] } }), [{ imgid: 1, fields: { creator: 'Default creator' } }],
+  'a same-render entry patch supersedes the stale complete ref');
+  assert.deepEqual(await run({ metadata_incomplete: false },
+    { entryText: { rights: 'Camera copyright', creator: '' } }), [{ imgid: 1, fields: { creator: 'Default creator' } }],
+  'a fresh nonempty value is not overwritten from the stale empty ref');
+  assert.deepEqual(await run({ metadata_incomplete: false }, { fallback: true, readFails: true }), [],
+    'a failed fresh read fails closed');
 });
 
-test('Preferences keywords do not replace an unreadable tag list', async () => {
+test('Preferences keywords use the latest open-cell list and never replace an unreadable one', async () => {
   const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
   const start = app.indexOf('  const syncEditedKeywords = async');
   const end = app.indexOf('\n  };', start) + 5;
   assert.ok(start >= 0 && end > 5);
   const source = transformSync('app.ts', app.slice(start, end)).code;
-  const run = async (incomplete, fallback = false) => {
+  const run = async (incomplete, options = {}) => {
     const writes = [];
+    const entry = { imgid: 1, keywords: options.entryKeywords ?? [],
+      ...(options.entryIncomplete ?? incomplete) };
     const env = {
       loadEditedKeywords: () => ['Pick'],
-      keywordsRef: { current: fallback ? null : { imgid: 1, list: [], incomplete } },
+      keywordsRef: { current: options.fallback ? null : { imgid: 1,
+        list: options.refKeywords ?? [], incomplete: options.refIncomplete ?? incomplete } },
+      currentEntryOf: () => options.fallback ? null : entry,
       commands: {
-        meta: async () => ({ image: { keywords: [], ...incomplete } }),
+        meta: async () => {
+          if (options.readFails) throw Error('read failed');
+          return { image: { keywords: options.fetchKeywords ?? [], ...incomplete } };
+        },
         keywordsSet: async (imgid, add, remove) => { writes.push({ imgid, add, remove }); return ['Pick']; },
       },
       metadataFieldIncomplete: L.metadataFieldIncomplete,
+      metadataErrorText: L.metadataErrorText,
       patchImage: () => {}, session: { current: null }, setKeywords: () => {},
       setKnownKeywords: () => {}, setStatus: () => {}, t: (key) => key,
     };
     const sync = new Function('env', `with(env) { ${source}; return syncEditedKeywords; }`)(env);
-    await sync(1, true);
+    await sync(1, options.edited ?? true);
     return writes;
   };
+  const added = [{ imgid: 1, add: ['Pick'], remove: [] }];
   const offset = { metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'] };
-  assert.deepEqual(await run(offset), [{ imgid: 1, add: ['Pick'], remove: [] }]);
-  assert.deepEqual(await run(offset, true), [{ imgid: 1, add: ['Pick'], remove: [] }]);
+  assert.deepEqual(await run(offset), added);
+  assert.deepEqual(await run(offset, { fallback: true }), added, 'a fresh read still allows valid keywords');
   assert.deepEqual(await run({ metadata_incomplete: true, metadata_incomplete_fields: ['keywords'] }), []);
   assert.deepEqual(await run({ metadata_incomplete: true }), []);
+  assert.deepEqual(await run({ metadata_incomplete: false }, { entryIncomplete: { metadata_incomplete: true,
+    metadata_incomplete_fields: ['keywords'] } }), [], 'a same-render flag patch supersedes the stale complete ref');
+  assert.deepEqual(await run({ metadata_incomplete: false }, { entryKeywords: ['Pick'] }), [],
+    'a fresh keyword list is not read from the stale empty ref');
+  assert.deepEqual(await run({ metadata_incomplete: false }, { fallback: true, readFails: true }), [],
+    'a failed fresh read fails closed');
 });
 
 test('Edit In results and RAW copies follow their original in default folder order', () => {

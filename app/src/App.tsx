@@ -455,6 +455,12 @@ export default function App() {
     openCellRef.current = typeof next === "function" ? next(openCellRef.current) : next;
     setOpenCellState(openCellRef.current);
   }, []);
+  // Automatic metadata writes can follow a patch before React renders again.
+  // Read the synchronously updated open cell first, then the listed photo.
+  const currentEntryOf = (imgid: number): ImageEntry | null => {
+    const open = openCellRef.current;
+    return open?.imgid === imgid ? open : entryOf(imgid) ?? null;
+  };
   const [values, publishValues] = useState<Record<string, number>>({});
   const valueUpdates = useRef<FrameUpdates<Record<string, number>> | null>(null);
   valueUpdates.current ??= new FrameUpdates(publishValues);
@@ -5501,7 +5507,11 @@ export default function App() {
       const m = await commands.meta(s.imgid).then((x) => x.image).catch(() => null);
       if (session.current !== s) return false;
       const opened: Partial<ImageEntry> = m ? { rating: m.rating, rejected: m.rejected, labels: m.labels, edited: m.edited,
-                                               width: m.width, height: m.height, exif: m.exif, keywords: m.keywords, version: m.version, copy: m.copy } : {};
+                                               width: m.width, height: m.height, exif: m.exif, keywords: m.keywords,
+                                               metadata: m.metadata, location: m.location, version: m.version, copy: m.copy,
+                                               metadata_incomplete: m.metadata_incomplete,
+                                               metadata_incomplete_fields: m.metadata_incomplete_fields }
+        : { metadata_incomplete: true };
       updateImages(imagesRef.current.map((x) => (x.imgid === i.imgid
         ? { ...x, ...opened, imgid: s.imgid, path, remote: { ...i.remote!, localPath: downloaded ? null : path } }
         : x)));
@@ -8427,25 +8437,32 @@ export default function App() {
   // again, culling forgets the preview it holds, and an edited one has its
   // culling preview rendered ahead (editedPreviews.ts)
   const pasteSaved = (i: PasteUpdate) => {
+    let metadataReady = Promise.resolve(true);
     if (!i.error && i.metadata_changed) {
-      const refresh = ({ metadata, location, exif, rating, rejected, labels,
+      const refresh = ({ metadata, keywords, location, exif, rating, rejected, labels,
         metadata_incomplete, metadata_incomplete_fields }: MetaImage) => {
-        const entry = entryOf(i.imgid);
-        if (!entry) return;
+        const entry = currentEntryOf(i.imgid);
+        if (!entry) return false;
         patchImage(i.imgid, {
-          metadata, location, exif, rating, rejected, labels,
+          metadata, keywords, location, exif, rating, rejected, labels,
           metadata_incomplete, metadata_incomplete_fields,
         });
         if (entry.exif.datetime !== exif.datetime) updateImages(byCaptureTime(imagesRef.current));
-        if (inspectedIdRef.current === i.imgid) setMetaText(metadata);
+        if (inspectedIdRef.current === i.imgid) {
+          setMetaText(metadata);
+          setKeywords(keywords);
+        }
+        return true;
       };
-      if (i.metadataImage) refresh(i.metadataImage);
-      else void commands.meta(i.imgid).then(({ image }) => refresh(image))
-        .catch((error) => setStatus(t("app.status.error", { error: metadataErrorText(error) })));
+      metadataReady = i.metadataImage ? Promise.resolve(refresh(i.metadataImage))
+        : commands.meta(i.imgid).then(({ image }) => refresh(image)).catch((error) => {
+          setStatus(t("app.status.error", { error: metadataErrorText(error) }));
+          return false;
+        });
     }
     if (!i.error && typeof i.lens_override === "string") {
       const lens_override = i.lens_override;
-      const entry = entryOf(i.imgid);
+      const entry = currentEntryOf(i.imgid);
       if (entry) patchImage(i.imgid, {
         metadata: { ...entry.metadata, lens_override },
         ...clearedMetadataFields(entry, ["lens_override"]),
@@ -8457,13 +8474,17 @@ export default function App() {
     pasteRevisions.current.set(i.imgid, (pasteRevisions.current.get(i.imgid) ?? 0) + 1);
     patchImage(i.imgid, { edited: i.edited });
     // a reset, its undo and its redo settle the metadata Preferences adds in the
-    // engine, and name the keywords
+    // engine, and name the keywords. If the reply changed metadata, wait for its
+    // fresh flags rather than letting a same-render save use the previous ones.
     if (i.keywords) {
       patchImage(i.imgid, { keywords: i.keywords });
       if (inspectedIdRef.current === i.imgid) setKeywords(i.keywords);
     } else {
-      void syncEditedKeywords(i.imgid, i.edited);
-      if (!i.error && i.edited) void fillEditedMeta(i.imgid);
+      void metadataReady.then((ready) => {
+        if (!ready) return;
+        void syncEditedKeywords(i.imgid, i.edited);
+        if (!i.error && i.edited) void fillEditedMeta(i.imgid);
+      });
     }
     const entry = imagesRef.current.find((e) => e.imgid === i.imgid);
     if (entry) editedPreviews.schedule(entry);
@@ -8753,7 +8774,7 @@ export default function App() {
   // what a reset tells the engine of the metadata Preferences added, so that
   // alone does not keep the sidecar
   const resetOptions = async (imgid: number, deleteSidecar: boolean): Promise<ResetOptions> => {
-    let datetime = imagesRef.current.find((i) => i.imgid === imgid)?.exif?.datetime;
+    let datetime = currentEntryOf(imgid)?.exif?.datetime;
     if (!datetime && loadEditedMeta().rights) datetime = (await commands.meta(imgid)).image.exif?.datetime;
     return { automatic: { ...editedMetaFor(datetime), keywords: loadEditedKeywords() }, drop_metadata: deleteSidecar };
   };
@@ -12514,7 +12535,7 @@ export default function App() {
   keywordsRef.current = keywords && inspectedId !== undefined ? {
     imgid: inspectedId,
     list: keywords,
-    incomplete: imagesRef.current.find((i) => i.imgid === inspectedId) ?? {},
+    incomplete: inspectedEntry ?? { metadata_incomplete: true },
   } : null;
   // into the filmstrip's entry too, which the Filters popup reads
   useEffect(() => {
@@ -12528,10 +12549,15 @@ export default function App() {
     const wanted = loadEditedKeywords();
     if (!wanted.length) return;
     try {
-      // the photo may be closed already, its last save made on leaving it
+      // the photo may be closed already, its last save made on leaving it.
+      // A patch can be newer than either ref before React renders again.
       const current = keywordsRef.current?.imgid === imgid ? keywordsRef.current : null;
+      const entry = currentEntryOf(imgid);
       let known: string[], incomplete: MetadataIncomplete;
-      if (current) {
+      if (entry && (entry.keywords !== undefined || current)) {
+        known = entry.keywords ?? current!.list;
+        incomplete = entry;
+      } else if (current) {
         known = current.list;
         incomplete = current.incomplete;
       } else {
@@ -12539,6 +12565,7 @@ export default function App() {
         known = image.keywords;
         incomplete = image;
         patchImage(imgid, {
+          keywords: image.keywords,
           metadata_incomplete: image.metadata_incomplete,
           metadata_incomplete_fields: image.metadata_incomplete_fields,
         });
@@ -12560,7 +12587,7 @@ export default function App() {
   metaTextRef.current = metaText && inspectedId !== undefined ? {
     imgid: inspectedId,
     text: metaText,
-    incomplete: imagesRef.current.find((i) => i.imgid === inspectedId) ?? {},
+    incomplete: inspectedEntry ?? { metadata_incomplete: true },
   } : null;
   // Preferences' copyright and creator, into an edited photo's empty fields
   // only, so the camera's own copyright stays; a reset takes them away again when
@@ -12569,10 +12596,13 @@ export default function App() {
     const wanted = loadEditedMeta();
     if (!wanted.rights.trim() && !wanted.creator.trim()) return;
     try {
-      let text = metaTextRef.current?.imgid === imgid ? metaTextRef.current.text : null;
-      let incomplete: MetadataIncomplete = metaTextRef.current?.imgid === imgid
-        ? metaTextRef.current.incomplete : {};
-      let datetime = imagesRef.current.find((i) => i.imgid === imgid)?.exif?.datetime;
+      const current = metaTextRef.current?.imgid === imgid ? metaTextRef.current : null;
+      const entry = currentEntryOf(imgid);
+      let text = current?.text ?? null;
+      // The entry can hold a newer partial patch than the render-time ref.
+      if (text && entry?.metadata) text = { ...text, ...entry.metadata };
+      let incomplete: MetadataIncomplete = entry ?? current?.incomplete ?? { metadata_incomplete: true };
+      let datetime = entry?.exif?.datetime;
       if (!text) {
         const r = await commands.meta(imgid);
         text = r.image.metadata;
@@ -12591,7 +12621,7 @@ export default function App() {
           fields[k] = filled[k];
       if (!Object.keys(fields).length) return;
       await commands.metaSet(imgid, fields);
-      const metadata = imagesRef.current.find((i) => i.imgid === imgid)?.metadata ?? text;
+      const metadata = currentEntryOf(imgid)?.metadata ?? text;
       patchImage(imgid, { metadata: { ...metadata, ...fields } });
       if (session.current?.imgid === imgid) setMetaText((t) => (t ? { ...t, ...fields } : t));
     } catch (e) {
