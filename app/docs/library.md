@@ -315,6 +315,11 @@ open -a Immage /path/to/photo.arw     # macOS
 
 Or drag and drop files/folders onto Immage.
 
+When Immage is already open, the photo or folder opens in that window, which
+comes to the front. This includes photos opened from your file manager on Linux
+(Immage set as the app for them, or **Open With**) and from Finder on macOS. On
+Windows, a second Immage still says that Immage is already open.
+
 ### Auto Cull
 
 Review blur and look-alikes in current folder. Proposes keepers and rejects for review.

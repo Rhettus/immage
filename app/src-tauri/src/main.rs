@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cache;
+mod handoff;
 mod stall_watch;
 mod catalog_index;
 mod search_analysis;
@@ -523,8 +524,37 @@ fn main() {
             om_capture::trace::init(&runtime);
             // a second Immage on the same data: its engine could not open the
             // database, and it would write the first one's settings over
-            match instance_lock::only_app(&runtime) {
-                Ok(lock) => { app.manage(lock); }
+            // on Linux a photo opened from the desktop starts another Immage:
+            // it goes to the one running (handoff.rs). a relaunch's old one
+            // refuses it, and this one waits for the lock as before
+            let only = instance_lock::try_only_app(&runtime).or_else(|()| {
+                let path = app.state::<Launch>().0.lock().unwrap().clone();
+                if handoff::send(&runtime, path.as_deref()) {
+                    std::process::exit(0);
+                }
+                instance_lock::only_app(&runtime)
+            });
+            match only {
+                // where locks do not work, the socket may be another app's
+                Ok(lock) if lock.dir().is_none() => { app.manage(lock); }
+                Ok(lock) => {
+                    app.manage(lock);
+                    let handle = app.handle().clone();
+                    let listened = handoff::listen(&runtime, move |path| {
+                        if let Some(p) = path.as_deref().and_then(launch_path) {
+                            *handle.state::<Launch>().0.lock().unwrap() = Some(p);
+                            let _ = handle.emit("launch-file", ());
+                        }
+                        if let Some(window) = handle.get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    });
+                    if let Err(e) = listened {
+                        eprintln!("handoff: {}: {e}", runtime.join(handoff::FILE).display());
+                    }
+                }
                 Err(()) => {
                     app.dialog().message(instance_lock::already_open_message(settings::read_key(&runtime, "immage.language")))
                         .title("Immage").kind(MessageDialogKind::Info).show(|_| std::process::exit(1));
@@ -764,7 +794,10 @@ fn main() {
         // held until everything is saved (quit.rs), which then asks to exit
         // itself. a relaunch cannot be held: its callers save first
         if let tauri::RunEvent::ExitRequested { code, api, .. } = &_event {
-            if *code != Some(tauri::RESTART_EXIT_CODE) && !_app.state::<quit::Quit>().leaving() {
+            if *code == Some(tauri::RESTART_EXIT_CODE) {
+                // the new Immage starts before this one has gone
+                handoff_stop(_app);
+            } else if !_app.state::<quit::Quit>().leaving() {
                 api.prevent_exit();
                 quit::ask(_app);
             }
@@ -781,6 +814,7 @@ fn main() {
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {
+            handoff_stop(_app);
             // first: window.json goes before anything slow, and an assistant
             // is told the window is closing (bounded, 500 ms)
             if let Some(assistant) = _app.try_state::<assistant_window::Assistant>() {
@@ -821,6 +855,15 @@ fn main() {
             }
         }
     });
+}
+
+// the runtime folder is only known to setup; app.lock's path says it
+fn handoff_stop(app: &tauri::AppHandle) {
+    if let Some(lock) = app.try_state::<instance_lock::OnlyApp>() {
+        if let Some(dir) = lock.dir() {
+            handoff::stop(dir);
+        }
+    }
 }
 
 #[cfg(test)]

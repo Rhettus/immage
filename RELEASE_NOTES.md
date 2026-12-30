@@ -73,6 +73,10 @@ Bug fixes
   **Show Panels** instead of **Hide Panels**. Thanks to @ssarangi.
 - **Buttons:** Active buttons, such as **Pick subject** in **Mood**, stay
   readable while the pointer is over them.
+- **Linux:** Opening a photo from your file manager while Immage is running
+  now opens it in the open window instead of a second copy that stopped with
+  "Immage is already open". See
+  [Open a photo or folder from another app](app/docs/library.md#opening-a-photo-or-folder-from-another-program).
 
 ## 0.54.0
 
