@@ -2785,9 +2785,19 @@ keeps its identity and carries `metadata_incomplete` plus sorted field IDs in
 photo per process. The folder view counts unique paths and shows filenames after
 loading. Failed imports return basenames in `skipped` separately from unanswered
 drives and editable images. The log deduplication mutex covers only the set of
-paths and is released before writing. Partial replies stay out of the folder
-snapshot and search metadata writes. Display substitutions are never written
-back; sidecar writes use the engine image.
+paths and is released before writing. Folder snapshots keep incomplete rows and
+their markers; an unanswered file preserves the last fully answering snapshot,
+while a skipped file does not block a new one. Search metadata writes still
+reject incomplete rows. Display substitutions are never written back; sidecar
+writes use the engine image.
+
+Smart search records the original and edited fingerprints of a metadata reply
+that remains incomplete. Scan, backlog counts and availability probes suppress
+only that metadata need for the same fingerprints; CLIP work remains eligible,
+and changed fingerprints are retried. The map holds at most one entry per
+variant seen. Its mutex is a leaf lock over memory only: it is never held while
+taking a cache, availability or engine lock, or during filesystem, SQLite or
+engine work.
 
 `MetaImage` and `LibraryImage` preserve both markers. Preferences metadata and
 keyword writes and preset writes check the field IDs, so an unrelated bad EXIF

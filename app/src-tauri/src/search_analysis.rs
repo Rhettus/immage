@@ -61,6 +61,21 @@ impl Progress {
             .get(&variant)
             .is_some_and(|checked| checked == path)
     }
+    // The same fingerprint check governs scan, count and availability probes.
+    // This is a leaf lock: memory only, with no other lock taken inside it.
+    fn incomplete_at(&self, variant: i64, original: &str, edited: &str) -> bool {
+        self.incomplete
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&variant)
+            .is_some_and(|(src, edit)| src == original && edit == edited)
+    }
+    fn mark_incomplete(&self, variant: i64, original: &str, edited: &str) {
+        self.incomplete
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(variant, (original.to_owned(), edited.to_owned()));
+    }
     fn update_availability(&self, observations: AvailabilityObservations) -> bool {
         let mut changed = false;
         let mut unavailable = self.unavailable.lock().unwrap_or_else(|e| e.into_inner());
@@ -75,6 +90,13 @@ impl Progress {
         changed
     }
 }
+
+fn suppress_incomplete_metadata(progress: &Progress, row: &mut PendingAnalysis) {
+    if progress.incomplete_at(row.variant_id, &row.original, &row.edited) {
+        row.needs_metadata = false;
+    }
+}
+
 pub(crate) fn now_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
@@ -255,7 +277,7 @@ pub fn start(
                                 &selection,
                                 &active_providers,
                                 &service.stop,
-                                &p.unavailable,
+                                p,
                                 COUNT_PAGE,
                             ) {
                                 p.pending.store(n as i64, Ordering::Release);
@@ -347,22 +369,21 @@ impl Service {
                 break;
             }
             let mut offered = false;
-            for row in rows {
+            for mut row in rows {
                 if job.cancelled() || self.stop.load(Ordering::Acquire) {
                     return Ok(());
                 }
-                let path = Path::new(&row.path);
-                if !selected(path, &selection)
+                if !selected(Path::new(&row.path), &selection)
                     || self.cache.is_blocked_path(&row.path)
                     || (availability_is_checked
                         && self.progress.is_unavailable(row.variant_id, &row.path))
                 {
                     continue;
                 }
-                let needs_metadata = row.needs_metadata && !self.progress.incomplete.lock().unwrap()
-                    .get(&row.variant_id).is_some_and(|(src, edit)| src == &row.original && edit == &row.edited);
+                suppress_incomplete_metadata(&self.progress, &mut row);
+                let path = Path::new(&row.path);
                 let (run_metadata, run_clip) =
-                    row_needs_local_work(path, needs_metadata, row.needs_edited, &active_providers);
+                    row_needs_local_work(path, row.needs_metadata, row.needs_edited, &active_providers);
                 if !run_metadata && !run_clip {
                     continue;
                 }
@@ -426,6 +447,11 @@ impl Service {
         if original != &row.original {
             return Ok(());
         }
+        // Compare the current fingerprints too: a repaired or changed file must
+        // not be hidden by an older incomplete mark.
+        if self.progress.incomplete_at(row.variant_id, original, edited) {
+            return Ok(());
+        }
         let running = RunGuard::new(&self.progress);
         let imgid = self.engine.cached_photo(&row.path, version);
         // the scan may have picked this row while the user was idle
@@ -441,8 +467,8 @@ impl Service {
         }
         if let Some(mut image) = reply.get("image").cloned() {
             if !crate::library_cmds::complete_metadata(&image) {
-                self.progress.incomplete.lock().unwrap()
-                    .insert(row.variant_id, (row.original.clone(), row.edited.clone()));
+                // Remember what this reply actually read, not a stale queue row.
+                self.progress.mark_incomplete(row.variant_id, original, edited);
                 return Ok(());
             }
             let (ns, raw, offset) = crate::library_cmds::precise_capture(&image);
@@ -633,29 +659,34 @@ impl AvailabilityProbe {
         if self.running.is_some() {
             return;
         }
-        let Ok(rows) = service
+        let Ok(mut rows) = service
             .cache
             .pending_analysis_paths(self.after, AVAILABILITY_PAGE)
         else {
             return;
         };
+        // Suppress only metadata already known to be incomplete. CLIP remains
+        // eligible, and the leaf lock is released before any filesystem work.
+        for row in rows.iter_mut() {
+            suppress_incomplete_metadata(&service.progress, row);
+        }
         self.after = if rows.len() == AVAILABILITY_PAGE as usize {
-            rows.last().map_or(0, |row| row.0)
+            rows.last().map_or(0, |row| row.variant_id)
         } else {
             0
         };
         let unmounted = crate::volumes::unmounted_roots();
         let rows: Vec<(i64, String)> = rows
             .into_iter()
-            .filter(|(_, path, needs_meta, needs_edit)| {
-                let p = Path::new(path);
+            .filter(|row| {
+                let p = Path::new(&row.path);
                 if !selected(p, selection) || crate::volumes::under_any(&unmounted, p) {
                     return false;
                 }
-                let (m, e) = row_needs_local_work(p, *needs_meta, *needs_edit, providers);
+                let (m, e) = row_needs_local_work(p, row.needs_metadata, row.needs_edited, providers);
                 m || e
             })
-            .map(|(id, path, _, _)| (id, path))
+            .map(|row| (row.variant_id, row.path))
             .collect();
         if !rows.is_empty() {
             let stop = service.stop.clone();
@@ -699,12 +730,12 @@ fn count_backlog(
     selection: &serde_json::Value,
     providers: &ActiveProviders,
     stop: &AtomicBool,
-    unavailable: &Mutex<HashMap<i64, String>>,
+    progress: &Progress,
     page: u32,
 ) -> Option<u32> {
     // one snapshot of the share roots and the mount table for the whole count
     let unmounted = crate::volumes::unmounted_roots();
-    count_backlog_without(cache, selection, providers, stop, unavailable, &unmounted, page)
+    count_backlog_without(cache, selection, providers, stop, progress, &unmounted, page)
 }
 
 /// count_backlog leaving out rows under the given unmounted share roots.
@@ -713,7 +744,7 @@ fn count_backlog_without(
     selection: &serde_json::Value,
     providers: &ActiveProviders,
     stop: &AtomicBool,
-    unavailable: &Mutex<HashMap<i64, String>>,
+    progress: &Progress,
     unmounted: &[PathBuf],
     page: u32,
 ) -> Option<u32> {
@@ -725,30 +756,36 @@ fn count_backlog_without(
         }
         let mut rows = cache.pending_analysis_paths(after, page).ok()?;
         let end = (rows.len() as u32) < page;
-        after = rows.last().map_or(0, |row| row.0);
-        rows.retain(|(_, path, needs_meta, needs_edit)| {
-            let p = Path::new(path);
+        // As in scan(), suppress only the metadata need. In particular, an
+        // incomplete photo with CLIP still owed remains in this count.
+        for row in rows.iter_mut() {
+            suppress_incomplete_metadata(progress, row);
+        }
+        after = rows.last().map_or(0, |row| row.variant_id);
+        rows.retain(|row| {
+            let p = Path::new(&row.path);
             if !selected(p, selection)
-                || cache.is_blocked_path(path)
+                || cache.is_blocked_path(&row.path)
                 || crate::volumes::under_any(unmounted, p)
             {
                 return false;
             }
-            let (m, e) = row_needs_local_work(p, *needs_meta, *needs_edit, providers);
+            let (m, e) = row_needs_local_work(p, row.needs_metadata, row.needs_edited, providers);
             m || e
         });
         {
-            let gone = unavailable.lock().unwrap_or_else(|e| e.into_inner());
-            for (id, path, _, _) in rows {
-                if gone.get(&id) == Some(&path) {
-                    still_unavailable.insert(id);
+            let gone = progress.unavailable.lock().unwrap_or_else(|e| e.into_inner());
+            for row in rows {
+                if gone.get(&row.variant_id) == Some(&row.path) {
+                    still_unavailable.insert(row.variant_id);
                 } else {
                     total = total.saturating_add(1);
                 }
             }
         }
         if end {
-            unavailable
+            progress
+                .unavailable
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .retain(|id, _| still_unavailable.contains(id));
@@ -845,11 +882,11 @@ mod tests {
         let local_only = ActiveProviders::default();
         // page sizes smaller than, equal to and larger than the backlog agree
         for page in [1, 2, 7, 8, 1024] {
-            assert_eq!(count_backlog(&cache, &config, &local_only, &stop, &Mutex::default(), page), Some(5), "page {page}");
+            assert_eq!(count_backlog(&cache, &config, &local_only, &stop, &Progress::new(), page), Some(5), "page {page}");
         }
-        assert_eq!(count_backlog(&cache, &json!({"folders":[]}), &local_only, &stop, &Mutex::default(), 2), Some(0));
+        assert_eq!(count_backlog(&cache, &json!({"folders":[]}), &local_only, &stop, &Progress::new(), 2), Some(0));
         stop.store(true, Ordering::Release);
-        assert_eq!(count_backlog(&cache, &config, &local_only, &stop, &Mutex::default(), 2), None);
+        assert_eq!(count_backlog(&cache, &config, &local_only, &stop, &Progress::new(), 2), None);
     }
 
     #[test]
@@ -887,7 +924,7 @@ mod tests {
             ..Default::default()
         };
         // Only /nas/immich/needs-meta.jpg (metadata backfill) + /local/a.jpg (local CLIP) = 2
-        assert_eq!(count_backlog(&cache, &config, &providers, &stop, &Mutex::default(), 8), Some(2));
+        assert_eq!(count_backlog(&cache, &config, &providers, &stop, &Progress::new(), 8), Some(2));
 
         // Immediate fallthrough when morfPhoto goes offline: all 3 /nas/morf variants count again
         let immich_only = ActiveProviders {
@@ -895,11 +932,11 @@ mod tests {
             immich: providers.immich.clone(),
             ..Default::default()
         };
-        assert_eq!(count_backlog(&cache, &config, &immich_only, &stop, &Mutex::default(), 8), Some(5));
+        assert_eq!(count_backlog(&cache, &config, &immich_only, &stop, &Progress::new(), 8), Some(5));
 
         // Immediate fallthrough when both servers go offline: all 7 variants count
         assert_eq!(
-            count_backlog(&cache, &config, &ActiveProviders::default(), &stop, &Mutex::default(), 8),
+            count_backlog(&cache, &config, &ActiveProviders::default(), &stop, &Progress::new(), 8),
             Some(7)
         );
     }
@@ -935,9 +972,9 @@ mod tests {
             network_mounts: vec![PathBuf::from("/mnt/nas")],
             ..Default::default()
         };
-        assert_eq!(count_backlog(&cache, &config, &on, &stop, &Mutex::default(), 8), Some(2));
+        assert_eq!(count_backlog(&cache, &config, &on, &stop, &Progress::new(), 8), Some(2));
         assert_eq!(
-            count_backlog(&cache, &config, &ActiveProviders::default(), &stop, &Mutex::default(), 8),
+            count_backlog(&cache, &config, &ActiveProviders::default(), &stop, &Progress::new(), 8),
             Some(4)
         );
     }
@@ -953,7 +990,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let local_only = ActiveProviders::default();
         let count = |unmounted: &[PathBuf], page| {
-            count_backlog_without(&cache, &config, &local_only, &stop, &Mutex::default(), unmounted, page)
+            count_backlog_without(&cache, &config, &local_only, &stop, &Progress::new(), unmounted, page)
         };
         for page in [1, 2, 8] {
             assert_eq!(count(&[], page), Some(4), "page {page}");
@@ -972,7 +1009,7 @@ mod tests {
         let config = json!({"folders":["/photos"]});
         let stop = AtomicBool::new(false);
         let local_only = ActiveProviders::default();
-        assert_eq!(count_backlog(&cache, &config, &local_only, &stop, &Mutex::default(), 8), Some(1));
+        assert_eq!(count_backlog(&cache, &config, &local_only, &stop, &Progress::new(), 8), Some(1));
         let row = cache.pending_analyses(0, 8).unwrap().remove(0);
         cache
             .put_analysis(
@@ -984,7 +1021,52 @@ mod tests {
                 &[0u8; 4],
             )
             .unwrap();
-        assert_eq!(count_backlog(&cache, &config, &local_only, &stop, &Mutex::default(), 8), Some(0));
+        assert_eq!(count_backlog(&cache, &config, &local_only, &stop, &Progress::new(), 8), Some(0));
+    }
+
+    #[test]
+    fn incomplete_metadata_still_offers_clip_without_rereading_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
+        let v = cache.upsert_variant("/photos/a.jpg", "", "source", "edit", None, None, None).unwrap();
+        let row = cache.pending_analyses(0, 8).unwrap().remove(0);
+        assert!(row.needs_metadata && row.needs_edited);
+        let config = json!({"folders":["/photos"]});
+        let stop = AtomicBool::new(false);
+        let local = ActiveProviders::default();
+        let progress = Progress::new();
+        assert_eq!(count_backlog(&cache, &config, &local, &stop, &progress, 8), Some(1));
+        progress.mark_incomplete(v.id, &row.original, &row.edited);
+
+        let mut offered = row.clone();
+        suppress_incomplete_metadata(&progress, &mut offered);
+        assert!(!offered.needs_metadata && offered.needs_edited);
+        assert_eq!(row_needs_local_work(Path::new(&offered.path), offered.needs_metadata,
+                                        offered.needs_edited, &local), (false, true));
+        assert_eq!(count_backlog(&cache, &config, &local, &stop, &progress, 8), Some(1),
+                   "CLIP is still owed");
+        assert!(!progress.incomplete_at(v.id, &row.original, "changed"));
+        let mut changed = row.clone();
+        changed.edited = "changed".into();
+        suppress_incomplete_metadata(&progress, &mut changed);
+        assert!(changed.needs_metadata, "a new fingerprint is retried");
+
+        cache.put_analysis(v.id, "edited", &row.edited, crate::local_search::ANALYSIS_VERSION,
+                           crate::local_search::MODEL_VERSION, &[0u8; 4]).unwrap();
+        let mut remaining = cache.pending_analyses(0, 8).unwrap().remove(0);
+        assert!(!remaining.needs_edited);
+        suppress_incomplete_metadata(&progress, &mut remaining);
+        assert!(!remaining.needs_metadata && !remaining.needs_edited);
+        assert_eq!(row_needs_local_work(Path::new(&remaining.path), remaining.needs_metadata,
+                                        remaining.needs_edited, &local), (false, false));
+        assert_eq!(count_backlog(&cache, &config, &local, &stop, &progress, 8), Some(0),
+                   "nothing is left to reread or analyze");
+
+        progress.mark_incomplete(v.id, &row.original, "current-edit");
+        assert!(progress.incomplete_at(v.id, &row.original, "current-edit"),
+                "the mark contains the fingerprints actually read");
+        assert!(!progress.incomplete_at(v.id, &row.original, &row.edited),
+                "a stale queue row does not match that mark");
     }
 
     #[test]
@@ -1031,15 +1113,15 @@ mod tests {
         // The status probe needs no analysis queue or idle engine, so the
         // same missing and restored files are detected while analysis is paused.
         let local_only = ActiveProviders::default();
-        let pairs = |rows: Vec<(i64, String, bool, bool)>| -> Vec<(i64, String)> {
-            rows.into_iter().map(|(id, p, _, _)| (id, p)).collect()
+        let pairs = |rows: Vec<PendingAnalysis>| -> Vec<(i64, String)> {
+            rows.into_iter().map(|row| (row.variant_id, row.path)).collect()
         };
         progress.update_availability(probe_availability(
             pairs(cache.pending_analysis_paths(0, 8).unwrap()),
             &stop,
         ));
         assert_eq!(
-            count_backlog(&cache, &config, &local_only, &stop, &progress.unavailable, 8),
+            count_backlog(&cache, &config, &local_only, &stop, &progress, 8),
             Some(1)
         );
         std::fs::write(a_path, b"restored photo").unwrap();
@@ -1048,7 +1130,7 @@ mod tests {
             &stop,
         ));
         assert_eq!(
-            count_backlog(&cache, &config, &local_only, &stop, &progress.unavailable, 8),
+            count_backlog(&cache, &config, &local_only, &stop, &progress, 8),
             Some(2)
         );
     }
@@ -1117,10 +1199,10 @@ mod tests {
         cache.set_excluded(vec![PathBuf::from("/photos/exports")]);
         let config = json!({"folders":["/photos"],"hidden":[]});
         let stop = AtomicBool::new(false);
-        let unavailable = Mutex::new(HashMap::new());
+        let progress = Progress::new();
         let providers = ActiveProviders::default();
         assert_eq!(
-            count_backlog_without(&cache, &config, &providers, &stop, &unavailable, &[], 64),
+            count_backlog_without(&cache, &config, &providers, &stop, &progress, &[], 64),
             Some(1)
         );
     }

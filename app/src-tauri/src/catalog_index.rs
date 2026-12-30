@@ -1305,12 +1305,12 @@ impl CatalogIndex {
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
 
-    pub fn pending_analysis_paths(&self, after: i64, limit: u32) -> Result<Vec<(i64, String, bool, bool)>, String> {
+    pub fn pending_analysis_paths(&self, after: i64, limit: u32) -> Result<Vec<PendingAnalysis>, String> {
         let conn = self.db.read().map_err(|e| e.to_string())?;
         let roots = root_map(&conn)?;
         let mut query = conn
             .prepare(concat!(
-                "SELECT v.id,p.source_id,p.rel_path,(v.metadata_json IS NULL OR v.metadata_refresh),e.embedding IS NULL AND fe.owner_id IS NULL ",
+                "SELECT v.id,v.photo_id,p.source_id,p.rel_path,v.copy_key,COALESCE(p.original_fingerprint,''),v.edited_fingerprint,e.embedding IS NULL AND fe.owner_id IS NULL,(v.metadata_json IS NULL OR v.metadata_refresh) ",
                 pending_analysis_from!(),
                 " ORDER BY v.id LIMIT ?2"
             ))
@@ -1326,9 +1326,18 @@ impl CatalogIndex {
                     RENDER_FAILURE_RETRY.as_secs() as i64
                 ],
                 |r| {
-                    let sid: i64 = r.get(1)?;
-                    let rel: String = r.get(2)?;
-                    Ok((r.get(0)?, photo_abs_path(&roots, sid, &rel), r.get(3)?, r.get(4)?))
+                    let sid: i64 = r.get(2)?;
+                    let rel: String = r.get(3)?;
+                    Ok(PendingAnalysis {
+                        variant_id: r.get(0)?,
+                        asset_id: r.get(1)?,
+                        path: photo_abs_path(&roots, sid, &rel),
+                        copy_key: r.get(4)?,
+                        original: r.get(5)?,
+                        edited: r.get(6)?,
+                        needs_edited: r.get(7)?,
+                        needs_metadata: r.get(8)?,
+                    })
                 },
             )
             .map_err(|e| e.to_string())?;

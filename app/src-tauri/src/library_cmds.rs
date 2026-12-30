@@ -453,9 +453,10 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             emit_progress(&app, &json!({ "token": token, "done": done + supplied_count, "total": total + supplied_count, "images": got }));
         }
     }
-    // Keep the last filesystem snapshot for fallback. A mixed listing can
-    // omit local files from a whole mapped subtree.
-    if local_listing {
+    // Keep the last fully answering filesystem snapshot for fallback. A mixed
+    // listing can omit local files from a whole mapped subtree. Incomplete rows
+    // keep their warning flag, and skipped files do not block a new snapshot.
+    if answered_listing(local_listing, &unanswered) {
         let kept = images.clone();
         tauri::async_runtime::spawn_blocking(move || write_snapshot(&snapshot, &kept));
     }
@@ -972,10 +973,15 @@ fn read_snapshot(path: &Path) -> Option<Value> {
     list.is_array().then_some(list)
 }
 
-// without imgids, which are the engine's for this session only. written
-// beside and renamed, so a read never finds half a file
+fn answered_listing(local_listing: bool, unanswered: &[Value]) -> bool {
+    local_listing && unanswered.is_empty()
+}
+
+// without imgids, which are the engine's for this session only. Incomplete
+// flags stay, so the fallback never makes partial metadata authoritative.
+// Written beside and renamed, so a read never finds half a file
 fn write_snapshot(path: &Path, images: &[Value]) {
-    let list: Vec<Value> = images.iter().filter(|i| complete_metadata(i)).map(|i| {
+    let list: Vec<Value> = images.iter().map(|i| {
         let mut i = i.clone();
         if let Some(o) = i.as_object_mut() {
             o.remove("imgid");
@@ -2560,7 +2566,11 @@ mod tests {
         assert_eq!(index.metadata(original.id).unwrap().unwrap(), saved.to_string());
         let snapshot = dir.join("snapshot.json");
         write_snapshot(&snapshot, &[partial, image.clone()]);
-        assert_eq!(read_snapshot(&snapshot).unwrap().as_array().unwrap().len(), 1);
+        let got = read_snapshot(&snapshot).unwrap();
+        let rows = got.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["metadata_incomplete"], json!(true));
+        assert!(rows.iter().all(|row| row.get("imgid").is_none()));
 
         std::fs::write(photo.with_file_name("a.jpg.xmp"), b"edit sidecar").unwrap();
         let mut listed2 = cache::Listed::default();
@@ -2634,6 +2644,13 @@ mod tests {
     }
 
     #[test]
+    fn unanswered_listing_preserves_the_last_snapshot() {
+        assert!(!answered_listing(true, &[json!("/photos/stalled.jpg")]));
+        assert!(answered_listing(true, &[]));
+        assert!(!answered_listing(false, &[]));
+    }
+
+    #[test]
     fn snapshot_without_imgids() {
         let runtime = repo_root().join(format!("build/scratch/snapshot-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&runtime);
@@ -2642,10 +2659,18 @@ mod tests {
         assert_eq!(path, snapshot_path(&runtime, "/photos", false, &["/photos/a".into(), "/photos/b".into()]));
         assert_ne!(path, snapshot_path(&runtime, "/photos", true, &["/photos/a".into(), "/photos/b".into()]));
         assert_eq!(read_snapshot(&path), None);
-        write_snapshot(&path, &[json!({ "imgid": 7, "path": "/photos/x.jpg", "rating": 3 })]);
+        write_snapshot(&path, &[
+            json!({ "imgid": 7, "path": "/photos/x.jpg", "rating": 3 }),
+            json!({ "imgid": 8, "path": "/photos/y.jpg", "metadata_incomplete": true,
+                    "metadata_incomplete_fields": ["metadata.rights"] }),
+        ]);
         let got = read_snapshot(&path);
         let _ = std::fs::remove_dir_all(&runtime);
-        assert_eq!(got, Some(json!([{ "path": "/photos/x.jpg", "rating": 3 }])));
+        assert_eq!(got, Some(json!([
+            { "path": "/photos/x.jpg", "rating": 3 },
+            { "path": "/photos/y.jpg", "metadata_incomplete": true,
+              "metadata_incomplete_fields": ["metadata.rights"] },
+        ])));
     }
 
     // the files a deletion names can already be gone, or be named twice (an
