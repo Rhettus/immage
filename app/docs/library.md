@@ -319,7 +319,8 @@ after review.
 Moving a photo to a new position clears elevation saved at the old position.
 **Undo location changes** restores the complete previous value, including
 elevation when it was captured. Saved-place choices appear 24 at a time, with
-previous and next buttons for the rest.
+previous and next buttons for the rest. Names use each choice’s own coordinates;
+duplicate names and coordinate fallbacks use six decimal places.
 
 While the **Geotag** grid is open, other grid actions use only photos shown in
 the current view, apart from stack partners an action intentionally includes.

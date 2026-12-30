@@ -90,7 +90,7 @@ registerHooks({
 globalThis.document = { elementFromPoint: () => null };
 
 const { TripScene } = await import(tripSceneUrl);
-const { geotagSavedPlaces, geotagSavedPlacePage } = await import(mapPanelUrl);
+const { geotagSavedPlaces, geotagSavedPlacePage, geotagSavedPlaceTitles, geotagSavedPlaceNamePoints } = await import(mapPanelUrl);
 const { tripStops } = await import('../app/src/tripModel.ts');
 const { sameCoordinates } = await import('../app/src/geotagModel.ts');
 
@@ -439,4 +439,25 @@ test('saved-place paging mounts at most 24 choices and clamps every request', ()
   assert.deepEqual(geotagSavedPlacePage(25, -4), { page: 0, pages: 2, start: 0, end: 24 });
   assert.deepEqual(geotagSavedPlacePage(25, 1), { page: 1, pages: 2, start: 24, end: 25 });
   assert.deepEqual(geotagSavedPlacePage(0, 99), { page: 0, pages: 1, start: 0, end: 0 });
+});
+
+test('saved-place names use their own bounded points and precise distinct labels', () => {
+  const places = [
+    { at: [10.123456, 20.654321], photos: [1] },
+    { at: [10.123457, 20.654322], photos: [2] },
+    { at: [30.123456, 40.654321], photos: [3] },
+  ];
+  assert.deepEqual(geotagSavedPlaceNamePoints(places), [
+    [20.654321, 10.123456], [20.654322, 10.123457], [40.654321, 30.123456],
+  ]);
+  assert.deepEqual(geotagSavedPlaceTitles(places, [{ name: 'Same' }, { name: 'Same' }, {}]), [
+    'Same · 20.654321°, 10.123456°',
+    'Same · 20.654322°, 10.123457°',
+    '40.654321°, 30.123456°',
+  ]);
+  assert.deepEqual(geotagSavedPlaceTitles(places, [{ name: 'One' }, { name: 'Two' }, { name: 'Three' }]),
+    ['One', 'Two', 'Three'], 'unique names need no coordinate suffix');
+  const page = Array.from({ length: 5000 }, (_, index) => ({ at: [index / 1000, index / 2000], photos: [index] }))
+    .slice(0, geotagSavedPlacePage(5000, 0).end);
+  assert.equal(geotagSavedPlaceNamePoints(page).length, 24, 'one page bounds the name lookup');
 });

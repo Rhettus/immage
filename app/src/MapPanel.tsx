@@ -47,6 +47,20 @@ export const placeTitle = (place: { at: LngLat }, name: PlaceName | undefined) =
   name?.name ?? (name?.country ? countryName(name.country) : `${degrees(place.at[1])}°, ${degrees(place.at[0])}°`);
 
 export type GeotagSavedPlace = { at: LngLat; photos: number[] };
+const savedDegrees = (n: number) => formatNumber(n, { minimumFractionDigits: 6, maximumFractionDigits: 6 });
+/** Labels for one bounded saved-place page. Distinct places never hide behind
+ * an aggregate stop name or the same two-decimal coordinate fallback. */
+export function geotagSavedPlaceTitles(places: readonly GeotagSavedPlace[], names: readonly PlaceName[] = []): string[] {
+  const coordinates = places.map((place) => `${savedDegrees(place.at[1])}°, ${savedDegrees(place.at[0])}°`);
+  const bases = places.map((place, index) => names[index]?.name
+    ?? (names[index]?.country ? countryName(names[index].country) : ""));
+  const counts = new Map<string, number>();
+  for (const base of bases) if (base) counts.set(base, (counts.get(base) ?? 0) + 1);
+  return bases.map((base, index) => !base ? coordinates[index]
+    : `${base}${counts.get(base)! > 1 ? ` · ${coordinates[index]}` : ""}`);
+}
+export const geotagSavedPlaceNamePoints = (places: readonly GeotagSavedPlace[]): [number, number][] =>
+  places.map((place) => [place.at[1], place.at[0]]);
 /** The Geotag keyboard choices for saved places: one per distinct located-photo
  * coordinate, grouped by the same ~1e-6° rule as identical map clusters and
  * draft groups, in the photos' own order. These are actual photo coordinates —
@@ -232,7 +246,8 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
   const [savedPageRequest, setSavedPageRequest] = useState(0);
   const { page: savedPage, pages: savedPageCount, start: savedStart, end: savedEnd } =
     geotagSavedPlacePage(savedPlaces.length, savedPageRequest);
-  const savedChoices = savedPlaces.slice(savedStart, savedEnd);
+  const savedChoices = useMemo(() => savedPlaces.slice(savedStart, savedEnd),
+    [savedPlaces, savedStart, savedEnd]);
   const cycleSavedPage = (step: number) => setSavedPageRequest((current) => {
     const page = Math.max(0, Math.min(current, savedPageCount - 1));
     return (page + step + savedPageCount) % savedPageCount;
@@ -244,18 +259,19 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
       .then((found) => { if (live) setNames({ stops, names: found }); }, () => {});
     return () => { live = false; };
   }, [stops]);
-  // Saved choices reuse the trip's bounded name lookups. A place whose first
-  // photo is undated has no stop and keeps its exact coordinate fallback.
-  const stopByPhoto = useMemo(() => {
-    const result = new Map<number, number>();
-    stops.forEach((stop, index) => { for (const id of stop.photos) result.set(id, index); });
-    return result;
-  }, [stops]);
   const title = (i: number) => placeTitle(stops[i], names?.stops === stops ? names.names[i] : undefined);
-  const savedTitle = (place: GeotagSavedPlace) => {
-    const stop = stopByPhoto.get(place.photos[0]);
-    return placeTitle(place, stop === undefined || names?.stops !== stops ? undefined : names.names[stop]);
-  };
+  // Name only the mounted page, at each place's own coordinates. Late answers
+  // from an earlier page cannot relabel the current choices.
+  const [savedNames, setSavedNames] = useState<{ choices: readonly GeotagSavedPlace[]; names: PlaceName[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (!savedChoices.length) { setSavedNames(null); return () => { live = false; }; }
+    commands.placeNames(geotagSavedPlaceNamePoints(savedChoices))
+      .then((found) => { if (live) setSavedNames({ choices: savedChoices, names: found }); }, () => {});
+    return () => { live = false; };
+  }, [savedChoices]);
+  const savedTitles = geotagSavedPlaceTitles(savedChoices,
+    savedNames?.choices === savedChoices ? savedNames.names : []);
 
   // the map's own element, moved between the panel and the middle of the window
   const [stage] = useState(() => { const el = document.createElement("div"); el.className = "map-stage"; return el; });
@@ -545,10 +561,10 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
               <ChevronRight className="geotag-map-page-icon" size={14} />
             </button>
           </div>}
-          {savedChoices.map((place) => <button type="button" className="geotag-map-choice" key={`${place.at[1]}:${place.at[0]}`}
+          {savedChoices.map((place, index) => <button type="button" className="geotag-map-choice" key={`${place.at[1]}:${place.at[0]}`}
             data-geotag-map-choice="saved" onClick={() => pointCallback.current({
               coordinates: { latitude: place.at[1], longitude: place.at[0] }, approximate: false,
-            })}>{savedTitle(place)}</button>)}
+            })}>{savedTitles[index]}</button>)}
           {draftPins.map((draft) => <button type="button" className="geotag-map-choice draft" key={draft.id}
             data-geotag-map-choice="draft" onClick={() => {
               if (draftCallback.current) draftCallback.current(draft.id);

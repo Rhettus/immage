@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Saved-place names use each choice’s own coordinates,
+  with precise labels for duplicate names and coordinate fallbacks.
 - **Bulk geotagging:** Automatic recovery skips photos that cannot be written,
   continues after an individual read failure, and stops if the engine is lost.
 - **Bulk geotagging:** A stale photo does not block later current photos after

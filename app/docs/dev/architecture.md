@@ -2543,9 +2543,11 @@ and label layer keeps its pin's identity, so a drop on a badge cannot fall
 through to the empty map underneath. A cluster is a place only when all its
 leaves have equal coordinates; otherwise the click zooms in. Saved-place
 keyboard choices group representatives through nine neighboring twice-tolerance
-coordinate buckets, mount at most 24 choices per page, and reuse the trip's bounded
-`place_names` lookups with coordinate fallback. Previous/Next buttons keep the
-complete set, including undated photos, keyboard reachable.
+coordinate buckets and mount at most 24 choices per page. Their bounded
+`place_names` lookups use each displayed place's own coordinates, with
+six-decimal fallbacks and suffixes that distinguish duplicate names.
+Previous/Next buttons keep the complete set, including undated photos,
+keyboard reachable.
 
 **Apply, publication and recovery.** The write path is:
 

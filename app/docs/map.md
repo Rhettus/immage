@@ -70,7 +70,9 @@ apply them when you are ready. No photo’s location changes until you select
 
 Saved-place choices appear 24 at a time. Use the previous and next buttons beside
 the page number to reach the rest. Every choice uses its own stored coordinates,
-including choices for photos without a capture date.
+including choices for photos without a capture date. Names are looked up for those
+coordinates; duplicate names and coordinate fallbacks use six decimal places so
+different places stay distinguishable.
 
 Moving a photo to a new position clears any elevation saved at the old position.
 **Undo location changes** restores the complete previous value, including

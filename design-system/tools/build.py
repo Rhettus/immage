@@ -1412,8 +1412,8 @@ def geo_saved_choices():
             '<span aria-live="polite">Page 2 of 6</span>'
             '<button type="button" class="btn small" aria-label="Next saved places" title="Next saved places">'
             '<span aria-hidden="true">›</span></button></div>'
-            '<button type="button" class="geotag-map-choice" data-geotag-map-choice="saved">Lagos</button>'
-            '<button type="button" class="geotag-map-choice" data-geotag-map-choice="saved">Porto</button>'
+            '<button type="button" class="geotag-map-choice" data-geotag-map-choice="saved">Lagos · 6.524731°, 3.379241°</button>'
+            '<button type="button" class="geotag-map-choice" data-geotag-map-choice="saved">Lagos · 6.524800°, 3.379300°</button>'
             '</div>')
 
 
@@ -1513,7 +1513,7 @@ C.append(comp('c-geotag','Organism','Map · Geotag panel and target strip',
  [('Canonical anatomy','<code>MapPanel.tsx</code> uses <code>SegmentedControl</code> for Places/Geotag tabs (<code>role="tablist"</code>). <code>GeotagPanel.tsx</code> opens a labeled LTR coordinate dialog from <strong>Set location</strong> and uses shared buttons, a native replacement checkbox and canonical focus handling.'),
   ('Grouped drafts','One <code>PanelCard</code> titled Draft locations contains independent draft sections. Each section has a label/coordinate button, count, Remove group action and a counted <code>GroupHeading</code> over its scrollable per-target list. The panel intentionally shares the draft-card and target-list open states. Failed targets open an explicit Review dialog. Stale, unknown and conflicted targets offer Re-read metadata; Retry remains unavailable until a reviewed outcome exists.'),
   ('Apply and results','The sticky block-end area keeps progress, Stop, result counts, Apply/Retry, Cancel, Done and metadata Undo in wrapping shared-button rows. Retained Undo outcomes stay in their own card with per-target Review, Re-read metadata or Retry undo; the main Undo covers pending targets only.'),
-  ('Saved-place choices','Actual photo coordinates are grouped within the shared tolerance and mounted 24 at a time. Previous/Next buttons and the page status keep the complete set keyboard reachable without mounting every place or looking up every name. Undated photos retain coordinate fallback.'),
+  ('Saved-place choices','Actual photo coordinates are grouped within the shared tolerance and mounted 24 at a time. Names are looked up for each page’s own coordinates, not an aggregate trip stop. Duplicate names receive six-decimal coordinate suffixes; unnamed places use precise coordinates. Previous/Next buttons keep the complete set, including undated photos, keyboard reachable without mounting every place or looking up every name.'),
   ('Map drop state','Geotag photo dragging suspends map panning. Every visible pin glow, room, count and label layer keeps its target identity. A valid point adds <code>.map-drop-ready</code>: a 3px inset <code>--accent</code> outline. <code>.map-drag-hint</code> is a pointer-transparent <code>--accent</code> plate with <code>--panel</code> text. Releasing outside the map cancels without changing the draft.'),
   ('Large-map target strip','Only the large Geotag map portals <code>.geotag-target-strip</code> over the map above the credit. Rectangle-based windowing mounts only visible cells and uses the shared thumbnail cache. Arrow/Home/End navigation mirrors RTL; outcome-first badges retain draft and Undo results. Selection uses <code>aria-pressed</code>, <code>--accent</code> and <code>--focus</code>.'),
   ('Tokens and RTL','Surfaces, copy, borders, status colors, type, spacing and radii all reuse existing theme/root tokens, including <code>--warn</code>, <code>--success</code> and <code>--error</code>; there are no Geotag-specific color tokens. Layout uses logical properties, and coordinate/place readouts stay <code>dir="ltr"</code>.'),
