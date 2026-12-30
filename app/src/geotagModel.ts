@@ -151,12 +151,15 @@ export function countNotInView(
   targets: readonly { imgid: number; path?: string; version?: number }[],
   view: readonly { imgid: number; path?: string; version?: number }[],
 ): number {
-  return targets.filter((target) => !view.some((photo) => {
-    if (typeof target.path === "string" && typeof photo.path === "string") {
-      return target.path === photo.path && (target.version ?? 0) === (photo.version ?? 0);
-    }
-    return target.imgid === photo.imgid;
-  })).length;
+  const keys = new Set<string>(), ids = new Set<number>(), pathlessIds = new Set<number>();
+  for (const photo of view) {
+    ids.add(photo.imgid);
+    if (typeof photo.path === "string") keys.add(geotagTargetKey({ path: photo.path, version: photo.version }));
+    else pathlessIds.add(photo.imgid);
+  }
+  return targets.filter((target) => typeof target.path === "string"
+    ? !keys.has(geotagTargetKey({ path: target.path, version: target.version })) && !pathlessIds.has(target.imgid)
+    : !ids.has(target.imgid)).length;
 }
 
 /**

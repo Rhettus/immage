@@ -884,6 +884,10 @@ test('not-in-view uses path+version when available and retains the imgid fallbac
   assert.equal(countNotInView([{ imgid: 7 }], [{ imgid: 7 }]), 0, 'old imgid-only callers still work');
   assert.equal(countNotInView([target], [{ imgid: 7 }]), 0,
     'an old view row without path uses the compatibility fallback');
+  assert.equal(countNotInView([target], [{ imgid: 7, path: '/folder/other.orf', version: 2 }, { imgid: 7 }]),
+    0, 'a pathless row retains its fallback beside path-bearing rows');
+  assert.equal(countNotInView([{ imgid: 7 }], [{ imgid: 7, path: '/folder/other.orf', version: 2 }]),
+    0, 'a pathless target retains the imgid fallback against every view row');
 });
 
 test('useGeotag reads the current snapshot', () => {

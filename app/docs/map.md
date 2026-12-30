@@ -25,11 +25,15 @@ apply them when you are ready. No photo’s location changes until you select
    - Drag a photo onto the map. Dragging a selected photo uses the whole
      selection; dragging an unselected photo uses that photo alone. Select
      **Large map** to drag from the target strip along the bottom of the map.
+     Selected versions hidden by filters or collapsed stacks remain targets,
+     although the strip shows only the current view.
 3. Check the draft place and its targets. Repeat the assignment with other
    photos or coordinates to build independent draft places. The same
    coordinates reuse a place; different coordinates create a separate one.
    Assigning a photo again moves it to the new place. Later selection or filter
-   changes do not retarget the drafts.
+   changes do not retarget the drafts. Collapsing or expanding a stack changes
+   the grid view without replacing an exact Geotag selection with the stack's
+   cover, so a selected JPEG stays a JPEG target.
 4. Leave **Replace existing locations** off to skip photos that already have a
    location. It is off by default. Turn it on only when you want to replace
    those locations; **Apply** shows how many photos will be replaced. Photos

@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Selections hidden by filters or collapsed stacks stay
+  selected and are counted as out of view.
 - **Bulk geotagging:** Geotag releases its cached photo lookup when you
   leave the map.
 - **Bulk geotagging:** Mounted videos keep their own Geotag classification

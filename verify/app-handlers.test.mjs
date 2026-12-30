@@ -22,6 +22,7 @@ registerHooks({
 });
 await import('./load-app-ts.mjs');
 const { controlById, editedValue } = await import('../app/src/manifest.ts');
+const { filterHiddenCount, countNotInView } = await import('../app/src/geotagModel.ts');
 const { runCovers } = await import('../app/src/cullModel.ts');
 const { preparePastePhoto } = await import('../app/src/pasteDefaults.ts');
 const require = createRequire(new URL('../app/package.json', import.meta.url));
@@ -149,6 +150,93 @@ test("Heal's eyedropper: a right-click or a press off the photo puts it away, a 
   assert.deepEqual(press({ inside: false }), { cancelled: true, stopped: false }, 'a press on a panel also does its action');
   assert.deepEqual(press({ inside: false, picker: true }), { cancelled: false, stopped: false }, "the eyedropper's own button toggles it");
 });
+test('Geotag stack toggles preserve exact IDs while Places still retargets covers', () => {
+  const stackAt = app.indexOf('  const toggleStack =');
+  const stackSource = app.slice(stackAt, app.indexOf('\n  };', stackAt) + 5);
+  const gridAt = app.indexOf('  const toggleGridStacking =');
+  const gridSource = app.slice(gridAt, app.indexOf('\n  };', gridAt) + 5);
+  const badge = { expanded: true, memberIds: [1, 2], headId: 1, key: 'stack' };
+  const toggleStack = (mapMode) => {
+    const calls = [], selectionRef = { current: new Set([2]) }, pickAnchor = { current: 2 };
+    const toggle = run(stackSource, 'toggleStack', {
+      mapOpen: true, mapMode, selectionRef, pickAnchor,
+      selectionAfterCollapse: () => { calls.push('rewrite'); return { selection: new Set([1]), anchor: 1 }; },
+      setSelection: (selection) => calls.push(['selection', ...selection]),
+      overridingGridStacks: false, setGridExpandedStacks: () => {},
+      setExpandedStacks: (update) => calls.push(['view', ...update(new Set())]),
+      toggleStackKey: (previous, key) => new Set([...previous, key]),
+    });
+    toggle(badge);
+    return { calls, anchor: pickAnchor.current, selection: [...selectionRef.current] };
+  };
+  const geotagStack = toggleStack('geotag');
+  assert.deepEqual(geotagStack.calls.filter((call) => call === 'rewrite' || call[0] === 'selection'), [],
+    'Geotag never rewrites the selected JPEG to the RAW cover');
+  assert.equal(geotagStack.anchor, 2);
+  assert.ok(geotagStack.calls.some((call) => call[0] === 'view'), 'the stack view still toggles');
+  const placesStack = toggleStack('places');
+  assert.ok(placesStack.calls.includes('rewrite'));
+  assert.equal(placesStack.anchor, 1, 'ordinary Places keeps cover retargeting');
+
+  const toggleGrid = (mapMode) => {
+    const calls = [], selectionRef = { current: new Set([2]) }, pickAnchor = { current: 2 }, keyboardFocus = { current: 2 };
+    const toggle = run(gridSource, 'toggleGridStacking', {
+      stackViewEnabled: false, mapOpen: true, mapMode, passingAlone: [2], images: [{ imgid: 1 }, { imgid: 2 }],
+      stackGroups: () => [], coverPartners: () => { calls.push('partners'); return [[1, [{ imgid: 2 }]]]; },
+      selectionRef, pickAnchor, keyboardFocus,
+      setSelection: (selection) => calls.push(['selection', ...selection]),
+      setGridExpandedStacks: () => calls.push('collapse'), setGridStackOverride: (value) => calls.push(['override', value]),
+    });
+    toggle();
+    return { calls, anchor: pickAnchor.current, focus: keyboardFocus.current };
+  };
+  const geotagGrid = toggleGrid('geotag');
+  assert.equal(geotagGrid.calls.includes('partners'), false, 'Geotag does not even compute cover replacements');
+  assert.equal(geotagGrid.calls.some((call) => call[0] === 'selection'), false);
+  assert.equal(geotagGrid.anchor, 2);
+  assert.equal(geotagGrid.focus, 2);
+  assert.ok(geotagGrid.calls.includes('collapse'));
+  const placesGrid = toggleGrid('places');
+  assert.ok(placesGrid.calls.some((call) => call[0] === 'selection' && call[1] === 1));
+  assert.equal(placesGrid.anchor, 1);
+  assert.equal(placesGrid.focus, 1);
+});
+
+const scopePhoto = (imgid, path = `/p/${imgid}.jpg`, extra = {}) =>
+  ({ imgid, path, filename: `${imgid}.jpg`, version: 0, labels: 0, ...extra });
+const photoIds = (photos) => photos.map((photo) => photo.imgid);
+
+test('Geotag out-of-view counts use the displayed rows after a stack collapses', () => {
+  assert.match(app, /geotag=\{<GeotagPanel photos=\{geotagImages\} view=\{shown\}/,
+    'the panel receives displayed rows, not the pre-stack filtered list');
+  const raw = scopePhoto(1, '/p/raw.ORF'), jpeg = scopePhoto(2, '/p/jpeg.jpg');
+  const target = { imgid: 2, path: jpeg.path, version: 0 };
+  assert.equal(filterHiddenCount(new Set([2]), [raw]), 1);
+  assert.equal(countNotInView([target], [raw]), 1);
+  assert.equal(filterHiddenCount(new Set([2]), [raw, jpeg]), 0);
+  assert.equal(countNotInView([target], [raw, jpeg]), 0);
+});
+
+test('Geotag selection reconciles against all images and other modes keep the grid list', () => {
+  const at = app.indexOf('  useEffect(() => {\n    const reconciliation =');
+  const source = app.slice(at, app.indexOf('\n\n', at));
+  const images = [{ imgid: 1, path: '/a', version: 0 }, { imgid: 2, path: '/b', version: 0 }];
+  const shown = [images[0]];
+  const reconcile = (mapMode) => {
+    let listed = null;
+    run(source, 'undefined', {
+      mapOpen: true, mapMode, images, shown, selection: new Set(), selectionRef: { current: new Set() },
+      pickAnchor: { current: null }, followed: { current: null },
+      followSelection: (list) => { listed = list; return { changed: false, followed: null }; },
+      setSelection: () => { throw new Error('unexpected selection change'); },
+      useEffect: (effect) => effect(),
+    });
+    return listed;
+  };
+  assert.equal(reconcile('geotag'), images);
+  assert.equal(reconcile('places'), shown);
+});
+
 test('Geotag keeps mounted-video classification local and does not strongly retain a listing index', () => {
   const immich = readFileSync(new URL('../app/src/immich.ts', import.meta.url), 'utf8');
   assert.ok(immich.includes('export const isRemote = (i: ImageEntry) => i.imgid < 0;'),

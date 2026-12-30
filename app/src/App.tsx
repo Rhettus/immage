@@ -12280,7 +12280,9 @@ export default function App() {
     loader.current?.reorder(allCells.map((i) => "imgid" in i ? i.imgid : knownKey(i)));
   }, [newest, allCells]);
   const toggleStack = (badge: StackBadge) => {
-    if (badge.expanded) {
+    // Collapsing a stack changes the grid's cover, not Geotag's exact target.
+    // In particular, never replace a selected JPEG with its RAW cover here.
+    if (badge.expanded && !(mapOpen && mapMode === "geotag")) {
       const next = selectionAfterCollapse(selectionRef.current, pickAnchor.current, badge.memberIds, badge.headId);
       pickAnchor.current = next.anchor;
       setSelection(next.selection);
@@ -12291,16 +12293,20 @@ export default function App() {
   const toggleGridStacking = () => {
     const nextEnabled = !stackViewEnabled;
     if (nextEnabled) {
-      const shownFiles = new Set(passingAlone);
-      const heads = new Map<number, number>();
-      for (const [head, companions] of coverPartners(stackGroups(images), (i) => shownFiles.has(i))) {
-        for (const companion of companions) heads.set(companion.imgid, head);
+      if (!(mapOpen && mapMode === "geotag")) {
+        const shownFiles = new Set(passingAlone);
+        const heads = new Map<number, number>();
+        for (const [head, companions] of coverPartners(stackGroups(images), (i) => shownFiles.has(i))) {
+          for (const companion of companions) heads.set(companion.imgid, head);
+        }
+        const nextSelection = new Set<number>();
+        for (const id of selectionRef.current) nextSelection.add(heads.get(id) ?? id);
+        if (pickAnchor.current !== null) pickAnchor.current = heads.get(pickAnchor.current) ?? pickAnchor.current;
+        if (keyboardFocus.current !== null) keyboardFocus.current = heads.get(keyboardFocus.current) ?? keyboardFocus.current;
+        setSelection(nextSelection);
       }
-      const nextSelection = new Set<number>();
-      for (const id of selectionRef.current) nextSelection.add(heads.get(id) ?? id);
-      if (pickAnchor.current !== null) pickAnchor.current = heads.get(pickAnchor.current) ?? pickAnchor.current;
-      if (keyboardFocus.current !== null) keyboardFocus.current = heads.get(keyboardFocus.current) ?? keyboardFocus.current;
-      setSelection(nextSelection);
+      // The view still collapses in Geotag; only its exact target IDs and
+      // anchors stay untouched.
       setGridExpandedStacks(new Set());
     }
     setGridStackOverride(nextEnabled);
@@ -13083,14 +13089,16 @@ export default function App() {
     setSelection((old) => (old.has(currentImgid) ? old : new Set([currentImgid])));
   }, [currentImgid]);
   // a photo whose id changes (a refresh, a rename) stays selected, found by
-  // its path and version; photos no longer listed leave the selection
+  // its path and version; photos no longer listed leave the selection. Geotag
+  // deliberately selects exact versions outside the filtered/stacked grid.
   useEffect(() => {
-    const r = followSelection(shown, selectionRef.current, pickAnchor.current, followed.current, Date.now());
+    const reconciliation = mapOpen && mapMode === "geotag" ? images : shown;
+    const r = followSelection(reconciliation, selectionRef.current, pickAnchor.current, followed.current, Date.now());
     followed.current = r.followed;
     if (!r.changed) return;
     pickAnchor.current = r.anchor;
     setSelection(r.selection);
-  }, [shown, selection]);
+  }, [shown, images, mapOpen, mapMode, selection]);
 
   const [infoMode, setInfoMode] = useState(loadInfoMode);
   useEffect(() => { try { settings.set(INFO_MODE_KEY, String(infoMode)); } catch { /* not kept */ } }, [infoMode]);
@@ -14517,7 +14525,7 @@ export default function App() {
             onGeotagBusy={() => setStatus(t("geotag.operationActive"))}
             onGeotagPoint={(point) => stageGeotagPoint(point)}
             onGeotagDraft={reviewGeotagGroup}
-            geotag={<GeotagPanel photos={geotagImages} view={filtered} selection={selection} companions={partners}
+            geotag={<GeotagPanel photos={geotagImages} view={shown} selection={selection} companions={partners}
               busy={geotagOperationActive(geotag) || geotagRecovering} recovering={geotagRecovering}
               epoch={engine.current.epoch} onStage={stageGeotagTargets} onApply={applyGeotag}
               onRefine={() => mapRefineReader.current?.()}

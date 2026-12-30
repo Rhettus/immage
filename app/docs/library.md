@@ -287,6 +287,8 @@ after review.
    point on the map, or drag photos onto the map. A drag from a selected photo
    uses the whole selection; a drag from an unselected photo uses that photo
    alone. Select **Large map** to drag from the target strip along the bottom.
+   Selected versions hidden by filters or collapsed stacks remain targets,
+   although the strip shows only the current view.
 3. Check the draft targets. Repeat assignments to reuse a place at the same
    coordinates or create independent places at different coordinates. Only the
    exact selected versions are included; RAW+JPEG partners and other versions
