@@ -969,6 +969,22 @@ test('scroll helpers include DOM chrome, center whole rows and accept visible ov
   assert.equal(geotagRectVisible({ top: 200, bottom: 230 }, { top: 0, bottom: 180 }), false);
 });
 
+test('focus fallback rejects disabled, ARIA-disabled, inert and zero-rectangle controls', () => {
+  const base = {
+    disabled: false, hidden: false, getAttribute: () => null, closest: () => null,
+    getClientRects: () => [1],
+  };
+  assert.equal(geotagCanFocus(base), true);
+  assert.equal(geotagCanFocus({ ...base, disabled: true }), false);
+  assert.equal(geotagCanFocus({ ...base, getAttribute: (key) => key === 'aria-disabled' ? 'true' : null }), false);
+  assert.equal(geotagCanFocus({ ...base, closest: () => ({ inert: true }) }), false);
+  assert.equal(geotagCanFocus({ ...base,
+    closest: (selector) => selector.includes("[aria-disabled='true']") ? {} : null }), false,
+  'an ARIA-disabled ancestor is rejected too');
+  assert.equal(geotagCanFocus({ ...base, getClientRects: () => [] }), false);
+  assert.equal(geotagCanFocus(null), false);
+});
+
 test('large draft lists mount bounded rows at start, middle and end with counts and actions intact', () => {
   resetGeotag();
   const N = 200;
@@ -1332,6 +1348,265 @@ test('a retained Undo list is measured when it first appears after panel mount',
   }
 });
 
+test('Done reveals the post-dismiss issue outside the mounted window', async () => {
+  resetGeotag();
+  const N = 200;
+  const photos = Array.from({ length: N }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  for (const p of photos.slice(0, -1)) store.recordGeotagOutcome(geotagTargetKey(p), {
+    status: 'skipped', category: 'located',
+  }, runId);
+  const lastKey = geotagTargetKey(photos.at(-1));
+  store.recordGeotagOutcome(lastKey, { status: 'failed', reason: 'write-failed' }, runId);
+  store.finishGeotagRun(runId);
+  assert.equal(store.reviewGeotagFailure(lastKey), true,
+    'the offscreen issue is reviewed before Done, then needs a fresh review after dismissal');
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  let focused = null;
+  try {
+    const mountedIssues = () => findAll(m.tree, (n) => n.props?.['data-geotag-review-issue'] !== undefined);
+    const mountedRows = () => findAll(m.tree, (n) => n.type === 'li' && n.props?.className === 'geotag-target');
+    assert.equal(mountedIssues().length, 0, 'the reviewed offscreen issue has no mounted Review action yet');
+    const element = {
+      scrollTop: 0, clientHeight: 200,
+      querySelectorAll: (selector) => {
+        if (selector === '[data-geotag-review-issue]') return mountedIssues().map((node) => ({
+          dataset: { geotagReviewIssue: String(node.props['data-geotag-review-issue']) },
+          focus: () => { focused = String(node.props['data-geotag-review-issue']); },
+        }));
+        if (selector === '[data-geotag-row-index]') return mountedRows().map((node) => ({
+          dataset: { geotagRowIndex: String(node.props['data-geotag-row-index']) },
+          offsetHeight: GEOTAG_ROW_ESTIMATE,
+        }));
+        return [];
+      },
+    };
+    findAll(m.tree, (n) => n.props?.className === 'geotag-targets')[0].props.ref(element);
+    const done = buttons(m.tree).find((button) => textOf(button) === 'geotag.done');
+    assert.ok(done, 'the settled run offers Done');
+    done.props.onClick();
+    assert.equal(focused, null, 'Done keeps focus pending while mounted rows are unmeasured');
+    const measured = new Set();
+    for (let pass = 0; pass < 20; pass++) {
+      const pending = mountedRows().filter((row) => {
+        const index = row.props['data-geotag-row-index'];
+        return !measured.has(geotagTargetKey(photos[index]));
+      });
+      if (!pending.length) break;
+      for (const row of pending) {
+        const index = row.props['data-geotag-row-index'];
+        measured.add(geotagTargetKey(photos[index]));
+        row.props.ref({ offsetHeight: GEOTAG_ROW_ESTIMATE });
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(focused, lastKey,
+      'first measurements at the estimate height still settle and focus the exact issue');
+    assert.ok(element.scrollTop > 0, 'the offscreen row is revealed in the actual list element');
+    assert.ok(mountedIssues().some((node) => node.props['data-geotag-review-issue'] === lastKey));
+  } finally { m.unmount(); }
+});
+
+test('Done reveals a tall Undo action by its button instead of retrying the whole row', async () => {
+  resetGeotag();
+  const photoOne = photo(1, 'a.jpg'), key = geotagTargetKey(photoOne);
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos: [photoOne], epoch: 7 }), true);
+  const applyId = store.beginGeotagRun('apply');
+  store.recordGeotagOutcome(key, { status: 'applied', before: null, after: PROPOSED }, applyId);
+  store.finishGeotagRun(applyId);
+  const undoId = store.beginGeotagRun('undo');
+  store.recordGeotagUndoOutcome(key, { status: 'failed', reason: 'write-failed' }, undoId);
+  store.finishGeotagRun(undoId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps([photoOne], spies));
+  const list = () => findAll(m.tree, (n) => n.props?.className === 'geotag-targets geotag-undo-targets')[0];
+  const rows = () => findAll(list(), (n) => n.type === 'li' && n.props?.className === 'geotag-target');
+  let focused = null;
+  const row = { getBoundingClientRect: () => ({ top: -element.scrollTop, bottom: 240 - element.scrollTop }) };
+  const button = {
+    dataset: { geotagUndoRetry: key }, closest: () => row,
+    getBoundingClientRect: () => ({ top: 210 - element.scrollTop, bottom: 240 - element.scrollTop }),
+    focus: () => { focused = key; },
+  };
+  const element = {
+    scrollTop: 0, clientHeight: 180, scrollHeight: 240,
+    getBoundingClientRect: () => ({ top: 0, bottom: 180 }),
+    querySelectorAll: (selector) => {
+      if (selector === '[data-geotag-row-index]') return rows().map((node) => ({
+        dataset: { geotagRowIndex: String(node.props['data-geotag-row-index']) }, offsetHeight: 240,
+      }));
+      if (selector === '[data-geotag-undo-retry]') return [button];
+      return [];
+    },
+  };
+  try {
+    list().props.ref(element);
+    for (const node of rows()) node.props.ref({ offsetHeight: 240 });
+    const done = buttons(m.tree).find((candidate) => textOf(candidate) === 'geotag.done');
+    assert.ok(done, 'the failed Undo run offers Done');
+    done.props.onClick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    m.rerender();
+    assert.equal(element.scrollTop, 60, 'the 30px action is revealed inside the 180px viewport');
+    assert.equal(focused, key, 'focus succeeds although the 240px row cannot fit');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    m.rerender();
+    assert.equal(element.scrollTop, 60, 'the reveal settles instead of repeating the same clipped offset');
+  } finally { m.unmount(); }
+});
+
+test('Done focuses unknown draft Re-read and retained Undo actions', async () => {
+  const scenario = async (mode, outcome) => {
+    resetGeotag();
+    const photos = [photo(1, 'a.jpg')];
+    const key = geotagTargetKey(photos[0]);
+    assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+    let runId;
+    if (mode === 'apply') {
+      runId = store.beginGeotagRun('apply');
+      store.recordGeotagOutcome(key, { status: outcome, reason: 'reply-lost' }, runId);
+    } else {
+      const applyId = store.beginGeotagRun('apply');
+      store.recordGeotagOutcome(key, { status: 'applied', before: null, after: PROPOSED }, applyId);
+      store.finishGeotagRun(applyId);
+      runId = store.beginGeotagRun('undo');
+      store.beginGeotagAttempt(runId, key);
+      store.recordGeotagUndoOutcome(key, { status: outcome, reason: 'write-failed' }, runId);
+    }
+    store.finishGeotagRun(runId);
+    const spies = { apply: [], undo: [], reread: [] };
+    const m = mount(GeotagPanel, panelProps(photos, spies));
+    let focused = null;
+    const selectors = [];
+    const listClass = mode === 'apply' ? 'geotag-targets' : 'geotag-targets geotag-undo-targets';
+    const list = () => findAll(m.tree, (n) => n.props?.className === listClass)[0];
+    const rows = () => findAll(list(), (n) => n.type === 'li' && n.props?.className === 'geotag-target');
+    const action = mode === 'apply' ? 'reread' : outcome === 'unknown' ? 'reread' : 'retry';
+    const attribute = mode === 'apply' ? 'data-geotag-reread' : `data-geotag-undo-${action}`;
+    const datasetKey = mode === 'apply' ? 'geotagReread' : action === 'retry' ? 'geotagUndoRetry' : 'geotagUndoReread';
+    const element = {
+      scrollTop: 0, clientHeight: 200,
+      querySelectorAll: (selector) => {
+        selectors.push(selector);
+        if (selector === '[data-geotag-row-index]') return rows().map((node) => ({
+          dataset: { geotagRowIndex: String(node.props['data-geotag-row-index']) }, offsetHeight: GEOTAG_ROW_ESTIMATE,
+        }));
+        if (selector !== `[${attribute}]`) return [];
+        return findAll(list(), (n) => n.props?.[attribute] !== undefined).map((node) => ({
+          dataset: { [datasetKey]: String(node.props[attribute]) },
+          closest: () => null,
+          focus: () => { focused = String(node.props[attribute]); },
+        }));
+      },
+    };
+    try {
+      list().props.ref(element);
+      for (const row of rows()) row.props.ref({ offsetHeight: GEOTAG_ROW_ESTIMATE });
+      const done = buttons(m.tree).find((button) => textOf(button) === 'geotag.done');
+      assert.ok(done, `${mode}/${outcome} offers Done`);
+      done.props.onClick();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      m.rerender();
+      assert.equal(focused, key, `${mode}/${outcome} focuses its own ${action} action`);
+      assert.ok(selectors.includes(`[${attribute}]`), `${mode}/${outcome} uses the action-specific selector`);
+    } finally { m.unmount(); }
+  };
+  await scenario('apply', 'unknown');
+  await scenario('undo', 'failed');
+  await scenario('undo', 'unknown');
+});
+
+test('Done skips a permanent skipped video and focuses the later actionable local failure', async () => {
+  resetGeotag();
+  const video = photo(-(2 ** 41) - 1, 'clip.mov'), local = photo(2, 'local.jpg');
+  const photos = [video, local], videoKey = geotagTargetKey(video), localKey = geotagTargetKey(local);
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 6 }), true);
+  const runId = store.beginGeotagRun('apply');
+  store.recordGeotagOutcome(videoKey, { status: 'skipped', category: 'video' }, runId);
+  store.recordGeotagOutcome(localKey, { status: 'failed', reason: 'write-failed' }, runId);
+  store.finishGeotagRun(runId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies, 7));
+  const list = () => findAll(m.tree, (n) => n.props?.className === 'geotag-targets')[0];
+  const rows = () => findAll(list(), (n) => n.type === 'li' && n.props?.className === 'geotag-target');
+  let focused = null;
+  const element = {
+    scrollTop: 0, clientHeight: 200, scrollHeight: 60,
+    querySelectorAll: (selector) => {
+      if (selector === '[data-geotag-row-index]') return rows().map((node) => ({
+        dataset: { geotagRowIndex: String(node.props['data-geotag-row-index']) }, offsetHeight: GEOTAG_ROW_ESTIMATE,
+      }));
+      if (selector === '[data-geotag-review-issue]') return findAll(list(), (n) => n.props?.['data-geotag-review-issue'] !== undefined).map((node) => ({
+        dataset: { geotagReviewIssue: String(node.props['data-geotag-review-issue']) },
+        closest: () => null,
+        focus: () => { focused = String(node.props['data-geotag-review-issue']); },
+      }));
+      return [];
+    },
+  };
+  try {
+    assert.equal(findAll(m.tree, (n) => n.props?.['data-geotag-reread'] === videoKey).length, 0,
+      'the permanent video has no unusable Re-read action');
+    list().props.ref(element);
+    for (const node of rows()) node.props.ref({ offsetHeight: GEOTAG_ROW_ESTIMATE });
+    const done = buttons(m.tree).find((candidate) => textOf(candidate) === 'geotag.done');
+    assert.ok(done, 'the settled Apply run offers Done');
+    done.props.onClick();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    m.rerender();
+    assert.equal(focused, localKey, 'Done skips the video and focuses the local Review action');
+  } finally { m.unmount(); }
+});
+
+test('Done falls past a disabled Apply to the enabled Undo control', async () => {
+  resetGeotag();
+  const photos = [
+    photo(1, 'applied.jpg'),
+    photo(2, 'located.jpg', { location: { latitude: 1, longitude: 2 } }),
+  ];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  store.recordGeotagOutcome(geotagTargetKey(photos[0]), { status: 'applied', before: null, after: PROPOSED }, runId);
+  store.recordGeotagOutcome(geotagTargetKey(photos[1]), { status: 'skipped', category: 'located' }, runId);
+  store.finishGeotagRun(runId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  const originalQueryAll = document.querySelectorAll;
+  const focused = [];
+  try {
+    const done = buttons(m.tree).find((candidate) => textOf(candidate) === 'geotag.done');
+    assert.ok(done, 'the partially applied run offers Done');
+    done.props.onClick();
+    m.rerender();
+    const apply = findAll(m.tree, (n) => n.props?.['data-geotag-apply-main'] !== undefined)[0];
+    const undo = findAll(m.tree, (n) => n.props?.['data-geotag-undo-main'] !== undefined)[0];
+    assert.ok(apply && undo, 'the dismissed draft and pending Undo both remain');
+    assert.equal(apply.props.disabled, true, 'no writable draft target leaves Apply disabled');
+    assert.equal(undo.props.disabled, false, 'the pending Undo is enabled');
+    const wrap = (node, name) => ({
+      disabled: node.props.disabled, hidden: false,
+      getAttribute: () => null, closest: () => null, getClientRects: () => [1],
+      focus: () => focused.push(name),
+    });
+    document.querySelectorAll = (selector) => {
+      if (selector === '[data-geotag-apply-main]') return [wrap(apply, 'apply')];
+      if (selector === '[data-geotag-undo-main]') return [wrap(undo, 'undo')];
+      return [];
+    };
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.deepEqual(focused, ['undo'], 'the disabled Apply never receives focus');
+  } finally {
+    document.querySelectorAll = originalQueryAll;
+    m.unmount();
+  }
+});
+
 test('a stale pending Undo row keeps Re-read while the main Undo counts only current rows', () => {
   resetGeotag();
   const photos = [photo(1, 'a.jpg'), photo(2, 'b.jpg')];
@@ -1440,6 +1715,52 @@ test('Review measurement anchoring leaves a header-boundary row fixed', () => {
     row(1).props.ref({ offsetHeight: 45 });
     assert.equal(element.scrollTop, 115, 'a genuinely above-viewport row still anchors by its growth');
   } finally { m.unmount(); }
+});
+
+test('reveal movement settles instead of oscillating at the viewport height', () => {
+  const view = { top: 0, bottom: 180 };
+  let scrollTop = 0, moves = 0;
+  const rect = () => ({ top: 100.5 - scrollTop, bottom: 280.5 - scrollTop });
+  while (!geotagRectVisible(rect(), view) && moves < 6) {
+    scrollTop += geotagRevealDelta(rect(), view);
+    moves++;
+  }
+  assert.equal(moves, 1);
+  assert.equal(scrollTop, 101, 'the bottom aligns without an extra overshoot pixel');
+  assert.equal(geotagRectVisible(rect(), view), true);
+  assert.deepEqual(rect(), { top: -0.5, bottom: 179.5 });
+  assert.equal(geotagRevealDelta({ top: -1.5, bottom: 178.5 }, view), -2,
+    'the upward alignment also stays inside the tolerance after one move');
+});
+
+test('Done keeps focus in the panel when every remaining action is unavailable', async () => {
+  resetGeotag();
+  const only = photo(1, 'only.jpg'), key = geotagTargetKey(only);
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos: [only], epoch: 7 }), true);
+  const applyId = store.beginGeotagRun('apply');
+  store.recordGeotagOutcome(key, { status: 'applied', before: null, after: PROPOSED }, applyId);
+  store.finishGeotagRun(applyId);
+  const undoId = store.beginGeotagRun('undo', [key]);
+  store.recordGeotagUndoOutcome(key, { status: 'undone' }, undoId);
+  store.finishGeotagRun(undoId);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps([], spies));
+  const originalQueryAll = document.querySelectorAll;
+  let focused = 0;
+  try {
+    const region = findAll(m.tree, (n) => n.props?.className === 'geotag-apply')[0];
+    region.props.ref.current = { focus: () => { focused++; } };
+    document.querySelectorAll = () => [];
+    const done = buttons(m.tree).find((candidate) => textOf(candidate) === 'geotag.done');
+    assert.ok(done, 'the completed Undo offers Done');
+    done.props.onClick();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.equal(focused, 1, 'the tabIndex=-1 apply region receives the final fallback focus');
+  } finally {
+    document.querySelectorAll = originalQueryAll;
+    m.unmount();
+  }
 });
 
 test('draft scrolling moves focus from an unmounting row to its scroller', () => {

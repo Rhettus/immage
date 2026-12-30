@@ -57,6 +57,7 @@ import {
   clearGeotagDraft,
   dismissGeotagRun,
   geotagOperationActive,
+  geotagState,
   removeGeotagGroup,
   reviewGeotagConflict,
   reviewGeotagFailure,
@@ -185,7 +186,8 @@ function permanentGeotagSkip(target: GeotagDraftTarget | GeotagUndoTarget, photo
 
 /** A draft row can be authoritatively re-read after an engine restart, and a
  * current-epoch unknown or conflict can be revalidated manually. Other
- * current-epoch outcomes have no read path in App and do not offer the action. */
+ * current-epoch outcomes have no read path in App and do not offer the action.
+ * Permanent remote/video rows never offer a read; temporary index-only rows do. */
 export function geotagDraftCanReread(target: GeotagDraftTarget, epoch: number, photo?: ImageEntry): boolean {
   if (permanentGeotagSkip(target, photo)) return false;
   return target.epoch !== epoch || target.outcome.status === "unknown" || target.outcome.status === "conflicted";
@@ -202,6 +204,8 @@ export type GeotagUndoRowAction = "review" | "reread" | "retry";
 export function geotagUndoRowActions(target: GeotagUndoTarget, epoch: number, photo?: ImageEntry): GeotagUndoRowAction[] {
   const outcome = target.outcome;
   if (outcome.status === "undone" || permanentGeotagSkip(target, photo)) return [];
+  // A stale pending row still needs to be visible so its manual Re-read can
+  // make it current; it simply is not offered to the main Undo write.
   if (target.epoch !== epoch || outcome.status === "unknown") return ["reread"];
   if (outcome.status === "pending") return [];
   if (outcome.status === "conflicted") return outcome.reviewed ? ["reread", "retry"] : ["review", "reread"];
@@ -737,6 +741,45 @@ function useGeotagRowWindow(keys: readonly string[], scrollRef: RefObject<HTMLEl
   };
 }
 
+/** Native disabled state, ARIA/inert ancestors, hidden content and zero DOM
+ * rectangles all make a Done fallback unsuitable. */
+export function geotagCanFocus(target: HTMLElement | null): target is HTMLElement {
+  if (!target || (target as HTMLButtonElement).disabled || target.hidden) return false;
+  if (target.getAttribute?.("aria-disabled") === "true") return false;
+  if (target.closest?.("[inert], [aria-hidden='true'], [hidden], [aria-disabled='true']")) return false;
+  return typeof target.getClientRects !== "function" || target.getClientRects().length > 0;
+}
+
+/** Focus only after the target is mounted, measured and actually inside the
+ * scrollport. Until then the caller keeps its pending request and retries from
+ * the offset/measurement dependencies, rather than losing focus to a row that
+ * a subsequent measurement replaces. */
+function focusGeotagRowButton(rowWindow: GeotagRowWindow, element: HTMLElement | null,
+  key: string, selector: string, identity: (element: HTMLElement) => string | undefined): boolean {
+  if (!element) return false;
+  const find = () => [...element.querySelectorAll<HTMLElement>(selector)]
+    .find((candidate) => identity(candidate) === key);
+  let button = find();
+  if (!button) { rowWindow.reveal(key); return false; }
+  if (!rowWindow.settled()) return false;
+  const row = typeof button.closest === "function"
+    ? button.closest<HTMLElement>("[data-geotag-row-index]") : null;
+  if (row && typeof row.getBoundingClientRect === "function"
+    && typeof element.getBoundingClientRect === "function") {
+    const rowRect = row.getBoundingClientRect(), viewRect = element.getBoundingClientRect();
+    const target = typeof button.getBoundingClientRect === "function"
+      && rowRect.bottom - rowRect.top > viewRect.bottom - viewRect.top
+      ? button.getBoundingClientRect() : rowRect;
+    if (!geotagRectVisible(target, viewRect)) {
+      rowWindow.reveal(key, button);
+      return false;
+    }
+  }
+  button = find() ?? button;
+  button.focus();
+  return true;
+}
+
 /** The outcome-first state of one strip row, as codes the cell turns into
  * text through t(). Draft outcomes win over the Draft badge, retained Undo
  * outcomes stay visible, and a row with no draft target shows Saved for a
@@ -960,6 +1003,7 @@ function draftRow(row: GeotagPanelRow, index: number, rowWindow: GeotagRowWindow
   onReread: (target: GeotagDraftTarget) => void): ReactNode {
   const { target, key, photo, eligibility } = row;
   const outcome = target.outcome;
+  const permanent = permanentGeotagSkip(target, photo);
   return <li className="geotag-target" key={key} data-geotag-row-index={index}
     ref={(node) => rowWindow.measureRow(key, index, node)}>
     <span className="geotag-target-name">
@@ -986,9 +1030,9 @@ function draftRow(row: GeotagPanelRow, index: number, rowWindow: GeotagRowWindow
           <span className="geotag-target-status warn">{t("geotag.outcomeUnknown")}</span>
           <span className="geotag-target-detail">{reasonText(outcome.reason)}</span>
         </>}
-    {(outcome.status === "failed" || outcome.status === "conflicted") && (outcome.reviewed
+    {!permanent && (outcome.status === "failed" || outcome.status === "conflicted") && (outcome.reviewed
       ? <span className="geotag-reviewed">{t("geotag.reviewed")}</span>
-      : <button type="button" className="btn small" data-geotag-review-issue disabled={locked}
+      : <button type="button" className="btn small" data-geotag-review-issue={key} disabled={locked}
           onClick={() => reviewGeotagGroup(target.groupId ?? 0)}>{t("geotag.review")}</button>)}
     {target.epoch !== epoch && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
     {geotagDraftCanReread(target, epoch, photo) && <button type="button" className="btn small" disabled={locked}
@@ -1035,9 +1079,9 @@ function undoRow(target: GeotagUndoTarget, index: number, rowWindow: GeotagRowWi
     {!!stale && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
     {outcome.status === "conflicted" && outcome.reviewed && <span className="geotag-reviewed">{t("geotag.reviewed")}</span>}
     {actions.includes("review") && <button type="button" className="btn small" disabled={locked}
-      onClick={() => onReview(key)}>{t("geotag.review")}</button>}
+      data-geotag-undo-review={key} onClick={() => onReview(key)}>{t("geotag.review")}</button>}
     {actions.includes("reread") && <button type="button" className="btn small" disabled={locked}
-      onClick={() => onReread(target)}>{t("geotag.reread")}</button>}
+      data-geotag-undo-reread={key} onClick={() => onReread(target)}>{t("geotag.reread")}</button>}
     {actions.includes("retry") && <button type="button" className="btn small" disabled={locked}
       data-geotag-undo-retry={key} onClick={() => onUndo([key])}>{t("geotag.retryUndo")}</button>}
   </li>;
@@ -1046,7 +1090,7 @@ function undoRow(target: GeotagUndoTarget, index: number, rowWindow: GeotagRowWi
 /** One draft place section: its heading and its windowed target list. Only
  * the visible rows mount; the count, the Review dialog and every action still
  * use the group's full row list. */
-function DraftGroupSection({ group, rows, listOpen, onToggleList, epoch, locked, onReread, onRemove, onRefine }: {
+function DraftGroupSection({ group, rows, listOpen, onToggleList, epoch, locked, onReread, onRemove, onRefine, focusKey, focusAction, onFocusHandled }: {
   group: GeotagDraftGroup;
   rows: readonly GeotagPanelRow[];
   listOpen: boolean;
@@ -1056,10 +1100,22 @@ function DraftGroupSection({ group, rows, listOpen, onToggleList, epoch, locked,
   onReread(target: GeotagDraftTarget): void;
   onRemove(): void;
   onRefine?: () => void;
+  focusKey: string | null;
+  focusAction: "review" | "reread";
+  onFocusHandled(): void;
 }) {
   const scrollRef = useRef<HTMLUListElement>(null);
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
   const rowWindow = useGeotagRowWindow(keys, scrollRef);
+  useEffect(() => {
+    if (!listOpen || !focusKey) return;
+    if (!rows.some((row) => row.key === focusKey)) { onFocusHandled(); return; }
+    const selector = focusAction === "reread" ? "[data-geotag-reread]" : "[data-geotag-review-issue]";
+    const identity = (element: HTMLElement) => focusAction === "reread"
+      ? element.dataset.geotagReread : element.dataset.geotagReviewIssue;
+    if (focusGeotagRowButton(rowWindow, scrollRef.current, focusKey, selector, identity)) onFocusHandled();
+  }, [focusKey, focusAction, listOpen, rows, onFocusHandled, rowWindow.scrollElement,
+    rowWindow.start, rowWindow.end, rowWindow.viewport, rowWindow.offset, rowWindow.measureVersion]);
   return <section className="geotag-draft">
     <div className="geotag-draft-heading">
       <button type="button" className="geotag-draft-main" data-geotag-draft-main={group.id} disabled={locked}
@@ -1174,11 +1230,37 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
   const retryRef = useRef<HTMLButtonElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
   const undoListRef = useRef<HTMLUListElement>(null);
+  const [pendingDraftFocus, setPendingDraftFocus] = useState<{
+    groupId: number; key: string; action: "review" | "reread";
+  } | null>(null);
+  const clearDraftFocus = useCallback(() => setPendingDraftFocus(null), []);
+  const [pendingUndoFocus, setPendingUndoFocus] = useState<{
+    key: string; action: GeotagUndoRowAction;
+  } | null>(null);
+  useEffect(() => {
+    if (pendingDraftFocus && !rows.some((row) => row.key === pendingDraftFocus.key)) setPendingDraftFocus(null);
+  }, [pendingDraftFocus, rows]);
   // The shared filter keeps finished and current pending rows out; stale
   // pending rows remain above with their explicit Re-read action.
   const undoRows = retainedUndo;
   const undoKeys = useMemo(() => undoRows.map((target) => geotagTargetKey(target)), [undoRows]);
   const undoWindow = useGeotagRowWindow(undoKeys, undoListRef, state.undo?.id ?? null);
+  useEffect(() => {
+    if (!pendingUndoFocus) return;
+    if (!undoRows.some((target) => geotagTargetKey(target) === pendingUndoFocus.key)) {
+      setPendingUndoFocus(null);
+      return;
+    }
+    const selector = pendingUndoFocus.action === "retry" ? "[data-geotag-undo-retry]"
+      : pendingUndoFocus.action === "reread" ? "[data-geotag-undo-reread]" : "[data-geotag-undo-review]";
+    const identity = (element: HTMLElement) => pendingUndoFocus.action === "retry"
+      ? element.dataset.geotagUndoRetry : pendingUndoFocus.action === "reread"
+        ? element.dataset.geotagUndoReread : element.dataset.geotagUndoReview;
+    if (focusGeotagRowButton(undoWindow, undoListRef.current, pendingUndoFocus.key, selector, identity)) {
+      setPendingUndoFocus(null);
+    }
+  }, [pendingUndoFocus, undoRows, undoWindow.scrollElement,
+    undoWindow.start, undoWindow.end, undoWindow.viewport, undoWindow.offset, undoWindow.measureVersion]);
   const reviewGroup = groups.find((group) => group.id === reviewId) ?? null;
   const reviewRows = reviewGroup ? rowsByGroup.get(reviewGroup.id) ?? NO_ROWS : NO_ROWS;
   // The dialog is conditional, but its window is not. Retain the last
@@ -1243,14 +1325,59 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
   };
 
   const handleDone = () => {
-    dismissGeotagRun();
-    // Done unmounts itself; land on the next sensible action: an issue's
-    // Review, the draft, or Set location
-    window.setTimeout(() => {
-      const next = document.querySelector<HTMLElement>("[data-geotag-review-issue]")
-        ?? document.querySelector<HTMLElement>("[data-geotag-draft-main]")
-        ?? document.querySelector<HTMLElement>("[data-geotag-set-location]");
-      next?.focus();
+    const completedRun = run;
+    // Done intentionally makes failed/conflicted draft rows need a fresh
+    // review. Select from that post-dismiss snapshot, not the pre-dismiss
+    // reviewed flags, and include unknown and retained Undo actions.
+    if (!dismissGeotagRun()) return;
+    const next = geotagState();
+    const nextRows = geotagPanelRows(next.draft, photoIndex);
+    const nextUndoRows = retainedUndoTargets(next, epoch);
+    type DraftFocus = { kind: "draft"; groupId: number; key: string; action: "review" | "reread" };
+    type UndoFocus = { kind: "undo"; key: string; action: GeotagUndoRowAction };
+    const draftIssue = (): DraftFocus | null => {
+      for (const row of nextRows) {
+        if (permanentGeotagSkip(row.target, row.photo)) continue;
+        const outcome = row.target.outcome;
+        const action = (outcome.status === "failed" || outcome.status === "conflicted") && !outcome.reviewed
+          ? "review" as const : geotagDraftCanReread(row.target, epoch, row.photo) ? "reread" as const : null;
+        if (action) return { kind: "draft", groupId: row.target.groupId ?? 0, key: row.key, action };
+      }
+      return null;
+    };
+    const undoIssue = (): UndoFocus | null => {
+      for (const target of nextUndoRows) {
+        const key = geotagTargetKey(target);
+        const action = geotagUndoRowActions(target, epoch, photoIndex.get(key))[0];
+        if (action) return { kind: "undo", key, action };
+      }
+      return null;
+    };
+    const draft = draftIssue(), undo = undoIssue();
+    // The completed run's own list comes first; the other list remains a
+    // fallback so Done never strands an actionable row in a collapsed card.
+    const issue = completedRun?.mode === "undo" ? undo ?? draft : draft ?? undo;
+    if (issue?.kind === "draft") {
+      setDraftOpen(true);
+      setListOpen(true);
+      setPendingDraftFocus({ groupId: issue.groupId, key: issue.key, action: issue.action });
+    } else if (issue?.kind === "undo") {
+      setUndoOpen(true);
+      setPendingUndoFocus({ key: issue.key, action: issue.action });
+    } else window.setTimeout(() => {
+      const selectors = completedRun?.mode === "undo"
+        ? ["[data-geotag-undo-main]", "[data-geotag-retry]", "[data-geotag-apply-main]",
+          "[data-geotag-draft-main]", "[data-geotag-set-location]"]
+        : ["[data-geotag-retry]", "[data-geotag-apply-main]", "[data-geotag-undo-main]",
+          "[data-geotag-draft-main]", "[data-geotag-set-location]"];
+      let restored = false;
+      for (const selector of selectors) {
+        const target = [...document.querySelectorAll<HTMLElement>(selector)].find(geotagCanFocus);
+        if (target) { target.focus(); restored = true; break; }
+      }
+      // Done itself unmounts; keep keyboard focus in the panel when every
+      // action is disabled or absent (for example, a completed Undo with no draft).
+      if (!restored) applyRef.current?.focus();
     }, 0);
   };
 
@@ -1294,6 +1421,9 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
           <DraftGroupSection key={group.id} group={group} rows={rowsByGroup.get(group.id) ?? NO_ROWS}
             listOpen={listOpen} onToggleList={() => setListOpen((open) => !open)}
             epoch={epoch} locked={locked} onReread={onReread} onRefine={onRefine}
+            focusKey={pendingDraftFocus?.groupId === group.id ? pendingDraftFocus.key : null}
+            focusAction={pendingDraftFocus?.groupId === group.id ? pendingDraftFocus.action : "review"}
+            onFocusHandled={clearDraftFocus}
             onRemove={() => {
               removeGeotagGroup(group.id);
               window.setTimeout(() => {
@@ -1357,7 +1487,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
           </p>}
           <div className="geotag-apply-buttons">
             {!run && !!draft && <button type="button" className="btn primary" disabled={locked || !willWrite}
-              onClick={() => onApply("apply")}>
+              data-geotag-apply-main onClick={() => onApply("apply")}>
               {t("geotag.apply", { n: willWrite, count: formatNumber(willWrite) })}
               {!!replacing && ` · ${t("geotag.replaces", { n: replacing, count: formatNumber(replacing) })}`}
             </button>}
@@ -1368,7 +1498,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
             </button>}
             {!run && !!draft && <button type="button" className="btn" disabled={locked}
               onClick={() => setConfirmClear(true)}>{t("dialogs.common.cancel")}</button>}
-            {!!pendingUndo && <button type="button" className="btn" disabled={locked} onClick={() => onUndo()}>
+            {!!pendingUndo && <button type="button" className="btn" disabled={locked} data-geotag-undo-main onClick={() => onUndo()}>
               {t("geotag.undo", { n: pendingUndo, count: formatNumber(pendingUndo) })}
             </button>}
             {!!run && <button type="button" className="btn primary" disabled={locked} ref={doneRef}
@@ -1393,12 +1523,9 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
         onReviewed={() => {
           const key = undoReviewKey;
           setUndoReviewKey(null);
-          // the reviewed row now offers its own Retry; focus moves to it
-          window.setTimeout(() => {
-            const button = [...(undoListRef.current?.querySelectorAll<HTMLElement>("[data-geotag-undo-retry]") ?? [])]
-              .find((element) => element.dataset.geotagUndoRetry === key);
-            (button ?? undoListRef.current)?.focus();
-          }, 0);
+          // The reviewed row now offers Retry. The pending request retries
+          // after the dialog closes and the measured window mounts that row.
+          if (key) setPendingUndoFocus({ key, action: "retry" });
         }} />}
     </div>
   );

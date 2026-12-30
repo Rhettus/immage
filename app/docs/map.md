@@ -61,24 +61,34 @@ apply them when you are ready. No photo’s location changes until you select
    **Re-read metadata** because Immage cannot write their locations. Offline,
    missing, and index-only rows keep it so recovery can resume when available.
 7. Select **Done** to dismiss the progress summary without discarding unresolved
-   outcomes. Select **Undo location changes** to restore the previous location
+   outcomes. Immage opens the relevant list and brings the first unresolved
+   **Review**, **Re-read metadata**, or retained **Undo** action into view.
+   Immage skips permanently unwritable rows and unavailable controls when
+   choosing that focus target.
+   Failed and conflicted rows need a fresh review after **Done**. Select
+   **Undo location changes** to restore the previous location
    metadata from the latest Apply and any Retry that follows it. This metadata
    Undo stays available after **Done** until another Apply starts. It does not
    undo photo edits, clear other draft outcomes, or delete a sidecar that Apply
    created. If an Undo fails or has an unknown result, its photo’s row offers
    **Review**, **Re-read metadata**, or **Retry undo** as appropriate. The main
    **Undo location changes** button does not retry those retained outcomes
-   implicitly.
+   implicitly. A stale row whose Undo had not started keeps **Re-read metadata**
+   so you can make it current explicitly.
 
 Saved-place choices appear 24 at a time. Use the previous and next buttons beside
 the page number to reach the rest. Every choice uses its own stored coordinates,
-including choices for photos without a capture date. Names are looked up for those
-coordinates; duplicate names and coordinate fallbacks use six decimal places so
-different places stay distinguishable. Draft, Review and Undo lists load rows as you
-scroll, while their counts and actions cover the full selection. Closing and reopening
-a list keeps your scroll position. Reopening the same Review group keeps its place;
-choosing a different group starts that group at the top. The Review header is included
-when Immage restores your place and keeps it steady as rows resize.
+including choices for photos without a capture date. Names are looked up for
+those coordinates; duplicate names and coordinate fallbacks use six decimal
+places so different places stay distinguishable. Draft, Review and Undo lists
+load rows as you scroll, while their counts and actions cover the full selection.
+Closing and reopening a list keeps your scroll position, including when a list
+first appears after the panel was already open. Reopening the same Review group
+keeps its place; choosing a different group starts that group at the top. The
+Review header and tall wrapped rows are included when Immage restores your
+place, keeps it steady as rows resize, and brings an action into view. If scrolling moves a focused row out of view, focus moves to the list’s scroll area
+so keyboard navigation can continue. If no action
+is available after **Done**, focus stays in the Geotag panel.
 
 Moving a photo to a new position clears any elevation saved at the old position.
 **Undo location changes** restores the complete previous value, including

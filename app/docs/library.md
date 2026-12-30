@@ -311,9 +311,9 @@ after review.
    current rows, and a stale Undo that had not started keeps **Re-read metadata**
    when reading it can help. Permanent remote entries and videos do not offer
    that action; temporary offline and index-only rows keep it.
-   **Done** keeps unresolved
-   outcomes. **Undo location changes** restores the previous locations from
-   the latest Apply and any Retry that follows it. Photo edits are not undone.
+   **Done** keeps unresolved outcomes and brings the first unresolved row into
+   view. **Undo location changes** restores the previous locations from the
+   latest Apply and any Retry that follows it. Photo edits are not undone.
    An unresolved Undo keeps its own actions on the photo’s row; the main Undo
    button does not retry it implicitly.
 

@@ -2691,7 +2691,18 @@ layout, accumulates only rows above that fixed anchor, and applies the summed
 delta once after the commit; native scroll anchoring is disabled to avoid a
 competing adjustment. The Review dialog's window belongs to the always-mounted
 panel, retains the last non-empty group's keys while closed, restores the same
-group on attachment, and resets for a different group. A new Undo entry starts at
+group on attachment, and resets for a different group. Done derives outstanding
+Review/Re-read/retained-Undo actions from the post-dismiss snapshot, prioritizing
+the completed run's list, and keeps action-specific pending focus requests over
+the full row model until every mounted row's DOM height matches its measurement
+and the target rectangle is inside the scrollport. Reveal centers both row
+boundaries; when a row exceeds the viewport, its action button's real rectangle
+is used instead. Edge alignment adds no extra overshoot pixel, so a row near the
+viewport's height cannot oscillate between clipped positions. Done fallbacks
+skip disabled, ARIA-disabled, inert, hidden and zero-rectangle controls,
+including affected ancestors; if none is focusable, the `tabIndex=-1` apply region
+retains focus. Offset and measurement revisions retry that request, so a
+replacing row cannot silently move focus to the body. A new Undo entry starts at
 offset zero. If scrolling would unmount the focused row, focus moves to the list's `tabIndex=0` scroller instead of the document body, so vertical-list users retain a logical focus target.
 
 This path is manual only. Immich reference suggestions and GPX/interpolation
