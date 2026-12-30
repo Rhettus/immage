@@ -4274,6 +4274,14 @@ gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
   // undo restores the metadata only from a batch that recorded it
   if(token && (!image || batch->committed || !batch->track_metadata || batch->metadata_only))
   { *err = g_strdup_printf("photo %d is not in this reset", imgid); return FALSE; }
+  // A failed write here must not leave the history already deleted. Inspect
+  // the real row before changing anything; the check takes no additional lock.
+  gchar *invalid = library_invalid_metadata_error(imgid);
+  if(invalid)
+  {
+    *err = invalid;
+    return FALSE;
+  }
   _hold_open(imgid);
   JsonObject *before = library_preset_metadata(imgid);
   if(image)
@@ -4293,7 +4301,7 @@ gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
   if(failed)
   {
     json_object_unref(patch);
-    *err = g_strdup("could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
     return FALSE;
   }
   engine_add_bool(b, "edited", dt_image_altered(imgid));

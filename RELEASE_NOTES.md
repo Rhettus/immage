@@ -8,9 +8,11 @@ what Immage's update banner shows under Release Notes.
 Bug fixes
 
 - A photo with unreadable metadata no longer interrupts folder loading or
-  restarts the engine. You can still edit the photo. Automatic Creator,
-  Copyright, and keyword defaults leave unreadable fields untouched. The Library
-  notice names affected photos and lists files Immage could not open separately.
+  restarts the engine. Automatic Creator, Copyright, and keyword defaults leave
+  unreadable fields untouched. If a field prevents saving, the error names it:
+  type a new value in the Metadata panel and save again. A failed save leaves
+  the original photo and previous sidecar unchanged. The Library notice names
+  affected photos and lists files Immage could not open separately.
   Reported by Michael.
 
 ## 0.54.0

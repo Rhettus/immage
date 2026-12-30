@@ -6,7 +6,12 @@ import { promisify } from 'node:util';
 import { mkdtempSync, copyFileSync, existsSync, readFileSync, rmSync, mkdirSync, renameSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
 import { Session, applyClip, applyPresetMetadata, pasteTargets, runPaste, runReset, restorePaste, makeClip, AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID, commands, startEngine, stopEngine, request, requestTagged, sent, root, batch, view, open, fixture } from './paste-fixture.mjs';
+
+const require = createRequire(new URL('../app/package.json', import.meta.url));
+const { transformSync } = await import(require.resolve('rolldown/experimental'));
+const { metadataFieldIncomplete } = await import('../app/src/library.ts');
 
 test('paste targets are exactly selected local versions, including a single non-active target', () => {
   const images=[{imgid:1,path:'a'}, {imgid:2,path:'b'}, {imgid:3,path:'a'}, {imgid:-4,path:'remote'}];
@@ -49,6 +54,54 @@ test('Metadata presets replace unreadable values explicitly but never clear or i
   } finally {
     commands.meta = originalMeta;
     commands.metaSet = originalSet;
+  }
+});
+
+test('Preferences defaults cannot overwrite actual unreadable IPTC metadata', { timeout: 120000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'immage-iptc-default-'));
+  startEngine(process.env.IMMAGE_TEST_ENGINE || join(root, 'build/bin/darktable-engine'), join(dir, 'runtime'), null);
+  try {
+    await promisify(execFile)(join(root, 'build/bin/immage-thumbnail-check'), [dir, '--iptc-only']);
+    const path = join(dir, 'latin1.jpg'), original = readFileSync(path);
+    const opened = await request({ cmd: 'open', path });
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    const image = (await commands.meta(opened.imgid)).image;
+    assert.deepEqual(image.metadata_incomplete_fields, ['metadata.creator', 'metadata.rights']);
+
+    const app = readFileSync(join(root, 'app/src/App.tsx'), 'utf8');
+    const start = app.indexOf('  const fillEditedMeta = async');
+    const end = app.indexOf('\n  };', start) + 5;
+    assert.ok(start >= 0 && end > 5);
+    const source = transformSync('app.ts', app.slice(start, end)).code;
+    const writes = [], errors = [], defaults = { rights: 'DEFAULT-COPYRIGHT', creator: 'DEFAULT-CREATOR' };
+    const env = {
+      loadEditedMeta: () => defaults,
+      metaTextRef: { current: null },
+      imagesRef: { current: [{ imgid: opened.imgid, exif: image.exif, metadata: image.metadata }] },
+      commands: {
+        meta: (id) => commands.meta(id),
+        metaSet: async (id, fields) => { writes.push({ id, fields }); return commands.metaSet(id, fields); },
+      },
+      editedMetaFor: () => defaults,
+      metadataFieldIncomplete,
+      patchImage: () => {}, session: { current: null }, setMetaText: () => {},
+      setStatus: (message) => errors.push(message), t: (key, params) => params?.error ?? key,
+    };
+    const fill = new Function('env', `with(env) { ${source}; return fillEditedMeta; }`)(env);
+    await fill(opened.imgid);
+    assert.deepEqual(writes, [], 'an automatic default reached the engine');
+    assert.deepEqual(errors, []);
+
+    assert.equal((await request({ cmd: 'baseline_end' })).ok, true);
+    assert.equal((await request({ cmd: 'set', op: 'exposure', enabled: true, params: { exposure: 1 } })).ok, true);
+    await assert.rejects(request({ cmd: 'save' }),
+      /unreadable metadata fields: metadata\.creator, metadata\.rights/);
+    assert.deepEqual(readFileSync(path), original);
+    assert.equal(existsSync(path + '.xmp'), false, 'a default or failed save created a sidecar');
+  } finally {
+    await request({ cmd: 'close' }).catch(() => {});
+    await stopEngine();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

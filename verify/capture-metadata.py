@@ -92,3 +92,79 @@ with tempfile.TemporaryDirectory(prefix="immage-capture-json-") as tmp:
  log = (work / "engine.log").read_text(errors="replace")
  for name, _, _, field in cases:
   assert log.count(f"unreadable metadata ({field}): {work / name}.jpg") == 1, log
+
+# Actual IPTC bytes, not SQL-injected stand-ins: a failed write names every
+# invalid UTF-8 field, leaves both files alone, and cannot reset away history.
+with tempfile.TemporaryDirectory(prefix="immage-metadata-save-") as tmp:
+ work=Path(tmp)
+ helper=ROOT/"build/bin/immage-thumbnail-check"
+ subprocess.run([str(helper),str(work),"--capture-only"],check=True)
+ subprocess.run([str(helper),str(work),"--iptc-only"],check=True)
+ e=checks.Engine(ROOT/"build/bin/darktable-engine",work,[])
+ try:
+  donor=e.ask(cmd="open",path=str(work/"capture.jpg"));assert donor.get("ok"),donor
+  assert e.ask(cmd="baseline_end")["ok"]
+  assert e.ask(cmd="set",op="exposure",enabled=True,params={"exposure":0.5})["ok"]
+  assert e.ask(cmd="save")["ok"]
+  old=(work/"capture.jpg.xmp").read_bytes();assert b"</x:xmpmeta>" in old
+
+  photo=work/"latin1.jpg";original=photo.read_bytes();assert b"A\xe9B" in original
+  imported=e.ask(cmd="import",files=[str(photo)]);assert imported.get("ok"),imported
+  image=imported["images"][0];imgid=image["imgid"]
+  assert image["metadata_incomplete_fields"]==["metadata.creator","metadata.rights"],image
+  opened=e.ask(cmd="open",path=str(photo));assert opened.get("ok"),opened
+  assert e.ask(cmd="baseline_end")["ok"]
+  assert e.ask(cmd="set",op="exposure",enabled=True,params={"exposure":1.0})["ok"]
+  xmp=Path(str(photo)+".xmp");xmp.write_bytes(old)
+  failed=e.ask(cmd="save");assert not failed.get("ok"),failed
+  error=failed.get("error","")
+  assert "unreadable metadata fields: metadata.creator, metadata.rights" in error,error
+  assert photo.read_bytes()==original and xmp.read_bytes()==old
+  print("PASS Latin-1 save names both fields and preserves the original and old sidecar")
+
+  e.ask(cmd="close")
+  # An early failure on another photo must not reuse this named global error.
+  (work/"capture.jpg").unlink()
+  stale=e.ask(cmd="meta_set",imgid=donor["imgid"],title="Missing original")
+  assert not stale.get("ok"),stale
+  assert "unreadable metadata fields" not in stale.get("error",""),stale
+  print("PASS an early sidecar failure does not reuse the previous photo's error")
+  reset=e.ask(cmd="history_discard",imgid=imgid);assert not reset.get("ok"),reset
+  assert "unreadable metadata fields: metadata.creator, metadata.rights" in reset.get("error",""),reset
+  assert xmp.read_bytes()==old
+  creator=e.ask(cmd="meta_set",imgid=imgid,creator="Recovered Creator")
+  assert not creator.get("ok"),creator
+  assert creator.get("error","").endswith("unreadable metadata fields: metadata.rights"),creator
+  assert photo.read_bytes()==original and xmp.read_bytes()==old
+  recovered=e.ask(cmd="meta_set",imgid=imgid,rights="Recovered Rights")
+  assert recovered.get("ok"),recovered
+  assert xmp.read_bytes()!=old
+  reopened=e.ask(cmd="open",path=str(photo));assert reopened.get("ok"),reopened
+  saved=e.ask(cmd="save");assert saved.get("ok"),saved
+  sidecar=xmp.read_bytes()
+  assert b"Recovered Creator" in sidecar and b"Recovered Rights" in sidecar
+  assert b'darktable:operation="exposure"' in sidecar,"reset deleted history before failing"
+  assert photo.read_bytes()==original
+  print("PASS reset preflight preserves history; replacing each field allows a complete save")
+
+  e.quit()
+  e=checks.Engine(ROOT/"build/bin/darktable-engine",work,[])
+  reopened=e.ask(cmd="open",path=str(photo));assert reopened.get("ok"),reopened
+  meta=e.ask(cmd="meta",imgid=reopened["imgid"])["image"]
+  assert meta["metadata"]["creator"]=="Recovered Creator",meta
+  assert meta["metadata"]["rights"]=="Recovered Rights",meta
+  assert not {"metadata.creator","metadata.rights"}.intersection(meta.get("metadata_incomplete_fields",[])),meta
+  assert meta["edited"] and photo.read_bytes()==original,meta
+  print("PASS replaced IPTC values and history persist after an engine restart")
+
+  control=work/"control.jpg";control_original=control.read_bytes();assert b"A\x01B" in control_original
+  imported=e.ask(cmd="import",files=[str(control)]);assert imported.get("ok"),imported
+  assert imported["images"][0]["metadata_incomplete_fields"]==["metadata.creator","metadata.rights"]
+  opened=e.ask(cmd="open",path=str(control));assert opened.get("ok"),opened
+  assert e.ask(cmd="baseline_end")["ok"]
+  assert e.ask(cmd="set",op="exposure",enabled=True,params={"exposure":0.25})["ok"]
+  saved=e.ask(cmd="save");assert saved.get("ok"),saved
+  assert "unreadable metadata fields" not in saved.get("error",""),saved
+  assert control.read_bytes()==control_original
+  print("PASS valid UTF-8 control characters do not trigger the named UTF-8 save error")
+ finally:e.quit()

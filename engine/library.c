@@ -285,6 +285,43 @@ static gboolean _sidecar_failed(const char *filename, const char *what, const in
   return TRUE;
 }
 
+// Name the real row's invalid UTF-8 fields without changing it. This runs only
+// after the writer returned, or before a reset, so it takes no Exiv2/metadata
+// lock and holds none across file work. Control characters are valid UTF-8 and
+// are not a reason to block a write the engine can otherwise complete.
+gchar *library_invalid_metadata_error(const dt_imgid_t imgid)
+{
+  GString *fields = NULL;
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT key, value FROM main.meta_data WHERE id = ?1 ORDER BY key",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  while(sqlite3_step(stmt) == SQLITE_ROW)
+  {
+    const int key = sqlite3_column_int(stmt, 0);
+    const char *value = sqlite3_column_blob(stmt, 1);
+    const int length = sqlite3_column_bytes(stmt, 1);
+    if(!value || g_utf8_validate(value, length, NULL)) continue;
+    if(!fields) fields = g_string_new(NULL);
+    if(fields->len) g_string_append(fields, ", ");
+    const char *field = NULL;
+    for(size_t k = 0; k < G_N_ELEMENTS(library_meta_keys); k++)
+      if(dt_metadata_get_keyid(library_meta_keys[k][1]) == key)
+      {
+        field = library_meta_keys[k][0];
+        break;
+      }
+    if(field) g_string_append_printf(fields, "metadata.%s", field);
+    else g_string_append_printf(fields, "key.%d", key);
+  }
+  sqlite3_finalize(stmt);
+  if(!fields) return NULL;
+  gchar *message = g_strdup_printf("unreadable metadata fields: %s", fields->str);
+  g_string_free(fields, TRUE);
+  return message;
+}
+
 // darktable's writer (exif.cc, dt_exif_xmp_write) empties the sidecar, then
 // writes the new one without checking the writes: a full disk, or the engine
 // killed in between, leaves an empty or cut XMP, the edit lost, and a full
@@ -334,7 +371,18 @@ static gboolean _write_xmp_whole(const dt_imgid_t imgid, const char *filename, c
   }
   if(dt_exif_xmp_write(imgid, tmp, FALSE))
   {
-    _sidecar_failed(filename, "darktable could not write it", errno);
+    const int code = errno;
+    gchar *invalid = library_invalid_metadata_error(imgid);
+    if(invalid)
+    {
+      // errno is often left over from removing the unused temporary name;
+      // Exiv2 reports the encoding failure in its own log, not through errno.
+      gchar *what = g_strdup_printf("darktable could not write it; %s", invalid);
+      _sidecar_failed(filename, what, 0);
+      g_free(what);
+      g_free(invalid);
+    }
+    else _sidecar_failed(filename, "darktable could not write it", code);
     goto done;
   }
   if(location_changed && !location_sidecar_mark(tmp))
@@ -437,6 +485,9 @@ void library_sidecar_behind(const dt_imgid_t imgid)
 static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean location_changed,
                                         const gboolean force)
 {
+  // Callers propagate this after an early return too; never let a previous
+  // photo's failure become the error for this attempt.
+  g_clear_pointer(&library_sidecar_error, g_free);
   if(library_no_sidecars && !force) return FALSE;
   if(!dt_is_valid_imgid(imgid)) return TRUE;
   library_sidecar_behind(imgid);
@@ -1461,7 +1512,7 @@ gboolean library_keywords_set(const dt_imgid_t imgid, JsonObject *req, JsonBuild
   // TRUE means it failed
   if(library_write_sidecar(imgid))
   {
-    *err = g_strdup("could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
     return FALSE;
   }
   library_keywords_json(b, imgid);
@@ -3717,7 +3768,7 @@ static gboolean _metadata_set(const dt_imgid_t imgid, JsonObject *req, const gbo
   // TRUE means it failed
   if(_write_sidecar_location(imgid, json_object_has_member(req, "location"), FALSE))
   {
-    *err = g_strdup("could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
     return FALSE;
   }
   return TRUE;
@@ -3790,7 +3841,8 @@ gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err)
     json_builder_add_int_value(b, imgid);
     engine_add_string(b, "before", before);
     engine_add_string(b, "after", failed ? before : after);
-    if(failed) engine_add_string(b, "error", "could not write the XMP sidecar");
+    if(failed) engine_add_string(b, "error", library_sidecar_error
+                                  ? library_sidecar_error : "could not write the XMP sidecar");
     json_builder_end_object(b);
   }
   json_builder_end_array(b);

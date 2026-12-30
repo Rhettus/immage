@@ -7,6 +7,7 @@ import { commands } from "./commands";
 import { listen } from "@tauri-apps/api/event";
 import { fetchImmichThumb } from "./immich";
 import { settings } from "./settings";
+import { t } from "./i18n";
 import type { FolderSource } from "./folderSource";
 import { bitmapAspectRatio } from "./aspectRatio";
 
@@ -69,6 +70,29 @@ export function clearedMetadataFields(image: MetadataIncomplete, writes: string[
     metadata_incomplete: remaining.length ? true : null,
     metadata_incomplete_fields: remaining.length ? remaining : null,
   };
+}
+
+const METADATA_ERROR_LABELS: Record<string, string> = {
+  "metadata.title": "dialogs.metadata.field.title",
+  "metadata.description": "dialogs.metadata.field.caption",
+  "metadata.creator": "dialogs.metadata.field.creator",
+  "metadata.publisher": "dialogs.metadata.field.publisher",
+  "metadata.rights": "dialogs.metadata.field.copyright",
+  "metadata.notes": "dialogs.metadata.field.notes",
+  "metadata.lens_override": "dialogs.metadata.exif.lens",
+};
+
+// The engine keeps this error stable and machine-readable. Only its field IDs
+// are interpreted here; paths and every other error are left unchanged.
+export function metadataErrorText(error: unknown): string {
+  const text = String(error);
+  const match = text.match(/unreadable metadata fields: ([a-z0-9_., -]+?)\s*$/i);
+  if (!match) return text;
+  const fields = match[1].split(", ").map((id) => {
+    const label = METADATA_ERROR_LABELS[id];
+    return label ? t(label) : id;
+  }).join(", ");
+  return t("app.status.metadataSaveError", { fields });
 }
 
 export type ImageEntry = MetadataIncomplete & {

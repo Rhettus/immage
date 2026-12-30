@@ -2786,14 +2786,23 @@ photo per process. The folder view counts unique paths and shows filenames after
 loading. Failed imports return basenames in `skipped` separately from unanswered
 drives and editable images. The log deduplication mutex covers only the set of
 paths and is released before writing. Partial replies stay out of the folder
-snapshot and search metadata writes. Edit, sidecar and export operations use
-the engine image, independently of these display values.
+snapshot and search metadata writes. Display substitutions are never written
+back; sidecar writes use the engine image.
 
 `MetaImage` and `LibraryImage` preserve both markers. Preferences metadata and
 keyword writes and preset writes check the field IDs, so an unrelated bad EXIF
-value does not suppress a valid default. A successful explicit edit clears only its own ID. An older
-reply with only the boolean fails closed for automatic writes. `pasteSaved`
-refreshes both markers and does not start an automatic fill after an error.
+value does not suppress a valid default. A successful explicit edit clears only
+its own ID. An older reply with only the boolean fails closed for automatic
+writes. `pasteSaved` refreshes both markers and does not start an automatic fill
+after an error.
+
+After a writer failure, `library_invalid_metadata_error` reads the real
+`main.meta_data` row with `sqlite3_column_blob`, `sqlite3_column_bytes` and UTF-8
+validation. It returns stable field IDs without changing the row or taking
+another lock. Metadata, keyword, capture-time and session saves propagate that
+named error. Reset checks before deleting history, so a failure cannot leave a
+half-done reset. `metadataErrorText` turns only the marked IDs into localized
+Metadata panel labels and leaves every other error unchanged.
 
 ### Camera body filtering
 

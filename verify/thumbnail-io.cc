@@ -276,6 +276,24 @@ static void capture_metadata_check(const std::string &dir)
   std::cout << "PASS precise capture source metadata and cached reread" << std::endl;
 }
 
+static void iptc_fixture(const std::string &path, const std::string &raw)
+{
+  write(path, jpeg(32, 24));
+  auto image = Exiv2::ImageFactory::open(path);
+  image->readMetadata();
+  auto &iptc = image->iptcData();
+  iptc["Iptc.Application2.Copyright"].setValue(raw);
+  iptc["Iptc.Application2.Byline"].setValue(raw);
+  image->writeMetadata();
+}
+
+static void iptc_fixtures(const std::string &dir)
+{
+  iptc_fixture(dir + "/latin1.jpg", std::string("A\xe9" "B", 3));
+  iptc_fixture(dir + "/control.jpg", std::string("A\x01" "B", 3));
+  std::cout << "PASS actual IPTC Latin-1 and control-character fixtures" << std::endl;
+}
+
 int main(int argc, char **argv)
 {
   if(argc < 2) return 2;
@@ -292,6 +310,8 @@ int main(int argc, char **argv)
   {
     if(argc == 3 && !g_strcmp0(argv[2], "--capture-only"))
     { capture_metadata_check(dir); dt_cleanup(); return 0; }
+    if(argc == 3 && !g_strcmp0(argv[2], "--iptc-only"))
+    { iptc_fixtures(dir); dt_cleanup(); return 0; }
     for(const bool late : {false, true})
     {
       const auto path = dir + (late ? "/late.tif" : "/bounded.tif");

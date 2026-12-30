@@ -85,7 +85,7 @@ import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, newestFirst, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, metadataFieldIncomplete, clearedMetadataFields, type MetadataIncomplete, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, newestFirst, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, metadataFieldIncomplete, clearedMetadataFields, metadataErrorText, type MetadataIncomplete, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -893,7 +893,7 @@ export default function App() {
     } else if (changed.length) setCaptureUndo(changed);
     const failures = reply.updates.filter((e) => e.error);
     const message = `${changed.length} photo${changed.length === 1 ? "" : "s"} ${captureDialog?.undo ? "restored" : "adjusted"}.`
-      + (failures.length ? ` ${failures.length} could not be saved; their capture times were left unchanged. ${failures[0].error}.` : "")
+      + (failures.length ? ` ${failures.length} could not be saved; their capture times were left unchanged. ${metadataErrorText(failures[0].error)}.` : "")
       + (!captureDialog?.undo && changed.length ? " Undo Capture Time Adjustment is available in the photo context menu." : "");
     setStatus(message);
     return message;
@@ -5158,12 +5158,12 @@ export default function App() {
         // neither the server nor a local copy can list it, and the share is not read instead
         setStatus(t("app.status.morfphotoUnavailable", { path: dir }));
       } else if (String(e).startsWith("Reading photos timed out")) {
-        setStatus(t("app.status.error", { error: e }));
+        setStatus(t("app.status.error", { error: metadataErrorText(e) }));
       } else if (!(await commands.pathExists(dir))) {
         updateImages([]);
         setFolderRefresh((n) => n + 1);
         setStatus(t("app.status.folderNotFound", { path: dir }));
-      } else setStatus(t("app.status.error", { error: e }));
+      } else setStatus(t("app.status.error", { error: metadataErrorText(e) }));
       return null;
     } finally {
       // a showing still to come would put back the progress the end cleared
@@ -5367,7 +5367,7 @@ export default function App() {
       publishCaptures.current(captureFolder, [updated]);
       return { converted };
     } catch (error) {
-      setStatus(t("app.status.error", { error }));
+      setStatus(t("app.status.error", { error: metadataErrorText(error) }));
       return { converted: false };
     }
   };
@@ -5773,7 +5773,7 @@ export default function App() {
       setGrid(true);
       updateImages(list);
     } catch (e) {
-      if (gen === shownGen.current) setStatus(t("app.status.error", { error: e }));
+      if (gen === shownGen.current) setStatus(t("app.status.error", { error: metadataErrorText(e) }));
     }
   };
   const showImported = (r: ImportResult) => {
@@ -5880,7 +5880,7 @@ export default function App() {
   const [saveError, setSaveError] = useState<string | null>(null);
   // a failed save as the user reads it
   const saveReason = (e: unknown) => {
-    const why = String(e).replace(/^error:\s*/i, "");
+    const why = metadataErrorText(e).replace(/^error:\s*/i, "");
     return why.charAt(0).toUpperCase() + why.slice(1);
   };
   // the open photo cannot be saved and another is being opened: whether to
@@ -6257,7 +6257,7 @@ export default function App() {
       const cleared = clearedMetadataFields(entryOf(imgid) ?? {}, Object.keys(fields));
       if (Object.keys(cleared).length) patchImage(imgid, cleared);
     } catch (e) {
-      setStatus(t("app.status.error", { error: e }));
+      setStatus(t("app.status.error", { error: metadataErrorText(e) }));
     }
   };
   // Apply a text field to the Library selection captured by the panel render.
@@ -6287,8 +6287,10 @@ export default function App() {
         setMetaText((current) => current ? { ...current, [field]: value } : current);
     }
     const failed = snapshot.length - succeeded.size;
+    const failure = results.find((result) => result.status === "rejected");
     if (failed) setStatus(t("app.status.metadataBatchPartial", {
       n: failed, failed: formatNumber(failed), total: formatNumber(snapshot.length),
+      error: failure ? metadataErrorText(failure.reason) : "",
     }));
   };
 
@@ -6313,8 +6315,10 @@ export default function App() {
     });
     if (patches.size) patchImages(patches);
     const failed = snapshot.length - patches.size;
+    const failure = results.find((result) => result.status === "rejected");
     if (failed) setStatus(t("app.status.metadataBatchPartial", {
       n: failed, failed: formatNumber(failed), total: formatNumber(snapshot.length),
+      error: failure ? metadataErrorText(failure.reason) : "",
     }));
   };
 
@@ -6810,7 +6814,7 @@ export default function App() {
         }
       }
       return true;
-    }).catch((e) => { setStatus(t("app.status.error", { error: e })); return false; });
+    }).catch((e) => { setStatus(t("app.status.error", { error: metadataErrorText(e) })); return false; });
     if (!left) return;
     updateImages(imagesRef.current.filter((i) => !gone.has(i.imgid)));
     setStatus(problem ?? (gone.size === 1
@@ -6893,7 +6897,7 @@ export default function App() {
       await relaunch();
     } catch (e) {
       void commands.cameraResume();
-      setStatus(t("app.status.error", { error: e }));
+      setStatus(t("app.status.error", { error: metadataErrorText(e) }));
       throw e;
     }
   };
@@ -7545,7 +7549,7 @@ export default function App() {
   useEffect(() => {
     const offs = [
       listen<string[]>("plugin-files-changed", (e) => {
-        void pluginFilesChanged.current(e.payload).catch(error => setStatus(t("app.status.error", { error })));
+        void pluginFilesChanged.current(e.payload).catch(error => setStatus(t("app.status.error", { error: metadataErrorText(error) })));
       }),
       listen<PluginReturn & { token: number }>("plugin-returned", (e) => pluginReturned.current(e.payload)),
       listen<{ token: number; reason: string; message?: string }>("plugin-watch-end", (e) => {
@@ -7841,7 +7845,7 @@ export default function App() {
         const ready = onFirstFrame;
         onFirstFrame = undefined;
         ready?.();
-      }, (e) => setStatus(t("app.status.error", { error: e })))));
+      }, (e) => setStatus(t("app.status.error", { error: metadataErrorText(e) })))));
       fresh = s;
       // the engine's id, for a photo opened by its file alone
       const opened = { path, imgid: s.imgid };
@@ -8437,7 +8441,7 @@ export default function App() {
       };
       if (i.metadataImage) refresh(i.metadataImage);
       else void commands.meta(i.imgid).then(({ image }) => refresh(image))
-        .catch((error) => setStatus(t("app.status.error", { error })));
+        .catch((error) => setStatus(t("app.status.error", { error: metadataErrorText(error) })));
     }
     if (!i.error && typeof i.lens_override === "string") {
       const lens_override = i.lens_override;
@@ -8570,7 +8574,7 @@ export default function App() {
           }
         }
         const unbalanced = "unbalanced" in result ? result.unbalanced : 0;
-        message = result.error ? t("app.status.pasteError", { error: result.error })
+        message = result.error ? t("app.status.pasteError", { error: metadataErrorText(result.error) })
           : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
           : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
             + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "");
@@ -8672,7 +8676,7 @@ export default function App() {
         }
         message = result.canceled && !result.error ? t("app.status.rollCanceled")
           : result.tooFew && !result.error ? t("app.status.rollTooFew")
-          : result.error ? t("app.status.rollError", { error: result.error })
+          : result.error ? t("app.status.rollError", { error: metadataErrorText(result.error) })
           : t("app.status.rollDone", { n: targets.length })
             + (result.dropped ? t("app.status.rollLeftOut", { n: result.dropped }) : "");
       } catch (e) { message = t("app.status.rollError", { error: e }); }
@@ -8769,7 +8773,7 @@ export default function App() {
           if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
           else void commands.pasteBatch("release", result.token, null).catch(() => {});
         }
-        message = result.error ? t("app.status.resetError", { error: result.error })
+        message = result.error ? t("app.status.resetError", { error: metadataErrorText(result.error) })
           : t("app.status.resetSuccess", { n: targets.length, count: formatNumber(targets.length) })
             + (result.kept ? t("app.status.resetSidecarsKept", { n: result.kept, count: formatNumber(result.kept) }) : "");
       } catch (e) { message = t("app.status.resetError", { error: e }); }
@@ -8798,7 +8802,7 @@ export default function App() {
           if (before) discardPastes(pushBatchStep(undo.current, before, { token: result.token, recovery: result.recovery }));
           else void commands.pasteBatch("release", result.token, null).catch(() => {});
         }
-        message = result.error ? t("app.status.transformError", { error: result.error })
+        message = result.error ? t("app.status.transformError", { error: metadataErrorText(result.error) })
           : t("app.status.transformSuccess", { n: targets.length, count: formatNumber(targets.length) });
       } catch (e) { message = t("app.status.transformError", { error: e }); }
       finally {
@@ -8909,7 +8913,7 @@ export default function App() {
       setHistoryRev((n) => n + 1);
       setStatus(t("app.status.historyCompressed"));
     } catch (e) {
-      setStatus(t("app.status.error", { error: e }));
+      setStatus(t("app.status.error", { error: metadataErrorText(e) }));
     }
   };
 
@@ -9239,7 +9243,7 @@ export default function App() {
       await settings.flush();
       if (calibration && s.values.neg_on !== 1) setStatus(t("app.shooting.calibrationProfileMissing"));
     } catch (error) {
-      setStatus(t("app.status.error", { error }));
+      setStatus(t("app.status.error", { error: metadataErrorText(error) }));
     }
   };
   // black and white film is shown in black and white, as Treatment does it
@@ -10108,7 +10112,7 @@ export default function App() {
     if (snapRef.current?.id === item.id) endSnapCompare();
     setSnaps((all) => removeSnapshot(all, imgid, item.id));
     void snapRender.current.then(() => commands.snapshot("delete", null, item.id))
-      .catch((e) => { if (!isGone(e)) setStatus(t("app.status.error", { error: e })); });
+      .catch((e) => { if (!isGone(e)) setStatus(t("app.status.error", { error: metadataErrorText(e) })); });
   };
   const photoSnapshots = current?.imgid ? snapshotsOf(snaps, current.imgid) : [];
   const comparedId = compared && compared.imgid === current?.imgid ? compared.id : null;
@@ -12482,7 +12486,7 @@ export default function App() {
         metadata_incomplete: metadata.metadata_incomplete,
         metadata_incomplete_fields: metadata.metadata_incomplete_fields,
       });
-    }).catch((e) => setStatus(t("app.status.error", { error: e })));
+    }).catch((e) => setStatus(t("app.status.error", { error: metadataErrorText(e) })));
     if (!knownKeywordsLoadedRef.current) {
       commands.keywords().then((k) => {
         knownKeywordsLoadedRef.current = true;
@@ -12548,7 +12552,7 @@ export default function App() {
       patchImage(imgid, { keywords: now });
       if (add.length) setKnownKeywords((k) => [...new Set([...k, ...add])].sort((a, b) => a.localeCompare(b)));
     } catch (e) {
-      setStatus(t("app.status.error", { error: e }));
+      setStatus(t("app.status.error", { error: metadataErrorText(e) }));
     }
   };
   // the inspected photo's text fields and their unreadable IDs, as keywordsRef
@@ -12591,7 +12595,7 @@ export default function App() {
       patchImage(imgid, { metadata: { ...metadata, ...fields } });
       if (session.current?.imgid === imgid) setMetaText((t) => (t ? { ...t, ...fields } : t));
     } catch (e) {
-      setStatus(t("app.status.error", { error: e }));
+      setStatus(t("app.status.error", { error: metadataErrorText(e) }));
     }
   };
   const setPhotoKeywords = (add: string[], remove: string[]) => {
@@ -12637,7 +12641,7 @@ export default function App() {
       if (added.length) setKnownKeywords((k) => [...new Set([...k, ...added])].sort((a, b) => a.localeCompare(b)));
     }
     const failure = results.find(r => r.status === "rejected");
-    if (failure) setStatus(t("app.status.error", { error: failure.reason }));
+    if (failure) setStatus(t("app.status.error", { error: metadataErrorText(failure.reason) }));
     return results;
   };
   const writeKeywordChangesRef = useRef(writeKeywordChanges);
@@ -13712,7 +13716,7 @@ export default function App() {
             <div className="activity waiting" {...keepPointer}>
               <span>{t("app.status.engineNotAnswering")}</span>
               <button onClick={hideEngineNotice}>{t("app.status.wait")}</button>
-              <button onClick={() => { hideEngineNotice(); void commands.engineRestart().catch((e) => setStatus(t("app.status.error", { error: e }))); }}>{t("app.status.restart")}</button>
+              <button onClick={() => { hideEngineNotice(); void commands.engineRestart().catch((e) => setStatus(t("app.status.error", { error: metadataErrorText(e) }))); }}>{t("app.status.restart")}</button>
             </div>
           )}
           {saveError && (

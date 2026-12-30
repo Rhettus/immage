@@ -386,6 +386,14 @@ test('unreadable metadata IDs guard only their own automatic writes', () => {
   assert.equal(L.metadataFieldId('lens_override'), 'metadata.lens_override');
 });
 
+test('named metadata save errors use localized Metadata panel labels', () => {
+  const text = L.metadataErrorText('could not write; unreadable metadata fields: metadata.creator, metadata.rights\n');
+  assert.equal(text, 'Could not save because Creator, Copyright could not be read. Type a new value for each named field in the Metadata panel, then save again.');
+  const other = L.metadataErrorText('unreadable metadata fields: metadata.publisher, metadata.notes, key.99');
+  assert.ok(other.includes('Publisher, Notes, key.99'), other);
+  assert.equal(L.metadataErrorText('a different error'), 'a different error');
+});
+
 test('Preferences metadata fills valid fields beside an unreadable one', async () => {
   const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
   const start = app.indexOf('  const fillEditedMeta = async');

@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { ImageEntry } from "./library";
+import { metadataErrorText, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
 import { batchLocation } from "./metaBatch";
 import { commands, type Place } from "./commands";
@@ -181,7 +181,7 @@ export function LocationEditor({ image, onSaved, batch = [], onBatchSave }: {
       await commands.metaSet(image.imgid, { location });
       setSaved(location); setDraft(location ? `${location.latitude}, ${location.longitude}` : "");
       onSaved(location);
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(metadataErrorText(e)); }
     finally { setBusy(false); }
   };
   const search = async () => {

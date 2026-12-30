@@ -42,8 +42,9 @@ and Linux. **All builds are alpha; bugs are expected.**
 - **Organize in folders**: browse, [import](app/docs/import.md), rate, tag,
   rename, move, and [find](app/docs/library.md#find) photos and videos, with
   optional Smart search, [Library Index](app/docs/library-index.md), and
-  [Statistics](app/docs/statistics.md). You can still browse and edit photos
-  with [unreadable metadata](app/docs/library.md#metadata-reads-and-library-workers).
+  [Statistics](app/docs/statistics.md). Photos with
+  [unreadable metadata](app/docs/library.md#metadata-reads-and-library-workers)
+  stay in the grid; a save error names any field you need to replace.
 - **Find the people in your photos** (Preview) with [People](app/docs/people.md):
   it finds and groups the faces on your computer, you name them, then find
   photos by who is in them. It is off until you turn it on, and the face data
