@@ -271,17 +271,31 @@ void library_prefetch_wait(void)
   _prefetch_pool = NULL;
 }
 
-// why the last sidecar write failed, for session_save's reply
-gchar *library_sidecar_error = NULL;
+// Why this thread's last sidecar write failed, for session_save's reply.
+// Writers also run on denoise/export pools: a shared pointer could be freed by
+// another thread while its error is being copied. GPrivate destroys the old
+// value on replacement and when this thread exits, without adding a lock.
+static GPrivate _sidecar_error = G_PRIVATE_INIT(g_free);
+
+void library_sidecar_error_clear(void)
+{
+  g_private_replace(&_sidecar_error, NULL);
+}
+
+const char *library_sidecar_error(void)
+{
+  const char *error = g_private_get(&_sidecar_error);
+  return error ? error : "could not write the XMP sidecar";
+}
 
 static gboolean _sidecar_failed(const char *filename, const char *what, const int code)
 {
   gchar *name = g_path_get_basename(filename);
-  g_free(library_sidecar_error);
-  library_sidecar_error = code ? g_strdup_printf("could not save the edit to %s: %s (%s)", name, what, g_strerror(code))
+  gchar *message = code ? g_strdup_printf("could not save the edit to %s: %s (%s)", name, what, g_strerror(code))
                         : g_strdup_printf("could not save the edit to %s: %s", name, what);
+  g_private_replace(&_sidecar_error, message);
   g_free(name);
-  dt_print(DT_DEBUG_ALWAYS, "[engine] %s", library_sidecar_error);
+  dt_print(DT_DEBUG_ALWAYS, "[engine] %s", message);
   return TRUE;
 }
 
@@ -487,7 +501,7 @@ static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean l
 {
   // Callers propagate this after an early return too; never let a previous
   // photo's failure become the error for this attempt.
-  g_clear_pointer(&library_sidecar_error, g_free);
+  library_sidecar_error_clear();
   if(library_no_sidecars && !force) return FALSE;
   if(!dt_is_valid_imgid(imgid)) return TRUE;
   library_sidecar_behind(imgid);
@@ -1512,7 +1526,7 @@ gboolean library_keywords_set(const dt_imgid_t imgid, JsonObject *req, JsonBuild
   // TRUE means it failed
   if(library_write_sidecar(imgid))
   {
-    *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   library_keywords_json(b, imgid);
@@ -2179,6 +2193,9 @@ static gboolean _sidecar_redundant(const dt_imgid_t imgid, const char *path, con
 // library_write_sidecar()
 gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped)
 {
+  // This wrapper has early returns before the inner write's attempt clear.
+  // Never let those returns report the previous operation's error on this thread.
+  library_sidecar_error_clear();
   JsonObject *automatic = options && json_object_has_member(options, "automatic")
                           && JSON_NODE_HOLDS_OBJECT(json_object_get_member(options, "automatic"))
     ? json_object_get_object_member(options, "automatic") : NULL;
@@ -3800,7 +3817,7 @@ static gboolean _metadata_set(const dt_imgid_t imgid, JsonObject *req, const gbo
   // TRUE means it failed
   if(_write_sidecar_location(imgid, json_object_has_member(req, "location"), FALSE))
   {
-    *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   return TRUE;
@@ -3873,8 +3890,7 @@ gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err)
     json_builder_add_int_value(b, imgid);
     engine_add_string(b, "before", before);
     engine_add_string(b, "after", failed ? before : after);
-    if(failed) engine_add_string(b, "error", library_sidecar_error
-                                  ? library_sidecar_error : "could not write the XMP sidecar");
+    if(failed) engine_add_string(b, "error", library_sidecar_error());
     json_builder_end_object(b);
   }
   json_builder_end_array(b);

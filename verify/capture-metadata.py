@@ -158,7 +158,17 @@ with tempfile.TemporaryDirectory(prefix="immage-metadata-save-") as tmp:
   print("PASS Latin-1 save names both fields and preserves the original and old sidecar")
 
   e.ask(cmd="close")
-  # An early failure on another photo must not reuse this named global error.
+  # The reset wrapper can fail before its inner write clears the error slot.
+  # A directory makes reading the old sidecar fail even when tests run as root.
+  healthy=e.ask(cmd="import",files=[str(work/"plain.ppm")])["images"][0]
+  blocked=Path(str(work/"plain.ppm")+".xmp");blocked.mkdir()
+  stale_reset=e.ask(cmd="history_discard",imgid=healthy["imgid"],drop_metadata=True)
+  assert not stale_reset.get("ok"),stale_reset
+  assert stale_reset.get("error")=="could not write the XMP sidecar",stale_reset
+  assert "unreadable metadata fields" not in stale_reset.get("error",""),stale_reset
+  blocked.rmdir()
+  print("PASS reset early failure does not reuse the previous photo's error")
+  # An early failure on another photo must not reuse this thread's named error.
   (work/"capture.jpg").unlink()
   stale=e.ask(cmd="meta_set",imgid=donor["imgid"],title="Missing original")
   assert not stale.get("ok"),stale

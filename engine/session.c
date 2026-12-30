@@ -3902,7 +3902,7 @@ gboolean session_save_ex(char **err, const gboolean force_sidecar)
   // background job this process may outlive. TRUE means it failed
   if(library_write_sidecar_forced(_s.imgid, force_sidecar))
   {
-    *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   // A thumbnail already rendering may have read the old history. The
@@ -4324,7 +4324,7 @@ gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
   if(failed)
   {
     json_object_unref(patch);
-    *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   engine_add_bool(b, "edited", dt_image_altered(imgid));
