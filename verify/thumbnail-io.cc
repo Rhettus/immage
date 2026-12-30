@@ -285,6 +285,35 @@ static void capture_metadata_check(const std::string &dir)
   require(metadata_text_valid(terminated, 2), "validator read past the bound before a NUL");
   const char control[] = { 'A', '\x01', 0 };
   require(!metadata_text_valid(control, -1), "validator missed a C-string control byte before NUL");
+  // A tiny file makes Exiv2 fail its short probe with kerInputDataReadFailed.
+  // This is large enough to reach the unknown-image-type response instead.
+  const uint8_t header[] = {
+    'P', '6', '\n', '1', '6', ' ', '1', '6', '\n', '2', '5', '5', '\n'
+  };
+  std::vector<uint8_t> ppm(sizeof(header) + 16 * 16 * 3, 127);
+  memcpy(ppm.data(), header, sizeof(header));
+  const auto plain = dir + "/plain.ppm";
+  write(plain, ppm);
+  for(int n = 0; n < 2; n++)
+  {
+    const char *issue = nullptr;
+    guint issues = 0;
+    char *capture = nullptr, *offset = nullptr;
+    char *serial = camera_source_metadata(plain.c_str(), &capture, &offset, &issue, &issues);
+    require(!issue && issues == 0 && !g_strcmp0(serial, "") && !g_strcmp0(capture, "")
+            && !g_strcmp0(offset, ""), "Exiv2-unknown valid PPM was marked as damage");
+    g_free(serial); g_free(capture); g_free(offset);
+  }
+  auto truncated = jpeg(32, 24);
+  truncated.resize(truncated.size() / 2);
+  const auto broken = dir + "/truncated.jpg";
+  write(broken, truncated);
+  const char *issue = nullptr;
+  guint issues = 0;
+  char *serial = camera_source_metadata(broken.c_str(), nullptr, nullptr, &issue, &issues);
+  require(!g_strcmp0(issue, "EXIF") && issues == CAMERA_SOURCE_ISSUE_EXIF,
+          "a real Exiv2 read failure was not marked");
+  g_free(serial);
   std::cout << "PASS precise capture source metadata, bounded validation and cached reread" << std::endl;
 }
 

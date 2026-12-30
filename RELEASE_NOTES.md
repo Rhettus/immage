@@ -14,7 +14,8 @@ Bug fixes
   the original photo and previous sidecar unchanged. Undo reports such a failure
   without breaking the engine connection, and redo can recover. Smart search
   stops rereading metadata already known to be unreadable without skipping the
-  photo's other analysis. The Library notice names affected photos and lists
+  photo's other analysis. Readable formats without metadata support no longer
+  produce false warnings. The Library notice names affected photos and lists
   skipped files separately. Reported by Michael.
 - Folder import names missing files as skipped instead of silently omitting
   them. An unset camera clock uses the file's date without a metadata warning.

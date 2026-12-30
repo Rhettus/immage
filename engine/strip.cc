@@ -1210,9 +1210,11 @@ char *camera_source_metadata(const char *path, char **capture, char **offset, co
   const char *bad = nullptr;
   guint found = 0;
   const auto mark = [&](const char *field, guint bit) { bad = field; found |= bit; };
+  bool opening = true;
   try
   {
     auto image = Exiv2::ImageFactory::open(path);
+    opening = false;
     if(image)
     {
       image->readMetadata();
@@ -1250,6 +1252,13 @@ char *camera_source_metadata(const char *path, char **capture, char **offset, co
       zone = text("Exif.Photo.OffsetTimeOriginal");
 
     }
+  }
+  catch(const Exiv2::Error &e)
+  {
+    // Immage can read formats Exiv2 does not know. Missing metadata support is
+    // not damage; genuine Exiv2 read/parse failures still mark the source.
+    if(!opening || e.code() != Exiv2::ErrorCode::kerFileContainsUnknownImageType)
+      mark("EXIF", CAMERA_SOURCE_ISSUE_EXIF);
   }
   catch(const std::exception &) { mark("EXIF", CAMERA_SOURCE_ISSUE_EXIF); }
   // EXIF uses spaces for an unknown offset. Preserve the original sentinel.

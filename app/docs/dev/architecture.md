@@ -2781,6 +2781,10 @@ session; loupe updates add processing but do not independently reopen the file.
 strings. Its control-byte scan never reads past an explicit length; `-1` keeps
 stop-at-NUL C-string behavior. The library JSON writer checks darktable's text,
 numbers and keywords.
+`Exiv2::ErrorCode::kerFileContainsUnknownImageType` from `ImageFactory::open`
+does not mark damage: Immage can read a format whose metadata Exiv2 does not
+support. The exemption applies only to that factory-open error; read and parse
+failures, including a truncated JPEG, still mark `exif`.
 An unreadable field uses the existing unknown value in the reply. The image
 keeps its identity and carries `metadata_incomplete` plus sorted field IDs in
 `metadata_incomplete_fields`. The engine reports the path and a field once per

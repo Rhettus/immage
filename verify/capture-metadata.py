@@ -71,6 +71,16 @@ with tempfile.TemporaryDirectory(prefix="immage-capture-json-") as tmp:
   missing, good = e.ask(cmd="import", files=[str(work/"no-tags.jpg"), str(valid)])["images"]
   assert not missing.get("metadata_incomplete") and good["exif"] == exif
   print("PASS absent optional tags need no warning")
+  ppm = work / "plain.ppm"
+  # Enough bytes for Exiv2's format probe to report an unknown type, rather
+  # than a short read; darktable can still import this valid PPM.
+  ppm.write_bytes(b"P6\n16 16\n255\n" + bytes([127]) * (16 * 16 * 3))
+  plain, good = e.ask(cmd="import", files=[str(ppm), str(valid)])["images"]
+  assert plain["filename"] == "plain.ppm" and not plain.get("metadata_incomplete"), plain
+  assert not plain.get("metadata_incomplete_fields") and good["exif"] == exif, plain
+  again = e.ask(cmd="meta", imgid=plain["imgid"])["image"]
+  assert not again.get("metadata_incomplete") and not again.get("metadata_incomplete_fields"), again
+  print("PASS a valid format Exiv2 does not know is not marked as damage")
   unknown = work / "unknown-offset.jpg"
   unknown.write_bytes(valid.read_bytes().replace(b"-07:30", b"   :  "))
   empty, good = e.ask(cmd="import", files=[str(unknown), str(valid)])["images"]
