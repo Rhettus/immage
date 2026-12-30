@@ -164,6 +164,15 @@ const pick = (items: MenuItem[], want: Platform): MenuItem[] =>
   tidy(items.filter((m) => !m.platform || m.platform === want).map((m) =>
     m.kind === "submenu" ? { ...m, items: pick(m.items, want) } : m));
 
+// the menus with some items named for the app's state, such as Show Panels
+// while the panels are hidden: the labels in MENUS are set once, at start
+export function withLabels(menus: Menu[], labels: Partial<Record<ActionId, string>>): Menu[] {
+  const relabel = (items: MenuItem[]): MenuItem[] => items.map((m) =>
+    m.kind === "item" && labels[m.id] ? { ...m, label: labels[m.id]! }
+      : m.kind === "submenu" ? { ...m, items: relabel(m.items) } : m);
+  return menus.map((m) => ({ ...m, items: relabel(m.items) }));
+}
+
 // the menus for one platform: other platform's entries dropped, separators
 // collapsed so none leads, trails or doubles
 export function forPlatform(menus: Menu[], mac: boolean): Menu[] {

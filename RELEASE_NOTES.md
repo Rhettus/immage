@@ -39,6 +39,9 @@ Bug fixes
   soft edge in the editor now matches the export. After you added an
   adjustment, the edge could sit a fraction of a pixel off until you zoomed or
   moved the photo.
+- **View menu:** While the side panels are hidden, the menu item that brings
+  them back now says **Show Panels** instead of **Hide Panels**.
+  Thanks to @ssarangi.
 
 ## 0.54.0
 
