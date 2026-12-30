@@ -244,7 +244,9 @@ export function PanelView(props: PanelProps) {
   const onBasicView = useCallback((v: BasicView) => { setBasicView(v); storeBasicView(v); }, []);
   const lookKey = (basic ? basicView === "look" : !!props.mood) && props.open && props.session
     ? lookMapKey(props.session, props.values) : undefined;
-  const allValues = useLiveEvent(() => props.values);
+  // the session's own: it has an edit at once, the page's values up to a
+  // frame later, and a drag begun between would blend the edit before
+  const allValues = useLiveEvent(() => props.session?.values ?? props.values);
   const onToggle = useLiveEvent(props.onToggle);
   const onChange = useLiveEvent(props.onChange);
   const onChangeMany = useLiveEvent(props.onChangeMany);
