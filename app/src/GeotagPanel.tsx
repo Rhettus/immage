@@ -19,12 +19,12 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Keyboard
 import { createPortal } from "react-dom";
 import { GroupHeading } from "./GroupHeading";
 import { formatNumber, t } from "./i18n";
-import { isRemote } from "./immich";
-import { isVideo, type ImageEntry } from "./library";
+import type { ImageEntry } from "./library";
 import {
   countNotInView,
   filterHiddenCount,
   geotagGroups,
+  geotagIntrinsicSkip,
   geotagTargetEligibility,
   geotagTargetGroup,
   geotagTargetKey,
@@ -168,10 +168,22 @@ const RESULT_KEYS: [keyof GeotagRunCounts, string][] = [
 const joinParts = (parts: (string | false)[]): string =>
   parts.filter((part): part is string => !!part).join(" · ");
 
+/** Remote and mounted-video rows cannot produce a useful engine read. A
+ * recorded skip remains permanent even when the current listing row is gone;
+ * index-only is deliberately excluded because it can be temporary/offline. */
+function permanentGeotagSkip(target: GeotagDraftTarget | GeotagUndoTarget, photo: ImageEntry | undefined): boolean {
+  if ("expected" in target && target.outcome.status === "skipped"
+      && (target.outcome.category === "remote" || target.outcome.category === "video")) return true;
+  if (!photo) return false;
+  const intrinsic = geotagIntrinsicSkip(photo);
+  return intrinsic === "remote" || intrinsic === "video";
+}
+
 /** A draft row can be authoritatively re-read after an engine restart, and a
  * current-epoch unknown or conflict can be revalidated manually. Other
  * current-epoch outcomes have no read path in App and do not offer the action. */
-export function geotagDraftCanReread(target: GeotagDraftTarget, epoch: number): boolean {
+export function geotagDraftCanReread(target: GeotagDraftTarget, epoch: number, photo?: ImageEntry): boolean {
+  if (permanentGeotagSkip(target, photo)) return false;
   return target.epoch !== epoch || target.outcome.status === "unknown" || target.outcome.status === "conflicted";
 }
 
@@ -183,9 +195,10 @@ export function geotagDraftCanReread(target: GeotagDraftTarget, epoch: number): 
  * current-epoch outcome retries explicitly through onUndo([key]); no action
  * here retries all retained outcomes at once. */
 export type GeotagUndoRowAction = "review" | "reread" | "retry";
-export function geotagUndoRowActions(target: GeotagUndoTarget, epoch: number): GeotagUndoRowAction[] {
+export function geotagUndoRowActions(target: GeotagUndoTarget, epoch: number, photo?: ImageEntry): GeotagUndoRowAction[] {
   const outcome = target.outcome;
-  if (outcome.status === "pending" || outcome.status === "undone") return [];
+  if (outcome.status === "undone" || permanentGeotagSkip(target, photo)) return [];
+  if (outcome.status === "pending") return [];
   if (outcome.status === "unknown") return ["reread"];
   if (target.epoch !== epoch) return ["reread"];
   if (outcome.status === "conflicted") return outcome.reviewed ? ["reread", "retry"] : ["review", "reread"];
@@ -271,9 +284,8 @@ export function geotagStripRowModel(input: {
   }
   // no draft target and no retained Undo outcome: the photo's own state, in
   // the eligibility rule's order — ineligible reasons before the location
-  if (isRemote(photo)) return { badge: "skip", undo: false, status: { kind: "eligibility", eligibility: "remote" }, place: null, cellClass: " skipped" };
-  if (isVideo(photo)) return { badge: "skip", undo: false, status: { kind: "eligibility", eligibility: "video" }, place: null, cellClass: " skipped" };
-  if (photo.indexOnly) return { badge: "skip", undo: false, status: { kind: "eligibility", eligibility: "index-only" }, place: null, cellClass: " skipped" };
+  const intrinsic = geotagIntrinsicSkip(photo);
+  if (intrinsic) return { badge: "skip", undo: false, status: { kind: "eligibility", eligibility: intrinsic }, place: null, cellClass: " skipped" };
   if (photo.location) return { badge: "saved", undo: false, status: null, place: null, cellClass: " saved" };
   return { badge: null, undo: false, status: null, place: null, cellClass: "" };
 }
@@ -426,9 +438,10 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
   // prefix: ineligible reasons first, then located versus without a location
   let withoutLocation = 0, alreadyLocated = 0, remote = 0, video = 0, indexOnly = 0;
   for (const photo of targets) {
-    if (isRemote(photo)) remote++;
-    else if (isVideo(photo)) video++;
-    else if (photo.indexOnly) indexOnly++;
+    const intrinsic = geotagIntrinsicSkip(photo);
+    if (intrinsic === "remote") remote++;
+    else if (intrinsic === "video") video++;
+    else if (intrinsic === "index-only") indexOnly++;
     else if (photo.location) alreadyLocated++;
     else withoutLocation++;
   }
@@ -632,7 +645,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
                     : <button type="button" className="btn small" data-geotag-review-issue disabled={locked}
                         onClick={() => reviewGeotagGroup(target.groupId ?? 0)}>{t("geotag.review")}</button>)}
                   {target.epoch !== epoch && <span className="geotag-target-detail">{t("geotag.staleEpoch")}</span>}
-                  {geotagDraftCanReread(target, epoch) && <button type="button" className="btn small" disabled={locked}
+                  {geotagDraftCanReread(target, epoch, photo) && <button type="button" className="btn small" disabled={locked}
                     data-geotag-reread={key} onClick={() => onReread(target)}>{t("geotag.reread")}</button>}
                 </li>;
               })}
@@ -652,7 +665,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
             const photo = geotagTargetPhoto(photos, target);
             const outcome = target.outcome;
             if (outcome.status === "pending" || outcome.status === "undone") return null;
-            const actions = geotagUndoRowActions(target, epoch);
+            const actions = geotagUndoRowActions(target, epoch, photo);
             const stale = target.epoch !== epoch;
             return <li className="geotag-target" key={key}>
               <span className="geotag-target-name">

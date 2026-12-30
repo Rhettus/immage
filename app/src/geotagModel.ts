@@ -175,6 +175,20 @@ export type GeotagEligibility =
 
 /** the eligibility categories that skip a target instead of writing it */
 export type GeotagSkipReason = "remote" | "video" | "index-only" | "located";
+export type GeotagIntrinsicSkip = Exclude<GeotagSkipReason, "located">;
+
+/** Categories the photo engine can never write, shared by UI and recovery.
+ * Rust assigns mounted videos IDs strictly below -(2 ** 41). That local
+ * exception belongs to Geotag, not to immich.ts's shared negative-ID rule:
+ * actual Immich videos keep their ordinary negative IDs and stay remote. */
+const FIRST_MOUNTED_VIDEO_ID = -(2 ** 41);
+export function geotagIntrinsicSkip(photo: ImageEntry): GeotagIntrinsicSkip | null {
+  if (isVideo(photo) && photo.imgid < FIRST_MOUNTED_VIDEO_ID) return "video";
+  if (isRemote(photo)) return "remote";
+  if (isVideo(photo)) return "video";
+  if (photo.indexOnly) return "index-only";
+  return null;
+}
 
 export function classifyGeotagTarget(
   photo: ImageEntry,
@@ -182,9 +196,8 @@ export function classifyGeotagTarget(
   replaceExisting: boolean,
   currentOverride?: GeolocationValue | null,
 ): GeotagEligibility {
-  if (isRemote(photo)) return "remote";
-  if (isVideo(photo)) return "video";
-  if (photo.indexOnly) return "index-only";
+  const intrinsic = geotagIntrinsicSkip(photo);
+  if (intrinsic) return intrinsic;
   const current = currentOverride === undefined ? photo.location ?? null : currentOverride;
   if (sameCoordinates(current, proposed)) return "unchanged";
   if (current) return replaceExisting ? "replace" : "located";

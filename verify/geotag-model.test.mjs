@@ -48,7 +48,7 @@ registerHooks({
 const {
   parseCoordinates, sameCoordinates, classifyLocationChange, COORDINATE_TOLERANCE,
   geotagTargets, geotagTargetKey, hiddenPartnerCount, filterHiddenCount, countNotInView,
-  classifyGeotagTarget, summarizeGeotagTargets, geotagTargetPhoto, geotagTargetEligibility,
+  classifyGeotagTarget, summarizeGeotagTargets, geotagTargetPhoto, geotagTargetEligibility, geotagIntrinsicSkip,
   ordinaryAttempt, reviewedAttempt, countGeotagOutcomes, pendingUndoTargets, retainedUndoTargets,
   geotagGroups, geotagTargetProposal, geotagStripWindow, geotagTargetEligibilityWithCurrent,
   isGeotagAttemptActionable, sameFullGeolocation,
@@ -216,6 +216,17 @@ test('classifyGeotagTarget: mutually exclusive categories, ineligible reasons fi
   assert.equal(classifyGeotagTarget(
     photo(7, { location: { latitude: PROPOSED.latitude + 5e-7, longitude: PROPOSED.longitude } }), PROPOSED, false),
     'unchanged', 'within tolerance');
+  const mounted = -(2 ** 41) - 1;
+  const mountedVideo = photo(mounted, { media_kind: 'video', filename: 'clip.mov' });
+  assert.equal(classifyGeotagTarget(mountedVideo, PROPOSED, false), 'video',
+    'Rust mounted IDs are local videos, not Immich entries');
+  assert.equal(geotagIntrinsicSkip(mountedVideo), 'video');
+  assert.equal(geotagIntrinsicSkip(photo(mounted, { filename: 'clip.mov' })), 'video',
+    'the mounted-ID exception also works through the filename video fallback');
+  assert.equal(classifyGeotagTarget(photo(-(2 ** 41), { media_kind: 'video' }), PROPOSED, false), 'remote',
+    'the strict mounted-ID boundary matches video.rs');
+  assert.equal(classifyGeotagTarget(photo(-1, { media_kind: 'video' }), PROPOSED, false), 'remote',
+    'an actual negative Immich video remains remote');
 });
 
 test('summarizeGeotagTargets: categories are mutually exclusive and counts add up', () => {

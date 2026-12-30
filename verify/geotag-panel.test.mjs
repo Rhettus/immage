@@ -229,6 +229,25 @@ test('draft Re-read covers every stale epoch and current unknown/conflict rows o
   assert.equal(geotagDraftCanReread(draftTarget('a.jpg', { status: 'conflicted', current: null, reviewed: false }), 7), true);
 });
 
+test('permanent remote and video rows lose Re-read while index-only stays recoverable', () => {
+  const video = photo(-(2 ** 41) - 1, 'clip.mov');
+  const remote = photo(-2, 'remote.jpg');
+  const offline = photo(3, 'offline.jpg', { indexOnly: true });
+  const stale = (name, outcome) => ({ ...draftTarget(name, outcome), epoch: 6 });
+  assert.equal(geotagDraftCanReread(stale('clip.mov', { status: 'skipped', category: 'video' }), 7), false,
+    'a recorded mounted-video skip is permanent even without a current row');
+  assert.equal(geotagDraftCanReread(stale('remote.jpg', { status: 'skipped', category: 'remote' }), 7), false);
+  assert.equal(geotagDraftCanReread(stale('a.jpg', { status: 'pending' }), 7, video), false);
+  assert.equal(geotagDraftCanReread(stale('a.jpg', { status: 'pending' }), 7, remote), false);
+  assert.equal(geotagDraftCanReread(stale('offline.jpg', { status: 'pending' }), 7, offline), true,
+    'index-only can be a temporary offline row');
+  assert.equal(geotagDraftCanReread(stale('missing.jpg', { status: 'skipped', category: 'index-only' }), 7), true,
+    'an online missing row keeps the read/error path');
+  assert.deepEqual(geotagUndoRowActions(undoTarget('clip.mov', { status: 'failed', reason: 'write-failed' }, 6), 7, video), []);
+  assert.deepEqual(geotagUndoRowActions(undoTarget('offline.jpg', { status: 'failed', reason: 'write-failed' }, 6), 7, offline), ['reread']);
+  assert.deepEqual(geotagUndoRowActions(undoTarget('remote.jpg', { status: 'unknown', reason: 'reply-lost' }), 7, remote), []);
+});
+
 // --- pure helper: the outcome-first strip row model -----------------------------
 test('strip rows with a draft target never fall through to the Draft badge', () => {
   const base = { photo: photo(1, 'a.jpg'), group: { id: 1, proposed: PROPOSED }, eligibility: 'eligible', undoTarget: undefined };

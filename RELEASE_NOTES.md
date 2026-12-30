@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Mounted videos keep their own Geotag classification
+  without changing other photo counts.
 - **Bulk geotagging:** Known location-write failures appear in the
   interface language.
 - **Bulk geotagging:** Location updates stay attached to the correct photo
