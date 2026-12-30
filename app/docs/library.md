@@ -296,7 +296,8 @@ after review.
    select **Apply**.
 4. Leave **Replace existing locations** off to skip photos that already have a
    location. It is off by default. Turn it on to replace them, then select
-   **Apply**. Immage writes one photo at a time, in order, with an outcome for
+   **Apply**. **Apply** and **Retry** each show their own replacement count.
+   Immage writes one photo at a time, in order, with an outcome for
    each target. **Stop** lets the current photo finish and prevents the next
    write.
 5. Select **Review** for each failed or conflicted photo, then **Retry** the

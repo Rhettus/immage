@@ -36,8 +36,10 @@ apply them when you are ready. No photo’s location changes until you select
    cover, so a selected JPEG stays a JPEG target.
 4. Leave **Replace existing locations** off to skip photos that already have a
    location. It is off by default. Turn it on only when you want to replace
-   those locations; **Apply** shows how many photos will be replaced. Photos
-   already at the proposed coordinates are unchanged.
+   those locations; **Apply** and **Retry** each show their own replacement
+   count. Photos already at the proposed coordinates are unchanged. When Apply
+   and Retry are both available, each button keeps its own replacement count;
+   Immage omits a shared hint if the two actions behave differently.
 5. Select **Apply**. Immage writes the drafts one photo at a time, in order,
    and gives each photo its own outcome. Select **Stop** to prevent the next
    write; the photo already being written finishes. Photos already written keep

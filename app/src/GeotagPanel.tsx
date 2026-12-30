@@ -42,6 +42,7 @@ import {
   type EngineGeolocation,
   type GeoCoordinates,
   type GeolocationValue,
+  type GeotagAttempt,
   type GeotagDraftGroup,
   type GeotagDraftTarget,
   type GeotagEligibility,
@@ -218,6 +219,64 @@ export function geotagReviewableTargets(rows: readonly { target: GeotagDraftTarg
     }
     return false;
   });
+}
+
+/** One draft target row as the panel derives it: the resolved eligibility and
+ * two independent attempt decisions share one computation. */
+export type GeotagPanelRow = {
+  target: GeotagDraftTarget;
+  key: string;
+  eligibility: GeotagEligibility;
+  attempt: GeotagAttempt;
+  retryAttempt: GeotagAttempt;
+};
+
+/** The counts one offered action's button and summary describe. */
+export type GeotagActionSummary = {
+  /** non-blocked attempts: the candidates the coordinator plans for this action */
+  actionable: number;
+  /** attempts that write the proposed location */
+  writes: number;
+  /** writes that replace an existing location */
+  replacing: number;
+  /** skips of an already-located target while replacement is off */
+  locatedSkips: number;
+};
+
+/**
+ * Independent ordinary-Apply and reviewed-Retry summaries over the same rows.
+ * The two attempt rules are mutually exclusive per row (ordinary attempts
+ * cover pending/not-attempted/skipped outcomes, reviewed attempts cover
+ * reviewed failed/conflicted ones), so no row is ever counted by both.
+ */
+export function summarizeGeotagAttempts(
+  rows: readonly (Pick<GeotagPanelRow, "attempt" | "retryAttempt" | "eligibility"> & { target?: GeotagDraftTarget })[],
+  epoch?: number,
+): { apply: GeotagActionSummary; retry: GeotagActionSummary } {
+  const apply: GeotagActionSummary = { actionable: 0, writes: 0, replacing: 0, locatedSkips: 0 };
+  const retry: GeotagActionSummary = { actionable: 0, writes: 0, replacing: 0, locatedSkips: 0 };
+  for (const row of rows) {
+    if (epoch !== undefined && row.target?.epoch !== epoch) continue;
+    if (isGeotagAttemptActionable(row.attempt)) {
+      apply.actionable++;
+      if (row.attempt === "write") {
+        apply.writes++;
+        if (row.eligibility === "replace") apply.replacing++;
+      } else if (row.attempt === "skip" && row.eligibility === "located") {
+        apply.locatedSkips++;
+      }
+    }
+    if (isGeotagAttemptActionable(row.retryAttempt)) {
+      retry.actionable++;
+      if (row.retryAttempt === "write") {
+        retry.writes++;
+        if (row.eligibility === "replace") retry.replacing++;
+      } else if (row.retryAttempt === "skip" && row.eligibility === "located") {
+        retry.locatedSkips++;
+      }
+    }
+  }
+  return { apply, retry };
 }
 
 /** The outcome-first state of one strip row, as codes the cell turns into
@@ -465,18 +524,35 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
     };
   }) ?? [];
   const groups = draft ? geotagGroups(draft) : [];
-  const offeredRows = rows.filter((row) => row.target.epoch === epoch);
-  const willWrite = offeredRows.filter((row) => row.attempt === "write").length;
+  // Independent ordinary-Apply and reviewed-Retry summaries over the same rows.
+  const summaries = summarizeGeotagAttempts(rows, epoch);
+  const willWrite = summaries.apply.writes;
   // counted independently of the skips, so replacing never hides the warning
-  const replacing = offeredRows.filter((row) => row.attempt === "write" && row.eligibility === "replace").length;
-  const locatedSkips = offeredRows.filter((row) => row.attempt === "skip" && row.eligibility === "located").length;
+  const replacing = summaries.apply.replacing;
   // every actionable reviewed decision counts, including skip and unchanged:
   // the Retry run records them, so the button offers exactly what the plan holds
-  const retryable = offeredRows.filter((row) => isGeotagAttemptActionable(row.retryAttempt)).length;
+  const retryable = summaries.retry.actionable;
   const notInView = draft ? countNotInView(draft.targets, view) : 0;
   // the main Undo covers pending targets only; retained outcomes act per row
   const pendingUndo = pendingUndoTargets(state).filter((target) => target.epoch === epoch).length;
   const retainedUndo = retainedUndoTargets(state, epoch);
+
+  // The hint describes the action actually offered or running. An active run
+  // uses its own mode, a settled run hides ordinary Apply, and Undo never
+  // claims a draft-location replacement. Each button carries its own count.
+  // When both offered actions behave differently, no shared hint is safe.
+  const applyOffered = !run && !!draft;
+  const retryOffered = retryable > 0;
+  const contradictoryHint = !activeRun && applyOffered && retryOffered && (draft?.replaceExisting
+    ? summaries.apply.replacing !== summaries.retry.replacing
+    : summaries.apply.locatedSkips !== summaries.retry.locatedSkips);
+  const hintSummary = contradictoryHint ? null : activeRun
+    ? activeRun.mode === "undo" ? null : activeRun.mode === "retry" ? summaries.retry : summaries.apply
+    : applyOffered
+      ? (willWrite > 0 || !retryOffered ? summaries.apply : summaries.retry)
+      : retryOffered ? summaries.retry : null;
+  const hintReplacing = hintSummary?.replacing ?? 0;
+  const hintLocatedSkips = hintSummary?.locatedSkips ?? 0;
 
   const reviewId = useGeotagReview();
   const [locationOpen, setLocationOpen] = useState(false);
@@ -717,15 +793,15 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
           onChange={(event) => setGeotagReplaceExisting(event.target.checked)} />
         <span>{t("geotag.replaceExisting")}</span>
       </label>
-      <p className={`geotag-hint${draft?.replaceExisting && replacing ? " warn" : ""}`}>
+      {!!hintSummary && <p className={`geotag-hint${draft?.replaceExisting && hintReplacing ? " warn" : ""}`}>
         {draft?.replaceExisting
-          ? replacing
-            ? t("geotag.replaceWarning", { n: replacing, count: formatNumber(replacing) })
+          ? hintReplacing
+            ? t("geotag.replaceWarning", { n: hintReplacing, count: formatNumber(hintReplacing) })
             : t("geotag.replaceNone")
-          : locatedSkips
-            ? t("geotag.skipHint", { n: locatedSkips, count: formatNumber(locatedSkips) })
+          : hintLocatedSkips
+            ? t("geotag.skipHint", { n: hintLocatedSkips, count: formatNumber(hintLocatedSkips) })
             : t("geotag.replaceHintDefault")}
-      </p>
+      </p>}
       {!!notInView && <p className="geotag-hint">
         {t("geotag.notInView", { n: notInView, count: formatNumber(notInView) })}
       </p>}
@@ -758,6 +834,7 @@ export function GeotagPanel({ photos, view, selection, companions, busy, recover
             {!!retryable && <button type="button" className="btn" disabled={locked} ref={retryRef}
               data-geotag-retry onClick={() => onApply("retry")}>
               {t("geotag.retry", { n: retryable, count: formatNumber(retryable) })}
+              {!!summaries.retry.replacing && ` · ${t("geotag.replaces", { n: summaries.retry.replacing, count: formatNumber(summaries.retry.replacing) })}`}
             </button>}
             {!run && !!draft && <button type="button" className="btn" disabled={locked}
               onClick={() => setConfirmClear(true)}>{t("dialogs.common.cancel")}</button>}

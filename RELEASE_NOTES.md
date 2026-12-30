@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** **Apply** and **Retry** show independent replacement
+  counts and action-specific hints.
 - **Bulk geotagging:** Releasing a photo drag no longer cancels its
   asynchronous map drop.
 - **Bulk geotagging:** Map clicks keep the captured photo selection and original

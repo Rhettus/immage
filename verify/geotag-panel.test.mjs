@@ -601,6 +601,176 @@ test('the strip shows retained Undo outcomes with their origin named', () => {
     assert.ok(cell.props.className.includes('outcome-conflicted'));
   } finally { m.unmount(); }
 });
+// --- action-specific Apply/Retry summaries -------------------------------------
+test('summarizeGeotagAttempts derives independent Apply and Retry summaries without double counting', () => {
+  const row = (attempt, retryAttempt, eligibility) => ({ attempt, retryAttempt, eligibility });
+  const rows = [
+    row('write', 'blocked', 'eligible'),      // pending, no location: Apply writes
+    row('write', 'blocked', 'replace'),       // pending, located, replace on: Apply writes and replaces
+    row('skip', 'blocked', 'located'),        // pending, located, replace off: Apply skips
+    row('unchanged', 'blocked', 'unchanged'), // pending at the proposal: Apply records unchanged
+    row('blocked', 'write', 'replace'),       // reviewed conflict: Retry writes and replaces
+    row('blocked', 'write', 'eligible'),      // reviewed failure, no location: Retry writes
+    row('blocked', 'skip', 'located'),        // reviewed conflict, replace off: Retry skips
+    row('blocked', 'unchanged', 'unchanged'), // reviewed conflict already at the proposal
+    row('blocked', 'blocked', 'eligible'),    // unknown: neither action offers it
+  ];
+  const { apply, retry } = summarizeGeotagAttempts(rows);
+  assert.deepEqual(apply, { actionable: 4, writes: 2, replacing: 1, locatedSkips: 1 });
+  assert.deepEqual(retry, { actionable: 4, writes: 2, replacing: 1, locatedSkips: 1 });
+  // the two attempt rules are mutually exclusive per row, so no target feeds both
+  for (const r of rows) assert.ok(!(r.attempt !== 'blocked' && r.retryAttempt !== 'blocked'));
+  assert.deepEqual(summarizeGeotagAttempts([]), {
+    apply: { actionable: 0, writes: 0, replacing: 0, locatedSkips: 0 },
+    retry: { actionable: 0, writes: 0, replacing: 0, locatedSkips: 0 },
+  });
+});
+
+test('summarizeGeotagAttempts excludes stale target epochs from both offered actions', () => {
+  const row = (epoch) => ({ target: { epoch }, attempt: 'write', retryAttempt: 'write', eligibility: 'replace' });
+  const { apply, retry } = summarizeGeotagAttempts([row(7), row(8)], 8);
+  assert.deepEqual(apply, { actionable: 1, writes: 1, replacing: 1, locatedSkips: 0 });
+  assert.deepEqual(retry, { actionable: 1, writes: 1, replacing: 1, locatedSkips: 0 });
+});
+
+test('a settled run shows the reviewed Retry replacement count and warning, never replaceNone', () => {
+  resetGeotag();
+  const photos = [photo(1, 'a.jpg', { location: { latitude: 1, longitude: 2 } })];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  assert.equal(store.setGeotagReplaceExisting(true), true);
+  const runId = store.beginGeotagRun('apply');
+  const key = geotagTargetKey(photos[0]);
+  store.recordGeotagOutcome(key, { status: 'conflicted', current: { latitude: 1, longitude: 2 } }, runId);
+  store.finishGeotagRun(runId);
+  assert.equal(store.reviewGeotagConflict(key, { latitude: 1, longitude: 2 }), true);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    globalThis.__tCalls = [];
+    m.rerender();
+    // the reviewed conflict has retryAttempt=write and eligibility=replace
+    assert.equal(tCalls('geotag.apply').length, 0, 'the settled run hides ordinary Apply');
+    assert.equal(tCalls('geotag.retry').at(-1)?.n, 1, 'Retry offers the one reviewed write');
+    assert.deepEqual(tCalls('geotag.replaces').map((params) => params?.n), [1],
+      'only the Retry button claims the replacement');
+    assert.equal(tCalls('geotag.replaceWarning').at(-1)?.n, 1, 'the warning counts the Retry replacement');
+    assert.equal(tCalls('geotag.replaceNone').length, 0, 'replaceNone never shows for the offered Retry');
+    const retry = findAll(m.tree, (n) => n.props?.['data-geotag-retry'] !== undefined)[0];
+    retry.props.onClick();
+    assert.deepEqual(spies.apply, ['retry'], 'Retry still sends the reviewed mode');
+  } finally { m.unmount(); }
+});
+
+test('a stopped run with no offered action does not claim there is nothing to replace', () => {
+  resetGeotag();
+  const photos = [photo(1, 'located.jpg', { location: { latitude: 1, longitude: 2 } })];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  assert.equal(store.setGeotagReplaceExisting(true), true);
+  const runId = store.beginGeotagRun('apply');
+  assert.equal(store.stopGeotagRun('stopped', runId), true);
+  assert.equal(store.geotagState().run.status, 'stopped');
+  assert.equal(store.geotagState().draft.targets[0].outcome.status, 'not-attempted');
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    globalThis.__tCalls = [];
+    m.rerender();
+    assert.equal(tCalls('geotag.apply').length, 0, 'the settled run hides ordinary Apply');
+    assert.equal(tCalls('geotag.retry').length, 0, 'an unreviewed not-attempted row offers no Retry');
+    assert.equal(tCalls('geotag.replaceNone').length, 0,
+      'no empty Retry summary turns into a false no-replacement warning');
+    assert.equal(tCalls('geotag.replaceWarning').length, 0, 'no action means no action-specific hint');
+  } finally { m.unmount(); }
+});
+
+test('replace off shows the reviewed Retry skip behavior after a settled run', () => {
+  resetGeotag();
+  const photos = [photo(1, 'a.jpg', { location: { latitude: 1, longitude: 2 } })];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const runId = store.beginGeotagRun('apply');
+  const key = geotagTargetKey(photos[0]);
+  store.recordGeotagOutcome(key, { status: 'conflicted', current: { latitude: 1, longitude: 2 } }, runId);
+  store.finishGeotagRun(runId);
+  assert.equal(store.reviewGeotagConflict(key, { latitude: 1, longitude: 2 }), true);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    globalThis.__tCalls = [];
+    m.rerender();
+    assert.equal(tCalls('geotag.apply').length, 0, 'Apply stays hidden');
+    assert.equal(tCalls('geotag.skipHint').at(-1)?.n, 1, 'the skip hint counts the reviewed Retry skip');
+    assert.equal(tCalls('geotag.replaceHintDefault').length, 0, 'the default hint does not hide the skip');
+    assert.equal(tCalls('geotag.retry').at(-1)?.n, 1, 'Retry offers the one actionable reviewed decision');
+    assert.equal(tCalls('geotag.replaces').length, 0, 'a skip replaces nothing');
+  } finally { m.unmount(); }
+});
+
+test('when Apply and Retry are both offered, each keeps its own count and none is double counted', () => {
+  resetGeotag();
+  const photos = [
+    photo(1, 'a.jpg', { location: { latitude: 1, longitude: 2 } }),
+    photo(2, 'b.jpg', { location: { latitude: 3, longitude: 4 } }),
+  ];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  assert.equal(store.setGeotagReplaceExisting(true), true);
+  const runId = store.beginGeotagRun('apply');
+  const [keyA] = photos.map((p) => geotagTargetKey(p));
+  store.recordGeotagOutcome(keyA, { status: 'failed', reason: 'write-failed' }, runId);
+  store.finishGeotagRun(runId);
+  store.dismissGeotagRun(); // clears the run; the failed outcome stays
+  assert.equal(store.reviewGeotagFailure(keyA), true, 'the failure is reviewed with no run open');
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    globalThis.__tCalls = [];
+    m.rerender();
+    // Apply is offered for the pending located row, Retry for the reviewed failure
+    assert.equal(tCalls('geotag.apply').at(-1)?.n, 1, 'Apply counts only its own write');
+    assert.equal(tCalls('geotag.retry').at(-1)?.n, 1, 'Retry counts only its own write');
+    assert.deepEqual(tCalls('geotag.replaces').map((params) => params?.n), [1, 1],
+      'each button names its own single replacement');
+    assert.deepEqual(tCalls('geotag.replaceWarning').map((params) => params?.n), [1],
+      'the hint follows one offered action, never the sum');
+    const retry = findAll(m.tree, (n) => n.props?.['data-geotag-retry'] !== undefined)[0];
+    retry.props.onClick();
+    assert.deepEqual(spies.apply, ['retry']);
+  } finally { m.unmount(); }
+});
+
+test('mixed Apply and Retry replacement behavior suppresses only the ambiguous shared hint', () => {
+  resetGeotag();
+  const photos = [
+    photo(1, 'pending.jpg'),
+    photo(2, 'conflict.jpg', { location: { latitude: 1, longitude: 2 } }),
+  ];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  assert.equal(store.setGeotagReplaceExisting(true), true);
+  const runId = store.beginGeotagRun('apply');
+  const conflictKey = geotagTargetKey(photos[1]);
+  store.recordGeotagOutcome(conflictKey, { status: 'conflicted', current: { latitude: 1, longitude: 2 } }, runId);
+  store.finishGeotagRun(runId);
+  store.dismissGeotagRun();
+  assert.equal(store.reviewGeotagConflict(conflictKey, { latitude: 1, longitude: 2 }), true);
+
+  const spies = { apply: [], undo: [], reread: [] };
+  const m = mount(GeotagPanel, panelProps(photos, spies));
+  try {
+    globalThis.__tCalls = [];
+    m.rerender();
+    assert.equal(tCalls('geotag.apply').at(-1)?.n, 1, 'Apply still offers the pending photo');
+    assert.equal(tCalls('geotag.retry').at(-1)?.n, 1, 'Retry still offers the reviewed conflict');
+    assert.deepEqual(tCalls('geotag.replaces').map((params) => params?.n), [1],
+      'only Retry claims its replacement on its own button');
+    assert.equal(tCalls('geotag.replaceNone').length, 0, 'Apply cannot contradict Retry with replaceNone');
+    assert.equal(tCalls('geotag.replaceWarning').length, 0, 'no single warning misdescribes both actions');
+    assert.equal(tCalls('geotag.replaceHintDefault').length, 0, 'the ambiguous shared hint is omitted');
+  } finally { m.unmount(); }
+});
+
 test('a stale pending Undo row keeps Re-read while the main Undo counts only current rows', () => {
   resetGeotag();
   const photos = [photo(1, 'a.jpg'), photo(2, 'b.jpg')];
