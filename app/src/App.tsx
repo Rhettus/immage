@@ -184,7 +184,7 @@ import { chordAction } from "./actions";
 import { MenuBar } from "./MenuBar";
 import { gridTurnTargets } from "./gridTurn";
 import { splitKept } from "./trashPlan";
-import { ACTION_IDS, disabledViewActions, forPlatform, MENUS, nativeSpec, type ActionId } from "./menu";
+import { ACTION_IDS, disabledViewActions, forPlatform, MENUS, nativeSpec, withLabels, type ActionId } from "./menu";
 import { followRename, followSelection, NO_FOLLOW, type Followed } from "./selectionIdentity";
 import { videoIdentity } from "./VideoMedia";
 import { gridActivePhoto, photoToOpenOnLeaveGrid, shouldOpenOnPick, stepGridSelection } from "./gridSelection";
@@ -263,7 +263,6 @@ const MAX_PREVIEW = 2560;
 // a sharp fitted frame predicted slower than this settles in two steps (quickFit)
 const QUICK_FIT_MS = 700;
 
-const OTHER_MENUS = forPlatform(MENUS, false);
 // what a layer keeps of its frame to be placed (framePlace)
 type Placed = Pick<Frame, "x" | "y" | "view" | "fullWidth" | "fullHeight" | "width" | "height">;
 const placed = (f: Frame): Placed => ({ x: f.x, y: f.y, view: f.view, fullWidth: f.fullWidth, fullHeight: f.fullHeight,
@@ -12422,9 +12421,14 @@ export default function App() {
     [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop, isRaw],
   );
   disabledMenuActionsRef.current = disabledMenuActions;
+  // View > Hide Panels says Show Panels while Tab has both side panels away:
+  // the same key brings them back
+  const panelsHidden = !layout.left && !layout[rightPanel];
+  const menus = useMemo(() => withLabels(MENUS, panelsHidden ? { "hide-panels": t("menu.show-panels") } : {}), [panelsHidden]);
+  const otherMenus = useMemo(() => forPlatform(menus, false), [menus]);
   useEffect(() => {
-    if (IS_MAC) void commands.menuSet(nativeSpec(MENUS, disabledMenuActions)).catch(() => {});
-  }, [disabledMenuActions]);
+    if (IS_MAC) void commands.menuSet(nativeSpec(menus, disabledMenuActions)).catch(() => {});
+  }, [menus, disabledMenuActions]);
   leaveGridRef.current = () => {
     const target = photoToOpenOnLeaveGrid(gridRef.current, shownRef.current, selectionRef.current, pickAnchor.current, (i) => isOpen(i));
     setGrid(false);
@@ -13006,7 +13010,7 @@ export default function App() {
     {/* the window's title bar is hidden (tauri.conf.json); this strip moves
         the window and leaves room for the traffic lights */}
     {/* full screen has no traffic lights to hold, and the photo wants the room */}
-    {!fullscreen && <div className={`titlebar${!IS_MAC ? " with-menus" : ""}`} data-tauri-drag-region><span data-tauri-drag-region>Immage</span>{!IS_MAC && <MenuBar menus={OTHER_MENUS} disabled={disabledMenuActions} onAction={runMenuAction} />}</div>}
+    {!fullscreen && <div className={`titlebar${!IS_MAC ? " with-menus" : ""}`} data-tauri-drag-region><span data-tauri-drag-region>Immage</span>{!IS_MAC && <MenuBar menus={otherMenus} disabled={disabledMenuActions} onAction={runMenuAction} />}</div>}
     <div className={`app${sliding ? " sliding" : ""}`} style={{
       gridTemplateColumns: preview ? "0px 0px minmax(0, 1fr) 0px 0px 0px 0px"
         : `${docked.left ? layout.leftWidth : 0}px ${docked.left ? 8 : 0}px minmax(0, 1fr)`

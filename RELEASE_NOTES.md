@@ -23,6 +23,11 @@ Improvements
   cull. **Undo** takes both back. Suggested by @fourdogslong (#181), thanks to
   @ssarangi.
 
+Bug fixes
+
+- **View menu:** While the side panels are hidden, the menu item that brings
+  them back now says **Show Panels** instead of **Hide Panels**.
+
 ## 0.54.0
 
 **Some RAW photos will open darker or brighter than before.** Immage now keeps

@@ -63,6 +63,7 @@
   "menu.before-after": "編集前 / 編集後",
   "menu.compare": "比較",
   "menu.hide-panels": "パネルを隠す",
+  "menu.show-panels": "パネルを表示",
   "menu.clipping": "白飛び・黒潰れ表示",
   "menu.next-scope": "次のスコープ",
   "menu.info-overlay": "情報オーバーレイ",
