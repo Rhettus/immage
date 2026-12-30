@@ -177,6 +177,35 @@ test('runMerge: stage mapping, created callback, last clears cancel, stopped vs 
   }
 });
 
+test('a geotag job uses page-side Stop and appears in running work', async () => {
+  const view = subscribeJobs();
+  const cancels = [];
+  globalThis.__invoke = async (command, args) => { cancels.push({ command, args }); return {}; };
+  try {
+    let id = 0;
+    const result = await BG.runGeotagJob('Geotagging', 3, async (advance, stopping) => {
+      const job = view.all().find((j) => j.what === 'Geotagging');
+      id = job.id;
+      assert.equal(job.cancel, 'geotag');
+      assert.equal(job.total, 3);
+      assert.ok(BG.runningWork().some((work) => work.id === id));
+      advance(1);
+      assert.equal(view.find(id).done, 1);
+      BG.stopJob(job);
+      assert.equal(view.find(id).stopping, true);
+      assert.equal(stopping(), true);
+      return 1;
+    }, (n) => ({ text: `Applied ${n}`, ok: true }));
+    assert.equal(result, 1);
+    assert.deepEqual(cancels, [], 'Stop never sends another engine cancellation for geotag');
+    assert.equal(view.find(id).summary, 'Applied 1');
+    assert.ok(!BG.runningWork().some((work) => work.id === id));
+    BG.dismissJob(id);
+  } finally {
+    view.unmount();
+  }
+});
+
 test('runMove, runPhotoBatch, runInBackground, and stopJob dispatch', async () => {
   const view = subscribeJobs();
   const cancels = [];

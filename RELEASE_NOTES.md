@@ -16,6 +16,32 @@ Improvements
   Zine, or PDF/X-4 and JPEG pages for any printer. Books keep versions and are
   included in **Backup**. See [Books](app/docs/books.md). Thanks to @ssarangi
   (#191).
+- **Bulk geotagging:** Stage exact selected photo versions as draft places by
+  entering coordinates, clicking a saved pin or empty map, or dragging photos.
+  Review each target, then **Apply** writes in order with **Stop**, per-photo
+  outcomes, reviewed **Retry** and **Undo location changes** for metadata.
+  Selections hidden by filters or stacks stay selected and are counted as out
+  of view; other grid actions use only photos shown in the current view. Saved
+  and draft pins keep their original coordinates, and saved-place buttons use
+  their own coordinates and precise labels. Automatic recovery skips photos
+  that cannot be written and continues after an individual read failure.
+  Changed values still require **Review** before another write, even after
+  repeated restarts. **Apply** and **Retry** show independent replacement
+  counts, and known location-write failures appear in the interface language.
+  **Replace existing locations** is off by default. Moving a photo clears the
+  old position’s elevation; Undo restores the complete previous value. Immich
+  references and GPX tracks are not included. Thanks to Astra for the review.
+  See [Map](app/docs/map.md#add-locations-to-selected-photos).
+- **Bulk geotagging:** Large draft, Review and Undo lists load rows as you
+  scroll, while counts and actions cover every target. Reopening a list keeps
+  your place, including the Review header and tall wrapped rows. The large-map
+  target strip follows scrolling and keyboard focus in either interface
+  direction. When scrolling moves a focused row or cell out of view, focus moves
+  to the list’s scroll area. **Done** brings the first unresolved row into view
+  and keeps focus in the panel, skipping photos Immage cannot write and
+  unavailable actions.
+  Using **Re-read metadata** to resolve an Undo conflict also updates the
+  progress counts.
 - **Map and trip videos:** See where your photos were taken on a globe or flat
   map in dark, light or satellite style from the **Map** button under
   **People**, and select a place to filter the grid. Press **Play** to fly

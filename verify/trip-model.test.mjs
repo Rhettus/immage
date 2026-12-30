@@ -5,7 +5,7 @@
 // the map shows at each moment.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_STOPS, along, camera, distanceKm, flight, heading, moment, overview, path, photoShown, timeline, tripStops } from '../app/src/tripModel.ts';
+import { MAX_STOPS, along, camera, distanceKm, flight, heading, longitudeDistance, moment, normalizeLngLat, overview, path, photoShown, screenDistance, timeline, tripStops, wrapLongitude } from '../app/src/tripModel.ts';
 
 const LISBON = [-9.14, 38.72], CAIRO = [31.24, 30.04], FIJI = [178.4, -18.1], SAMOA = [-171.8, -13.8];
 let next = 0;
@@ -146,4 +146,22 @@ test('a photo shows only while the map rests at its stop', () => {
   const at = (s) => photoShown(times, moment(stops, times, s), s);
   assert.deepEqual([at(0), at(leg.start / 2), at((leg.start + leg.end) / 2), at(leg.end), at(times.duration)], [0, 1, 0, 0, 1]);
   assert.ok(at(0.15) > 0.4 && at(0.15) < 0.6);
+});
+
+test('map drops wrap longitude, reject invalid coordinates, and measure screen round-trips', () => {
+  assert.equal(wrapLongitude(180), -180);
+  assert.equal(wrapLongitude(-180), -180);
+  assert.equal(wrapLongitude(540), -180);
+  assert.equal(wrapLongitude(-540), -180);
+  assert.deepEqual(normalizeLngLat(181, 10), [-179, 10]);
+  assert.deepEqual(normalizeLngLat(-181, -10), [179, -10]);
+  assert.deepEqual(normalizeLngLat(20, 90), [20, 90]);
+  assert.equal(normalizeLngLat(20, 90.0001), null);
+  assert.equal(normalizeLngLat(NaN, 10), null);
+  assert.equal(normalizeLngLat(20, Infinity), null);
+  assert.equal(longitudeDistance(180, -180), 0);
+  assert.ok(longitudeDistance(179.9999996, -179.9999996) <= 1e-6);
+  assert.equal(longitudeDistance(0, 180), 180);
+  assert.ok(longitudeDistance(10, 20) > 1e-6);
+  assert.equal(screenDistance([0, 0], [3, 4]), 5);
 });

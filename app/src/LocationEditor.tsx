@@ -9,6 +9,7 @@ import "leaflet/dist/leaflet.css";
 import type { ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
 import { batchLocation } from "./metaBatch";
+import { parseCoordinates } from "./geotagModel";
 import { commands, type Place } from "./commands";
 
 type Location = NonNullable<ImageEntry["location"]>;
@@ -47,11 +48,7 @@ export function LocationEditor({ image, onSaved, batch = [], onBatchSave }: {
   const focusAfterCollapse = useRef(false);
   const [portalRoot] = useState(() => document.createElement("div"));
   const choose = useRef((location: Location) => setDraft(`${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`));
-  const parts = draft.trim().split(/[\s,;]+/);
-  const latitude = Number(parts[0]), longitude = Number(parts[1]);
-  const valid = parts.length === 2 && parts.every((part) => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(part))
-    && Number.isFinite(latitude) && Number.isFinite(longitude)
-    && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+  const { latitude, longitude, valid } = parseCoordinates(draft);
 
   useEffect(() => {
     portalRoot.className = "location-map-portal";

@@ -1,5 +1,6 @@
 /* Immage design system: components, as the app draws them today.
-   Values and selectors follow app/src/styles.css @ 30d9d123; "S:123" = line in that file.
+   Values and selectors follow app/src/styles.css @ 30d9d123 and the production feature
+   stylesheet named in each later block; "S:123" = line in styles.css.
    Where the app uses an undefined --ui-* variable, the same fallback is kept on purpose,
    so switching theme shows what really happens (cleanup #1). */
 
@@ -1335,3 +1336,230 @@ label.om-exposure-row { cursor: pointer; }
 }
 .grid-timeline-tag.below { transform: none; }
 .grid-timeline-tag small { display: block; font-size: var(--fs-caption); font-weight: 500; color: var(--text-2); }
+
+/* Map Geotag (app/src/geotag.css and the Geotag additions to map.css).
+   Production rules are copied from those sources; only the schematic map and
+   catalog frame below are catalog-specific. */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Copyright (C) 2026 the Immage authors */
+
+/* the Phase 1 bulk-geotag panel (GeotagPanel.tsx), shown in the Map panel's
+   Geotag tab. Theme tokens and logical properties only, so every theme and
+   RTL mirrors; coordinates carry dir="ltr" from the component. */
+
+.geotag-panel { display: flex; flex-direction: column; gap: var(--sp-5); min-block-size: 0; }
+
+/* the target summary: the selection's mutually exclusive categories */
+.geotag-summary {
+  display: grid; gap: var(--sp-1); padding: var(--sp-3) var(--sp-5);
+  background: var(--card); border-radius: var(--radius-card); font-size: var(--fs-small);
+}
+.geotag-summary strong { font-size: var(--fs-body); font-weight: 600; }
+.geotag-summary span { color: var(--text-2); }
+.geotag-summary small { color: var(--text-3); font-size: var(--fs-micro); }
+.geotag-summary p { margin: 0; color: var(--text-2); }
+.geotag-summary .geotag-ineligible { color: var(--warn); }
+
+/* the coordinate form: the LocationEditor's single-field recipe */
+.geotag-form { display: grid; gap: var(--sp-3); }
+.geotag-form > label { color: var(--text-2); font-size: var(--fs-small); }
+.geotag-form-row { display: flex; align-items: center; gap: var(--sp-3); }
+.geotag-form .field {
+  flex: 1; min-inline-size: 0; padding-block: 6px; padding-inline: 9px; background: var(--inset);
+  border: 1px solid transparent; border-radius: var(--radius-7); color: var(--text);
+  font: inherit; outline: none; user-select: text;
+}
+.geotag-form .field:focus { border-color: var(--focus); }
+.geotag-form .field:disabled { opacity: 0.4; }
+.geotag-error { margin: 0; color: var(--error); font-size: var(--fs-small); }
+
+/* the one draft card (a canonical .panel from PanelCard) */
+.geotag-draft-coords { margin: 0 0 var(--sp-3); font-weight: 600; font-variant-numeric: tabular-nums; }
+.geotag-panel .row.check {
+  display: flex; align-items: flex-start; gap: var(--sp-4); margin: var(--sp-3) 0;
+  color: var(--text-2); font-size: var(--fs-small); cursor: pointer;
+}
+.geotag-panel .row.check input { margin-block-start: 3px; accent-color: var(--accent); }
+.geotag-hint { margin: var(--sp-2) 0; color: var(--text-2); font-size: var(--fs-small); }
+.geotag-hint.warn { color: var(--warn); }
+
+/* per-target rows scroll inside the card, so a long draft folds away; the
+   region takes focus so keyboard users can scroll it */
+.geotag-targets {
+  list-style: none; margin: 0; padding: 0; min-block-size: 0;
+  max-block-size: 220px; overflow-y: auto; overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+.geotag-undo-targets { max-block-size: 180px; }
+.geotag-targets:focus-visible, .geotag-review-scroll:focus-visible, .geotag-target-strip-list:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: -2px;
+}
+.geotag-target {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-4);
+  padding: 5px var(--sp-2); border-radius: var(--radius-7); font-size: var(--fs-small);
+}
+.geotag-target:hover { background: var(--hover); }
+.geotag-target + .geotag-target { border-block-start: 1px solid var(--border); }
+.geotag-target-name {
+  flex: 1; min-inline-size: 120px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.geotag-target-status { color: var(--text-2); }
+.geotag-target-status.warn { color: var(--warn); }
+.geotag-target-detail { flex-basis: 100%; color: var(--text-3); font-size: var(--fs-micro); }
+.geotag-reviewed { color: var(--success); font-size: var(--fs-small); }
+
+/* the apply area stays at the panel's end: progress, results, then actions.
+   It sticks to the block-end edge of the right panel's scroll container
+   (.right .panels) on an opaque surface, so the actions stay reachable at
+   short window heights while the content above scrolls under it. */
+.geotag-apply {
+  position: sticky; inset-block-end: 0; z-index: 1;
+  margin-block-start: auto; padding-block: var(--sp-4) var(--sp-3);
+  background: var(--panel); border-block-start: 1px solid var(--border);
+}
+.geotag-apply:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.geotag-applying { margin: 0 0 var(--sp-3); color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.geotag-progress { block-size: 4px; margin-block-end: var(--sp-4); background: var(--inset); border-radius: 2px; overflow: hidden; }
+.geotag-progress > span { display: block; block-size: 100%; background: var(--accent); transition: inline-size 0.2s; }
+.geotag-results { margin: 0 0 var(--sp-4); font-size: var(--fs-small); }
+.geotag-results.good { color: var(--success); }
+.geotag-results.warn { color: var(--warn); }
+.geotag-apply-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .geotag-progress > span { transition: none; }
+}
+
+/* short windows keep every region usable: the lists shrink before the sticky
+   apply area does, so Stop, Apply and Undo stay reachable */
+@media (max-height: 560px) {
+  .geotag-targets { max-block-size: 140px; }
+  .geotag-undo-targets { max-block-size: 120px; }
+  .geotag-review-scroll { max-block-size: 40vh; }
+  .geotag-apply { padding-block: var(--sp-3) var(--sp-2); }
+}
+
+.geotag-replace { margin-block: var(--sp-3); }
+.geotag-draft-heading { display: flex; align-items: center; gap: var(--sp-3); }
+.geotag-draft-heading .geotag-draft-coords { flex: 1; margin: 0; }
+.geotag-draft-heading .btn { flex: none; }
+.geotag-draft .geotag-hint .btn { margin-inline-start: var(--sp-3); }
+
+.geotag-form-actions { display: flex; gap: var(--sp-3); }
+.geotag-form-actions .btn { flex: 1; }
+.geotag-drafts { min-block-size: 112px; }
+.geotag-empty { margin: 0; padding: var(--sp-5); color: var(--text-3); font-size: var(--fs-small); text-align: center; }
+.geotag-draft + .geotag-draft { border-block-start: 1px solid var(--border); }
+.geotag-draft-main {
+  flex: 1; min-inline-size: 120px; display: grid; gap: 2px; padding: 5px;
+  border: 0; border-radius: var(--radius-7); background: transparent; color: var(--text);
+  font: inherit; text-align: start; cursor: pointer;
+}
+.geotag-draft-main:hover { background: var(--hover); }
+.geotag-draft-main:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.geotag-draft-main strong, .geotag-draft-main span {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.geotag-draft-main strong { font-size: var(--fs-small); font-weight: 600; }
+.geotag-draft-main span { color: var(--text-2); font-size: var(--fs-micro); }
+.geotag-draft-count { color: var(--accent); font-size: var(--fs-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.geotag-dialog-field { display: block; margin-block: var(--sp-3) var(--sp-2); color: var(--text-2); font-size: var(--fs-small); }
+.geotag-dialog-field + .field { inline-size: 100%; box-sizing: border-box; padding-block: 7px; padding-inline: 9px; }
+.geotag-review-dialog { inline-size: min(760px, 90vw); }
+.geotag-review-scroll { max-block-size: 50vh; overflow: auto; overflow-anchor: none; }
+.geotag-review-table { inline-size: 100%; border-collapse: collapse; color: var(--text); font-size: var(--fs-small); }
+.geotag-review-table th, .geotag-review-table td {
+  padding: 6px var(--sp-2); border-block-end: 1px solid var(--border); text-align: start; vertical-align: top;
+}
+.geotag-review-table th { color: var(--text-2); font-weight: 500; }
+
+/* The large map keeps its targets beside the drop surface, without mounting
+   another Filmstrip or a second thumbnail-visibility owner. */
+.geotag-target-strip {
+  position: absolute; z-index: 2; inset-inline: 8px; inset-block-end: 24px;
+  display: flex; flex-direction: column; max-block-size: 190px; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-card);
+}
+.geotag-target-strip-head {
+  display: flex; align-items: center; gap: var(--sp-3); min-block-size: 30px;
+  padding: var(--sp-2) var(--sp-3) 0; font-size: var(--fs-small);
+}
+.geotag-target-strip-head > span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.geotag-target-strip-actions { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
+.geotag-target-strip-actions .active { background: var(--accent); color: var(--on-accent); }
+.geotag-target-strip-list {
+  position: relative; flex: 1; min-block-size: 0; overflow-x: auto; overflow-y: hidden;
+  padding: var(--sp-2); overscroll-behavior-inline: contain;
+}
+.geotag-target-strip-spacer { position: relative; block-size: 126px; min-inline-size: 100%; }
+.geotag-strip-photo {
+  position: absolute; inset-block-start: var(--sp-2); inline-size: 124px;
+  display: grid; gap: 2px; padding: 4px; border: 1px solid var(--border);
+  border-radius: var(--radius-ctl); background: var(--card); color: var(--text);
+  font: inherit; text-align: start; cursor: grab;
+}
+.geotag-strip-photo.selected { outline: 2px solid var(--accent); outline-offset: -2px; }
+.geotag-strip-photo.drafted { border-color: var(--accent); }
+.geotag-strip-photo.selected.drafted { box-shadow: inset 0 0 0 2px var(--accent); }
+.geotag-strip-photo.skipped, .geotag-strip-photo.outcome-skipped, .geotag-strip-photo.outcome-not-attempted { opacity: 0.52; }
+.geotag-strip-photo.outcome-failed, .geotag-strip-photo.outcome-conflicted, .geotag-strip-photo.outcome-unknown {
+  box-shadow: inset 0 0 0 2px var(--warn);
+}
+.geotag-strip-photo.outcome-unchanged { box-shadow: inset 0 0 0 2px var(--success); }
+.geotag-strip-photo:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.geotag-strip-photo canvas { inline-size: 100%; block-size: 60px; border-radius: 4px; background: var(--inset); }
+.geotag-strip-badge {
+  position: absolute; z-index: 1; inset-block-start: 7px; inset-inline-end: 7px;
+  max-inline-size: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1px 4px; border-radius: 4px; background: var(--scrim); color: var(--text);
+  font-size: var(--fs-micro); font-weight: 600; pointer-events: none;
+}
+.geotag-strip-photo.drafted .geotag-strip-badge { color: var(--accent); }
+.geotag-strip-photo.saved .geotag-strip-badge { color: var(--success); }
+.geotag-strip-name, .geotag-strip-place, .geotag-strip-status {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-micro);
+}
+.geotag-strip-place { color: var(--accent); }
+.geotag-strip-status { color: var(--text-2); }
+
+.map-drop-ready { outline: 3px solid var(--accent); outline-offset: -3px; }
+.map-drag-hint {
+  position: absolute; z-index: 3; inset-block-start: 12px; inset-inline: 0;
+  inline-size: fit-content; max-inline-size: calc(100% - 24px); margin: 0; margin-inline: auto;
+  padding: 6px 10px; border-radius: var(--radius-ctl);
+  background: var(--accent); color: var(--panel); font-size: var(--fs-small); font-weight: 600;
+  pointer-events: none; white-space: normal; text-align: center;
+}
+
+/* Keyboard equivalents for canvas pins: saved choices stage their own stored
+   coordinates; draft choices open the same review as the draft row. */
+.geotag-map-choices { display: flex; flex-wrap: wrap; gap: var(--sp-2); max-block-size: 132px; overflow-y: auto; }
+.geotag-map-pages { display: flex; flex: 1 0 100%; align-items: center; justify-content: center; gap: var(--sp-3); }
+.geotag-map-pages > span { color: var(--text-2); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+.geotag-map-pages .btn { display: inline-flex; align-items: center; padding: 3px 6px; }
+[dir="rtl"] .geotag-map-page-icon { transform: scaleX(-1); }
+.geotag-map-choice {
+  padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius-ctl);
+  background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-small); cursor: pointer;
+}
+.geotag-map-choice:hover { background: var(--hover); }
+.geotag-map-choice:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.geotag-map-choice.draft { border-color: var(--accent); }
+.geotag-map-choice small { display: block; color: var(--text-2); font-size: var(--fs-micro); }
+
+/* Catalog-only frame and schematic artwork. Production control rules above
+   remain unchanged; the scrolling frame lets the sticky Apply footer behave
+   as it does in the app's right panel. */
+.map-panel { display: flex; flex-direction: column; gap: var(--sp-5); min-block-size: 0; padding-block-end: var(--sp-6); }
+.geotag-catalog-panel {
+  inline-size: min(100%, 380px); max-block-size: 1100px; overflow-y: auto;
+  padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--radius-panel);
+}
+.geotag-map-demo {
+  position: relative; inline-size: min(100%, 640px); min-inline-size: 280px; block-size: 240px;
+  overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--graph-bg);
+}
+.geotag-map-large { block-size: 340px; }
+.geotag-map-drawing { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }

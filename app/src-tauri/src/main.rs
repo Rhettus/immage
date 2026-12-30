@@ -162,7 +162,7 @@ mod video_metadata;
 mod video_transport;
 
 use cache::Caches;
-use engine::{BaseCancel, Engine, Tagged, Timing};
+use engine::{BaseCancel, Engine, RequestError, RequestPhase, Tagged, Timing};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -268,28 +268,57 @@ impl AppState {
 
     fn request_in_epoch<T>(&self, operation: &'static str, req: Value, epoch: Option<u64>,
                            then: impl FnOnce(Value) -> Result<T, String>) -> Result<T, String> {
+        self.request_in_epoch_phased(operation, req, epoch, None, then)
+            .map_err(String::from)
+    }
+
+    // `identity` is the exact path+version for geotag requests. Resolve may
+    // import under the photo gate before taking the engine mutex; the phased
+    // request then resolves the stable handle again after the epoch check,
+    // while the engine mutex is held. No import gate is taken under that
+    // mutex, and index/mirror work still happens after it is released.
+    pub(crate) fn request_in_epoch_phased<T>(
+        &self,
+        operation: &'static str,
+        req: Value,
+        epoch: Option<u64>,
+        identity: Option<crate::library_ids::Photo>,
+        then: impl FnOnce(Value) -> Result<T, String>,
+    ) -> Result<T, RequestError> {
+        if identity.is_some() && epoch.is_none() {
+            return Err(RequestError::new(
+                RequestPhase::Identity,
+                "exact photo identity requires an engine epoch",
+            ));
+        }
         blocking(|| {
             let mut then = Some(then);
             for attempt in 0..3 {
-                match self.tagged.resolve(&req) {
-                    Err(e) if attempt < 2 && self.tagged.restarted(&e) => {
+                match self.tagged.resolve_phased(&req, identity.as_ref()) {
+                    Err(e) if attempt < 2 && identity.is_none() && matches!(
+                        e.phase(),
+                        RequestPhase::ResolveRestart | RequestPhase::Epoch
+                    ) => {
                         drop(self.engine.lock(operation, None));
                         continue;
                     }
-                    other => other?,
+                    Err(e) => return Err(e),
+                    Ok(()) => {}
                 }
                 let asked = Instant::now();
                 let mut engine = self.engine.lock(operation, None);
                 if epoch.is_some_and(|expected| expected != engine.epoch()) {
-                    return Err("engine restarted".into());
+                    return Err(RequestError::new(RequestPhase::Epoch, "engine restarted"));
                 }
                 engine.set_operation(operation);
                 let waited = asked.elapsed();
-                let result = engine.request_unsettled(req.clone());
+                let result = engine.request_unsettled_phased(req.clone(), identity.as_ref());
                 let link = engine.link();
                 let result = result.and_then(|(sent, reply)| {
                     let affected = link.note_ids(&sent, &reply);
-                    Ok((affected, then.take().expect("run once")(reply)?))
+                    let out = then.take().expect("run once")(reply)
+                        .map_err(|error| RequestError::new(RequestPhase::Callback, error))?;
+                    Ok((affected, out))
                 });
                 let log = engine.log_sink();
                 drop(engine);
@@ -303,11 +332,14 @@ impl AppState {
                         link.update_catalog_index(affected);
                         return Ok(out);
                     }
-                    Err(e) if e == engine::NEEDS_IMPORT => continue,
+                    Err(e) if e.phase() == RequestPhase::NeedsImport => continue,
                     Err(e) => return Err(e),
                 }
             }
-            Err("the photo is no longer available to the engine; open its folder again".into())
+            Err(RequestError::new(
+                RequestPhase::Resolve,
+                "the photo is no longer available to the engine; open its folder again",
+            ))
         })
     }
 }

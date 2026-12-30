@@ -116,6 +116,8 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::library_cmds::meta,
         crate::library_cmds::paired_jpeg_size,
         crate::library_cmds::meta_set,
+        crate::library_cmds::location_get,
+        crate::library_cmds::location_set,
         crate::session_cmds::points,
         crate::library_cmds::path_kind,
         crate::library_cmds::drag_out,
@@ -554,6 +556,8 @@ pub struct MetaImage {
 pub struct Location {
     pub latitude: Number,
     pub longitude: Number,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elevation: Option<Number>,
 }
 
 // serde_json's Number is always finite, which specta exports as a plain
@@ -716,6 +720,7 @@ mod tests {
         ("keywords_set", reads::<KeywordsReply>),
         ("thumb", reads::<ThumbReply>),
         ("capture_times", reads::<CaptureTimesReply>),
+        ("location_set", reads::<LocationSetReply>),
         ("masks", reads::<MasksReply>),
         ("spots", reads::<SpotsReply>),
         ("spots_fill", reads::<SpotsFillReply>),

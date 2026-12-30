@@ -7,10 +7,16 @@ import { transformTargets } from "./batchPaste";
 import { markScope } from "./photoMarks";
 import type { ImageEntry } from "./library";
 
+export function gridTurnTargetsFromBase(targets: ImageEntry[],
+                                       partners: ReadonlyMap<number, readonly ImageEntry[]>,
+                                       remote: (photo: ImageEntry) => boolean): ImageEntry[] {
+  // a stacked JPEG or HEIF is left as it is, as by the right-click menu's Transform
+  const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
+  return transformTargets(targets, behindRaw, remote);
+}
+
 export function gridTurnTargets(from: ImageEntry, images: readonly ImageEntry[], selection: ReadonlySet<number>,
                                 partners: ReadonlyMap<number, readonly ImageEntry[]>,
                                 remote: (photo: ImageEntry) => boolean): ImageEntry[] {
-  // a stacked JPEG or HEIF is left as it is, as by the right-click menu's Transform
-  const behindRaw = new Set([...partners.values()].flat().map((p) => p.imgid));
-  return transformTargets(markScope(from, images, selection), behindRaw, remote);
+  return gridTurnTargetsFromBase(markScope(from, images, selection), partners, remote);
 }

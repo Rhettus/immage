@@ -19,6 +19,15 @@ export function gridActivePhoto<T extends { imgid: number }>(
   return shown.find((i) => selection.has(i.imgid)) ?? null;
 }
 
+export function gridSelectionRange<T extends { imgid: number }>(
+  shown: readonly T[], from: number, to: number,
+): Set<number> | null {
+  const a = shown.findIndex((item) => item.imgid === from);
+  const b = shown.findIndex((item) => item.imgid === to);
+  if (a < 0 || b < 0) return null;
+  return new Set(shown.slice(Math.min(a, b), Math.max(a, b) + 1).map((item) => item.imgid));
+}
+
 export function stepGridSelection<T extends { imgid: number }>(
   shown: readonly T[],
   selection: ReadonlySet<number>,

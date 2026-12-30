@@ -58,7 +58,7 @@ COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask aidenoise_cache aidenoise_cancel aidenoise_prepare aidenoise_status
 ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles enhance_apply enhance_check enhance_recipe
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
-hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set look lut_files lut_folder look_amount mask
+hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set location_set look lut_files lut_folder look_amount mask
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
@@ -189,6 +189,7 @@ def anywhere(img):
         R('aidenoise_cancel', label='aidenoise_cancel idle'),
         R('keywords_set', imgid=0, add=['x'], label='keywords_set unknown'),
         R('meta_set', imgid=0, label='meta_set unknown'),
+        R('location_set', imgid=0, expected=None, after=None, label='location_set unknown'),
         R('capture_times', label='capture_times none'),
         R('capture_times', entries=[{'imgid': 0, 'before': '', 'after': ''}],
           label='capture_times stale'),
@@ -608,7 +609,10 @@ class Run:
         reply = self.fixture(reply)
         kept = self.fixtures.setdefault(cmd, [])
         sig = json.dumps(shape(reply), sort_keys=True)
-        if len(kept) < FIXTURE_KEEP and all(sig != k[0] for k in kept):
+        # location_set's outcomes carry different nullable before/after/current
+        # shapes; keep them all rather than letting the first four hide one.
+        limit = 8 if cmd == 'location_set' else FIXTURE_KEEP
+        if len(kept) < limit and all(sig != k[0] for k in kept):
             kept.append((sig, {'label': label, 'reply': reply}))
 
     def fill(self, value):
@@ -1729,6 +1733,44 @@ class Run:
         self.run_one('3 open', R('history_discard', imgid=1, label='history_discard order'))
         self.run_one('3 open', R('open', path=str(photo), label='open after order'))
 
+    def location_set_cases(self):
+        """Real location_set replies, including null locations and elevation."""
+        photo = Path(self.tmp) / 'location.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        opened = self.run_one('15 Location set', R('open', path=str(photo)))[0]
+        assert opened['ok'], opened
+        imgid = opened['imgid']
+
+        def ask(label, expected, after, restoring=False):
+            reply = self.run_one('15 Location set', R(
+                'location_set', imgid=imgid, expected=expected, after=after,
+                restoring=restoring, force=False, label=label))[0]
+            assert reply['ok'], (label, reply)
+            return reply
+
+        initial = {'latitude': 40.0, 'longitude': -70.0, 'elevation': 50.0}
+        moved = {'latitude': 10.0, 'longitude': 20.0}
+        applied = ask('location_set applied', None, initial, True)
+        assert applied['outcome'] == 'applied' and applied['before'] is None
+        assert applied['after']['elevation'] == 50.0
+        conflict = ask('location_set conflict', None, moved)
+        assert conflict['outcome'] == 'conflict' and conflict['current']['elevation'] == 50.0
+        unchanged = ask('location_set unchanged', None, initial, True)
+        assert unchanged['outcome'] == 'unchanged'
+        removed = ask('location_set removed', initial, None)
+        assert removed['outcome'] == 'applied' and removed['after'] is None
+        reapplied = ask('location_set reapplied', None, initial, True)
+        assert reapplied['outcome'] == 'applied' and reapplied['before'] is None
+        moved_reply = ask('location_set moved', initial, moved)
+        assert moved_reply['outcome'] == 'applied' and moved_reply['after']['elevation'] is None
+        undone = ask('location_set undo', moved, initial, True)
+        assert undone['outcome'] == 'applied' and undone['after']['elevation'] == 50.0
+        invalid = self.run_one('15 Location set', R(
+            'location_set', imgid=imgid, expected=initial,
+            after={'latitude': 91.0, 'longitude': 0.0}, label='location_set invalid'))[0]
+        assert not invalid['ok'], invalid
+        self.run_one('15 Location set', R('close'))
+
     def snapshot_cases(self):
         """A snapshot's whole life, on a photo of its own as a restore leaves
         it with a history. Ids count from 1 in each engine run."""
@@ -1906,6 +1948,7 @@ class Run:
         self.lab_pick_and_contrast_cases()
         self.rasterfile_cases()
         self.liquify_cases()
+        self.location_set_cases()
         self.snapshot_cases()
         self.state('5 dated', [R('quit')])
 
