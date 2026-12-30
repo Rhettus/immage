@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Releasing a photo drag no longer cancels its
+  asynchronous map drop.
 - **Bulk geotagging:** Map clicks keep the captured photo selection and original
   coordinates while asynchronous cluster lookups finish.
 - **Bulk geotagging:** Saved-place names use each choice’s own coordinates,

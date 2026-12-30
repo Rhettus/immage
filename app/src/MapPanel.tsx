@@ -362,8 +362,15 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
     if (!s || state !== "ready") return;
     s.setGeotag(mode === "geotag");
     s.setDrafts(draftPins);
+  }, [mode, draftPins, state]);
+  // Drag suspension is not a scene-data change. In particular, pointerup
+  // clears mapDragging before the asynchronous drop resolves; this effect must
+  // not reapply drafts and invalidate that drop's captured generation.
+  useEffect(() => {
+    const s = scene.current;
+    if (!s || state !== "ready") return;
     s.setDragSuspended(mapDragging && mode === "geotag");
-  }, [mode, draftPins, mapDragging, state]);
+  }, [mapDragging, mode, state]);
   useEffect(() => () => scene.current?.setDragSuspended(false), []);
 
   useEffect(() => {

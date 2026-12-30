@@ -299,6 +299,9 @@ test('App snapshots drag targets and the scene rejects overlays and unbounded cl
   assert.ok(scene.includes('const pageSize = 256'));
   assert.ok(scene.includes('getClusterExpansionZoom(clusterId)'));
   assert.ok(panel.includes('photoDrag?.mapActive'), 'only map drags suspend and annotate the map');
+  const draftEffect = panel.slice(panel.indexOf('s.setGeotag(mode === "geotag")'), panel.indexOf('// Drag suspension is not a scene-data change.'));
+  assert.ok(!draftEffect.includes('mapDragging'), 'drag completion cannot reapply drafts and cancel its own drop');
+  assert.match(panel, /s\.setDragSuspended\(mapDragging && mode === "geotag"\);\s*\}, \[mapDragging, mode, state\]\);/);
   assert.ok(app.includes('onRefine={() => mapRefineReader.current?.()}'));
   assert.match(app, /pickPhoto\(photo, event, \w*[mM]apTargetPhotos, stripPickAnchor\)/);
 });
