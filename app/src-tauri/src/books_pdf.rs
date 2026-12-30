@@ -53,84 +53,128 @@ pub struct Meta {
 
 pub const PT_PER_MM: f32 = 72.0 / 25.4;
 
-/// The PDF for `pages`. A PDF/X flavour needs an output intent.
+/// The PDF for `pages`, in memory. A PDF/X flavour needs an output intent.
 pub fn write(pages: &[PdfPage], meta: &Meta) -> Result<Vec<u8>, String> {
-    if meta.flavor != Flavor::Plain && meta.intent.is_none() {
-        return Err("a PDF/X file names the printing condition it is made for".into());
+    let mut w = Writer::start(Vec::new(), meta, pages.len())?;
+    for p in pages {
+        w.page(p)?;
     }
-    if pages.is_empty() {
-        return Err("no pages".into());
+    w.finish()
+}
+
+/// A PDF written as its pages are drawn, so a long book is never held in memory at once:
+/// `start` with the number of pages, `page` each in order, then `finish`.
+pub struct Writer<W: std::io::Write> {
+    out: W,
+    at: usize,
+    offsets: Vec<usize>,
+    pages: usize,
+    meta_id: [u8; 16],
+}
+
+// 1 catalog, 2 pages, 3 info, 4 sRGB profile, 5 metadata, then three objects a page
+const FIRST_PAGE: usize = 6;
+
+impl<W: std::io::Write> Writer<W> {
+    pub fn start(out: W, meta: &Meta, pages: usize) -> Result<Self, String> {
+        if meta.flavor != Flavor::Plain && meta.intent.is_none() {
+            return Err("a PDF/X file names the printing condition it is made for".into());
+        }
+        if pages == 0 {
+            return Err("no pages".into());
+        }
+        let mut w = Writer { out, at: 0, offsets: Vec::new(), pages: 0, meta_id: meta.id };
+        let version = match meta.flavor { Flavor::Plain => "1.4", Flavor::X4 => "1.6", Flavor::X3 => "1.3" };
+        // the second line's bytes over 127 mark the file as binary for tools that guess
+        w.put(format!("%PDF-{version}\n%").as_bytes())?;
+        w.put(&[0xe2, 0xe3, 0xcf, 0xd3, b'\n'])?;
+        let intent = match (meta.flavor, meta.intent) {
+            (Flavor::Plain, _) | (_, None) => String::new(),
+            (_, Some(i)) => format!(
+                " /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier {} /OutputCondition {} /RegistryName (http://www.color.org) /Info {} >>]",
+                text(i.identifier), text(i.condition), text(i.info)
+            ),
+        };
+        let metadata = if meta.flavor == Flavor::X4 { " /Metadata 5 0 R" } else { "" };
+        w.obj(1, format!("<< /Type /Catalog /Pages 2 0 R{intent}{metadata} >>").as_bytes())?;
+        let kids: String = (0..pages).map(|i| format!("{} 0 R ", FIRST_PAGE + 3 * i)).collect();
+        w.obj(2, format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>").as_bytes())?;
+        let date = meta.made.format("D:%Y%m%d%H%M%SZ").to_string();
+        let pdfx = match meta.flavor {
+            Flavor::X4 => " /GTS_PDFXVersion (PDF/X-4)",
+            Flavor::X3 => " /GTS_PDFXVersion (PDF/X-3:2002) /GTS_PDFXConformance (PDF/X-3:2002)",
+            Flavor::Plain => "",
+        };
+        w.obj(3, format!(
+            "<< /Title {} /Creator (Immage) /Producer (Immage) /CreationDate ({date}) /ModDate ({date}) /Trapped /False{pdfx} >>",
+            text(&meta.title)
+        ).as_bytes())?;
+        w.obj(4, &stream("/N 3 /Alternate /DeviceRGB", &srgb_icc()))?;
+        w.obj(5, &stream("/Type /Metadata /Subtype /XML", xmp(meta, &date).as_bytes()))?;
+        w.pages = pages;
+        Ok(w)
     }
-    let mut out: Vec<u8> = Vec::new();
-    let mut offsets: Vec<usize> = Vec::new();
-    let version = match meta.flavor { Flavor::Plain => "1.4", Flavor::X4 => "1.6", Flavor::X3 => "1.3" };
-    // the second line's bytes over 127 mark the file as binary for tools that guess
-    let _ = write!(out, "%PDF-{version}\n%");
-    out.extend_from_slice(&[0xe2, 0xe3, 0xcf, 0xd3, b'\n']);
-    // 1 catalog, 2 pages, 3 info, 4 sRGB profile, 5 metadata, then three objects a page
-    let first_page = 6;
-    let obj = |out: &mut Vec<u8>, offsets: &mut Vec<usize>, n: usize, body: &[u8]| {
-        debug_assert_eq!(offsets.len() + 1, n);
-        offsets.push(out.len());
-        let _ = writeln!(out, "{n} 0 obj");
-        out.extend_from_slice(body);
-        out.extend_from_slice(b"\nendobj\n");
-    };
-    let stream = |dict: &str, data: &[u8]| -> Vec<u8> {
-        let mut v = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
-        v.extend_from_slice(data);
-        v.extend_from_slice(b"\nendstream");
-        v
-    };
 
-    let intent = match (meta.flavor, meta.intent) {
-        (Flavor::Plain, _) | (_, None) => String::new(),
-        (_, Some(i)) => format!(
-            " /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier {} /OutputCondition {} /RegistryName (http://www.color.org) /Info {} >>]",
-            text(i.identifier), text(i.condition), text(i.info)
-        ),
-    };
-    let metadata = if meta.flavor == Flavor::X4 { " /Metadata 5 0 R" } else { "" };
-    obj(&mut out, &mut offsets, 1, format!("<< /Type /Catalog /Pages 2 0 R{intent}{metadata} >>").as_bytes());
-    let kids: String = (0..pages.len()).map(|i| format!("{} 0 R ", first_page + 3 * i)).collect();
-    obj(&mut out, &mut offsets, 2, format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", pages.len()).as_bytes());
-    let date = meta.made.format("D:%Y%m%d%H%M%SZ").to_string();
-    let pdfx = match meta.flavor {
-        Flavor::X4 => " /GTS_PDFXVersion (PDF/X-4)",
-        Flavor::X3 => " /GTS_PDFXVersion (PDF/X-3:2002) /GTS_PDFXConformance (PDF/X-3:2002)",
-        Flavor::Plain => "",
-    };
-    obj(&mut out, &mut offsets, 3, format!(
-        "<< /Title {} /Creator (Immage) /Producer (Immage) /CreationDate ({date}) /ModDate ({date}) /Trapped /False{pdfx} >>",
-        text(&meta.title)
-    ).as_bytes());
-    let icc = srgb_icc();
-    obj(&mut out, &mut offsets, 4, &stream("/N 3 /Alternate /DeviceRGB", &icc));
-    obj(&mut out, &mut offsets, 5, &stream("/Type /Metadata /Subtype /XML", xmp(meta, &date).as_bytes()));
-
-    for (i, p) in pages.iter().enumerate() {
-        let n = first_page + 3 * i;
+    /// The next page; more pages than `start` was told is an error.
+    pub fn page(&mut self, p: &PdfPage) -> Result<(), String> {
+        let i = (self.offsets.len() - (FIRST_PAGE - 1)) / 3;
+        if i >= self.pages {
+            return Err("more pages than the file was started with".into());
+        }
+        let n = FIRST_PAGE + 3 * i;
         let (w, h) = p.media_pt;
         let [l, b, r, t] = p.trim_pt;
-        obj(&mut out, &mut offsets, n, format!(
+        self.obj(n, format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.3} {h:.3}] /BleedBox [0 0 {w:.3} {h:.3}] /TrimBox [{l:.3} {b:.3} {r:.3} {t:.3}] /Resources << /XObject << /Im0 {} 0 R >> >> /Contents {} 0 R >>",
             n + 2, n + 1
-        ).as_bytes());
-        obj(&mut out, &mut offsets, n + 1, &stream("", format!("q {w:.3} 0 0 {h:.3} 0 0 cm /Im0 Do Q").as_bytes()));
-        obj(&mut out, &mut offsets, n + 2, &stream(
-            &format!("/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace [/ICCBased 4 0 R] /BitsPerComponent 8 /Filter /DCTDecode", p.px.0, p.px.1),
-            &p.jpeg,
-        ));
+        ).as_bytes())?;
+        self.obj(n + 1, &stream("", format!("q {w:.3} 0 0 {h:.3} 0 0 cm /Im0 Do Q").as_bytes()))?;
+        let dict = format!("/Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace [/ICCBased 4 0 R] /BitsPerComponent 8 /Filter /DCTDecode", p.px.0, p.px.1);
+        // the picture is written straight from its buffer, not copied into another
+        self.offsets.push(self.at);
+        self.put(format!("{} 0 obj\n<< {dict} /Length {} >>\nstream\n", n + 2, p.jpeg.len()).as_bytes())?;
+        self.put(&p.jpeg)?;
+        self.put(b"\nendstream\nendobj\n")
     }
 
-    let xref = out.len();
-    let _ = write!(out, "xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1);
-    for o in &offsets {
-        let _ = writeln!(out, "{o:010} 00000 n ");
+    /// The cross-reference table and trailer, once every page is in; the writer back.
+    pub fn finish(mut self) -> Result<W, String> {
+        let written = (self.offsets.len() - (FIRST_PAGE - 1)) / 3;
+        if written != self.pages {
+            return Err(format!("{written} of {} pages were written", self.pages));
+        }
+        let xref = self.at;
+        let mut tail = format!("xref\n0 {}\n0000000000 65535 f \n", self.offsets.len() + 1);
+        for o in &self.offsets {
+            let _ = writeln!(tail, "{o:010} 00000 n ");
+        }
+        let id: String = self.meta_id.iter().map(|b| format!("{b:02X}")).collect();
+        let _ = write!(tail, "trailer\n<< /Size {} /Root 1 0 R /Info 3 0 R /ID [<{id}> <{id}>] >>\nstartxref\n{xref}\n%%EOF\n", self.offsets.len() + 1);
+        self.put(tail.as_bytes())?;
+        self.out.flush().map_err(|e| e.to_string())?;
+        Ok(self.out)
     }
-    let id: String = meta.id.iter().map(|b| format!("{b:02X}")).collect();
-    let _ = write!(out, "trailer\n<< /Size {} /Root 1 0 R /Info 3 0 R /ID [<{id}> <{id}>] >>\nstartxref\n{xref}\n%%EOF\n", offsets.len() + 1);
-    Ok(out)
+
+    fn put(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.out.write_all(bytes).map_err(|e| e.to_string())?;
+        self.at += bytes.len();
+        Ok(())
+    }
+
+    fn obj(&mut self, n: usize, body: &[u8]) -> Result<(), String> {
+        debug_assert_eq!(self.offsets.len() + 1, n);
+        self.offsets.push(self.at);
+        self.put(format!("{n} 0 obj\n").as_bytes())?;
+        self.put(body)?;
+        self.put(b"\nendobj\n")
+    }
+}
+
+fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
+    let mut v = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
+    v.extend_from_slice(data);
+    v.extend_from_slice(b"\nendstream");
+    v
 }
 
 /// A PDF text string: plain ASCII as a literal, anything else as UTF-16BE with its mark.

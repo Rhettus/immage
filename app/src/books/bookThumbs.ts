@@ -3,8 +3,9 @@
 
 // Pictures of a book's photos for the editor, by path: the disk cache first
 // (the grid's 240 px thumbnail, of the photo as edited), else the engine draws
-// it, as for the grid. Four at a time; kept per path and size while Immage runs,
-// so turning pages never waits. A photo whose drive is away gets null.
+// it, as for the grid. Four at a time; kept per path and size step, the least
+// recently used going first but never one on screen. A photo whose drive is
+// away gets null.
 
 import { useEffect, useState } from "react";
 import { commands } from "../commands";
@@ -19,6 +20,29 @@ const waiting = new Map<string, Promise<string | null>>();
 const queue: (() => void)[] = [];
 let running = 0;
 const listeners = new Map<string, Set<() => void>>();
+// how many mounted pictures show each one: those are never revoked
+const inUse = new Map<string, number>();
+// sizes are drawn in steps, so a frame resized by a pixel reuses the picture it has
+const STEPS = [SMALL, 480, 960, 1440, 2048, 3072];
+const stepOf = (px: number) => STEPS.find((s) => s >= px) ?? STEPS[STEPS.length - 1];
+
+function hold(key: string): () => void {
+  inUse.set(key, (inUse.get(key) ?? 0) + 1);
+  return () => {
+    const n = (inUse.get(key) ?? 1) - 1;
+    if (n > 0) inUse.set(key, n); else inUse.delete(key);
+  };
+}
+
+function evict() {
+  for (const key of kept.keys()) {
+    if (kept.size < MAX_KEPT) break;
+    if (inUse.has(key)) continue;
+    const u = kept.get(key);
+    if (u) URL.revokeObjectURL(u);
+    kept.delete(key);
+  }
+}
 
 function pump() {
   while (running < MAX_PARALLEL && queue.length) { running++; queue.shift()!(); }
@@ -51,18 +75,18 @@ const keyOf = (path: string, version: number, size: number) => `${size}|${versio
 
 export function loadBookThumb(api: BooksApi, path: string, version: number, size: number): Promise<string | null> {
   const key = keyOf(path, version, size);
-  if (kept.has(key)) return Promise.resolve(kept.get(key)!);
+  if (kept.has(key)) {
+    const u = kept.get(key)!;
+    kept.delete(key);
+    kept.set(key, u);
+    return Promise.resolve(u);
+  }
   let w = waiting.get(key);
   if (!w) {
     w = new Promise<string | null>((resolve) => {
       queue.push(() => {
         void draw(api, path, version, size).catch(() => null).then((url) => {
-          if (kept.size >= MAX_KEPT) {
-            const oldest = kept.keys().next().value as string;
-            const u = kept.get(oldest);
-            if (u) URL.revokeObjectURL(u);
-            kept.delete(oldest);
-          }
+          evict();
           kept.set(key, url);
           waiting.delete(key);
           running--;
@@ -80,12 +104,13 @@ export function loadBookThumb(api: BooksApi, path: string, version: number, size
 
 /** The picture of a photo at `size` px, the small one standing in until it comes. undefined while loading. */
 export function useBookThumb(api: BooksApi, path: string | undefined, version: number, size: number): string | null | undefined {
-  const big = size > SMALL ? size : SMALL;
+  const big = stepOf(size);
   const [url, setUrl] = useState<string | null | undefined>(() =>
     path ? (kept.get(keyOf(path, version, big)) ?? kept.get(keyOf(path, version, SMALL))) : null);
   useEffect(() => {
     if (!path) { setUrl(null); return; }
     let live = true;
+    const releases = [hold(keyOf(path, version, SMALL)), ...(big > SMALL ? [hold(keyOf(path, version, big))] : [])];
     const small = kept.get(keyOf(path, version, SMALL));
     const have = kept.get(keyOf(path, version, big));
     setUrl(have ?? small);
@@ -95,7 +120,7 @@ export function useBookThumb(api: BooksApi, path: string | undefined, version: n
       else if (!kept.get(keyOf(path, version, big))) setUrl((cur) => cur ?? u);
     });
     if (big > SMALL) void loadBookThumb(api, path, version, big).then((u) => { if (live && u) setUrl(u); });
-    return () => { live = false; };
+    return () => { live = false; releases.forEach((r) => r()); };
   }, [api, path, version, big]);
   return url;
 }

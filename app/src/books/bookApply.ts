@@ -24,9 +24,28 @@ function pageOf(b: Book, ref: unknown): BookPage {
   return sp.pages[r.side];
 }
 
+/** A copy of `book` to change. The photo table, by far its largest part (each photo's insight), is shared, not
+ * copied: no op changes it, and a preview is made on every pointer move. */
+function copyToChange(book: Book): Book {
+  const { photos, ...rest } = book;
+  return { ...structuredClone(rest), photos };
+}
+
 /** One op on a copy of `book`; throws as Rust refuses. */
 export function applyOp(book: Book, op: BookOp): Book {
-  const b: Book = structuredClone(book);
+  const b = copyToChange(book);
+  change(b, op);
+  return b;
+}
+
+/** Every op in turn on one copy, all or none. */
+export function applyOps(book: Book, ops: BookOp[]): Book {
+  const b = copyToChange(book);
+  for (const op of ops) change(b, op);
+  return b;
+}
+
+function change(b: Book, op: BookOp) {
   const idx = (id: string) => { const i = b.spreads.findIndex((s) => s.id === id); if (i < 0) throw new Error(`no spread ${id}`); return i; };
   switch (op.op) {
     case "set_title": {
@@ -137,10 +156,4 @@ export function applyOp(book: Book, op: BookOp): Book {
     case "add_photos": break;
     case "remove_from_pool": b.pool = (b.pool ?? []).filter((p) => p !== op.photo); break;
   }
-  return b;
-}
-
-/** Every op in turn, all or none. */
-export function applyOps(book: Book, ops: BookOp[]): Book {
-  return ops.reduce(applyOp, book);
 }

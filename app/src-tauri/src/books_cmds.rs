@@ -184,6 +184,10 @@ pub(crate) async fn book_apply(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn book_put(app: AppHandle, state: State<'_, AppState>, book: Book, base: u32, label: String) -> Result<BookView, String> {
+    // a book names its photos by absolute paths, as the library gives them
+    if let Some(p) = book.photos.iter().find(|p| !plain_path(&p.path)) {
+        return Err(format!("{} is not a photo's path", p.path));
+    }
     let s = store(&state);
     let out = blocking(move || s.write(book, base, &label, false).map(|b| view_of(&s, b)).map_err(|e| e.to_string())).await?;
     save_photos(&app, &state, &out.book.id);
@@ -259,7 +263,7 @@ pub(crate) async fn book_photo_id(state: State<'_, AppState>, path: String, vers
     let engine = state.tagged.clone();
     blocking(move || {
         let p = Path::new(&path);
-        if !p.parent().is_some_and(crate::volumes::answering) || !p.is_file() {
+        if !plain_path(&path) || !crate::library_cmds::photo_candidate(p) || !p.parent().is_some_and(crate::volumes::answering) || !p.is_file() {
             return Ok(None);
         }
         Ok(Some(engine.cached_photo(&path, i64::from(version))))
@@ -327,6 +331,12 @@ pub(crate) async fn assistant_library_set(app: tauri::AppHandle, settings: State
         settings.set(crate::books_mcp::LIBRARY_ACCESS, "on")?;
     }
     Ok(library_now(&settings))
+}
+
+/// An absolute path that does not climb with `..`: how the library names a photo.
+fn plain_path(path: &str) -> bool {
+    let p = Path::new(path);
+    p.is_absolute() && !p.components().any(|c| matches!(c, std::path::Component::ParentDir))
 }
 
 #[cfg(test)]

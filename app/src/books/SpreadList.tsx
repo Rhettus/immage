@@ -6,7 +6,7 @@
 // under a bar of the book's pacing (how much of each page is photo). A spread
 // is dragged up or down to move it, the others making room as it passes; its
 // buttons duplicate or remove it. A photo dropped on a spread goes onto it.
-import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Copy, Plus, Trash2 } from "lucide-react";
 import { t } from "../i18n";
 import type { Book, BookCheck, BookGeometry } from "../bindings";
@@ -59,7 +59,10 @@ export function SpreadThumb({ api, book, geo, v, w, missing }: { api: BooksApi; 
 
 type Reorder = { id: string; from: number; to: number; y0: number; dy: number; tops: number[]; step: number };
 
-export function SpreadList({ api, book, geo, list, index, checks, missing, editable, dropOn, onGo, onMove, onAdd, onDuplicate, onRemove }: {
+// drawn again only when its own props change, not on every pointer move over the book
+export const SpreadList = memo(SpreadListView);
+
+function SpreadListView({ api, book, geo, list, index, checks, missing, editable, dropOn, onGo, onMove, onAdd, onDuplicate, onRemove }: {
   api: BooksApi; book: Book; geo: BookGeometry; list: BookView[]; index: number; checks: BookCheck[]; missing: ReadonlySet<number>;
   editable: boolean;
   /** the view a photo held over the list would go onto, and whether it can */

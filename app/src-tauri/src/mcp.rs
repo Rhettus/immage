@@ -924,7 +924,10 @@ impl Headless for LazyHeadless<'_> {
     }
 
     fn books(&mut self, name: &str, args: &Value) -> Option<Result<Vec<Value>, String>> {
-        self.books.call(name, args)
+        // a bug in one book tool fails that call, not the server and the photo it has open
+        let books = std::panic::AssertUnwindSafe(&mut self.books);
+        std::panic::catch_unwind(move || { let books = books; books.0.call(name, args) })
+            .unwrap_or_else(|_| Some(Err(format!("{name} failed inside Immage; try again, or another way"))))
     }
 }
 

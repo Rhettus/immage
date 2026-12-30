@@ -2,10 +2,10 @@
 // Copyright (C) 2026 the Immage authors
 
 // The book's own copies of its photos (books_media.rs) for the editor: read
-// from the book's folder, decoded ahead of the page that shows them, and kept
-// while Immage runs, so a page turn never waits for a picture. A photo the
-// book has no copy of yet comes from the thumbnail loader (bookThumbs.ts)
-// until its copy lands.
+// from the book's folder, decoded ahead of the pages near the one shown, so a
+// page turn never waits for a picture, and let go when the editor closes. A
+// picture on screen is never let go. A photo the book has no copy of yet
+// comes from the thumbnail loader (bookThumbs.ts) until its copy lands.
 
 import { createContext, useContext, useEffect, useState } from "react";
 import type { BookMedia } from "../bindings";
@@ -30,11 +30,50 @@ function pump() {
 
 const keyOf = (book: string, m: BookMedia) => `${book}|${m.key}|${m.stamp}`;
 
+// how many mounted pictures show each copy: those are never revoked
+const inUse = new Map<string, number>();
+function hold(key: string): () => void {
+  inUse.set(key, (inUse.get(key) ?? 0) + 1);
+  return () => {
+    const n = (inUse.get(key) ?? 1) - 1;
+    if (n > 0) inUse.set(key, n); else inUse.delete(key);
+  };
+}
+
+function drop(key: string) {
+  const u = kept.get(key)?.url;
+  if (u) URL.revokeObjectURL(u);
+  kept.delete(key);
+  const sm = smallDone.get(key);
+  if (sm && sm !== u) URL.revokeObjectURL(sm);
+  smallDone.delete(key);
+  small.delete(key);
+}
+
+/** Makes room for one more: the least recently used copies no picture on screen shows go. */
+function evict() {
+  if (kept.size < MAX_KEPT) return;
+  for (const key of kept.keys()) {
+    if (kept.size < MAX_KEPT) break;
+    if (!inUse.has(key)) drop(key);
+  }
+}
+
+/** Lets go of the copies of `book` that nothing on screen shows: the editor closed or turned to another book. */
+export function releaseCopies(book: string) {
+  for (const key of [...kept.keys()]) if (key.startsWith(`${book}|`) && !inUse.has(key)) drop(key);
+}
+
 /** The copy's picture, read and decoded; urgent ones go to the front of the line. */
 export function loadCopy(api: BooksApi, book: string, m: BookMedia, urgent = false): Promise<Entry> {
   const key = keyOf(book, m);
   const have = kept.get(key);
-  if (have) return Promise.resolve(have);
+  if (have) {
+    // most recently used last, so eviction takes the oldest
+    kept.delete(key);
+    kept.set(key, have);
+    return Promise.resolve(have);
+  }
   let w = waiting.get(key);
   if (!w) {
     w = new Promise<Entry>((resolve) => {
@@ -46,16 +85,7 @@ export function loadCopy(api: BooksApi, book: string, m: BookMedia, urgent = fal
             // decoding now, not when the page first paints, is what keeps a turn smooth
             const decoded = url ? (() => { const img = new Image(); img.src = url; return img.decode().catch(() => {}); })() : Promise.resolve();
             const e: Entry = { url, decoded };
-            if (kept.size >= MAX_KEPT) {
-              const oldest = kept.keys().next().value as string;
-              const u = kept.get(oldest)?.url;
-              if (u) URL.revokeObjectURL(u);
-              kept.delete(oldest);
-              const sm = smallDone.get(oldest);
-              if (sm && sm !== u) URL.revokeObjectURL(sm);
-              smallDone.delete(oldest);
-              small.delete(oldest);
-            }
+            evict();
             kept.set(key, e);
             waiting.delete(key);
             running--;
@@ -118,12 +148,9 @@ export function copiesReady(api: BooksApi, book: string, media: BookMedia[], pho
   return Promise.race([Promise.all(all).then(() => {}), new Promise<void>((r) => setTimeout(r, maxMs))]);
 }
 
-/** Reads every copy of the book, nearest photos first. */
-export function preloadCopies(api: BooksApi, book: string, media: BookMedia[], order: number[]) {
-  const seen = new Set<number>();
-  for (const p of [...order, ...media.keys()]) {
-    if (seen.has(p)) continue;
-    seen.add(p);
+/** Reads the copies of `photos` (bookModel.ts `photosNear`), in that order. */
+export function preloadCopies(api: BooksApi, book: string, media: BookMedia[], photos: number[]) {
+  for (const p of photos) {
     const m = media[p];
     if (m?.key) void loadCopy(api, book, m);
   }
@@ -145,14 +172,15 @@ export function useBookCopy(photo: number, small = false): string | null | undef
   const [url, setUrl] = useState<string | null | undefined>(peek);
   useEffect(() => {
     if (!src || !m?.key) { setUrl(null); return; }
-    const now = peek();
-    if (now !== undefined) { setUrl(now); return; }
-    let live = true;
     const key = keyOf(src.book, m);
+    const release = hold(key);
+    const now = peek();
+    if (now !== undefined) { setUrl(now); return release; }
+    let live = true;
     void loadCopy(src.api, src.book, m, true)
       .then((e) => (small ? smallOf(key, e) : e.url))
       .then((u) => { if (live) setUrl(u); });
-    return () => { live = false; };
+    return () => { live = false; release(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, m?.key, m?.stamp, small]);
   return url;

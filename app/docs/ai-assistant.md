@@ -281,9 +281,14 @@ An assistant can choose photos from your folders and lay them out as a
    starred photos in the kestrels folder, and leave out rejected ones."
 
 The assistant sees only the folder you allowed and its subfolders. Your
-**Folders** card and the folder open in Immage give it no other access. The
+**Folders** card and the folder open in Immage give it no other access, and a
+shortcut (symbolic link) inside the folder that leads out of it gives none
+either. Of your books, it sees only those whose photos are all in that folder:
+a book with any photo from elsewhere, or with no photos yet, is not there for
+it, so it can neither read, change, print nor delete it. The
 question comes from Immage, not from the assistant, so an assistant cannot
-answer it for you. It reads each photo's stars, pick flag, color
+answer it for you. Restoring a [backup](preferences.md#backup) never gives an assistant
+access: the switch and the folder stay as they are on this computer. It reads each photo's stars, pick flag, color
 labels, capture time and whether you edited it, and it sees the photos as you
 edited them. With [Faces](people.md) on, it also reads the names you gave people
 in **People** and which photos each person is in. Those names go to the company

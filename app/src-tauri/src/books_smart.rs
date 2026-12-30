@@ -1170,7 +1170,8 @@ fn lay_out(book: &Book, cands: &[Cand], want: usize) -> Made {
                 let quieter = !strong(k) && !strong(n) || small(k) || small(n);
                 // two pages of two running only for photos too small to be alone
                 let twice = run.last() == Some(&Layout::Two) && !(small(k) && small(n));
-                if quieter && close && !twice && !across.contains_key(&n) && !same(cands, k, n) && !(full_ok(k) && bordered >= 2) {
+                let held = twice || across.contains_key(&n) || same(cands, k, n) || (full_ok(k) && bordered >= 2);
+                if quieter && close && !held {
                     let note = if small(k) || small(n) {
                         "two photos too small to fill a page alone share one"
                     } else {

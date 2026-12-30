@@ -555,6 +555,8 @@ fn photos_for(src: &Sources, book: &Book, geo: &Geometry, pages: &[u32]) -> BTre
     let mut out = BTreeMap::new();
     for (&p, &px) in &need {
         let Some(r) = book.photos.get(p as usize) else { continue };
+        // the copy is read only for a photo the caller may print
+        if !(src.allow)(r) { continue; }
         let up = src.present.get(p as usize).copied().unwrap_or(false);
         let img = books_media::pick(&src.folder, r, px, up)
             .and_then(|(_, f)| books_media::load(&f))
@@ -568,9 +570,11 @@ fn photos_for(src: &Sources, book: &Book, geo: &Geometry, pages: &[u32]) -> BTre
 }
 
 /// Where a print's photos come from: the book's print copies in `folder`, and `render`
-/// for a photo whose copy is missing or too small (`present`: its file answers).
+/// for a photo whose copy is missing or too small (`present`: its file answers). `allow`
+/// says which photos may be printed at all: an assistant's, only those in its folder.
 pub(crate) struct Sources<'a> {
     pub render: &'a dyn Fn(&PhotoRef, u32) -> Option<RgbImage>,
+    pub allow: &'a dyn Fn(&PhotoRef) -> bool,
     pub folder: PathBuf,
     pub present: Vec<bool>,
 }
@@ -595,6 +599,23 @@ fn pdf_page(img: &RgbImage, trim_mm: (f32, f32), bleed_mm: f32) -> Result<PdfPag
     let (w, h) = ((tw + 2.0 * bleed_mm) * PT_PER_MM, (th + 2.0 * bleed_mm) * PT_PER_MM);
     let b = bleed_mm * PT_PER_MM;
     Ok(PdfPage { media_pt: (w, h), trim_pt: [b, b, w - b, h - b], jpeg: books_pdf::jpeg(img, QUALITY)?, px: (img.width(), img.height()) })
+}
+
+/// Writes a PDF of `count` pages into `f`, each drawn by `page` (0..count) and written before
+/// the next is drawn, so a long book is never held in memory. A file that fails is removed.
+fn pdf_into(f: &Path, meta: &Meta, count: usize, mut page: impl FnMut(usize) -> Result<PdfPage, String>) -> Result<(), String> {
+    let file = std::fs::File::create(f).map_err(|e| e.to_string())?;
+    let written = (|| {
+        let mut w = books_pdf::Writer::start(std::io::BufWriter::new(file), meta, count)?;
+        for i in 0..count {
+            w.page(&page(i)?)?;
+        }
+        w.finish().map(drop)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(f);
+    }
+    written
 }
 
 fn file_id(book: &Book, target: &str) -> [u8; 16] {
@@ -639,7 +660,6 @@ fn export(t: &Target, book: &Book, dir: &Path, ppm: f32, photos: &Photos, progre
         *done += 1;
         progress(*done, total);
     };
-    let mut interior = Vec::new();
     let mut files = Vec::new();
     let page_img = |number: u32| -> Result<RgbImage, String> {
         let pix = photos(&geo_print, &[number]);
@@ -650,9 +670,11 @@ fn export(t: &Target, book: &Book, dir: &Path, ppm: f32, photos: &Photos, progre
             // Blurb.com asks for PDF/X-3:2002 on its PDF to Book page; nothing says the uploader enforces it
             let blurb_web = matches!(cover, CoverFile::BlurbWeb { .. });
             let (flavor, intent) = if blurb_web { (Flavor::X3, Some(GRACOL)) } else { (Flavor::Plain, None) };
-            for p in 1..=n {
+            let f = dir.join(format!("{name} - pages.pdf"));
+            pdf_into(&f, &meta(flavor, intent, "pages"), n as usize, |i| {
+                let p = i as u32 + 1;
                 let img = page_img(p)?;
-                interior.push(if blurb_web {
+                let page = if blurb_web {
                     let bp = (pb * ppm).round() as u32;
                     let cut = cut_gutter(&img, p, bp);
                     let (w, h) = ((trim.0 + pb) * PT_PER_MM, (trim.1 + 2.0 * pb) * PT_PER_MM);
@@ -660,13 +682,11 @@ fn export(t: &Target, book: &Book, dir: &Path, ppm: f32, photos: &Photos, progre
                     PdfPage { media_pt: (w, h), trim_pt: [l, b, l + trim.0 * PT_PER_MM, h - b], jpeg: books_pdf::jpeg(&cut, QUALITY)?, px: (cut.width(), cut.height()) }
                 } else {
                     pdf_page(&img, trim, pb)?
-                });
+                };
                 step(&mut done);
-            }
-            let f = dir.join(format!("{name} - pages.pdf"));
-            std::fs::write(&f, books_pdf::write(&interior, &meta(flavor, intent, "pages"))?).map_err(|e| e.to_string())?;
+                Ok(page)
+            })?;
             files.push(f);
-            interior.clear();
             if cover == CoverFile::LuluPaperback {
                 let mut pix = photos(&geo_print, &[0]);
                 let back = back_cover(book, &geo_print).0;
@@ -699,32 +719,37 @@ fn export(t: &Target, book: &Book, dir: &Path, ppm: f32, photos: &Photos, progre
                 let pix = photos(&flat, &[number]);
                 draw(&flat, ppm, number, false, &pix).ok_or_else(|| format!("no page {number}"))
             };
-            let mut pages = vec![pdf_page(&one(0)?, trim, 0.0)?];
-            step(&mut done);
-            for p in 1..=n {
-                pages.push(pdf_page(&one(p)?, trim, 0.0)?);
+            // the cover, the pages, a white page when the back cover would otherwise face the wrong way, the back cover
+            let blank = n % 2 == 1;
+            let count = n as usize + 2 + usize::from(blank);
+            let f = dir.join(format!("{name}.pdf"));
+            pdf_into(&f, &meta(Flavor::Plain, None, "book"), count, |i| {
+                if blank && i == count - 2 {
+                    return pdf_page(&RgbImage::from_pixel((trim.0 * ppm).round() as u32, (trim.1 * ppm).round() as u32, image::Rgb([255; 3])), trim, 0.0);
+                }
+                let page = if i + 1 < count {
+                    pdf_page(&one(i as u32)?, trim, 0.0)?
+                } else {
+                    let (back, ground) = back_cover(book, &flat);
+                    let pix = photos_of(&back, &flat, photos);
+                    pdf_page(&books_render::sheet(&flat, &back, ground, ppm, false, &|p| pix.get(&p).cloned()), trim, 0.0)?
+                };
                 step(&mut done);
-            }
-            if (pages.len() + 1) % 2 == 1 {
-                pages.push(pdf_page(&RgbImage::from_pixel((trim.0 * ppm).round() as u32, (trim.1 * ppm).round() as u32, image::Rgb([255; 3])), trim, 0.0)?);
+                Ok(page)
+            })?;
+            if blank {
                 warnings.push(Warning::BlankAdded);
             }
-            let (back, ground) = back_cover(book, &flat);
-            let pix = photos_of(&back, &flat, photos);
-            pages.push(pdf_page(&books_render::sheet(&flat, &back, ground, ppm, false, &|p| pix.get(&p).cloned()), trim, 0.0)?);
-            step(&mut done);
-            let f = dir.join(format!("{name}.pdf"));
-            std::fs::write(&f, books_pdf::write(&pages, &meta(Flavor::Plain, None, "book"))?).map_err(|e| e.to_string())?;
             files.push(f);
         }
         Shape::AnyPdf => {
-            for p in 1..=n {
-                interior.push(pdf_page(&page_img(p)?, trim, pb)?);
-                step(&mut done);
-            }
             let x4 = |which| meta(Flavor::X4, Some(GRACOL), which);
             let f = dir.join(format!("{name} - pages.pdf"));
-            std::fs::write(&f, books_pdf::write(&interior, &x4("pages"))?).map_err(|e| e.to_string())?;
+            pdf_into(&f, &x4("pages"), n as usize, |i| {
+                let page = pdf_page(&page_img(i as u32 + 1)?, trim, pb)?;
+                step(&mut done);
+                Ok(page)
+            })?;
             files.push(f);
             let front = page_img(0)?;
             step(&mut done);
@@ -881,14 +906,19 @@ fn papers_of(t: &Target, book: &Book, geo: &Geometry) -> (Vec<String>, String) {
 #[specta::specta]
 pub(crate) async fn book_export(app: AppHandle, state: State<'_, AppState>, id: String, target: String, folder: String) -> Result<ExportResult, String> {
     self::target(&target).ok_or("no such printer")?;
+    // the folder the user chose in Send to printer: an absolute one that is there
+    let folder = PathBuf::from(folder);
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err(format!("{} is not a folder; choose another", folder.display()));
+    }
     let store = Store::new(&state.runtime);
     let book = store.read(&id)?;
     let book_folder = store.folder(&id).map_err(|e| e.to_string())?;
     let (tagged, frames) = (state.tagged.clone(), state._frame_output.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let render = |r: &PhotoRef, px: u32| books_media::engine_render(&tagged, &frames, &r.path, i64::from(r.version), px, false).map(|(i, _)| i);
-        let src = Sources { render: &render, folder: book_folder, present: crate::books_cmds::presence(&book) };
-        export_into(&target, &book, Path::new(&folder), &src, &|done, of| {
+        let src = Sources { render: &render, allow: &|_| true, folder: book_folder, present: crate::books_cmds::presence(&book) };
+        export_into(&target, &book, &folder, &src, &|done, of| {
             let _ = app.emit("book-export-progress", serde_json::json!({ "done": done, "of": of }));
         })
     })

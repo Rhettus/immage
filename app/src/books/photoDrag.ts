@@ -91,7 +91,19 @@ export function startPhotoDrag(e: PointerEvent, x0: number, y0: number, src: Dra
   const pill = el("div", "bk-ghost-label", ghost);
   pill.setAttribute("role", "status");
   const cue = el("div", "bk-edgecue", layer);
-  cue.innerHTML = '<div class="bk-edgecue-bub"><svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="23"/></svg><svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></div>';
+  const bub = el("div", "bk-edgecue-bub", cue);
+  const svg = (cls: string, box: string, tag: string, attrs: Record<string, string>) => {
+    const ns = "http://www.w3.org/2000/svg";
+    const s = document.createElementNS(ns, "svg");
+    s.setAttribute("class", cls);
+    s.setAttribute("viewBox", box);
+    const shape = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) shape.setAttribute(k, v);
+    s.appendChild(shape);
+    bub.appendChild(s);
+  };
+  svg("ring", "0 0 48 48", "circle", { cx: "24", cy: "24", r: "23" });
+  svg("chev", "0 0 24 24", "path", { d: "M9 5l7 7-7 7" });
 
   const fx = clamp((x0 - r0.left) / r0.width, 0.1, 0.9), fy = clamp((y0 - r0.top) / r0.height, 0.1, 0.9);
   let x = e.clientX, y = e.clientY, px = x, vx = 0, rot = 0, scale = 1;

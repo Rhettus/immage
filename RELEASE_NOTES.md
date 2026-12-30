@@ -95,7 +95,9 @@ Improvements
   the book as it is and what each may not like.
 - **Books with an AI assistant:** Turn on **Let assistants see your library** in
   Preferences, choose one folder and allow it, and an assistant such as Claude
-  Code can choose photos from that folder and its subfolders, and nothing else,
+  Code can choose photos from that folder and its subfolders, and nothing else
+  (it sees only the books whose photos are all there, and a restored backup
+  never turns its access on),
   by stars, picks, labels and edits, lay them out as a book
   with a reason for each spread, check it and open it in Immage. It can make
   every change the book editor does, including frames placed by hand, focus,

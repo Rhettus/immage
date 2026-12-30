@@ -496,6 +496,24 @@ impl Store {
         read_file(&dir.join("book.json"))
     }
 
+    /// A deleted book that `undelete` can still bring back, as it was.
+    pub fn read_deleted(&self, id: &str) -> Result<Book, String> {
+        let dir = self.dir(id).map_err(|e| e.to_string())?;
+        if !dir.join(DELETED).exists() {
+            return Err(WriteError::Missing.to_string());
+        }
+        read_file(&dir.join("book.json"))
+    }
+
+    /// The version named, as `restore` would put it back.
+    pub fn read_version(&self, id: &str, name: &str) -> Result<Book, String> {
+        let dir = self.dir(id).map_err(|e| e.to_string())?;
+        if parse_version(name).is_none() {
+            return Err(WriteError::Missing.to_string());
+        }
+        read_file(&dir.join("versions").join(name))
+    }
+
     pub fn list(&self) -> BookList {
         let mut books = Vec::new();
         let mut damaged = Vec::new();

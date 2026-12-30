@@ -5,7 +5,7 @@
 // possible layouts, each drawn small with the page's own photos, and Across
 // both pages between them. Resting the pointer on a layout draws it on the
 // real page above before anything changes; a click (or keys 1–9, 0, A) makes it.
-import { useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import { t } from "../i18n";
 import type { Book, BookGeometry, BookLayout } from "../bindings";
 import type { BooksApi } from "./booksApi";
@@ -18,7 +18,10 @@ export type DockPick = { page: number; layout: BookLayout | "across" };
 
 const TILE_H = 36;
 
-export function LayoutDock({ api, book, geo, view, used, missing, side, onSide, onPreview, onPick }: {
+// drawn again only when its own props change, not on every pointer move over the book
+export const LayoutDock = memo(LayoutDockView);
+
+function LayoutDockView({ api, book, geo, view, used, missing, side, onSide, onPreview, onPick }: {
   api: BooksApi; book: Book; geo: BookGeometry; view: BookView; used: ReadonlySet<number>; missing: ReadonlySet<number>;
   /** the page keys 1–9, 0 act on */
   side: "left" | "right";
@@ -35,8 +38,17 @@ export function LayoutDock({ api, book, geo, view, used, missing, side, onSide, 
     else leave.current = setTimeout(() => onPreview(null), 70);
   };
   const sp = view.kind === "spread" ? spreadOfPage(book, view.left!) : null;
+  // each tile's photos, worked out once per book and spread, not each time a group is pointed at
+  const plans = useMemo(() => {
+    const out = new Map<string, ReturnType<typeof layoutPlan>>();
+    for (const page of [view.left, view.right]) {
+      if (page === null || page === undefined) continue;
+      for (const l of PAGE_LAYOUTS) out.set(`${page}:${l}`, layoutPlan(book, page, l, used));
+    }
+    return out;
+  }, [book, view, used]);
   const tile = (page: number, layout: BookLayout, k: number) => {
-    const plan = layoutPlan(book, page, layout, used);
+    const plan = plans.has(`${page}:${layout}`) ? plans.get(`${page}:${layout}`)! : layoutPlan(book, page, layout, used);
     const on = !sp?.across && pagePlan(book, page)?.layout === layout;
     const name = t(`books.layout.${layout}`);
     return (

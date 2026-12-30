@@ -149,7 +149,7 @@ Immage](ai-assistant.md#connect-your-assistant-to-immage).
 2. Select components to include (preferences, library settings, Auto Cull learning, presets, looks, plugins, keywords/darktable data, books, People & face data). Every available part starts selected except **People & face data**.
 3. Save the ZIP file.
 
-To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring. Books are merged: a restored book keeps the one it replaces as a version, and books made since the backup stay.
+To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring. Books are merged: a restored book keeps the one it replaces as a version, and books made since the backup stay. A restore never turns on **Let assistants see your library** or changes its folder: those stay as they are on this computer.
 
 **People & face data** holds the names you gave people and the face data,
 which is biometric. Tick it only when you want it in the backup, and keep a

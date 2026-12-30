@@ -9,7 +9,7 @@
 // saved in the background; their progress is in the header. "In the folders"
 // shows every photo in the book's folders that is on no page, with why Immage
 // left it out, and adds one to the book's photos.
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Check, CloudOff, Inbox, LoaderCircle, Plus, TriangleAlert } from "lucide-react";
 import { formatNumber, t } from "../i18n";
 import type { Book, BookEligible, BookMedia, BookPhotoRef, BookWhyOut } from "../bindings";
@@ -75,7 +75,10 @@ export function Saving({ book, media }: { book: Book; media: BookMedia[] }) {
   );
 }
 
-export function PhotoStrip({ api, book, usage, missing, media, filter, onFilter, eligible, onAdd, selected, editable, onDown, onKey }: {
+// drawn again only when its own props change, not on every pointer move over the book
+export const PhotoStrip = memo(PhotoStripView);
+
+function PhotoStripView({ api, book, usage, missing, media, filter, onFilter, eligible, onAdd, selected, editable, onDown, onKey }: {
   api: BooksApi; book: Book; usage: Map<number, string[]>; missing: ReadonlySet<number>; media: BookMedia[];
   filter: PhotoFilter; onFilter: (f: PhotoFilter) => void;
   /** the smart side, for "In the folders"; none in a harness */
@@ -147,16 +150,19 @@ function Eligible({ api, smart, book, editable, onAdd }: { api: BooksApi; smart:
   }, [smart, book.id]);
   // read again when the book's photos change: an added photo leaves the list
   useEffect(read, [read, book.photos.length, book.pool?.length]);
-  useEffect(() => () => { if (looking) void smart.cancel(looking.job); }, [looking, smart]);
+  // the job is stopped when the list goes away, not each time its progress changes
+  const running = useRef<number | null>(null);
+  useEffect(() => () => { if (running.current !== null) void smart.cancel(running.current); }, [smart]);
   if (error) return <p className="bk-photos-empty">{error}</p>;
   if (!rows) return <p className="bk-photos-empty"><LoaderCircle size={13} /> {t("books.eligible.reading")}</p>;
   const out = rows.filter((r) => r.page === null).sort((a, b) => ORDER[a.why ?? "spare"] - ORDER[b.why ?? "spare"]);
   const unseen = out.filter((r) => r.why === "not_analysed");
   const look = () => {
     const job = newJob();
+    running.current = job;
     setLooking({ job, done: 0, total: unseen.length });
     const off = smart.onProgress((p) => { if (p.job === job) setLooking({ job, done: p.done, total: p.total }); });
-    void smart.analyse(job, unseen.map((r) => r.photo)).then(read).catch(() => {}).finally(() => { off(); setLooking(null); });
+    void smart.analyse(job, unseen.map((r) => r.photo)).then(read).catch(() => {}).finally(() => { off(); if (running.current === job) running.current = null; setLooking(null); });
   };
   if (!out.length) return <p className="bk-photos-empty">{t("books.eligible.none")}</p>;
   return (

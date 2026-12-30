@@ -49,15 +49,18 @@ const COMPONENTS: [(&str, &str, Option<&str>); 9] = [
     (BOOKS, "Books", None),
 ];
 
-/// Settings a restore leaves as they are on this computer (People's consent does not travel in a backup).
+/// Settings a restore leaves as they are on this computer (People's consent does not travel in a backup,
+/// nor does an assistant's access to a folder, which is granted only through its dialog).
 /// The page's own record of it (peopleStore.ts) is what skips the consent card, and the folder is this computer's.
-const LOCAL_ONLY: [&str; 6] = [
+const LOCAL_ONLY: [&str; 8] = [
     "ai.faces.enabled",
     "ai.faces.analysis_consent",
     "faces.consent_at",
     "faces.scope",
     "faces.scope_folder",
     crate::faces_service::NETWORK_SOURCES_KEY,
+    crate::books_mcp::LIBRARY_ACCESS,
+    crate::books_mcp::LIBRARY_FOLDER,
 ];
 const BOOKS: &str = "books";
 
@@ -722,7 +725,8 @@ fn replace(runtime: &Path, settings: &Settings, id: &str, staging: &Path) -> Res
             let text = std::fs::read_to_string(dir.join(settings::FILE)).map_err(|e| io(&dir, e))?;
             let mut map = settings::parse(&text).ok_or("the settings in the backup are damaged")?;
             // People's switch, its consent and the shares it may read were given on the computer that made the
-            // backup: they stay as this computer has them, so a restore never turns face scanning on here
+            // backup: they stay as this computer has them, so a restore never turns face scanning on here.
+            // An assistant's folder stays too: it is given only through its own dialog
             for key in LOCAL_ONLY {
                 match settings.get(key) {
                     Some(v) => map.insert(key.to_string(), v),
@@ -1204,6 +1208,23 @@ mod tests {
         restore_all(&r3, &s3, &zip, &["settings".into()], "20261111-000071").unwrap();
         assert_eq!(s3.get("ai.faces.enabled").as_deref(), Some("1"));
         assert_eq!(s3.get("ai.faces.analysis_consent"), None);
+    }
+
+    #[test]
+    fn a_restore_does_not_give_an_assistant_back_its_folder() {
+        use crate::books_mcp::{LIBRARY_ACCESS, LIBRARY_FOLDER};
+        let (r, s) = runtime("assistant-grant", "one");
+        s.set(LIBRARY_ACCESS, "1").unwrap();
+        s.set(LIBRARY_FOLDER, "/photos/a").unwrap();
+        let zip = r.join("g.zip");
+        make(&r, &s, &["settings".into()], &zip);
+        // access is taken away after the backup, then the backup is restored
+        s.set(LIBRARY_ACCESS, "").unwrap();
+        s.set(LIBRARY_FOLDER, "").unwrap();
+        restore_all(&r, &s, &zip, &["settings".into()], "20261230-000001").unwrap();
+        assert_eq!(s.get(LIBRARY_ACCESS).as_deref(), Some(""), "access stays off");
+        assert_eq!(s.get(LIBRARY_FOLDER).as_deref(), Some(""));
+        assert_eq!(s.get("immage.theme").as_deref(), Some("one"));
     }
 
     #[test]

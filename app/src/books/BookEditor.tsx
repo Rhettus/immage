@@ -17,14 +17,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChevronLeft, ChevronRight, History as HistoryIcon, MessageSquare, PanelLeft, PanelRight, Plus, Printer, Redo2, Ruler, Undo2 } from "lucide-react";
 import { BookExportDialog } from "./BookExport";
 import { formatNumber, t } from "../i18n";
-import type { Book, BookGeometry, BookOp, BookSize, BookVersion, BookView as Saved } from "../bindings";
+import type { Book, BookGeometry, BookOp, BookPhotoRef, BookSize, BookVersion, BookView as Saved } from "../bindings";
 import type { BooksApi } from "./booksApi";
-import { NO_HISTORY, aspectOf, coverCrop, pageGeom, pagePlan, pageRef, pushed, redone, spreadOfPage, undone, usedPhotos, viewLabel, viewOfPage, views, type History } from "./bookModel";
+import { NO_HISTORY, aspectOf, coverCrop, pageGeom, pagePlan, pageRef, photosNear, pushed, redone, spreadOfPage, undone, usedPhotos, viewLabel, viewOfPage, views, type History } from "./bookModel";
 import { type FocusDrag } from "./BookPage";
 import { flushSync } from "react-dom";
 import { BookStage, type Selection } from "./BookStage";
 import { BookPrinted } from "./BookPrinted";
-import { BookMediaContext, preloadCopies } from "./bookMedia";
+import { BookMediaContext, preloadCopies, releaseCopies } from "./bookMedia";
 import { applyOps } from "./bookApply";
 import { dragFrame, framesOf, framesOps, placeable, slotAtPoint, snapLines, type Box, type Grip } from "./bookFrames";
 import { acrossGeoms, pageGeomFor } from "./bookLayout";
@@ -47,6 +47,8 @@ const PREVIEW_DWELL_MS = 140;
 export { sizeLabel };
 
 const POLL_MS = 1000;
+// the spreads either side of the one shown whose photos are read ahead
+const PRELOAD_REACH = 3;
 const TOAST_MS = 5000;
 
 type Toast = { text: string; undo: boolean; error?: boolean; seq: number };
@@ -54,6 +56,14 @@ type Marks = { frames: Record<number, Record<number, string>>; pages: Record<num
 const NO_MARKS: Marks = { frames: {}, pages: {}, list: null };
 
 /** The pages drawn together with page `n`: its spread, or the page alone. */
+/** A function with one identity across renders that calls the latest `fn`, so a memoized panel is not drawn again
+ * because a parent made a new closure. */
+function useStable<A extends unknown[], R>(fn: (...a: A) => R): (...a: A) => R {
+  const ref = useRef(fn);
+  ref.current = fn;
+  return useCallback((...a: A) => ref.current(...a), []);
+}
+
 function pagesWith(book: Book, n: number): number[] {
   if (spreadOfPage(book, n)) { const l = n % 2 === 0 ? n : n - 1; return [l, l + 1]; }
   return [n];
@@ -195,9 +205,8 @@ export function BookEditor({ api, smart, id, notice, onBack, chatOpen, onChat }:
     return () => { off(); if (timer) clearTimeout(timer); };
   }, [api, id]);
   const mediaSource = useMemo(() => (saved ? { api, book: id, media: saved.media } : null), [api, id, saved?.media]);
-  useEffect(() => {
-    if (mediaSource) preloadCopies(api, id, mediaSource.media, []);
-  }, [api, id, mediaSource]);
+  // the copies go when the editor closes or shows another book; after the pages have let go of theirs
+  useEffect(() => () => { setTimeout(() => releaseCopies(id), 0); }, [id]);
 
   const list = useMemo(() => (saved ? views(saved.book) : []), [saved]);
   const missing = useMemo(() => new Set(saved?.missing ?? []), [saved]);
@@ -208,6 +217,10 @@ export function BookEditor({ api, smart, id, notice, onBack, chatOpen, onChat }:
   listLen.current = list.length;
   const indexRef = useRef(clampedIndex);
   indexRef.current = clampedIndex;
+  // read ahead only the spreads near the one shown; the rest are read as they are turned to
+  useEffect(() => {
+    if (mediaSource && saved) preloadCopies(api, id, mediaSource.media, photosNear(saved.book, clampedIndex, PRELOAD_REACH));
+  }, [api, id, mediaSource, saved?.book, clampedIndex]);
 
   // As printed has no stage to turn a leaf: it moves at once
   const flat = useRef(false);
@@ -699,6 +712,24 @@ export function BookEditor({ api, smart, id, notice, onBack, chatOpen, onChat }:
     window.addEventListener("pointercancel", cancel);
   };
 
+  // the panels are memoized: these keep one identity while the pointer moves, and call the latest code
+  const showDockStable = useStable(showDock);
+  const stripDownStable = useStable(stripDown);
+  const stripKeyStable = useStable(stripKey);
+  const addPhoto = useStable((photo: BookPhotoRef) => void apply([{ op: "add_photos", photos: [photo] }], t("books.undo.addPhotos"), { toast: t("books.eligible.added") }));
+  const moveSpread = useStable((spread: string, to: number) => {
+    void apply([{ op: "move_spread", spread, to }], t("books.undo.move"), { toast: t("books.toast.moved", { n: to + 1 }) }).then((ok) => { if (ok) go(to + 2); });
+  });
+  const addSpreadAtEnd = useStable(() => {
+    const n = book?.spreads.length ?? 0;
+    void apply([{ op: "add_spread", after: book?.spreads[n - 1]?.id ?? null }], t("books.undo.add")).then((ok) => { if (ok) go(n + 2); });
+  });
+  const duplicateSpread = useStable((spread: string) => {
+    const at = book?.spreads.findIndex((s) => s.id === spread) ?? -1;
+    void apply([{ op: "duplicate_spread", spread }], t("books.undo.duplicate"), { toast: t("books.toast.duplicated") }).then((ok) => { if (ok) go(at + 3); });
+  });
+  const removeSpread = useStable((spread: string) => { void apply([{ op: "remove_spread", spread }], t("books.undo.remove"), { toast: t("books.toast.removed") }); });
+
   if (loadError && !saved) return <div className="bk-editor bk-loading-editor"><p className="bk-error" role="alert">{loadError}</p><button type="button" className="btn" onClick={onBack}>{t("books.back")}</button></div>;
   if (!saved || !book || !shown || !view) return <div className="bk-editor" aria-busy="true" />;
   const { geometry: geo, checks } = saved;
@@ -791,11 +822,7 @@ export function BookEditor({ api, smart, id, notice, onBack, chatOpen, onChat }:
         </div>
         <Pacing book={book} list={list} index={clampedIndex} onGo={go} />
         <SpreadList api={api} book={book} geo={geo} list={list} index={clampedIndex} checks={checks} missing={missing} editable={editing} dropOn={marks.list}
-                    onGo={go}
-                    onMove={(spread, to) => { void apply([{ op: "move_spread", spread, to }], t("books.undo.move"), { toast: t("books.toast.moved", { n: to + 1 }) }).then((ok) => { if (ok) go(to + 2); }); }}
-                    onAdd={() => { void apply([{ op: "add_spread", after: book.spreads[spreadsN - 1]?.id ?? null }], t("books.undo.add")).then((ok) => { if (ok) go(spreadsN + 2); }); }}
-                    onDuplicate={(spread) => { const at = book.spreads.findIndex((s) => s.id === spread); void apply([{ op: "duplicate_spread", spread }], t("books.undo.duplicate"), { toast: t("books.toast.duplicated") }).then((ok) => { if (ok) go(at + 3); }); }}
-                    onRemove={(spread) => { void apply([{ op: "remove_spread", spread }], t("books.undo.remove"), { toast: t("books.toast.removed") }); }} />
+                    onGo={go} onMove={moveSpread} onAdd={addSpreadAtEnd} onDuplicate={duplicateSpread} onRemove={removeSpread} />
       </aside>
 
       <main className="bk-center">
@@ -821,7 +848,7 @@ export function BookEditor({ api, smart, id, notice, onBack, chatOpen, onChat }:
           {editing
             ? (view.kind === "cover"
                 ? <p className="bk-dock-note">{t("books.cover.dock")} {t("books.cover.spin")}</p>
-                : <LayoutDock api={api} book={book} geo={geo} view={view} used={used} missing={missing} side={dockSide} onSide={setDockSide} onPreview={showDock} onPick={chooseLayout} />)
+                : <LayoutDock api={api} book={book} geo={geo} view={view} used={used} missing={missing} side={dockSide} onSide={setDockSide} onPreview={showDockStable} onPick={chooseLayout} />)
             : (
               <div className="bk-proofbar">
                 <div className="bk-seg" role="radiogroup" aria-label={t("books.proof.viewLabel")}>
@@ -838,9 +865,7 @@ export function BookEditor({ api, smart, id, notice, onBack, chatOpen, onChat }:
             )}
         </div>
         <PhotoStrip api={api} book={book} usage={where} missing={missing} media={saved.media} filter={filter} onFilter={setFilter}
-                    eligible={smart}
-                    onAdd={(photo) => void apply([{ op: "add_photos", photos: [photo] }], t("books.undo.addPhotos"), { toast: t("books.eligible.added") })}
-                    selected={photoSel} editable={editing} onDown={stripDown} onKey={stripKey} />
+                    eligible={smart} onAdd={addPhoto} selected={photoSel} editable={editing} onDown={stripDownStable} onKey={stripKeyStable} />
       </main>
 
       {/* kept while closed: the column slides shut over it, and opening it again draws nothing new */}

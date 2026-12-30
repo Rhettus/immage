@@ -28,6 +28,29 @@ export function views(book: Book): BookView[] {
   return out;
 }
 
+/** The photos on the views within `reach` of view `at` (`views` order), nearest first: what to read ahead. */
+export function photosNear(book: Book, at: number, reach: number): number[] {
+  const n = book.spreads.length + 4;
+  const out: number[] = [];
+  const seen = new Set<number>();
+  const add = (s?: { ref: number } | null) => { if (s && !seen.has(s.ref)) { seen.add(s.ref); out.push(s.ref); } };
+  const on = (v: number) => {
+    if (v === 0) add(book.cover.photo);
+    else if (v === 1) (book.first.photos ?? []).forEach(add);
+    else if (v === n - 2) (book.last.photos ?? []).forEach(add);
+    else if (v > 1 && v < n - 2) {
+      const s = book.spreads[v - 2];
+      add(s.across);
+      s.pages?.forEach((p) => (p.photos ?? []).forEach(add));
+    }
+  };
+  for (let d = 0; d <= reach; d++) {
+    if (at + d < n) on(at + d);
+    if (d && at - d >= 0) on(at - d);
+  }
+  return out;
+}
+
 export function pageGeom(geo: BookGeometry, n: number | null): BookPageGeom | null {
   if (n === null) return null;
   return geo.pages.find((p) => p.number === n) ?? null;

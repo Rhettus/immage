@@ -77,9 +77,41 @@ pub struct Scope {
 }
 
 impl Scope {
+    /// Whether `path` is inside the folder, once symlinks and `..` are resolved: a path a
+    /// book keeps can name the folder in words and still lead out of it.
     pub fn allows(&self, path: &Path) -> bool {
-        self.folders.iter().any(|f| path.starts_with(f))
+        real_path(path).is_some_and(|p| self.folders.iter().any(|f| p.starts_with(f)))
     }
+
+    /// A book the assistant may see: one with photos, every one of them inside the folder.
+    /// The others are not there for it, as if they did not exist.
+    pub fn sees(&self, book: &Book) -> bool {
+        !book.photos.is_empty() && book.photos.iter().all(|p| self.allows(Path::new(&p.path)))
+    }
+}
+
+/// `path` with symlinks and `..` resolved; for a file that is not there (a photo on a drive
+/// that is away), its nearest folder that is, with the rest added. None for a relative path
+/// or one whose missing part climbs with `..`.
+fn real_path(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() { return None; }
+    if let Ok(p) = path.canonicalize() { return Some(p); }
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        // None when `at` ends in `..`, or at the root
+        rest.push(at.file_name()?.to_os_string());
+        at = at.parent()?;
+        if let Ok(mut base) = at.canonicalize() {
+            for name in rest.iter().rev() { base.push(name); }
+            return Some(base);
+        }
+    }
+}
+
+/// The book, when the assistant may see it (`Scope::sees`); otherwise no such book.
+fn seen(scope: &Scope, store: &Store, id: &str) -> Result<Book, String> {
+    store.read(id).and_then(|b| if scope.sees(&b) { Ok(b) } else { Err(WriteError::Missing.to_string()) })
 }
 
 /// The scope from settings.json, or why the tools are refused.
@@ -296,25 +328,25 @@ impl<'a> BookTools<'a> {
             "find_photos" => self.find_photos(&scope, args),
             "contact_sheet" => self.contact_sheet(&scope, args),
             "look_closer" => self.look_closer(&scope, args),
-            "list_books" => Ok(vec![tool_text(list_books(&store).to_string())]),
+            "list_books" => Ok(vec![tool_text(list_books(&scope, &store).to_string())]),
             "read_book" => self.read_book(&scope, &store, args),
             "create_book" => self.create_book(&scope, &store, args),
             "edit_book" => self.edit_book(&scope, &store, args),
-            "check_book" => self.check_book(&store, args),
+            "check_book" => self.check_book(&scope, &store, args),
             "show_spreads" => self.show_spreads(&scope, &store, args),
-            "check_printers" => check_printers(&store, args),
-            "list_versions" => list_versions(&store, args),
+            "check_printers" => check_printers(&scope, &store, args),
+            "list_versions" => list_versions(&scope, &store, args),
             "restore_version" => self.restore_version(&scope, &store, args),
             "duplicate_book" => self.duplicate_book(&scope, &store, args),
             "list_people" => self.list_people(&scope),
             "draft_book" => self.draft_book(&scope, &store, args),
             "export_book" => self.export_book(&scope, &store, args),
-            "delete_book" => delete_book(&store, args),
+            "delete_book" => delete_book(&scope, &store, args),
             "undelete_book" => self.undelete_book(&scope, &store, args),
-            _ => open_in_immage(&self.runtime, &store, args),
+            _ => open_in_immage(&self.runtime, &scope, &store, args),
         };
         // a book id that is not one (a placeholder, a guess): say which books there are
-        Some(result.map_err(|e| if e == WriteError::Missing.to_string() { format!("{e} {}; the books are: {}", args["book"].as_str().unwrap_or(""), books_named(&store)) } else { e }))
+        Some(result.map_err(|e| if e == WriteError::Missing.to_string() { format!("{e} {}; the books are: {}", args["book"].as_str().unwrap_or(""), books_named(&scope, &store)) } else { e }))
     }
 
     fn engine(&mut self) -> Result<&mut Engine, String> {
@@ -561,7 +593,7 @@ impl<'a> BookTools<'a> {
     fn contact_sheet(&mut self, scope: &Scope, args: &Value) -> Result<Vec<Value>, String> {
         let photos = self.photos_arg(scope, args, SHEET_MAX)?;
         let n = photos.len() as u32;
-        let columns = args["columns"].as_u64().map(|c| c as u32).unwrap_or(match n { 0..=4 => n.max(1), 5..=9 => 3, 10..=16 => 4, 17..=30 => 6, _ => 8 });
+        let columns = args["columns"].as_u64().map(|c| c.clamp(1, 12) as u32).unwrap_or(match n { 0..=4 => n.max(1), 5..=9 => 3, 10..=16 => 4, 17..=30 => 6, _ => 8 });
         let cell = (1536 / columns).clamp(160, 512);
         let mut thumbs = Vec::new();
         let mut legend = Vec::new();
@@ -601,7 +633,7 @@ impl<'a> BookTools<'a> {
     }
 
     fn read_book(&mut self, scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
-        let book = store.read(id_arg(args)?)?;
+        let book = seen(scope, store, id_arg(args)?)?;
         Ok(vec![tool_text(self.describe(scope, store, &book).to_string())])
     }
 
@@ -688,7 +720,7 @@ impl<'a> BookTools<'a> {
         // have had the answer to): the book already made, not another copy
         self.drafted.retain(|(_, _, at)| at.elapsed() < REDRAFT);
         if args["again"] != json!(true) {
-            if let Some((_, id, _)) = self.drafted.iter().rev().find(|(t, id, _)| t.eq_ignore_ascii_case(&title) && store.read(id).is_ok()) {
+            if let Some((_, id, _)) = self.drafted.iter().rev().find(|(t, id, _)| t.eq_ignore_ascii_case(&title) && seen(scope, store, id).is_ok()) {
                 return Ok(vec![tool_text(json!({ "book": id, "title": title, "note": format!("This book was drafted a moment ago as {id}; no new copy was made. Use book {id} with open_in_immage, show_spreads or edit_book, or pass again: true for another draft.") }).to_string())]);
             }
         }
@@ -783,7 +815,7 @@ impl<'a> BookTools<'a> {
     /// The printer's files, written into the folder the user chose in Send to printer.
     fn export_book(&mut self, scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
         let id = id_arg(args)?;
-        let book = store.read(id)?;
+        let book = seen(scope, store, id)?;
         let printer = args["printer"].as_str().ok_or("export_book needs printer: an id from check_printers")?;
         let targets = crate::books_export::targets_for(&book);
         let t = targets.iter().find(|t| t.id == printer).ok_or_else(|| format!("no printer {printer}: {}", targets.iter().map(|t| t.id.as_str()).collect::<Vec<_>>().join(", ")))?;
@@ -808,11 +840,13 @@ impl<'a> BookTools<'a> {
         // a photo whose file is away and that has no copy with the book is left blank
         for p in book.used() {
             let Some(r) = book.photos.get(p as usize) else { continue };
-            if !present.get(p as usize).copied().unwrap_or(false) && crate::books_media::pick(&book_folder, r, 1, false).is_none() {
+            if !scope.allows(Path::new(&r.path))
+                || !present.get(p as usize).copied().unwrap_or(false) && crate::books_media::pick(&book_folder, r, 1, false).is_none() {
                 missed.borrow_mut().push(file_name(&r.path));
             }
         }
-        let src = crate::books_export::Sources { render: &render, folder: book_folder, present };
+        let allow = |r: &PhotoRef| scope.allows(Path::new(&r.path));
+        let src = crate::books_export::Sources { render: &render, allow: &allow, folder: book_folder, present };
         let done = crate::books_export::export_into(printer, &book, &folder, &src, &|_, _| {})?;
         let mut missed = missed.into_inner();
         missed.sort();
@@ -824,7 +858,9 @@ impl<'a> BookTools<'a> {
 
     fn undelete_book(&mut self, scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
         let id = id_arg(args)?;
-        store.undelete(id).map_err(|e| match e { WriteError::Missing => format!("{id} is not a deleted book; list_books lists those that can come back"), e => e.to_string() })?;
+        let not_deleted = || format!("{id} is not a deleted book; list_books lists those that can come back");
+        if !store.read_deleted(id).is_ok_and(|b| scope.sees(&b)) { return Err(not_deleted()); }
+        store.undelete(id).map_err(|e| match e { WriteError::Missing => not_deleted(), e => e.to_string() })?;
         let book = store.read(id)?;
         let mut d = self.describe(scope, store, &book);
         d["note"] = json!("Back among the user's books.");
@@ -875,7 +911,7 @@ impl<'a> BookTools<'a> {
         let id = id_arg(args)?;
         let base = args["base_revision"].as_u64().ok_or("edit_book needs base_revision: the revision read_book gave")? as u32;
         let ops = args["ops"].as_array().filter(|o| !o.is_empty()).ok_or("ops is a list of changes")?;
-        let saved = store.read(id)?;
+        let saved = seen(scope, store, id)?;
         if saved.revision != base { return Err(stale(saved.revision)); }
         let _ = self.handles_of(&saved);
         let mut work = saved.clone();
@@ -900,6 +936,8 @@ impl<'a> BookTools<'a> {
         let id = id_arg(args)?;
         let name = args["version"].as_str().ok_or("restore_version needs version: a name from list_versions")?;
         let base = args["base_revision"].as_u64().ok_or("restore_version needs base_revision: the revision read_book gave")? as u32;
+        seen(scope, store, id)?;
+        if !store.read_version(id, name).is_ok_and(|b| scope.sees(&b)) { return Err(format!("no version {name}; list_versions names them")); }
         let written = match store.restore(id, name, base) {
             Ok(b) => b,
             Err(WriteError::Stale { current }) => return Err(stale(current)),
@@ -912,7 +950,7 @@ impl<'a> BookTools<'a> {
     }
 
     fn duplicate_book(&mut self, scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
-        let from = store.read(id_arg(args)?)?;
+        let from = seen(scope, store, id_arg(args)?)?;
         let title: String = args["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string)
             .unwrap_or_else(|| format!("{} copy", from.title)).chars().take(200).collect();
         let made = store.duplicate(&from.id, &title).map_err(|e| e.to_string())?;
@@ -1012,8 +1050,8 @@ impl<'a> BookTools<'a> {
         })
     }
 
-    fn check_book(&mut self, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
-        let book = store.read(id_arg(args)?)?;
+    fn check_book(&mut self, scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
+        let book = seen(scope, store, id_arg(args)?)?;
         let view = crate::books_cmds::view_of(store, book);
         let mut reply = json!({ "revision": view.book.revision, "pages": view.book.page_count(), "checks": checks_json(&view.checks) });
         if view.checks.is_empty() { reply["note"] = json!("Nothing to fix."); }
@@ -1021,7 +1059,7 @@ impl<'a> BookTools<'a> {
     }
 
     fn show_spreads(&mut self, scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
-        let book = store.read(id_arg(args)?)?;
+        let book = seen(scope, store, id_arg(args)?)?;
         let _ = self.handles_of(&book);
         let geo = books_layout::geometry(&book);
         let last = book.page_count();
@@ -1186,9 +1224,9 @@ fn why_name(w: books_smart::Why) -> String {
 }
 
 /// Deletes a book the way the window does: it can come back with undelete_book.
-fn delete_book(store: &Store, args: &Value) -> Result<Vec<Value>, String> {
+fn delete_book(scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
     let id = id_arg(args)?;
-    let title = store.read(id)?.title;
+    let title = seen(scope, store, id)?.title;
     store.delete(id).map_err(|e| e.to_string())?;
     Ok(vec![tool_text(json!({ "deleted": id, "title": title, "note": "Deleted; undelete_book brings it back, with its versions." }).to_string())])
 }
@@ -1206,8 +1244,9 @@ fn stale(current: u32) -> String {
 const REDRAFT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// The newest books, as "id (title)", for a call that named none of them.
-fn books_named(store: &Store) -> String {
+fn books_named(scope: &Scope, store: &Store) -> String {
     let mut books = store.list().books;
+    books.retain(|b| seen(scope, store, &b.id).is_ok());
     books.sort_by(|a, b| b.updated.cmp(&a.updated));
     let named: Vec<String> = books.iter().take(6).map(|b| format!("{} ({})", b.id, b.title)).collect();
     if named.is_empty() { "none yet".into() } else { named.join(", ") }
@@ -1252,17 +1291,19 @@ fn fit_name(f: Fit) -> &'static str {
     match f { Fit::Fill => "fill", Fit::Whole => "whole" }
 }
 
-fn check_printers(store: &Store, args: &Value) -> Result<Vec<Value>, String> {
-    let book = store.read(id_arg(args)?)?;
+fn check_printers(scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
+    let book = seen(scope, store, id_arg(args)?)?;
     let targets = crate::books_export::targets_for(&book);
     Ok(vec![tool_text(json!({ "book": book.id, "pages": book.page_count(), "printers": targets,
         "note": "A target with no problems takes the book as it is. The user writes the files with Send to printer in Immage; nothing is ordered or uploaded." }).to_string())])
 }
 
 /// Versions newest first. A version is the book as it was before the change its label names.
-fn list_versions(store: &Store, args: &Value) -> Result<Vec<Value>, String> {
-    let book = store.read(id_arg(args)?)?;
-    let versions: Vec<Value> = store.versions(&book.id).into_iter().map(|v| json!({
+fn list_versions(scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
+    let book = seen(scope, store, id_arg(args)?)?;
+    // a version with photos from outside the folder is left out, as restore_version refuses it
+    let versions: Vec<Value> = store.versions(&book.id).into_iter()
+        .filter(|v| store.read_version(&book.id, &v.name).is_ok_and(|b| scope.sees(&b))).map(|v| json!({
         "version": v.name, "revision": v.revision, "saved": v.saved, "then_changed": v.label, "before_assistant": v.before_assistant })).collect();
     Ok(vec![tool_text(json!({ "book": book.id, "revision": book.revision, "versions": versions,
         "note": "Each version is the book as it was before the change named in then_changed. restore_version puts one back." }).to_string())])
@@ -1327,17 +1368,18 @@ fn sizes_text() -> String {
         .collect::<Vec<_>>().join(", ")
 }
 
-fn list_books(store: &Store) -> Value {
+fn list_books(scope: &Scope, store: &Store) -> Value {
     let list = store.list();
-    let books: Vec<Value> = list.books.iter().map(|b| json!({ "book": b.id, "title": b.title, "binding": b.binding.name(), "pages": b.pages, "revision": b.revision, "updated": b.updated })).collect();
-    let deleted: Vec<Value> = store.deleted().into_iter().map(|(id, title)| json!({ "book": id, "title": title })).collect();
+    let books: Vec<Value> = list.books.iter().filter(|b| seen(scope, store, &b.id).is_ok()).map(|b| json!({ "book": b.id, "title": b.title, "binding": b.binding.name(), "pages": b.pages, "revision": b.revision, "updated": b.updated })).collect();
+    let deleted: Vec<Value> = store.deleted().into_iter()
+        .filter(|(id, _)| store.read_deleted(id).is_ok_and(|b| scope.sees(&b))).map(|(id, title)| json!({ "book": id, "title": title })).collect();
     json!({ "books": books, "deleted": deleted, "sizes": sizes_text(), "bindings": "hardcover, layflat (a photo can run across a spread), softcover, zine (stapled, pages in fours, 8 to 64)" })
 }
 
 /// Asks the open Immage to show the book: a request file the app reads.
-fn open_in_immage(runtime: &Path, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
+fn open_in_immage(runtime: &Path, scope: &Scope, store: &Store, args: &Value) -> Result<Vec<Value>, String> {
     let id = id_arg(args)?;
-    let book = store.read(id)?;
+    let book = seen(scope, store, id)?;
     let dir = runtime.join("books");
     let body = json!({ "book": book.id, "at": chrono::Utc::now().timestamp() });
     let tmp = dir.join(".open.tmp");
@@ -1501,9 +1543,78 @@ mod tests {
     fn a_book_id_that_is_none_names_the_books() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::new(dir.path());
-        assert_eq!(books_named(&store), "none yet");
+        let scope = Scope { folders: vec![PathBuf::from("/p")], current: None };
+        assert_eq!(books_named(&scope, &store), "none yet");
         let made = store.create(Book { title: "Wings".into(), ..crate::books::tests::sample() }).unwrap();
-        assert!(books_named(&store).contains(&format!("{} (Wings)", made.id)));
+        assert!(books_named(&scope, &store).contains(&format!("{} (Wings)", made.id)));
+        // a book from a folder the user did not share is not named
+        assert_eq!(books_named(&Scope { folders: vec![PathBuf::from("/q")], current: None }, &store), "none yet");
+    }
+
+    #[test]
+    fn a_book_with_a_photo_from_outside_the_folder_is_not_there_for_the_assistant() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let inside: Vec<PhotoRef> = (0..4).map(|i| photo(i, 3000, 2000)).collect();
+        let mut mixed = inside.clone();
+        mixed.push(PhotoRef { path: "/q/private.jpg".into(), ..photo(9, 3000, 2000) });
+        let ours = store.create(books_layout::first_draft("Ours", Binding::Hardcover, books_layout::DEFAULT_SIZE, &inside)).unwrap();
+        let theirs = store.create(books_layout::first_draft("Theirs", Binding::Hardcover, books_layout::DEFAULT_SIZE, &mixed)).unwrap();
+        let empty = store.create(Book { photos: vec![], pool: vec![], ..books_layout::first_draft("Empty", Binding::Hardcover, books_layout::DEFAULT_SIZE, &[]) }).unwrap();
+        let places = |_: &Path| -> Result<crate::Places, String> { Err("no engine in tests".into()) };
+        let mut t = BookTools::new(dir.path().to_path_buf(), &places);
+        let scope = Scope { folders: vec![PathBuf::from("/p")], current: None };
+        let listed = list_books(&scope, &store);
+        let ids: Vec<&str> = listed["books"].as_array().unwrap().iter().map(|b| b["book"].as_str().unwrap()).collect();
+        assert_eq!(ids, vec![ours.id.as_str()]);
+        let missing = WriteError::Missing.to_string();
+        for id in [&theirs.id, &empty.id] {
+            let ask = json!({ "book": id, "base_revision": 1, "ops": [{ "op": "set_title", "title": "x" }], "printer": "any.pdf", "spreads": [1] });
+            assert_eq!(t.read_book(&scope, &store, &ask).unwrap_err(), missing);
+            assert_eq!(t.edit_book(&scope, &store, &ask).unwrap_err(), missing);
+            assert_eq!(t.check_book(&scope, &store, &ask).unwrap_err(), missing);
+            assert_eq!(t.show_spreads(&scope, &store, &ask).unwrap_err(), missing);
+            assert_eq!(t.duplicate_book(&scope, &store, &ask).unwrap_err(), missing);
+            assert_eq!(t.export_book(&scope, &store, &ask).unwrap_err(), missing);
+            assert_eq!(check_printers(&scope, &store, &ask).unwrap_err(), missing);
+            assert_eq!(list_versions(&scope, &store, &ask).unwrap_err(), missing);
+            assert_eq!(delete_book(&scope, &store, &ask).unwrap_err(), missing);
+            assert_eq!(open_in_immage(dir.path(), &scope, &store, &ask).unwrap_err(), missing);
+        }
+        assert_eq!(store.read(&theirs.id).unwrap().title, "Theirs", "untouched");
+        // a deleted one cannot be brought back by the assistant, nor is it listed
+        store.delete(&theirs.id).unwrap();
+        assert!(list_books(&scope, &store)["deleted"].as_array().unwrap().is_empty());
+        assert!(t.undelete_book(&scope, &store, &json!({ "book": theirs.id })).unwrap_err().contains("not a deleted book"));
+        // and a version holding such a photo is neither listed nor restored
+        let mut work = store.read(&ours.id).unwrap();
+        work.photos.push(PhotoRef { path: "/q/private.jpg".into(), ..photo(9, 3000, 2000) });
+        let written = store.write(work, ours.revision, "the user added one", false).unwrap();
+        let back = store.read(&ours.id).unwrap();
+        assert_eq!(back.revision, written.revision);
+        assert_eq!(t.read_book(&scope, &store, &json!({ "book": ours.id })).unwrap_err(), missing, "now it holds one too");
+    }
+
+    #[test]
+    fn a_path_that_leads_out_of_the_folder_is_outside_it() {
+        let root = tempfile::tempdir().unwrap();
+        let shared = root.path().join("shared");
+        let private = root.path().join("private");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::create_dir_all(&private).unwrap();
+        std::fs::write(private.join("a.jpg"), b"x").unwrap();
+        let shared = shared.canonicalize().unwrap();
+        let scope = Scope { folders: vec![shared.clone()], current: None };
+        assert!(!scope.allows(&shared.join("../private/a.jpg")), "..");
+        assert!(!scope.allows(&shared.join("gone/../../private/a.jpg")), ".. after a folder that is not there");
+        assert!(scope.allows(&shared.join("away/b.jpg")), "a photo on a drive that is away");
+        assert!(!scope.allows(Path::new("shared/a.jpg")), "relative");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&private, shared.join("link")).unwrap();
+            assert!(!scope.allows(&shared.join("link/a.jpg")), "a symlink out");
+            assert!(!scope.allows(&shared.join("link/not-there.jpg")), "a symlink out to a file that is not there");
+        }
     }
 
     #[test]
@@ -1669,7 +1780,7 @@ mod tests {
         let made = store.create(books_layout::first_draft("Oaks", Binding::Hardcover, books_layout::DEFAULT_SIZE, &photos)).unwrap();
         let places = |_: &Path| -> Result<crate::Places, String> { Err("no engine in tests".into()) };
         let mut t = BookTools::new(dir.path().to_path_buf(), &places);
-        let scope = Scope::default();
+        let scope = Scope { folders: vec![PathBuf::from("/p")], current: None };
         let read = |v: &[Value]| -> Value { serde_json::from_str(v[0]["text"].as_str().unwrap()).unwrap() };
         // lift and fonts through edit_book, and read_book says so
         let out = t.edit_book(&scope, &store, &json!({ "book": made.id, "base_revision": made.revision,
@@ -1679,12 +1790,12 @@ mod tests {
         assert_eq!(d["text_style"], "quiet");
         assert!(t.edit_book(&scope, &store, &json!({ "book": made.id, "base_revision": d["revision"], "ops": [{ "op": "set_lift" }] })).unwrap_err().contains("set_lift needs lift"));
         // every printer answers, with the rule's source
-        let p = read(&check_printers(&store, &json!({ "book": made.id })).unwrap());
+        let p = read(&check_printers(&scope, &store, &json!({ "book": made.id })).unwrap());
         let ids: Vec<&str> = p["printers"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap()).collect();
         assert!(ids.contains(&"lulu.hardcover") && ids.contains(&"any.pdf"), "{ids:?}");
         assert!(p["printers"].as_array().unwrap().iter().all(|x| x["source"].is_string()));
         // the version before the edit puts lift back, and the edited book is kept as a version
-        let v = read(&list_versions(&store, &json!({ "book": made.id })).unwrap());
+        let v = read(&list_versions(&scope, &store, &json!({ "book": made.id })).unwrap());
         let before = v["versions"].as_array().unwrap().iter().find(|x| x["then_changed"].as_str().unwrap().contains("Assistant")).unwrap();
         let back = read(&t.restore_version(&scope, &store, &json!({ "book": made.id, "version": before["version"], "base_revision": v["revision"] })).unwrap());
         assert_eq!(back["lift"].as_f64().unwrap(), 0.0);
@@ -1706,7 +1817,7 @@ mod tests {
         let made = store.create(books_layout::first_draft("Oaks", Binding::Hardcover, books_layout::DEFAULT_SIZE, &photos)).unwrap();
         let places = |_: &Path| -> Result<crate::Places, String> { Err("no engine in tests".into()) };
         let mut t = BookTools::new(dir.path().to_path_buf(), &places);
-        let scope = Scope::default();
+        let scope = Scope { folders: vec![PathBuf::from("/p")], current: None };
         let read = |v: &[Value]| -> Value { serde_json::from_str(v[0]["text"].as_str().unwrap()).unwrap() };
         let ask = json!({ "book": made.id, "printer": "any.jpeg" });
         // only into the folder the user chose in Send to printer
@@ -1717,18 +1828,18 @@ mod tests {
         let files = done["files"].as_array().unwrap();
         assert!(!files.is_empty());
         assert!(files.iter().all(|f| Path::new(f.as_str().unwrap()).starts_with(out.path()) && Path::new(f.as_str().unwrap()).is_file()), "{files:?}");
-        // the test's photos are outside the shared folders: said, never read
+        // no engine reads the test's photos: said
         assert!(!done["missing_photos"].as_array().unwrap().is_empty());
         // deleted, listed as deleted, and back
-        let gone = read(&delete_book(&store, &json!({ "book": made.id })).unwrap());
+        let gone = read(&delete_book(&scope, &store, &json!({ "book": made.id })).unwrap());
         assert_eq!(gone["title"], "Oaks");
-        let list = list_books(&store);
+        let list = list_books(&scope, &store);
         assert!(list["books"].as_array().unwrap().is_empty());
         assert_eq!(list["deleted"][0]["book"], json!(made.id));
-        assert!(delete_book(&store, &json!({ "book": made.id })).is_err());
+        assert!(delete_book(&scope, &store, &json!({ "book": made.id })).is_err());
         let back = read(&t.undelete_book(&scope, &store, &json!({ "book": made.id })).unwrap());
         assert_eq!(back["title"], "Oaks");
-        assert!(list_books(&store)["deleted"].as_array().unwrap().is_empty());
+        assert!(list_books(&scope, &store)["deleted"].as_array().unwrap().is_empty());
         assert!(t.undelete_book(&scope, &store, &json!({ "book": made.id })).unwrap_err().contains("not a deleted book"));
     }
 
