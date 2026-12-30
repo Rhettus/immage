@@ -49,6 +49,8 @@ and Linux. **All builds are alpha; bugs are expected.**
   it finds and groups the faces on your computer, you name them, then find
   photos by who is in them. It is off until you turn it on, and the face data
   never leaves your computer.
+- **Make photo books** in four bindings, with spreads you arrange and checks
+  before you print: [Books](app/docs/books.md).
 - **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull) to detect
   sharpness, group bursts, and review side by side.
 - **Work with your NAS and Immich** using

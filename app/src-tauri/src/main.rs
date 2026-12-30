@@ -93,6 +93,21 @@ mod typed_catalog;
 mod scrub;
 mod support_bundle;
 mod backup;
+mod books;
+mod books_layout;
+mod books_cmds;
+mod books_mcp;
+mod books_pictures;
+mod books_media;
+mod books_insight;
+mod books_smart;
+mod books_analysis;
+mod books_render;
+mod books_proof;
+mod books_pdf;
+mod books_export;
+mod books_blurb;
+mod books_chat;
 mod film_packs;
 mod model_dirs;
 mod cli;
@@ -102,6 +117,7 @@ mod mcp;
 mod mcp_window;
 mod instance_lock;
 mod keyword_suggest;
+mod assistant_clients;
 mod assistant_link;
 mod assistant_window;
 mod bindings;
@@ -560,6 +576,8 @@ fn main() {
             // after the spawn, which may start engine.log afresh
             stall_watch::start(app.handle().clone(), runtime.join("engine.log"));
             engine.set_catalog_index(catalog_index.clone());
+            // books deleted in an earlier run go now; their Undo lasted that run
+            books::Store::new(&runtime).empty_trash();
             let analysis_queue = Arc::new(analysis_queue::AnalysisQueue::new(engine::thumb_threads(&runtime) as usize, 256));
             analysis_queue.pause(settings::read_key(&runtime,search_cmds::PAUSED).as_deref()==Some("1"));
             if let Some(db) = catalog_db.clone() {
@@ -713,6 +731,7 @@ fn main() {
                 plugins::cleanup_stack_inputs(&handle);
             });
             app.manage(support_bundle::BundleState::default());
+            app.manage(books_chat::BooksChat::default());
             app.manage(caches);
             // Build the configured pages only after every command dependency
             // is managed, including on platforms where Tauri normally creates
@@ -766,6 +785,10 @@ fn main() {
             // is told the window is closing (bounded, 500 ms)
             if let Some(assistant) = _app.try_state::<assistant_window::Assistant>() {
                 assistant.quit();
+            }
+            // Chat in Books' `immage mcp` child
+            if let Some(chat) = _app.try_state::<books_chat::BooksChat>() {
+                chat.quit();
             }
             // an edit the page could not save: macOS's Quit in the Dock and
             // logout come straight here, and a stuck page is not waited for.

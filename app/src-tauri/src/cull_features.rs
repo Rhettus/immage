@@ -64,7 +64,6 @@ fn layout_of(small: &RgbImage) -> Vec<u8> {
 }
 
 /// The color layout of a picture (see `layout_of`), squeezing it first.
-#[cfg(test)]
 pub fn color_layout(image: &RgbImage) -> Vec<u8> {
     layout_of(&imageops::resize(image, SQUEEZE_SIDE, SQUEEZE_SIDE, imageops::FilterType::Triangle))
 }

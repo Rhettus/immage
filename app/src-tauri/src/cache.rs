@@ -527,6 +527,12 @@ pub(crate) fn named(photo: &Path, version: i64, size: u32, (file, side): (String
     format!("{}.jpg", h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
+/// The photo as it is now, file and sidecar, as one name: it changes when
+/// either does. None when the photo cannot be read.
+pub(crate) fn edit_stamp(photo: &Path, version: i64) -> Option<String> {
+    Some(named(photo, version, 0, stamps_now(photo, version)?))
+}
+
 // Long edge used by Auto Cull and the engine's original analysis export.
 pub(crate) const ANALYSIS_PREVIEW_EDGE: u32 = 1024;
 

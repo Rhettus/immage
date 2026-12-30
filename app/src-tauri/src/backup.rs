@@ -36,7 +36,7 @@ const CULL_EXAMPLES: &str = "examples.json";
 type WithEngineStopped<'a> = &'a dyn Fn(&mut dyn FnMut() -> Result<(), String>) -> Result<(), String>;
 
 // (id, label, the one file it is, or None for a folder of files)
-const COMPONENTS: [(&str, &str, Option<&str>); 8] = [
+const COMPONENTS: [(&str, &str, Option<&str>); 9] = [
     ("settings", "Preferences & library", Some("settings.json")),
     ("presets", "Edit presets", Some("presets.json")),
     ("export_presets", "Export presets", Some("export-presets.json")),
@@ -45,6 +45,8 @@ const COMPONENTS: [(&str, &str, Option<&str>); 8] = [
     ("darktable", "Keywords & darktable data", Some("data.db")),
     (CULL_LEARNING, "Auto Cull learning", Some(CULL_EXAMPLES)),
     ("faces", "People & face data", Some("faces.sqlite")),
+    // each book's current file as `books/<id>.json`; its versions stay out
+    (BOOKS, "Books", None),
 ];
 
 /// Settings a restore leaves as they are on this computer (People's consent does not travel in a backup).
@@ -57,6 +59,7 @@ const LOCAL_ONLY: [&str; 6] = [
     "faces.scope_folder",
     crate::faces_service::NETWORK_SOURCES_KEY,
 ];
+const BOOKS: &str = "books";
 
 fn label(id: &str) -> &'static str {
     COMPONENTS.iter().find(|c| c.0 == id).map(|c| c.1).unwrap_or("")
@@ -133,6 +136,10 @@ pub fn components(runtime: &Path, settings: &Settings) -> Vec<ComponentInfo> {
                 "looks" => {
                     let f = looks_files(runtime);
                     (!f.is_empty(), f.iter().map(|x| x.1).sum(), f.len())
+                }
+                BOOKS => {
+                    let f = crate::books::Store::new(runtime).current_files();
+                    (!f.is_empty(), f.iter().map(|x| x.1.len() as u64).sum(), f.len())
                 }
                 CULL_LEARNING => {
                     let len = cull_learn_log::backup_info(&runtime.join("cull")).ok().flatten();
@@ -294,6 +301,13 @@ pub fn create(
                     snapshot(&copy)?;
                     bytes = add_file(&mut zip, "darktable/data.db", &copy)?;
                     files.push("data.db".into());
+                }
+                BOOKS => {
+                    for (id, data) in crate::books::Store::new(runtime).current_files() {
+                        add_bytes(&mut zip, &format!("{BOOKS}/{id}.json"), &data)?;
+                        bytes += data.len() as u64;
+                        files.push(format!("{id}.json"));
+                    }
                 }
                 CULL_LEARNING => {
                     let Some(data) = learning(&runtime.join("cull"))? else { continue };
@@ -592,6 +606,17 @@ fn validate(id: &str, dir: &Path) -> Result<(), String> {
             .map_err(|_| format!("{name}: plugins.json is damaged")),
         CULL_LEARNING => cull_learn_log::validate_backup(&read(CULL_EXAMPLES)?),
         "faces" => crate::faces_store::check_backup(&dir.join("faces.sqlite")).map(|_| ()).map_err(|e| format!("{name}: faces.sqlite: {e}")),
+        BOOKS => {
+            for e in std::fs::read_dir(dir).map_err(|e| io(dir, e))?.filter_map(|e| e.ok()) {
+                let file = e.file_name().to_string_lossy().into_owned();
+                let id = file.strip_suffix(".json").filter(|id| crate::books::valid_id(id));
+                let book: Option<crate::books::Book> = serde_json::from_slice(&read(&file)?).ok();
+                if id.is_none() || book.is_none_or(|b| Some(b.id.as_str()) != id) {
+                    return Err(format!("{name}: {file} is not a book"));
+                }
+            }
+            Ok(())
+        }
         "darktable" => {
             let mut head = [0u8; 16];
             let mut f = std::fs::File::open(dir.join("data.db")).map_err(|e| io(&dir.join("data.db"), e))?;
@@ -647,6 +672,13 @@ fn save_current(runtime: &Path, settings: &Settings, id: &str, pre: &Path) -> Re
             if live.is_file() {
                 std::fs::create_dir_all(&dir).map_err(|e| io(&dir, e))?;
                 crate::faces_store::snapshot_to(&live, &dir.join("faces.sqlite"))?;
+            }
+            Ok(())
+        }
+        BOOKS => {
+            for (id, data) in crate::books::Store::new(runtime).current_files() {
+                std::fs::create_dir_all(&dir).map_err(|e| io(&dir, e))?;
+                std::fs::write(dir.join(format!("{id}.json")), data).map_err(|e| io(&dir, e))?;
             }
             Ok(())
         }
@@ -715,6 +747,17 @@ fn replace(runtime: &Path, settings: &Settings, id: &str, staging: &Path) -> Res
         "faces" => crate::faces_store::restore_into(&dir.join("faces.sqlite"), &runtime.join("faces.sqlite")).map(|()| {
             let _ = std::fs::remove_dir_all(runtime.join("faces-crops"));
         }),
+        // merged: a book in the backup replaces the same book, which is kept as
+        // one of its versions; books made since the backup stay
+        BOOKS => {
+            let store = crate::books::Store::new(runtime);
+            for e in std::fs::read_dir(&dir).map_err(|e| io(&dir, e))?.filter_map(|e| e.ok()) {
+                let book: crate::books::Book = serde_json::from_slice(&std::fs::read(e.path()).map_err(|err| io(&e.path(), err))?)
+                    .map_err(|err| err.to_string())?;
+                store.put_restored(book).map_err(|err| err.to_string())?;
+            }
+            Ok(())
+        }
         other => {
             let dest = file_source(runtime, other).ok_or_else(|| format!("unknown backup component \"{other}\""))?;
             let staged = dir.join(dest.file_name().unwrap());
@@ -995,7 +1038,7 @@ mod tests {
 
     fn original_components() -> Vec<String> {
         // face data is covered by its own tests (a database cannot be a few bytes of text)
-        COMPONENTS.iter().filter(|c| c.0 != CULL_LEARNING && c.0 != "faces").map(|c| c.0.to_string()).collect()
+        COMPONENTS.iter().filter(|c| c.0 != CULL_LEARNING && c.0 != "faces" && c.0 != BOOKS).map(|c| c.0.to_string()).collect()
     }
 
     fn make(r: &Path, s: &Settings, ids: &[String], zip: &Path) {
@@ -1192,7 +1235,7 @@ mod tests {
     fn lists_what_exists() {
         let (r, s) = runtime("list", "one");
         let list = components(&r, &s);
-        assert!(list.iter().all(|c| c.available == (c.id != CULL_LEARNING && c.id != "faces")));
+        assert!(list.iter().all(|c| c.available == (c.id != CULL_LEARNING && c.id != "faces" && c.id != BOOKS)));
         assert_eq!(list.iter().find(|c| c.id == "looks").unwrap().files, 2);
         std::fs::remove_file(r.join("plugins.json")).unwrap();
         std::fs::remove_dir_all(r.join("looks")).unwrap();
@@ -1364,6 +1407,37 @@ mod tests {
         drop(store);
         CullStore::forget(&r.join("cull"));
         std::fs::remove_dir_all(r).unwrap();
+    }
+
+    #[test]
+    fn books_are_merged_and_the_replaced_one_kept() {
+        use crate::books::{Store, Binding};
+        let (r, s) = runtime("books", "one");
+        let store = Store::new(&r);
+        let draft = crate::books_layout::first_draft("Trip", Binding::Hardcover, "any.8x10", &[crate::books::tests::photo(0, 3000, 2000)]);
+        let a = store.create(draft.clone()).unwrap();
+        let zip = r.join("out.zip");
+        make(&r, &s, &[BOOKS.into()], &zip);
+        let mut changed = a.clone();
+        changed.title = "Changed".into();
+        store.write(changed, 1, "title", false).unwrap();
+        let b = store.create(draft).unwrap();
+        restore_all(&r, &s, &zip, &[BOOKS.into()], "20261111-000002").unwrap();
+        let back = store.read(&a.id).unwrap();
+        assert_eq!(back.title, "Trip");
+        assert_eq!(back.revision, 3, "a restore is a new revision, so an open editor sees it");
+        assert!(store.versions(&a.id).iter().any(|v| v.label == "before restoring a backup"));
+        assert!(store.read(&b.id).is_ok(), "a book made after the backup stays");
+        std::fs::remove_dir_all(r).unwrap();
+    }
+
+    #[test]
+    fn a_backup_with_a_bad_book_is_refused() {
+        let dir = std::env::temp_dir().join(format!("immage-bk-books-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("b-x.json"), "{}").unwrap();
+        assert!(validate(BOOKS, &dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

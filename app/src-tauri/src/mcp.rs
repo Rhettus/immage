@@ -109,9 +109,19 @@ pub(crate) trait Headless {
     fn gone(&self) -> bool;
     /// Whether the app runs, for when the copy starts (it is asked once).
     fn app_open(&mut self, open: bool);
+    /// A book tool (books_mcp.rs), answered here and never by the window; None
+    /// when `name` is not one.
+    fn books(&mut self, _name: &str, _args: &Value) -> Option<Result<Vec<Value>, String>> {
+        None
+    }
 }
 
 const INSTRUCTIONS: &str = "Immage edits photos in one of two modes, chosen for each call. Window mode: when the Immage app is open and the user allowed an assistant (Preferences > General > AI assistant) and no private photo is open, tools act on the photo open in the Immage window. The user chooses the photo; open_photo of another photo, close_photo, reset_edits and export are refused. Every change is one step in the window's History and is saved like the user's own edits; save_edits says so. render and image_stats are at most 2048 px. Headless mode: otherwise tools act on a private copy that nothing outlives; call open_photo with a path, and export or save_edits (with --allow-save) to keep the result. photo_info says which mode is in use (mode: window or headless). A reply that begins with a note about the mode says it changed; read it. A photo opened in headless mode stays in headless mode until close_photo.";
+
+/// The server's instructions: the photo tools', then the book tools' (books_mcp.rs).
+pub(crate) fn instructions() -> String {
+    format!("{INSTRUCTIONS}{}", crate::books_mcp::INSTRUCTIONS)
+}
 
 pub(crate) struct Reply {
     pub(crate) body: Option<Value>,
@@ -146,12 +156,16 @@ pub(crate) fn handle(text: &str, tools: &mut dyn Tools) -> Reply {
                 "protocolVersion": PROTOCOL,
                 "capabilities": { "tools": { "listChanged": false } },
                 "serverInfo": { "name": "immage", "version": VERSION },
-                "instructions": INSTRUCTIONS,
+                "instructions": instructions(),
             })
         }
         "ping" => json!({}),
         "shutdown" => { stop = true; json!({}) }
-        "tools/list" => json!({ "tools": tool_list() }),
+        "tools/list" => {
+            let mut tools = tool_list().as_array().cloned().unwrap_or_default();
+            tools.extend(crate::books_mcp::tool_list());
+            json!({ "tools": tools })
+        }
         "tools/call" => {
             let Some(name) = msg["params"]["name"].as_str() else { return rpc_error(id, -32602, "tools/call needs a tool name") };
             let args = msg["params"].get("arguments").filter(|a| !a.is_null()).cloned().unwrap_or_else(|| json!({}));
@@ -850,6 +864,7 @@ struct LazyHeadless<'a> {
     started: Option<Started>,
     // a failed engine stopped the server
     gone: bool,
+    books: crate::books_mcp::BookTools<'a>,
 }
 
 impl LazyHeadless<'_> {
@@ -907,6 +922,10 @@ impl Headless for LazyHeadless<'_> {
     fn app_open(&mut self, open: bool) {
         self.app_open = Some(open);
     }
+
+    fn books(&mut self, name: &str, args: &Value) -> Option<Result<Vec<Value>, String>> {
+        self.books.call(name, args)
+    }
 }
 
 // ------------------------------------------------------------------- start
@@ -958,7 +977,8 @@ pub(crate) fn run(args: &[OsString], runtime: &Path, places: FindPlaces) -> Resu
         }
         let _ = stdin_tx.send(Event::StdinEnd);
     });
-    let headless = LazyHeadless { runtime: runtime.to_path_buf(), places, allow_save, app_open: None, started: None, gone: false };
+    let books = crate::books_mcp::BookTools::new(runtime.to_path_buf(), places);
+    let headless = LazyHeadless { runtime: runtime.to_path_buf(), places, allow_save, app_open: None, started: None, gone: false, books };
     let mut router = Router::new(headless, runtime.to_path_buf(), out, tx, rx, Timing::default());
     // the end of the input, or shutdown
     while let Some((text, framed)) = router.next_message() {
@@ -1039,10 +1059,16 @@ mod tests {
         assert_eq!(names, ["open_photo", "photo_info", "close_photo", "render", "image_stats", "list_controls", "get_adjustments",
                            "set_adjustments", "auto", "list_modules", "module_schema", "get_module", "set_module", "list_presets",
                            "apply_preset", "list_looks", "apply_look", "list_film_simulations", "apply_film_simulation", "list_masks", "add_mask", "edit_mask", "delete_mask",
-                           "export", "save_edits", "reset_edits"]);
+                           "export", "save_edits", "reset_edits",
+                           // the book tools, the server's own (books_mcp.rs)
+                           "list_folders", "find_photos", "contact_sheet", "look_closer", "list_books", "read_book",
+                           "create_book", "edit_book", "check_book", "show_spreads", "open_in_immage",
+                           "check_printers", "list_versions", "restore_version", "duplicate_book",
+                           "list_people", "draft_book", "export_book", "delete_book", "undelete_book"]);
         // every tool listed is one this server serves
         for n in &names {
-            assert!(OTHER_TOOLS.contains(&n.as_str()) || SCRIPT_TOOLS.iter().any(|(t, _)| t == n), "{n}");
+            assert!(OTHER_TOOLS.contains(&n.as_str()) || SCRIPT_TOOLS.iter().any(|(t, _)| t == n)
+                    || crate::books_mcp::TOOLS.contains(&n.as_str()), "{n}");
         }
         assert!(handle(r#"{"id":3,"method":"shutdown"}"#, &mut Fake).stop);
     }

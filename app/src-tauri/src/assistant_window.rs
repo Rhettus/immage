@@ -416,6 +416,23 @@ pub(crate) async fn assistant_program() -> Option<String> {
     .flatten()
 }
 
+/// Immage's program as an AI app's config file names it, unquoted; None as
+/// for `assistant_program`. Blocks on a stat.
+pub(crate) fn own_program() -> Option<PathBuf> {
+    let var = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    let path = program_path(undeleted(std::env::current_exe().ok()?), var("APPIMAGE"), var("APPDIR"), cfg!(windows))?;
+    path.is_file().then_some(path)
+}
+
+/// Linux names a program replaced while it runs (an update, a rebuild) "<path> (deleted)";
+/// the new program at the path is the one to start.
+fn undeleted(exe: PathBuf) -> PathBuf {
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(p) if !exe.exists() => PathBuf::from(p),
+        _ => exe,
+    }
+}
+
 fn program_path(exe: PathBuf, appimage: Option<PathBuf>, appdir: Option<PathBuf>, windows: bool) -> Option<PathBuf> {
     if windows {
         return Some(exe.with_file_name("immage-cli.exe"));

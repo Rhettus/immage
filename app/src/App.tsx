@@ -38,7 +38,7 @@ import { MoveDialog } from "./MoveDialog";
 import { ModuleOrderDialog } from "./ModuleOrderDialog";
 import { draggingOut, finishDragOut, pressPhoto } from "./photoDrag";
 import { captureMillis, type CaptureTimeEntry } from "./captureTime";
-import { Fragment, lazy, Profiler, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, memo, Profiler, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gridEntries } from "./statsGrid";
 import { showStatsFolder, useStatsFolder } from "./statsStore";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -223,6 +223,7 @@ import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbPr
 import { ActivityBar, CameraCaptureActivity, JobActivity, Notice, keepPointer } from "./ActivityBar";
 import { FileMenu, TRASH, hdrBrackets, panoFrames } from "./FileMenu";
 import { RenameDialog } from "./RenameDialog";
+import { bookPhotos, type NewBookRequest } from "./books/bookPhotos";
 import { EditInChoiceDialog } from "./EditInChoiceDialog";
 import { photoCraftChoiceKind, photoCraftModes, planHeliconEdit, planPhotoCraftEdit, planPureRawEdit, type ChoicePhoto, type ChooserSpec, type PhotoCraftRefusal, type PureRawMode } from "./editInChoice";
 import { photoCraftErrorText, summarizePhotoCraft } from "./photoCraftStatus";
@@ -238,6 +239,11 @@ import { useFaceSetsVersion } from "./useFaceSets";
 import "./people.css";
 import { peopleState, setPeopleOn, setScanFolderTotal, startPeople, useFacesOn, usePeopleBadge, usePeopleOn } from "./peopleStore";
 // the menu commands that still mean something over Statistics; the others act on photos it covers
+// the books view draws over the whole window; the app behind it re-renders on its own background events, and the open
+// book has no part in those. Its callbacks read refs and set state, so a newer copy of one changes nothing
+const BooksView = memo(lazy(() => import("./books/BooksView")), (a, b) => a.request === b.request && a.show === b.show);
+// Books covers the whole window: only what leaves it, or has nothing to do with the photos it hides, runs
+const BOOKS_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["books", "preferences", "shortcuts", "support-bundle", "quit", "about", "user-guide"]);
 const STATS_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["import", "add-folder", "grid", "stats", "people", "hide-panels", "preferences", "shortcuts", "support-bundle", "quit", "about", "user-guide"]);
 // a text field's own, which runMenuAction gives it before it looks at Statistics
 const TEXT_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["undo", "redo", "cut", "copy", "paste", "select-all"]);
@@ -803,6 +809,25 @@ export default function App() {
   const facesAvailableRef = useRef(facesAvailable);
   facesAvailableRef.current = facesAvailable;
   const faceBox = useRef<HTMLDivElement>(null);
+  // Books: the shelf and the book editor, over the whole window (books/BooksView.tsx)
+  const [booksOpen, setBooksOpen] = useState(false);
+  const booksOpenRef = useRef(false);
+  booksOpenRef.current = booksOpen;
+  const [bookRequest, setBookRequest] = useState<NewBookRequest | null>(null);
+  // a book an assistant asked to show (open_in_immage, books_mcp.rs)
+  const [bookShow, setBookShow] = useState<{ id: string; seq: number } | null>(null);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void commands.bookOpenRequest().then((id) => {
+        if (!id) return;
+        booksOpenRef.current = true;
+        setBooksOpen(true);
+        setBookRequest(null);
+        setBookShow({ id, seq: Date.now() });
+      }).catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, []);
   // whatever shows the grid or the photo leaves Statistics
   const setGrid = (on: boolean) => {
     statsOpenRef.current = false;
@@ -5827,7 +5852,7 @@ export default function App() {
   droppedRef.current = dropped;
   useEffect(() => {
     const off = getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (importOpenRef.current || statsOpenRef.current) { setDropping(false); return; }
+      if (importOpenRef.current || statsOpenRef.current || booksOpenRef.current) { setDropping(false); return; }
       if (payload.type === "enter" || payload.type === "over") setDropping(true);
       else setDropping(false);
       if (payload.type === "drop" && draggingOut(payload.paths)) { setDropping(false); return; }
@@ -5858,6 +5883,13 @@ export default function App() {
     }
     if (document.querySelector(MODAL_OPEN) && id !== "quit" && id !== "about" && id !== "user-guide") return;
     if (importOpenRef.current && !["import", "preferences", "shortcuts", "quit", "about", "user-guide"].includes(id)) return;
+    if (booksOpenRef.current && (id === "undo" || id === "redo")) {
+      // the book editor's Undo, unless a text field has the keyboard (the WebView undoes its typing)
+      const el = document.activeElement;
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) window.dispatchEvent(new CustomEvent("books-menu", { detail: id }));
+      return;
+    }
+    if (booksOpenRef.current && !BOOKS_ACTIONS.has(id)) return;
     if (statsOpenRef.current && !STATS_ACTIONS.has(id)) return;
     const last = lastKeyActionRef.current;
     if (last && last.id === id && performance.now() - last.t < 150) return;
@@ -11344,6 +11376,17 @@ export default function App() {
       },
       // the face boxes over the open photo
       "faces": () => { if (facesAvailableRef.current && !gridRef.current) setShowFaces((v) => !v); },
+      // a request is used once: Books unmounts when closed and would ask again on reopening
+      "books": () => { booksOpenRef.current = !booksOpenRef.current; setBooksOpen(booksOpenRef.current); setBookRequest(null); setBookShow(null); },
+      "new-book": () => {
+        const sel = selectionRef.current;
+        const list = imagesRef.current.filter((i) => sel.has(i.imgid) && !isVideo(i) && !i.indexOnly && !i.remote);
+        if (!list.length) { setStatus(t("books.new.none")); return; }
+        booksOpenRef.current = true;
+        setBooksOpen(true);
+        setBookShow(null);
+        setBookRequest({ photos: bookPhotos(list), title: folderRef.current ? baseName(folderRef.current) : "", seq: Date.now() });
+      },
       "perf-overlay": () => {
         setPerfHud(!perf.enabled);
         perf.enable(!perf.enabled);
@@ -11487,6 +11530,8 @@ export default function App() {
       if (fieldKeeps(t, e.key)) return;
       // the import screen has its own keys; Preferences still opens over it
       if (importOpenRef.current && !(cmd(e) && (e.key === "," || e.code === "Slash"))) return;
+      // Books has its own keys (the editor's turn pages and undo), and the photos are hidden under it
+      if (booksOpenRef.current && !(cmd(e) && (e.key === "," || e.code === "Slash"))) return;
       // Statistics has its own too: the grid's would rate and reject photos that are not in view
       if (statsOpenRef.current && !(cmd(e) && (e.key === "," || e.code === "Slash"))) {
         if (e.code === "KeyG" && !cmd(e) && !e.altKey && !e.shiftKey && !e.repeat) run("grid");
@@ -12422,9 +12467,10 @@ export default function App() {
   });
   const canCrop = !videoSelected && (hasPhoto || !!gridEntry);
   const disabledMenuActions = useMemo(
-    () => statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
+    () => booksOpen ? new Set(ACTION_IDS.filter((id) => !BOOKS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
+      : statsOpen ? new Set(ACTION_IDS.filter((id) => !STATS_ACTIONS.has(id) && !TEXT_ACTIONS.has(id)))
       : disabledViewActions(grid, hasPhoto, hasCullingPhotos, cropping, preview, { photos: canCull, running: cull.running }, canCrop, isRaw),
-    [statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop, isRaw],
+    [booksOpen, statsOpen, grid, hasPhoto, hasCullingPhotos, canCull, cropping, preview, cull.running, canCrop, isRaw],
   );
   disabledMenuActionsRef.current = disabledMenuActions;
   // View > Hide Panels says Show Panels while Tab has both side panels away:
@@ -13035,7 +13081,20 @@ export default function App() {
         the window and leaves room for the traffic lights */}
     {/* full screen has no traffic lights to hold, and the photo wants the room */}
     {!fullscreen && <div className={`titlebar${!IS_MAC ? " with-menus" : ""}`} data-tauri-drag-region><span data-tauri-drag-region>Immage</span>{!IS_MAC && <MenuBar menus={otherMenus} disabled={disabledMenuActions} onAction={runMenuAction} />}</div>}
-    <div className={`app${sliding ? " sliding" : ""}`} style={{
+    {booksOpen && <div className="books-slot" style={{ top: fullscreen ? 0 : 34 }}>
+      <Suspense fallback={null}>
+        <BooksView request={bookRequest} show={bookShow} onClose={() => { booksOpenRef.current = false; setBooksOpen(false); setBookRequest(null); setBookShow(null); }}
+                   onLearnMore={() => menuActionsRef.current["user-guide"]?.()}
+                   inView={() => {
+                     const sel = selectionRef.current;
+                     const pool = shownRef.current.filter((i) => !isVideo(i) && !i.indexOnly && !i.remote);
+                     const picked = pool.filter((i) => sel.has(i.imgid));
+                     const list = picked.length ? picked : pool;
+                     return { photos: bookPhotos(list), title: folderRef.current ? baseName(folderRef.current) : "", seq: Date.now() };
+                   }} />
+      </Suspense>
+    </div>}
+    <div className={`app${sliding ? " sliding" : ""}`} inert={booksOpen || undefined} style={{
       gridTemplateColumns: preview ? "0px 0px minmax(0, 1fr) 0px 0px 0px 0px"
         : `${docked.left ? layout.leftWidth : 0}px ${docked.left ? 8 : 0}px minmax(0, 1fr)`
           + ` ${docked.right ? 8 : 0}px ${docked.right ? rightWidth : 0}px 8px 44px`,
