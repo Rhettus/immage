@@ -157,3 +157,34 @@ test('a video starts, sends whole frames in order, and Stop ends it', { skip }, 
   assert.deepEqual(page.errors, []);
   await page.close();
 });
+
+test('a pin does not cover the name of its place', { skip }, async () => {
+  const page = await open('tiles=names');
+  const seen = await page.evaluate(async () => {
+    const { TripScene } = await import('/src/tripScene.ts');
+    const holder = document.body.appendChild(document.createElement('div'));
+    holder.style.cssText = 'position:fixed;inset:0;width:900px;height:600px';
+    const at = [window.images[0].location.longitude, window.images[0].location.latitude];
+    let scene;
+    const drawn = async (count, zoom) => {
+      scene.setPhotos(Array.from({ length: count }, (_, id) => ({ id, at })));
+      scene.map.jumpTo({ center: at, zoom });
+      await scene.map.once('idle');
+      const { x, y } = scene.map.project(at), names = (box) => scene.map.queryRenderedFeatures(box, { layers: ['name-city'] }).length;
+      return { under: names([[x - 5, y - 5], [x + 5, y + 5]]), below: names([[x - 5, y + 14], [x + 5, y + 40]]), any: names() };
+    };
+    const out = [];
+    for (const zoom of [5.1, 7]) {
+      // a map of its own: a name stays where it was while it can
+      scene = new TripScene(holder, { look: 'dark', projection: 'mercator' });
+      await scene.loaded();
+      for (const count of [0, 1, 5, 60, 150, 1200]) out.push({ zoom, count, ...await drawn(count, zoom) });
+      scene.destroy();
+    }
+    return out;
+  });
+  // with no pin the name is on its place
+  for (const s of seen) assert.deepEqual([s.under > 0, s.below > 0], s.count ? [false, true] : [true, false], JSON.stringify(s));
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});

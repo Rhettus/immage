@@ -93,8 +93,12 @@ export class TripScene {
       interactive: !options.still, fadeDuration: options.still ? 0 : 200, pixelRatio: options.still?.pixelRatio,
       canvasContextAttributes: { antialias: true, preserveDrawingBuffer: !!options.still },
     });
-    // a new style has none of the old one's images: it asks for the plane when it first draws one
-    this.map.setMissingStyleImageResolver((id) => { if (id === "plane" && !this.map.hasImage(id)) this.map.addImage(id, planeIcon()); });
+    // a new style has none of the old one's images: it asks for them when it first draws one
+    this.map.setMissingStyleImageResolver((id) => {
+      if (this.map.hasImage(id)) return;
+      if (id === "plane") this.map.addImage(id, planeIcon());
+      if (id === "room") this.map.addImage(id, new ImageData(20, 20));
+    });
     this.map.on("error", () => { this.incomplete = true; if (++this.failed === 3) this.options.onTrouble?.(true); });
     this.map.on("sourcedata", (e) => { if (this.failed && e.tile) { this.failed = 0; this.options.onTrouble?.(false); } });
     // a style is read on a later frame, and until then has nothing to set: what was set meanwhile goes in now
@@ -140,6 +144,9 @@ export class TripScene {
     const disc = (id: string, source: string, count: unknown) => [
       { id: `${id}-glow`, type: "circle", source, paint: { "circle-radius": ["+", 6, radius(count)], "circle-color": ACCENT, "circle-opacity": 0.25, "circle-blur": 0.4 } },
       { id, type: "circle", source, paint: { "circle-radius": radius(count), "circle-color": ACCENT, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } },
+      // nothing to see: names make room for symbols only, not for circles. less than the disc, as a name has some
+      // space of its own: beside the largest one it still fits at the smallest size
+      { id: `${id}-room`, type: "symbol", source, layout: { "icon-image": "room", "icon-size": ["/", ["-", radius(count), 4], 10], "icon-padding": 0, "icon-allow-overlap": true } },
       { id: `${id}-count`, type: "symbol", source, filter: [">", count, 1],
         layout: { "text-field": ["to-string", count], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
         paint: { "text-color": ON_ACCENT } }];

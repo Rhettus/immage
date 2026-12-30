@@ -6,7 +6,7 @@
 //   /harness/map.html?trip=world&theme=dark&tiles=net
 //
 //   trip   world (default) | city | one | undated | none | pacific (over the date line)
-//   tiles  none (default: every tile fails, as offline) | net (from the map servers)
+//   tiles  none (default: every tile fails, as offline) | net (from the map servers) | names (the trip's places as cities, and nothing else)
 //   look   dark (default) | light | satellite        theme  a built-in theme id
 // `window.trip` is the panel's state store, for a test to read the pick.
 import "./tauriShim";
@@ -46,6 +46,20 @@ const images = trip.flatMap(([, , latitude, longitude, day, count]) => Array.fro
 }) as unknown as ImageEntry));
 images.push({ ...images[0], imgid: ++id, location: null, exif: {} } as unknown as ImageEntry);
 
+// a vector tile (Mapbox Vector Tile 2) with one layer, `place`: a city for each place of the trip that is in it
+function cities(z: number, x: number, y: number): ArrayBuffer {
+  const num = (n: number): number[] => n < 128 ? [n] : [n % 128 + 128, ...num(Math.floor(n / 128))];
+  const part = (field: number, body: number[]) => [...num(field * 8 + 2), ...num(body.length), ...body], text = (s: string) => [...new TextEncoder().encode(s)];
+  const inside = trip.flatMap(([city, , lat, lng]) => {
+    const r = lat * Math.PI / 180, px = ((lng + 180) / 360 * 2 ** z - x) * 4096, py = ((1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * 2 ** z - y) * 4096;
+    return px >= 0 && px < 4096 && py >= 0 && py < 4096 ? [{ city, px: Math.floor(px), py: Math.floor(py) }] : [];
+  });
+  return new Uint8Array(part(3, [...part(1, text("place")),
+    ...inside.flatMap(({ px, py }, i) => part(2, [...part(2, [0, 0, 1, i + 1, 2, inside.length + 1]), 24, 1, ...part(4, [9, ...num(px * 2), ...num(py * 2)])])),
+    ...part(3, text("class")), ...part(3, text("name")), ...part(3, text("rank")), ...part(4, part(1, text("city"))), ...inside.flatMap(({ city }) => part(4, part(1, text(city)))), ...part(4, [40, 1]),
+    40, ...num(4096), 120, 2])).buffer;
+}
+
 const VERSION = fetch("https://tiles.openfreemap.org/planet").then((r) => r.json()).then((d) => d.tiles[0] as string);
 VERSION.catch(() => {});
 (window as unknown as { __TAURI_INTERNALS__: { invoke: unknown } }).__TAURI_INTERNALS__.invoke = async (cmd: string, a: Record<string, never>) => {
@@ -62,6 +76,7 @@ VERSION.catch(() => {});
     if (!r.ok) throw new Error(String(r.status));
     return r.arrayBuffer();
   }
+  if (cmd === "map_source_tile" && q.get("tiles") === "names" && String(a.source) === "vector") return cities(Number(a.z), Number(a.x), Number(a.y));
   // a video: its frames are kept on the window, for a test to look at
   const w = window as unknown as { frames: string[]; finished: boolean; canceled: boolean };
   if (cmd === "trip_export_begin") { w.frames = []; w.finished = w.canceled = false; return { id: 1, path: "/v/Spring.mp4" }; }
