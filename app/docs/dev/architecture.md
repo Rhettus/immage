@@ -2159,6 +2159,10 @@ The Look pad and Mood's pad draw the whole photo inside the pad (`LookPad.tsx`'s
 surface, `surfaceSize` for the fitted frame): a photo of another shape leaves
 bars of the pad's background, which are pad all the same.
 
+Mood's pad is keyed as the Look pad is (`lookKey` in `PanelView`): the
+balls, the light and Color harmony do not render its map again, so the pad's
+picture stays still while they move and only the photo follows them.
+
 ## Where data lives
 
 In a release the runtime folder is the app data folder; in a dev build it is
