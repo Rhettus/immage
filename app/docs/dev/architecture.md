@@ -2554,12 +2554,21 @@ complete set, including undated photos, keyboard reachable.
    `spawn_blocking` **before** `request_in_epoch`; an unavailable drive returns
    not-attempted, and the drive-check wait holds no import or engine lock.
    `request_in_epoch` next runs `Tagged::resolve`'s import gate without the
-   engine mutex, takes the engine mutex, refuses a stale epoch before sending,
-   maps the handle to the current id with `prepare_cached`, and sends one
-   `location_set`. The mutex is released between photos, never held across the
-   batch. [typed_library.rs](../../src-tauri/src/typed_library.rs) carries the
+   engine mutex. Reply-waiter registration and removal briefly take
+   `conn.waiting` under that gate as a leaf. The import write takes `conn.stdin`
+   under that gate and releases it before the reply wait; the gate itself can remain held for the
+   existing 30 s import wait. After the gate is released, the path takes the
+   engine mutex, refuses a stale epoch before sending, maps the handle to the
+   current id with `prepare_cached`, and sends one `location_set`. That request
+   write takes `conn.stdin` under the engine mutex and releases it before reply
+   waiting and bookkeeping. The mutex is released between photos, never held
+   across the batch. [typed_library.rs](../../src-tauri/src/typed_library.rs) carries the
    full nullable geolocation and outcome types; [bindings.rs](../../src-tauri/src/bindings.rs)
-   registers `location_set` and `location_get`.
+   registers `location_set` and `location_get`. `LibraryIds` keeps location-only
+   handles separate from IDs advertised to ordinary library clients: only an
+   explicitly advertised handle translates real IDs in unrelated replies, while
+   exact location resolution validates its own handle, path, version and current
+   real ID without depending on that ordinary translation map.
 5. [main.c](../../../engine/main.c) dispatches to `library_location_set` in
    [library.c](../../../engine/library.c). The engine reads the full previous
    geolocation, including elevation, rather than reconstructing it from

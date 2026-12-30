@@ -2488,7 +2488,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn location_get_reply_returns_exact_real_identity_after_id_translation() {
+    fn location_get_reply_returns_exact_real_identity_without_id_contamination() {
         let fixtures: Value = serde_json::from_str(include_str!("../tests/engine-replies/meta.json")).unwrap();
         let mut translated = fixtures[0]["reply"].clone();
         translated["image"]["location"] = json!({
@@ -2506,11 +2506,13 @@ mod tests {
         let mut ids = crate::library_ids::LibraryIds::default();
         let handle = ids.location_handle(&requested.path, requested.version).unwrap();
         ids.reply(&mut translated);
-        assert_eq!(translated["image"]["imgid"], json!(handle));
+        assert_eq!(translated["image"]["imgid"], json!(real));
+        let mut handled = raw.clone();
+        handled["image"]["imgid"] = json!(handle);
 
-        // The engine reply can reach the command as either its original real
-        // id or the stable handle installed by LibraryIds::translate.
-        for reply in [raw, translated] {
+        // A location-only handle never rewrites ordinary replies. The command
+        // still accepts either exact representation and returns the real id.
+        for reply in [raw, translated, handled] {
             let parsed = parse_location_get_reply(reply, &requested, 23, |imgid, identity| {
                 ids.resolve_location_reply(imgid, identity)
             }).unwrap();

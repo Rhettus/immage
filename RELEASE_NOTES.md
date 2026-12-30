@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** Location updates stay attached to the correct photo
+  after an engine restart.
 - **Bulk geotagging:** Stage exact selected photo versions as draft places by
   entering coordinates, clicking a saved pin or empty map, or dragging photos.
   Review each target, then **Apply** writes in order with **Stop**, per-photo
