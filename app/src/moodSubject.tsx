@@ -9,7 +9,7 @@
 // History step. the model's other candidates for the last click (a part, the
 // object, a larger piece) are kept in memory for Smaller and Bigger; after a
 // reopen the click is asked again (its recipe is in the mask)
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { commands } from "./commands";
 import { aiShape, objectRecipe, OBJECT_MODEL, outlineReply } from "./aiSelect";
 import type { ObjectPath, ObjectShape, Shape } from "./masks";
@@ -19,6 +19,7 @@ import { hueAt, measureMood } from "./moodMeasure";
 import type { Session } from "./session";
 import type { ObjectPrompt } from "./MaskOverlay";
 import { t } from "./i18n";
+import { useLiveEvent } from "./PanelView";
 
 type Candidate = { paths: ObjectPath[]; iou: number; area: number };
 type Reply = { paths: ObjectPath[]; pixels?: unknown; candidates?: Candidate[]; chosen?: number };
@@ -131,14 +132,12 @@ export function useMoodSubject(host: MoodHost, aiBusy: boolean) {
     }
     select(prompt, mode === "add");
   };
-  const subject: MoodSubject = {
-    picking, busy: aiBusy,
-    canSmaller: !!cands && cands.imgid === imgid && cands.at > 0,
-    canBigger: !!cands && cands.imgid === imgid && cands.at < cands.list.length - 1,
-    onArm: setPicking,
-    onStep: stepTo,
-    onClear: clear,
-  };
+  const onStep = useLiveEvent(stepTo), onClear = useLiveEvent(clear);
+  const canSmaller = !!cands && cands.imgid === imgid && cands.at > 0;
+  const canBigger = !!cands && cands.imgid === imgid && cands.at < cands.list.length - 1;
+  // the same object while nothing in it changes, so Color Grading's memo holds
+  const subject = useMemo<MoodSubject>(() => ({ picking, busy: aiBusy, canSmaller, canBigger, onArm: setPicking, onStep, onClear }),
+    [picking, aiBusy, canSmaller, canBigger, onStep, onClear]);
   return { subject, picking, onPrompt, flash };
 }
 

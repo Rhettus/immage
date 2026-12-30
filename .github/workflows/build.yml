@@ -115,6 +115,11 @@ jobs:
         working-directory: app
       - name: no HTML or code injection sinks
         run: sh scripts/check_web_sinks.sh
+      # the panels and sliders in the runner's own Chrome
+      - name: what a slider's move draws
+        run: node verify/ui-rendering.mjs
+        env:
+          CHROMIUM: google-chrome
       # the other verify/*.test.mjs need a built engine; list new engine-free ones here
       - name: front-end checks that need no engine
         run: |

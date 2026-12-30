@@ -30,7 +30,7 @@ import { bandWeights, useProbe } from "./probe";
 import { channelCurve, isIdentity, curve as paramCurve } from "./tonecurve";
 import { detailRows, isAdvancedControl } from "./DetailControls";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { panelValues, peekIds } from "./panelValues";
+import { panelControlIds, panelValues, peekIds } from "./panelValues";
 import { loadClosedSections, toggleClosedSection } from "./layoutPrefs";
 import { settings } from "./settings";
 import type { ImageEntry } from "./library";
@@ -229,6 +229,24 @@ export function useLiveEvent<A extends unknown[], R>(callback: (...args: A) => R
   return useCallback((...args: A) => latest.current(...args), []);
 }
 
+// what a panel reads from the open photo beyond its values and its History
+// steps: defaults, the modules its switches mark, notes, and what a jump to
+// Advanced may land on. the session changes under the same object, so a change
+// here is what tells the panel's memo to draw again
+function sessionState(panel: Panel, session: Session | null, values: Values, colorValues?: Values): string {
+  if (!session) return "";
+  const own = panelControlIds(panel);
+  const ids = new Set([...own, ...Object.keys(values)]);
+  return JSON.stringify([
+    [...ids].map((id) => session.neutral[id]),
+    MODULE_CHOICES.filter((c) => choiceCovers(c).some((id) => own.has(id))).map((c) => session.adjustedModules(c.control)),
+    session.raw, session.toneMappable, session.wbInModule, session.context?.orientation,
+    panel.graph === "tonecurve" && [...session.foreign].some((m) => m.op === "tonecurve"),
+    [...session.cardsShown], [...loadPinnedModules()],
+    !!colorValues && colorsChanged(session.imgid, colorValues),
+  ]);
+}
+
 export function PanelView(props: PanelProps) {
   const advancedMode = props.editMode === "advanced";
   const selected = useRef<Values | undefined>(undefined);
@@ -261,20 +279,27 @@ export function PanelView(props: PanelProps) {
   const onTurn = useLiveEvent((how: Turn) => props.onTurn?.(how));
   const onPeek = useLiveEvent((ids: string[] | null) => props.onPeek?.(ids));
   const onJumpAdvanced = useLiveEvent((target: GlobalJumpTarget) => props.onJumpAdvanced?.(target));
+  const state = advancedMode ? "" : sessionState(props.panel, props.session, values, colorValues);
   if (advancedMode) return <AdvancedGroup id={props.panel.id} title={fieldText(props.panel.advancedTitle ?? props.panel.title)} open={props.open} onToggle={onToggle}
                                        session={props.session} revision={props.sessionRevision} record={props.onAdvancedEdit}
                                        onToneMapperGuard={props.onToneMapperGuard}
                                        onSimple={onChangeMany} onTurn={onTurn} pick={props.pick} onPicked={props.onPicked} photos={props.photos} />;
-  return <PanelWidget {...props} values={values} lookKey={lookKey} allValues={allValues} basicView={basic ? basicView : undefined}
+  // Advanced's own props stay here: App makes some anew at each render, and one
+  // of them would draw every panel again on each move of any slider
+  const { onTurn: _turn, onPicked: _picked, onAdvancedEdit: _record, onToneMapperGuard: _guard, pick: _pick, photos: _photos, ...shared } = props;
+  return <PanelWidget {...shared} sessionState={state} values={values} lookKey={lookKey} allValues={allValues} basicView={basic ? basicView : undefined}
     onBasicView={basic ? onBasicView : undefined} lookView={props.lookView ? lookView : undefined} colorValues={colorValues} onToggle={onToggle} onChange={onChange}
     onChangeMany={onChangeMany} onPreview={onPreview} onAuto={props.onAuto ? auto : undefined}
     onOptionPreview={props.onOptionPreview ? option : undefined} onPeek={props.onPeek ? onPeek : undefined}
     onJumpAdvanced={props.onJumpAdvanced ? onJumpAdvanced : undefined} />;
 }
 
+type AdvancedOnly = "onTurn" | "onPicked" | "onAdvancedEdit" | "onToneMapperGuard" | "pick" | "photos";
+
+// sessionState is not read: it is there for the memo to compare
 export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
                      onAuto, wbTools, toneTools, denoiseTools, denoiseHidden, colorNoise, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
-                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced, lookKey, allValues = () => values, colorValues, lookView, basicView = "sliders", onBasicView, mood }: PanelProps) {
+                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced, lookKey, allValues = () => values, colorValues, lookView, basicView = "sliders", onBasicView, mood }: Omit<PanelProps, AdvancedOnly> & { sessionState?: string }) {
   // where a blended Look pad drag is: the sliders' markers follow it
   const [lookLive, setLookLive] = useState<{ x: number; y: number } | null>(null);
   const padX = lookLive?.x ?? values.look_x ?? 0, padY = lookLive?.y ?? values.look_y ?? 0;
