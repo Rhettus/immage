@@ -7,6 +7,8 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
+- **Bulk geotagging:** While the Geotag grid is open, other grid actions use
+  only photos shown in the current view.
 - **Bulk geotagging:** Selections hidden by filters or collapsed stacks stay
   selected and are counted as out of view.
 - **Bulk geotagging:** Geotag releases its cached photo lookup when you

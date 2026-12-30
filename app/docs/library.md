@@ -314,6 +314,11 @@ Moving a photo to a new position clears elevation saved at the old position.
 elevation when it was captured. Saved-place choices appear 24 at a time, with
 previous and next buttons for the rest.
 
+While the **Geotag** grid is open, other grid actions use only photos shown in
+the current view, apart from stack partners an action intentionally includes.
+Filter-hidden selections remain Geotag targets, not hidden open-photo fallbacks
+for those actions.
+
 Press **Escape** or release a photo drag outside the map to cancel without
 changing the drafts. A drop on a zoomed-out **Globe** is marked
 **Approximate location**; zoom in and stage the point again for more

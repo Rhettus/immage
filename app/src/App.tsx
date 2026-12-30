@@ -182,7 +182,7 @@ import { SupportBundleDialog, supportValues, type SupportValues } from "./Suppor
 import { cmd, fieldKeeps, IS_MAC, keys } from "./keys";
 import { chordAction } from "./actions";
 import { MenuBar } from "./MenuBar";
-import { gridTurnTargets } from "./gridTurn";
+import { gridTurnTargetsFromBase } from "./gridTurn";
 import { splitKept } from "./trashPlan";
 import { ACTION_IDS, disabledViewActions, forPlatform, MENUS, nativeSpec, type ActionId } from "./menu";
 import { followRename, followSelection, NO_FOLLOW, type Followed } from "./selectionIdentity";
@@ -935,17 +935,47 @@ export default function App() {
     e.preventDefault();
     setFileMenu({ x: e.clientX, y: e.clientY, imgid: null, targets: [], selected: [] });
   };
+  // Geotag staging keeps exact filter-hidden targets. Ordinary commands use
+  // the visible grid only while Geotag owns it; the editor and other modes keep
+  // their folder-wide behavior. Refs make mode and listing current when an
+  // asynchronous handler constructs targets.
+  const ordinaryGeotagGrid = () =>
+    mapOpenRef.current && mapModeRef.current === "geotag" && gridRef.current;
+  const ordinaryPhotoScope = () =>
+    ordinaryGeotagGrid() ? shownRef.current : imagesRef.current;
+  const ordinarySelectedPhotos = ({ from, selection, fallback = [] }: {
+    from?: ImageEntry; selection: ReadonlySet<number>; fallback?: ImageEntry[];
+  }) => {
+    const geotagGrid = ordinaryGeotagGrid();
+    const pool = ordinaryPhotoScope();
+    const chosen = from ? markScope(from, pool, selection)
+      : selection.size ? pool.filter((photo) => selection.has(photo.imgid)) : fallback;
+    if (!geotagGrid || chosen.length === 0) return chosen;
+    const visibleIds = new Set(pool.map((photo) => photo.imgid));
+    // A hidden open-photo fallback is not an explicit target. Explicit menu,
+    // dialog and paste snapshots bypass this constructor at write time.
+    if (from && !visibleIds.has(from.imgid)) return [];
+    return chosen.filter((photo) => visibleIds.has(photo.imgid));
+  };
+  const ordinaryTargetIds = (ids: readonly number[]) => {
+    const chosen = [...ids];
+    if (!ordinaryGeotagGrid() || chosen.length === 0) return chosen;
+    const visible = new Set(shownRef.current.map((photo) => photo.imgid));
+    return chosen.filter((imgid) => visible.has(imgid));
+  };
+
   const showFileMenu = (e: React.MouseEvent, imgid: number) => {
     e.preventDefault();
     const sel = selectionRef.current;
     const hit = imagesRef.current.find((i) => i.imgid === imgid);
-    const selected = hit && sel.has(hit.imgid) ? imagesRef.current.filter((i) => sel.has(i.imgid)) : hit ? [hit] : [];
+    const selected = hit ? ordinarySelectedPhotos({ from: hit, selection: sel }) : [];
+    // Partners are intentional stack expansion, added after the base scope.
     setFileMenu({ x: e.clientX, y: e.clientY, imgid, targets: withPartners(selected), selected });
   };
   // the photos a thumbnail drags, as its menu takes them: the selection it
   // is in, or itself, with its stacked partners
   const dragSet = (i: ImageEntry) => {
-    return withPartners(markScope(i, imagesRef.current, selectionRef.current));
+    return withPartners(ordinarySelectedPhotos({ from: i, selection: selectionRef.current }));
   };
   // photos dropped on a folder, waiting for the confirmation (MoveDialog).
   // `all` is what was dropped, stacked companions included; `list` is what
@@ -1140,6 +1170,8 @@ export default function App() {
   const rightPanelOpen = layout[rightPanel] && !statsOpen && !peopleOn;
   // the Map panel is on show. only then does the place picked on it narrow the grid: closed, nothing would say why
   const mapOpen = rightPanelOpen && rightMode === "map" && !cropping;
+  const mapOpenRef = useRef(mapOpen);
+  mapOpenRef.current = mapOpen;
   // tethering and the map are not about the open photo: without its histogram, edit buttons and Copy and Paste
   const photoTools = !tetherPanel && !mapOpen;
   const trip = useTrip();
@@ -6261,16 +6293,22 @@ export default function App() {
   // a rating, reject or label for the photos selected in the filmstrip when
   // `from` is one of them, else for `from` alone. a label is a bit, put on
   // all of them or, when all of them have it, taken off all of them
-  const rateSelection = (from: ImageEntry, fields: Partial<ImageEntry>) => {
-    // an Immich result keeps Immich's rating until it is opened
-    if (!canMark(from)) return;
-    const targets = withPartners(markScope(from, imagesRef.current, selectionRef.current)).filter(canMark);
-    for (const i of targets) {
+  const rateTargets = (targets: ImageEntry[], fields: Partial<ImageEntry>) => {
+    const marked = targets.filter(canMark);
+    for (const i of marked) {
       if (fields.labels !== undefined) {
-        const bit = fields.labels, on = !targets.every((photo) => photo.labels & bit);
+        const bit = fields.labels, on = !marked.every((photo) => photo.labels & bit);
         void setMeta(i.imgid, { labels: on ? i.labels | bit : i.labels & ~bit });
       } else void setMeta(i.imgid, fields);
     }
+  };
+  const rateSelection = (from: ImageEntry, fields: Partial<ImageEntry>, explicitTargets?: ImageEntry[]) => {
+    // an Immich result keeps Immich's rating until it is opened
+    if (!canMark(from)) return;
+    // A menu's targets are an explicit snapshot. Never re-intersect that
+    // snapshot with a later filter or selection at callback time.
+    const targets = explicitTargets ?? withPartners(ordinarySelectedPhotos({ from, selection: selectionRef.current }));
+    rateTargets(targets, fields);
   };
   const togglePickRef = useRef<(photo: ImageEntry) => void>(() => {});
   const rateSelectionRef = useRef(rateSelection);
@@ -6302,7 +6340,10 @@ export default function App() {
       setSelection((old) => {
         const seed = old.size ? old
           : order ? []
-          : gridRef.current ? (inspectedRef.current ? [inspectedRef.current.imgid] : [])
+          : gridRef.current ? ordinarySelectedPhotos({
+            selection: new Set<number>(),
+            fallback: inspectedRef.current ? [inspectedRef.current] : [],
+          }).map((photo) => photo.imgid)
           : listedEntry ? [listedEntry.imgid] : [];
         const next = new Set(seed);
         if (next.has(i.imgid)) next.delete(i.imgid); else next.add(i.imgid);
@@ -6731,8 +6772,13 @@ export default function App() {
   const LAST_MOVE_FOLDER = "immage.moveFolder";
   const moveToFolder = async (copy: boolean, list?: ImageEntry[]) => {
     if (moveDialog || folderMoveDialog) return;
-    const sel = selectionRef.current, all = imagesRef.current;
-    const picked = withPartners(list ?? (sel.size ? all.filter((i) => sel.has(i.imgid)) : all.filter((i) => isOpen(i)))).filter(photoOnly);
+    const sel = selectionRef.current;
+    // An explicit menu list is already a scoped snapshot. Only construct a
+    // new base list for the global Move/Copy command.
+    const base = list ?? ordinarySelectedPhotos({
+      selection: sel, fallback: imagesRef.current.filter((i) => isOpen(i)),
+    });
+    const picked = (list ? base : withPartners(base)).filter(photoOnly);
     if (!picked.length) { setStatus(t("app.status.moveNothing")); return; }
     let start = folderRef.current ?? "";
     try { start = settings.get(LAST_MOVE_FOLDER) || start; } catch { /* the current folder */ }
@@ -8866,9 +8912,12 @@ export default function App() {
       const entry = gridRef.current
         ? (inspectedRef.current ?? (active ? imagesRef.current.find(i => isOpen(i, active)) : null) ?? cell)
         : (imagesRef.current.find(i => isOpen(i, active)) ?? cell);
+      const fallback = ordinarySelectedPhotos({
+        selection: new Set<number>(), fallback: entry ? [entry] : [],
+      })[0] ?? null;
       const { targets, skipped } = editingPreset ? { targets: editingPreset.targets, skipped: 0 }
         : chosen ? pasteTargets(chosen, new Set(chosen.map((i) => i.imgid)), null, (i) => !localPhoto(i))
-        : pasteTargets(imagesRef.current, previousClip ? new Set<number>() : selectionRef.current, entry, (i) => !localPhoto(i));
+        : pasteTargets(ordinaryPhotoScope(), previousClip ? new Set<number>() : selectionRef.current, fallback, (i) => !localPhoto(i));
       if (!targets.length) { setStatus(t("app.status.pasteNoLocalPhotos")); return; }
       let frozen = structuredClone(c), options = editingPreset?.options;
       // AI Denoise in place is put on photos only once the user allowed it
@@ -10466,7 +10515,8 @@ export default function App() {
   pastePreviousRef.current = () => pastePrevious();
   startOverRef.current = () => void startOver();
   turnGridRef.current = (from, how) => void transformPhotos(
-    gridTurnTargets(from, imagesRef.current, selectionRef.current, partnersRef.current, (i) => !localPhoto(i)), how);
+    gridTurnTargetsFromBase(ordinarySelectedPhotos({ from, selection: selectionRef.current }),
+      partnersRef.current, (i) => !localPhoto(i)), how);
 
   const changeMany = (entries: [string, number][], label?: string, gesture?: number, explicitFilmPack = false) => {
     const s = session.current;
@@ -11712,19 +11762,22 @@ export default function App() {
       "move-to-folder": () => { void moveToFolderRef.current(false); },
       "copy-to-folder": () => { void moveToFolderRef.current(true); },
       "virtual-copy": () => {
-        const sel = selectionRef.current, all = imagesRef.current;
-        const list = sel.size ? all.filter((i) => sel.has(i.imgid)) : all.filter((i) => isOpen(i));
+        const sel = selectionRef.current;
+        const list = ordinarySelectedPhotos({
+          selection: sel, fallback: imagesRef.current.filter((i) => isOpen(i)),
+        });
         void createCopiesRef.current(list);
       },
       "hdr-merge": () => {
         const sel = selectionRef.current;
-        const list = hdrBrackets(imagesRef.current.filter((i) => sel.has(i.imgid)).map(originalOf));
+        // Original/RAW selection is intentional partner expansion after scope.
+        const list = hdrBrackets(ordinarySelectedPhotos({ selection: sel }).map(originalOf));
         if (list.length > 1) setHdrMerging(list);
         else setStatus(t("app.status.hdrNeedsRaws"));
       },
       "pano-merge": () => {
         const sel = selectionRef.current;
-        const list = panoFrames(imagesRef.current.filter((i) => sel.has(i.imgid)));
+        const list = panoFrames(ordinarySelectedPhotos({ selection: sel }));
         if (list.length > 1) setPanoMerging(list);
         else setStatus(t("app.status.panoramaNeedsRaws"));
       },
@@ -12703,10 +12756,16 @@ export default function App() {
   // its entry whichever folder is shown
   const listedEntry = images.find((i) => isOpen(i, current)) ?? null;
   const currentEntry = listedEntry ?? (openCell && isOpen(openCell, current) ? openCell : null);
+  // The editor keeps its open-photo identity even when a filter hides it. That
+  // hidden fallback is not an ordinary target in Geotag's filtered grid. Stable
+  // inputs keep progress-only store renders from rebuilding the visible-ID set.
+  const ordinaryCurrentEntry = useMemo(() => ordinarySelectedPhotos({
+    selection: new Set<number>(), fallback: currentEntry ? [currentEntry] : [],
+  })[0] ?? null, [mapOpen, mapMode, grid, shown, currentEntry]);
   // in Grid view, clicking selects a photo without opening it in the darkroom;
   // Metadata, Keywording, Export and the grid highlight follow this selection
   const gridEntry = grid ? gridActivePhoto(shown, selection, pickAnchor.current) : null;
-  const inspectedEntry = gridEntry ?? currentEntry;
+  const inspectedEntry = gridEntry ?? ordinaryCurrentEntry;
   inspectedRef.current = inspectedEntry;
   // The photos the Metadata panel edits together, as shown selected in this render.
   const metadataSelection = grid && inspectedEntry && selection.has(inspectedEntry.imgid)
@@ -12940,8 +12999,8 @@ export default function App() {
     if (inspectedId === undefined || (!add.length && !remove.length)) return;
     const selected = selectionRef.current;
     // Keep the original targets even as the keyword filter drops updated photos.
-    const targets = remove.length && selected.has(inspectedId)
-      ? [...selected].filter((id) => { const entry = entryOf(id); return !!entry && canMark(entry); }) : [inspectedId];
+    const targets = ordinaryTargetIds(remove.length && selected.has(inspectedId)
+      ? [...selected].filter((id) => { const entry = entryOf(id); return !!entry && canMark(entry); }) : [inspectedId]);
     return writeKeywords(targets, add, remove);
   };
   // each photo's own additions and removals: Keyword keepers writes through this too
@@ -13361,7 +13420,8 @@ export default function App() {
         and the progress is the activity line under the photo */}
     {pasting && <div className="batch-busy" data-batch-paste="busy" aria-busy="true" aria-label={t("app.action.pasting")}
       onKeyDownCapture={e => { e.preventDefault(); e.stopPropagation(); }} tabIndex={-1} ref={el => el?.focus()} />}
-    {grid && !statsOpen && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images} covers={partners} selection={selection}
+    {grid && !statsOpen && <GridCulling key={folder ?? "remote"} images={lightboxList ?? shown} scope={lightboxScope} allImages={images}
+      keywordScope={ordinaryPhotoScope} covers={partners} selection={selection}
       anchor={pickAnchor.current}
       thumbnail={id => loader.current?.get(id)}
       activeEditorId={session.current?.imgid}
@@ -13437,9 +13497,8 @@ export default function App() {
                        onBatchLocation={setLocationForSelection}
                        onLocationSaved={(location) => inspectedEntry && localPhoto(inspectedEntry) && patchImage(inspectedEntry.imgid, { location })}
                        onCaptureTime={() => { if (inspectedEntry && localPhoto(inspectedEntry)) {
-                         const sel = selectionRef.current;
-                         startCaptureAdjustment(withPartners(sel.size > 1 && sel.has(inspectedEntry.imgid)
-                           ? imagesRef.current.filter((i) => sel.has(i.imgid)) : [inspectedEntry]), inspectedEntry);
+                         const base = ordinarySelectedPhotos({ from: inspectedEntry, selection: selectionRef.current });
+                         startCaptureAdjustment(withPartners(base), inspectedEntry);
                        } }}
                        open={leftOpen.has("metadata")} onToggle={(alt) => toggleLeft("metadata", alt)}
                        onMeta={(fields) => inspectedEntry && canMark(inspectedEntry) && setMeta(inspectedEntry.imgid, fields)}
@@ -14948,9 +15007,9 @@ export default function App() {
                     rejected: markable.every((i) => i.rejected),
                     picked: markable.every(isPicked),
                     togglePick: () => void togglePick(markable),
-                    setRating: (n) => rateSelection(hit, { rating: n, rejected: false }),
-                    toggleLabel: (bit) => rateSelection(hit, { labels: bit }),
-                    toggleReject: () => rateSelection(hit, { rejected: !markable.every((i) => i.rejected) }),
+                    setRating: (n) => rateSelection(hit, { rating: n, rejected: false }, markable),
+                    toggleLabel: (bit) => rateSelection(hit, { labels: bit }, markable),
+                    toggleReject: () => rateSelection(hit, { rejected: !markable.every((i) => i.rejected) }, markable),
                   } : null}
                   onKeywords={grid && markable.length ? () => window.dispatchEvent(new CustomEvent("grid-keywords", {
                     detail: markable.map(i => i.imgid),
@@ -15210,7 +15269,7 @@ export default function App() {
         </div>
       </div>
     )}
-    {exporting && <ExportDialog current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : currentEntry} shown={oldestFirst.filter(localPhoto)} canUpscale={!!accel?.length}
+    {exporting && <ExportDialog current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : ordinaryCurrentEntry} shown={oldestFirst.filter(localPhoto)} canUpscale={!!accel?.length}
                                 selected={oldestFirst.filter((i) => selection.has(i.imgid) && localPhoto(i))}
                                 unsavedRemoval={generativePreview && current && generativePreview.imgid === current.imgid ? {
                                   imgid: current.imgid, name: baseName(current.path), update: !!removalCopy?.update,

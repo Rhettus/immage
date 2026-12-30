@@ -71,7 +71,13 @@ elevation when it was captured.
 
 Only the exact selected versions are targeted. RAW+JPEG partners and other
 versions are not added silently; the panel counts paired files left out and
-selected photos outside the current view.
+selected photos outside the current view. Geotag staging keeps those hidden
+selections. While the Geotag grid is open, other grid actions use only photos
+shown in the current view. This includes ratings, keywords, pasted edits and
+rotation, as well as moving, copying, virtual copies, merges and Export. A
+filter-hidden open photo is not used as a fallback. Stack partners are included
+only where the action normally includes them. **Places** and the photo editor
+keep their usual targeting.
 
 While dragging a photo, press **Escape** or release the pointer outside the map
 to cancel without changing the drafts. A drop on a zoomed-out **Globe** is

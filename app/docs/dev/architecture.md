@@ -2472,21 +2472,48 @@ makes.
 
 `App.tsx` owns `mapMode`, the selection, `mapPointReader`, staging and result
 publication. The `mapImages` above remains the Places input. Geotag receives
-the unfiltered `images` for target resolution and the `filtered` view for the
-large-map target strip and not-in-view counts, so a filter cannot silently
-remove a selected target. Entering Geotag clears the Places pick and suppresses
-automatic map refitting. The target strip is portaled into the large map and
-uses the existing thumbnail cache directly, not a second Filmstrip visibility
-owner.
+the unfiltered `images` for target resolution, the displayed `shown` rows for
+out-of-view counts, and the `filtered` view for the large-map target strip, so
+a filter or collapsed stack cannot silently remove a selected target or hide
+its out-of-view count. Selection reconciliation also uses the unfiltered
+listing in Geotag, preserving filter-hidden and collapsed-stack versions;
+other modes reconcile against the grid's `shown` list. Stack toggles leave the
+exact Geotag IDs, anchors and keyboard focus untouched while changing only the
+view.
+
+For ordinary actions, the ref-backed `ordinaryPhotoScope` and
+`ordinarySelectedPhotos` constructors gate on `mapOpenRef`, `mapModeRef` and
+`gridRef`. In Geotag's grid they build base targets from `shown` and intersect
+by exact `imgid` before intentional `withPartners`, `originalOf` or rename
+stack expansion. A hidden `from` or open-photo fallback produces no ordinary
+base target, and an empty pure selection produces none. Places and the editor
+retain their folder-wide behavior. The shared constructors cover drag/P,
+rating and photo menus, Move/Copy, virtual copies, Paste and Previous, Rotate,
+HDR/panorama, Metadata/Capture Time, keyword writes, Cmd-click seeding and
+Export. `currentEntry` remains the editor's unfiltered identity;
+`ordinaryCurrentEntry` scopes the inspected fallback and is memoized by mode,
+grid, displayed listing and open-photo identity so progress-only renders do not
+rebuild its visible-ID set; Export retains its `oldestFirst` ordering. GridCulling receives a separate `keywordScope` only for
+ordinary **K** targets; `allImages` still supplies cull identity, decisions and
+stack backing.
+
+Explicit menu, dialog, chosen-paste and editing-preset targets are snapshots:
+they are not intersected with a later filter at write time. Intentional stack
+partners are added after base scoping, and captured keyword-dialog targets are
+not scoped again. Geotag staging and reconciliation deliberately remain on the
+full exact `imagesRef` plus `selectionRef` selection. Entering Geotag clears the
+Places pick and suppresses automatic map refitting. The target strip is portaled
+into the large map and uses the existing thumbnail cache directly, not a second
+Filmstrip visibility owner.
 
 | File | Responsibility |
 |---|---|
-| [GeotagPanel.tsx](../../src/GeotagPanel.tsx) | The presentational Geotag coordinate form, selection summary, independent draft-place cards, per-target eligibility/outcomes, Review, Retry, Re-read metadata, Done and Undo location changes actions, and `GeotagTargetStrip`. It sends actions through props and reads draft state through `useGeotag`; it does not write photos itself. |
+| [GeotagPanel.tsx](../../src/GeotagPanel.tsx) | The presentational Geotag coordinate form, selection summary, independent draft-place cards, per-target eligibility/outcomes, Review, Retry, Re-read metadata, Done and Undo location changes actions, and `GeotagTargetStrip`. Reusable path+version indexes feed eligibility and rows; independent Apply/Retry summaries describe the offered action, and an ambiguous shared hint is omitted when those actions differ. Measured windows mount only visible draft, Review and retained-Undo rows plus overscan, preserve offsets against the actual DOM extent and subtract Review's resize-observed leading header from row windows and measurement anchors across remounts, center whole rows or reveal an oversized row's action without edge overshoot, and retry action-specific pending focus after layout. The Review window is owned by the panel and retained by group while its dialog is closed. Done searches post-dismiss draft and retained-Undo actions, excludes permanent remote/video Re-reads, skips disabled, ARIA-disabled or inert fallback controls, and retains panel focus when no action remains. The target strip derives its inline offset from physical rectangles in both LTR and RTL. Window scrolling moves focus to the list's scroller when the focused child would unmount. Counts and actions cover every row; temporarily unavailable stale pending Undo rows remain visible with Re-read. It sends actions through props and reads draft state through `useGeotag`; it does not write photos itself. |
 | [geotag.css](../../src/geotag.css) | Geotag summary, form, draft/target rows, progress and large-map target-strip layout. Theme tokens and logical properties support the existing themes and RTL; coordinates remain left-to-right. |
 | [geotagModel.ts](../../src/geotagModel.ts) | Pure coordinate parsing shared with `LocationEditor.tsx`, coordinate-only comparison, exact target selection and path+version identity, eligibility categories, draft/outcome types, and ordinary/reviewed attempt rules. Shared intrinsic-skip classification and first-write-wins photo indexes keep UI, recovery and Apply planning consistent and avoid repeated folder scans. No React, engine, filesystem or network access. |
-| [geotagStore.ts](../../src/geotagStore.ts) | The module-level in-memory store behind `useSyncExternalStore`: independent draft groups and target snapshots, run candidates/results, reviewed flags, unknown re-reads, and the latest metadata-Undo entry. Listeners publish immutable state transitions; drafts are not persisted. |
+| [geotagStore.ts](../../src/geotagStore.ts) | The module-level in-memory store behind `useSyncExternalStore`: independent draft groups and target snapshots, run candidates/results, reviewed flags, unknown re-reads, and the latest metadata-Undo entry. Observed conflict values stay separate from the authorized `expected`/`after` write baseline, which moves only through explicit review. Listeners publish immutable state transitions; drafts are not persisted. |
 | [geotagWire.ts](../../src/geotagWire.ts) | The only adapter between Rust/engine `location_set` wire outcomes and normalized store outcomes. It preserves nullable full geolocation values and reason codes, and normalizes the known XMP sidecar failure to the translated `write-failed` code while preserving other diagnostics. `skipped` is produced by the client, never by the wire. |
-| [geotagApply.ts](../../src/geotagApply.ts) | The ordered Apply/Retry and metadata-Undo coordinators. They own candidate selection, concurrency 1, Stop between operations, first-unknown/engine-restart termination, stale-run identities and per-item progress, with no React, filesystem, network or direct engine calls. |
+| [geotagApply.ts](../../src/geotagApply.ts) | The ordered Apply/Retry and metadata-Undo coordinators. They own candidate selection, concurrency 1, Stop between operations, unknown/run-epoch termination, target-only stale-row continuation, stale-run identities and per-item progress, with no React, filesystem, network or direct engine calls. |
 
 **Staging and target identity.** The form and `LocationEditor.tsx` share
 `parseCoordinates`. Every input then calls `geotagTargets`: a form or map click

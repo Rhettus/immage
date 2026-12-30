@@ -22,7 +22,8 @@ registerHooks({
 });
 await import('./load-app-ts.mjs');
 const { controlById, editedValue } = await import('../app/src/manifest.ts');
-const { filterHiddenCount, countNotInView } = await import('../app/src/geotagModel.ts');
+const { geotagTargets, filterHiddenCount, countNotInView } = await import('../app/src/geotagModel.ts');
+const { markScope } = await import('../app/src/photoMarks.ts');
 const { runCovers } = await import('../app/src/cullModel.ts');
 const { preparePastePhoto } = await import('../app/src/pasteDefaults.ts');
 const require = createRequire(new URL('../app/package.json', import.meta.url));
@@ -202,9 +203,56 @@ test('Geotag stack toggles preserve exact IDs while Places still retargets cover
   assert.equal(placesGrid.focus, 1);
 });
 
+const ordinaryScopeAt = app.indexOf('  const ordinaryGeotagGrid =');
+const ordinaryScopeSource = app.slice(ordinaryScopeAt, app.indexOf('\n\n  const showFileMenu', ordinaryScopeAt));
+const ordinaryScope = (images, shown, { mapOpen = true, mapMode = 'geotag', grid = true } = {}) => {
+  const env = {
+    mapOpenRef: { current: mapOpen }, mapModeRef: { current: mapMode }, gridRef: { current: grid },
+    imagesRef: { current: images }, shownRef: { current: shown }, markScope,
+  };
+  const [ordinaryGeotagGrid, ordinaryPhotoScope, ordinarySelectedPhotos, ordinaryTargetIds] = run(
+    ordinaryScopeSource,
+    '[ordinaryGeotagGrid, ordinaryPhotoScope, ordinarySelectedPhotos, ordinaryTargetIds]', env);
+  return { env, ordinaryGeotagGrid, ordinaryPhotoScope, ordinarySelectedPhotos, ordinaryTargetIds };
+};
 const scopePhoto = (imgid, path = `/p/${imgid}.jpg`, extra = {}) =>
   ({ imgid, path, filename: `${imgid}.jpg`, version: 0, labels: 0, ...extra });
 const photoIds = (photos) => photos.map((photo) => photo.imgid);
+
+test('ordinary Geotag grid scope excludes hidden IDs without changing staging or other modes', () => {
+  const a = scopePhoto(1), b = scopePhoto(2);
+  const images = [a, b], selection = new Set([1, 2]);
+  const scope = ordinaryScope(images, [a]);
+  assert.equal(scope.ordinaryGeotagGrid(), true);
+  assert.deepEqual(scope.ordinaryPhotoScope(), [a]);
+  assert.deepEqual(photoIds(scope.ordinarySelectedPhotos({ selection })), [1]);
+  assert.deepEqual(photoIds(scope.ordinarySelectedPhotos({ from: a, selection })), [1]);
+  assert.deepEqual(scope.ordinarySelectedPhotos({ from: b, selection }), [],
+    'a hidden open photo cannot retarget the command to another visible photo');
+  assert.deepEqual(scope.ordinarySelectedPhotos({ selection: new Set(), fallback: [b] }), []);
+  assert.deepEqual(photoIds(scope.ordinarySelectedPhotos({ selection: new Set(), fallback: [a] })), [1]);
+  assert.deepEqual(scope.ordinarySelectedPhotos({ selection: new Set() }), []);
+  assert.deepEqual(scope.ordinaryTargetIds([1, 2]), [1]);
+  assert.deepEqual(photoIds(geotagTargets(null, images, selection)), [1, 2],
+    'Geotag staging deliberately retains the full exact selection');
+
+  for (const options of [{ mapMode: 'places' }, { grid: false }, { mapOpen: false }]) {
+    const ordinary = ordinaryScope(images, [a], options);
+    assert.equal(ordinary.ordinaryGeotagGrid(), false);
+    assert.deepEqual(photoIds(ordinary.ordinarySelectedPhotos({ selection })), [1, 2]);
+    assert.deepEqual(photoIds(ordinary.ordinarySelectedPhotos({ selection: new Set(), fallback: [b] })), [2]);
+    assert.deepEqual(ordinary.ordinaryTargetIds([1, 2]), [1, 2]);
+  }
+});
+
+test('ordinary scope intersects exact imgids, not paths shared by virtual copies', () => {
+  const original = scopePhoto(1, '/p/same.ORF', { version: 0 });
+  const copy = scopePhoto(2, '/p/same.ORF', { version: 1, copy: true });
+  const scope = ordinaryScope([original, copy], [copy]);
+  const chosen = scope.ordinarySelectedPhotos({ selection: new Set([1, 2]) });
+  assert.deepEqual(chosen, [copy]);
+  assert.equal(chosen[0].version, 1);
+});
 
 test('Geotag out-of-view counts use the displayed rows after a stack collapses', () => {
   assert.match(app, /geotag=\{<GeotagPanel photos=\{geotagImages\} view=\{shown\}/,
@@ -215,6 +263,156 @@ test('Geotag out-of-view counts use the displayed rows after a stack collapses',
   assert.equal(countNotInView([target], [raw]), 1);
   assert.equal(filterHiddenCount(new Set([2]), [raw, jpeg]), 0);
   assert.equal(countNotInView([target], [raw, jpeg]), 0);
+});
+
+test('rating and menus scope base targets before partners and preserve explicit snapshots', () => {
+  const a = scopePhoto(1), b = scopePhoto(2), partner = scopePhoto(3);
+  const images = [a, b, partner], selection = new Set([1, 2]);
+  const scope = ordinaryScope(images, [a]);
+  const rateAt = app.indexOf('  const rateTargets =');
+  const rateSource = app.slice(rateAt, app.indexOf('\n  const togglePickRef', rateAt));
+  const writes = [];
+  const rateSelection = run(rateSource, 'rateSelection', {
+    canMark: () => true, ordinarySelectedPhotos: scope.ordinarySelectedPhotos,
+    selectionRef: { current: selection }, withPartners: (list) => [...list, partner],
+    setMeta: (imgid) => writes.push(imgid),
+  });
+  rateSelection(a, { rating: 4 });
+  assert.deepEqual(writes, [1, 3], 'the hidden selected B is excluded before the intentional partner is added');
+
+  writes.length = 0;
+  scope.env.shownRef.current = [];
+  rateSelection(a, { rating: 5 }, [a, b]);
+  assert.deepEqual(writes, [1, 2], 'an explicit visible snapshot is not intersected again at write time');
+
+  const menuScope = ordinaryScope(images, [a]);
+  const menuAt = app.indexOf('  const showFileMenu =');
+  const menuSource = app.slice(menuAt, app.indexOf('\n  };', menuAt) + 5);
+  let captured = null;
+  const showFileMenu = run(menuSource, 'showFileMenu', {
+    imagesRef: menuScope.env.imagesRef, selectionRef: { current: selection },
+    ordinarySelectedPhotos: menuScope.ordinarySelectedPhotos, withPartners: (list) => list,
+    setFileMenu: (value) => { captured = value; },
+  });
+  showFileMenu({ preventDefault() {}, clientX: 10, clientY: 20 }, 1);
+  assert.deepEqual(photoIds(captured.selected), [1]);
+  assert.deepEqual(photoIds(captured.targets), [1]);
+  menuScope.env.shownRef.current = [];
+  assert.deepEqual(photoIds(captured.selected), [1], 'the menu keeps its captured target list');
+
+  for (const options of [{ mapMode: 'places' }, { grid: false }]) {
+    const ordinary = ordinaryScope(images, [a], options), ordinaryWrites = [];
+    const rate = run(rateSource, 'rateSelection', {
+      canMark: () => true, ordinarySelectedPhotos: ordinary.ordinarySelectedPhotos,
+      selectionRef: { current: selection }, withPartners: (list) => list,
+      setMeta: (imgid) => ordinaryWrites.push(imgid),
+    });
+    rate(a, { rating: 4 });
+    assert.deepEqual(ordinaryWrites, [1, 2], 'Places and the editor keep their prior scope');
+  }
+});
+
+test('drag and P targets use the same ordinary scope', () => {
+  const a = scopePhoto(1), b = scopePhoto(2), selection = new Set([1, 2]);
+  const scope = ordinaryScope([a, b], [a]);
+  const dragAt = app.indexOf('  const dragSet =');
+  const dragSource = app.slice(dragAt, app.indexOf('\n  };', dragAt) + 5);
+  const dragSet = run(dragSource, 'dragSet', {
+    ordinarySelectedPhotos: scope.ordinarySelectedPhotos, selectionRef: { current: selection },
+    withPartners: (list) => list,
+  });
+  assert.deepEqual(photoIds(dragSet(a)), [1]);
+  assert.deepEqual(dragSet(b), [], 'a hidden open/drag fallback produces no ordinary target');
+});
+
+test('hidden open fallbacks stay out of inspected panels and keyword writes', () => {
+  const a = scopePhoto(1), b = scopePhoto(2);
+  const scope = ordinaryScope([a, b], [a]);
+  const inspectedAt = app.indexOf('  const ordinaryCurrentEntry =');
+  const inspectedSource = app.slice(inspectedAt, app.indexOf('\n  // The photos the Metadata', inspectedAt));
+  const inspectedRef = { current: null };
+  const inspected = run(inspectedSource, 'inspectedEntry', {
+    ordinarySelectedPhotos: scope.ordinarySelectedPhotos, currentEntry: b,
+    grid: true, shown: [a], selection: new Set([1, 2]), pickAnchor: { current: null },
+    gridActivePhoto: () => null, inspectedRef,
+    useMemo: (fn) => fn(), mapOpen: true, mapMode: 'geotag',
+  });
+  assert.equal(inspected, null);
+  assert.equal(inspectedRef.current, null);
+
+  const ordinary = ordinaryScope([a, b], [a], { grid: false });
+  const editorInspected = run(inspectedSource, 'inspectedEntry', {
+    ordinarySelectedPhotos: ordinary.ordinarySelectedPhotos, currentEntry: b,
+    grid: false, shown: [a], selection: new Set(), pickAnchor: { current: null },
+    gridActivePhoto: () => null, inspectedRef: { current: null },
+    useMemo: (fn) => fn(), mapOpen: true, mapMode: 'places',
+  });
+  assert.equal(editorInspected, b, 'the editor keeps its hidden open-photo identity');
+
+  const keywordAt = app.indexOf('  const setPhotoKeywords =');
+  const keywordSource = app.slice(keywordAt, app.indexOf('\n  };', keywordAt) + 5);
+  const writes = [];
+  const setPhotoKeywords = run(keywordSource, 'setPhotoKeywords', {
+    inspectedId: 1, selectionRef: { current: new Set([1, 2]) },
+    ordinaryTargetIds: scope.ordinaryTargetIds,
+    entryOf: (id) => [a, b].find((photo) => photo.imgid === id), canMark: () => true,
+    writeKeywords: (targets, add, remove) => writes.push({ targets, add, remove }),
+  });
+  setPhotoKeywords([], ['tag']);
+  setPhotoKeywords(['tag'], []);
+  assert.deepEqual(writes.map((write) => write.targets), [[1], [1]],
+    'remove keeps its selection cardinality and add keeps its single-photo cardinality');
+});
+
+test('ordinary open fallback memoizes its visible intersection across progress-only renders', () => {
+  const a = scopePhoto(1), b = scopePhoto(2);
+  const scope = ordinaryScope([a, b], [a]);
+  let computations = 0;
+  const selected = scope.ordinarySelectedPhotos;
+  const counting = (args) => { computations++; return selected(args); };
+  const at = app.indexOf('  const ordinaryCurrentEntry =');
+  const source = app.slice(at, app.indexOf('\n  // The photos the Metadata', at));
+  let previous = null, value;
+  const useMemo = (fn, deps) => {
+    if (previous && previous.length === deps.length && previous.every((entry, index) => Object.is(entry, deps[index]))) {
+      return value;
+    }
+    previous = deps; value = fn(); return value;
+  };
+  const env = {
+    ordinarySelectedPhotos: counting, currentEntry: a, mapOpen: true, mapMode: 'geotag',
+    grid: true, shown: [a], selection: new Set([1, 2]), pickAnchor: { current: null },
+    gridActivePhoto: () => null, inspectedRef: { current: null }, useMemo,
+  };
+  const render = () => run(source, 'inspectedEntry', env);
+  assert.equal(render(), a);
+  assert.equal(render(), a);
+  assert.equal(computations, 1, 'unchanged mode, listing and open-photo inputs reuse the memo');
+  const nextShown = [a];
+  scope.env.shownRef.current = nextShown;
+  env.shown = nextShown;
+  assert.equal(render(), a);
+  assert.equal(computations, 2, 'a new displayed listing recomputes the intersection once');
+});
+
+test('ordinary action constructors share the scope while explicit paste and Export ordering stay intact', () => {
+  for (const source of [
+    'const base = list ?? ordinarySelectedPhotos(',
+    'gridTurnTargetsFromBase(ordinarySelectedPhotos({ from, selection: selectionRef.current })',
+    'const list = ordinarySelectedPhotos({',
+    'const list = hdrBrackets(ordinarySelectedPhotos({ selection: sel }).map(originalOf))',
+    'const list = panoFrames(ordinarySelectedPhotos({ selection: sel }))',
+    'const base = ordinarySelectedPhotos({ from: inspectedEntry, selection: selectionRef.current })',
+    'pasteTargets(ordinaryPhotoScope(), previousClip ? new Set<number>() : selectionRef.current, fallback,',
+    'fallback: inspectedRef.current ? [inspectedRef.current] : [],',
+    'current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : ordinaryCurrentEntry}',
+    'shown={oldestFirst.filter(localPhoto)}',
+  ]) assert.ok(app.includes(source), source);
+  assert.ok(app.includes('editingPreset ? { targets: editingPreset.targets, skipped: 0 }'),
+    'editing-preset targets remain explicit snapshots');
+  assert.ok(app.includes(': chosen ? pasteTargets(chosen, new Set(chosen.map((i) => i.imgid)), null,'),
+    'chosen paste targets remain explicit snapshots');
+  assert.ok(app.includes('geotagTargets(photo, imagesRef.current, selectionRef.current)'));
 });
 
 test('Geotag selection reconciles against all images and other modes keep the grid list', () => {
