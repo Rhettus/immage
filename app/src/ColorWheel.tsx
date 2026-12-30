@@ -137,11 +137,12 @@ export function GradingWheels({ prefix, mode, onMode, values, disabled, onChange
         value={mode}
         onChange={(v) => onMode(v as WheelMode)}
         options={[
-          ...(mood ? [{ value: "mood" as const, ariaControls: "wheel-mood",
-                        label: <>{t("fields.mood.tab")}{mood.on && <span className="tab-dot" aria-label={t("fields.mood.inUse")} />}</> }] : []),
           { value: "3way", label: "3-Way", ariaControls: "wheel-3way" },
           { value: "global", label: "Global", ariaControls: "wheel-global" },
           { value: "sliders", label: "Sliders", ariaControls: "wheel-sliders" },
+          // Mood last: the wheels' own tabs keep their places
+          ...(mood ? [{ value: "mood" as const, ariaControls: "wheel-mood",
+                        label: <>{t("fields.mood.tab")}{mood.on && <span className="tab-dot" aria-label={t("fields.mood.inUse")} />}</> }] : []),
         ]}
       />
       {mode === "3way" && (
