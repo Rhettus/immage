@@ -13701,7 +13701,7 @@ export default function App() {
               <div>
                 {folderIssues.map(({ key, names }) => (
                   <div key={key}>
-                    <span role="status">{t(key, { n: names.length })}</span>
+                    <span role="status">{t(key, { n: names.length, count: formatNumber(names.length) })}</span>
                     {names.length === 1 ? <div><bdi>{names[0]}</bdi></div> : <details>
                       <summary>{t("app.status.showFilenames")}</summary>
                       <ul tabIndex={0}>{names.map((name, i) => <li key={i}><bdi>{name}</bdi></li>)}</ul>

@@ -53,3 +53,14 @@ test("normal folder loads and refreshes have no count popup and preserve the loc
   assert.doesNotMatch(success, /app\.status\.photoCount/);
   assert.match(success, /if \(shown\?\.localCopy\) \{\s*setStatus\(t\("app\.status\.localCatalog"/);
 });
+
+test("folder issue notices format counts and keep numeric plural selection", () => {
+  const app = readFileSync(new URL("../app/src/App.tsx", import.meta.url), "utf8");
+  assert.ok(app.includes("t(key, { n: names.length, count: formatNumber(names.length) })"));
+  const en = JSON.parse(readFileSync(new URL("../app/src/locales/en.json", import.meta.url), "utf8"));
+  for (const key of ["app.status.incompleteMetadata_one", "app.status.incompleteMetadata_other",
+    "app.status.skippedFiles_one", "app.status.skippedFiles_other"]) {
+    assert.ok(en[key].includes("{count}"), key);
+    assert.ok(!en[key].includes("{n}"), key);
+  }
+});

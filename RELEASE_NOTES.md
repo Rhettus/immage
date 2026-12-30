@@ -16,6 +16,7 @@ Bug fixes
   stops rereading metadata already known to be unreadable without skipping the
   photo's other analysis. The Library notice names affected photos and lists
   files Immage could not open separately. Reported by Michael.
+- Library notice counts use the selected language's number formatting.
 
 ## 0.54.0
 
