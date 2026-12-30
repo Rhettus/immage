@@ -22,6 +22,13 @@ with tempfile.TemporaryDirectory(prefix='immage-output-smoke-') as tmp:
   try:
    opened=req({'cmd':'open','path':str(photo)});imgid=opened.get('imgid')
    frames=p/'frame.rgba'
+   warm={'cmd':'render','draft':True,'warmup':True,'width':73,'height':52}
+   req(warm|{'rgba':str(frames)},ok=False)
+   req(warm|{'draft':False},ok=False)
+   warmed=req(warm)
+   assert not frames.exists() and warmed['process_output_ms']==0,warmed
+   shown=req(warm|{'warmup':False,'rgba':str(frames)})
+   assert shown['hash']==warmed['hash'] and frames.stat().st_size==4*shown['width']*shown['height']
    for width,height in [(96,64),(48,32),(96,64),(80,51)]:
     r=req({'cmd':'render','width':width,'height':height,'rgba':str(frames)})
     b=frames.read_bytes();assert len(b)==4*r['width']*r['height'];assert set(b[3::4])=={255}

@@ -82,22 +82,35 @@ export function lookMapKey(s: Session, values: Values): string {
     + `|${s.look ?? ""}|${s.lookAmount}|${rest}`;
 }
 
-// the photo at pad position (x, y), blended from the four nearest frames
-// of the grid on the canvas's own compositor: a then b at fx makes the top
-// row, c then d the bottom one, and the bottom row over the top at fy
+// The viewer calls this synchronously while the drag still holds its bitmaps.
+export type PadPaint = (target: HTMLCanvasElement) => void;
+
+// Blend directly into the viewer. Only a blend between four neighbors
+// needs a scratch row. On an axis, draw just the one or two contributors.
 function drawBlend(out: HTMLCanvasElement, row: HTMLCanvasElement, frames: ImageBitmap[], x: number, y: number) {
   const { i, j, fx, fy } = blendAt(x, y);
   const { width: w, height: h } = frames[0];
-  for (const c of [out, row]) if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  const pair = (g: CanvasRenderingContext2D, a: ImageBitmap, b: ImageBitmap) => {
-    g.globalAlpha = 1;
-    g.drawImage(a, 0, 0);
-    if (fx > 0.002) { g.globalAlpha = fx; g.drawImage(b, 0, 0); }
+  if (out.width !== w || out.height !== h) { out.width = w; out.height = h; }
+  const g = out.getContext("2d")!;
+  const top = j * MAP_GRID + i, bottom = top + MAP_GRID;
+  const pair = (ctx: CanvasRenderingContext2D, a: number, b: number, amount: number) => {
+    ctx.globalAlpha = 1;
+    ctx.drawImage(frames[amount === 1 ? b : a], 0, 0);
+    if (amount > 0.002 && amount < 1) {
+      ctx.globalAlpha = amount;
+      ctx.drawImage(frames[b], 0, 0);
+    }
   };
-  const g = out.getContext("2d")!, r = row.getContext("2d")!;
-  pair(g, frames[j * 3 + i], frames[j * 3 + i + 1]);
-  if (fy > 0.002) {
-    pair(r, frames[(j + 1) * 3 + i], frames[(j + 1) * 3 + i + 1]);
+  if (fy <= 0.002 || fy === 1) {
+    const start = fy === 1 ? bottom : top;
+    pair(g, start, start + 1, fx);
+  } else if (fx <= 0.002 || fx === 1) {
+    const col = fx === 1 ? 1 : 0;
+    pair(g, top + col, bottom + col, fy);
+  } else {
+    pair(g, top, top + 1, fx);
+    if (row.width !== w || row.height !== h) { row.width = w; row.height = h; }
+    pair(row.getContext("2d")!, bottom, bottom + 1, fx);
     g.globalAlpha = fy;
     g.drawImage(row, 0, 0);
   }
@@ -105,7 +118,7 @@ function drawBlend(out: HTMLCanvasElement, row: HTMLCanvasElement, frames: Image
 }
 
 // the live map: the edit with the pad at each of 3 x 3 places, rendered
-// twice, on the engine while it is otherwise idle (PreviewCache: one render
+// at each needed size while the engine is otherwise idle (PreviewCache: one render
 // at a time, each waiting for the session to be idle, so it yields to every
 // edit, drag, hover preview and render), only while the section is open and
 // the window is visible, and not again as sliders move (lookMapKey):
@@ -138,17 +151,21 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
   const shape = useRef(aspect);
   shape.current = aspect;
   const [tick, setTick] = useState(0);
+  // Large frames are only used during a drag. Their arrival must not
+  // re-blend the small live map on the page's layout path.
+  const [dragTick, setDragTick] = useState(0);
   // the photo and how many frames its surface has had
   const filled = useRef({ photo: null as number | null, n: 0 });
   const photo = session?.imgid ?? null;
   // not in the Before view or a peek: the engine renders those settings then
-  const free = (s: Session | null) => !!s?.idle && !s.comparing && document.visibilityState === "visible" && !mapRenders;
+  const free = (s: Session | null) => !!s?.idle && !s.closing && !s.closed && !s.comparing
+    && document.visibilityState === "visible" && !mapRenders;
   const surface = useRef<PreviewCache | null>(null);
   surface.current ??= new PreviewCache(
     () => {
       const s = live.current, had = filled.current;
       const first = had.photo !== (s?.imgid ?? null) || had.n < MAP_GRID * MAP_GRID;
-      if (s && !s.idle && s.idleButBase && s.baseCanWait && !s.comparing && document.visibilityState === "visible"
+      if (s && !s.closing && !s.closed && !s.idle && s.idleButBase && s.baseCanWait && !s.comparing && document.visibilityState === "visible"
           && surface.current!.queued && first) stoppedBase.current = s.stopBase() || stoppedBase.current;
       return free(s);
     },
@@ -163,7 +180,8 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
       if (stoppedBase.current && !surface.current?.pending) { stoppedBase.current = false; resume.current(); }
     });
   const cache = useRef<PreviewCache | null>(null);
-  cache.current ??= new PreviewCache(() => !surface.current!.pending && free(live.current), () => setTick((n) => n + 1));
+  cache.current ??= new PreviewCache(() => !surface.current!.pending && free(live.current),
+    () => { if (!cache.current!.queued) setDragTick((n) => n + 1); });
   const surfaceKey = visible && session && size ? mapKey : "";
   const key = surfaceKey && `${size}|${mapKey}`;
   // a new photo starts a new map
@@ -206,7 +224,12 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     const c = cache.current!;
     if (!key || !session) { c.clear(); return; }
     c.invalidate();
-    const timer = window.setTimeout(() => c.request(jobs(session, size, dragEdit.current)), dragAfter());
+    const timer = window.setTimeout(() => {
+      // On high-DPI displays or narrow crops the surface can already
+      // request the full drag resolution. Keep a single set of bitmaps.
+      if (surfaceAt.current === size) { c.clear(); dragEdit.current.clear(); return; }
+      c.request(jobs(session, size, dragEdit.current));
+    }, dragAfter());
     return () => window.clearTimeout(timer);
   }, [key, session, size]);
   // a slider moved while the nine rendered left two edits side by side: once
@@ -223,7 +246,7 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
   };
   useEffect(() => evenOut(surface.current!, surfaceEdit.current, DRAG_AFTER_MS, () => surfaceAt.current),
     [key, session, editNow, tick]);
-  useEffect(() => evenOut(cache.current!, dragEdit.current, dragAfter(), () => size), [key, session, size, editNow, tick]);
+  useEffect(() => evenOut(cache.current!, dragEdit.current, dragAfter(), () => size), [key, session, size, editNow, dragTick]);
   useEffect(() => () => {
     surface.current!.clear(); cache.current!.clear();
     if (stoppedBase.current) resume.current();
@@ -313,9 +336,10 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     }
     g.putImageData(out, 0, 0);
   }, [tick, canvas]);
-  // the nine large frames of the current edit, when all are in
+  // Select the owner at pointer-down, including for the lifetime hold.
+  const dragCache = () => surfaceAt.current === size ? surface.current! : cache.current!;
   const ready = (): ImageBitmap[] | null => {
-    const c = cache.current!;
+    const c = dragCache();
     if (!key) return null;
     if (!frames.every((f) => c.isFresh(f))) return null;
     const bs = frames.map((f) => c.get(f)!);
@@ -325,9 +349,12 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
   // map is wanted
   const done = key ? frames.filter((f) => surface.current!.isFresh(f)).length : null;
   // a drag's frames stay open until it ends, though the map may replace them
-  const hold = (bs: ImageBitmap[]) => cache.current!.hold(bs);
+  const hold = (bs: ImageBitmap[]) => dragCache().hold(bs);
   // all nine large frames rendered with this edit
-  const renderedWith = (e: string) => frames.every((f) => dragEdit.current.get(f) === e);
+  const renderedWith = (e: string) => {
+    const edits = surfaceAt.current === size ? surfaceEdit.current : dragEdit.current;
+    return frames.every((f) => edits.get(f) === e);
+  };
   return { ready, done, hold, renderedWith };
 }
 
@@ -346,7 +373,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   onChange: (entries: [string, number][], gesture?: number) => void;
   // a drag's blend over the photo, then null once it ends: the photo shows
   // the engine's render again when that is in
-  onShow: (frame: HTMLCanvasElement | null) => void;
+  onShow: (paint: PadPaint | null) => void;
   onLive: (at: { x: number; y: number } | null) => void;   // where a blended drag is
 }) {
   const pad = useRef<HTMLDivElement>(null);
@@ -364,7 +391,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   const axesNow = useRef(axes);
   axesNow.current = axes;
   const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, aspect, visible && !disabled, canvas, dot, resumeBase, editNow, edit, axesNow);
-  const blend = useRef<{ out: HTMLCanvasElement; row: HTMLCanvasElement; raf: number } | null>(null);
+  const blend = useRef<{ row: HTMLCanvasElement; raf: number } | null>(null);
   const hand = useRef({ onShow, onLive });
   hand.current = { onShow, onLive };
   // gone during a blended drag (another photo, mode or panel): the photo
@@ -378,12 +405,11 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   }, []);
 
   const show = (frames: ImageBitmap[]) => {
-    const bl = blend.current ??= { out: document.createElement("canvas"), row: document.createElement("canvas"), raf: 0 };
+    const bl = blend.current ??= { row: document.createElement("canvas"), raf: 0 };
     if (bl.raf) return;
     bl.raf = requestAnimationFrame(() => {
       bl.raf = 0;
-      drawBlend(bl.out, bl.row, frames, pos.current.x, pos.current.y);
-      onShow(bl.out);
+      onShow(target => drawBlend(target, bl.row, frames, pos.current.x, pos.current.y));
     });
   };
   const snapped = (v: number) => (axes.snap && Math.abs(v) < axes.snap ? 0 : v);

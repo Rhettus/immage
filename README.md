@@ -32,6 +32,8 @@ and Linux. **All builds are alpha; bugs are expected.**
 
 - **Edit** with familiar tone, color, detail, and lens tools, or switch to
   [Advanced mode](app/docs/advanced-mode.md) for darktable's own modules.
+  Drag the [Look](app/docs/adjustments.md#give-a-photo-more-punch-with-the-look-pad)
+  or [Mood](app/docs/adjustments.md#set-the-mood-of-a-photo) dot to preview a change.
 - **Adjust locally** with brushes, gradients, range masks,
   [AI selections](app/docs/masks.md), and [Heal & generative removal](app/docs/heal.md).
 - **Go further** with [film simulation](app/docs/film-simulation.md),

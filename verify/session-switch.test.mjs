@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fixture, Session, commands, request, sent as shim, view } from './paste-fixture.mjs';
+import { fixture, rawPhoto, Session, TM_AGX, commands, request, sent as shim, view } from './paste-fixture.mjs';
 
 // every command the page sends, in order
 const sent = [];
@@ -92,6 +92,7 @@ const NOT_EDITS = new Set([
   'startingCrop', 'uncropped', 'adjustedModules', 'skipToneMapper', 'resolveModuleChoice', 'syncNoTmChoices',
   'activeToneMappers', 'inheritUndo', 'chooseModules', 'preferredModules', 'snap', 'submitEdits', 'flushEdits',
   'conversionChanged', 'orient', 'turned', 'turnedTo', 'markUnsaved', 'settled', 'agxAutoLevels',
+  'trialEdits', 'releaseInitialRender', 'waitForProgress', 'notifyProgress',
   'filmicDiagnostics', 'filmicMask', 'rgbLevelsAuto', 'rgbLevelsPick', 'filmicAuto', 'filmicPick',
   'agxDiagnostics', 'toneequalAuto', 'toneequalHistogram', 'satcurvergbHistogram', 'toneequalMask',
   'colorequalMask', 'colorzonesMask', 'satcurvergbMask', 'contrastntextureMask', 'colorBalanceMask',
@@ -129,7 +130,7 @@ async function live(image) {
 }
 
 test('switching photos', { timeout: 300000 }, async (t) => {
-  await fixture(async ({ images }) => {
+  await fixture(async ({ dir, images }) => {
     const [, a, b] = images;
 
     await t.test('the lists above name every method the session has', () => {
@@ -137,6 +138,102 @@ test('switching photos', { timeout: 300000 }, async (t) => {
         .filter(([, d]) => typeof d.value === 'function').map(([n]) => n);
       const unlisted = names.filter((n) => !(n in EDITS) && !(n in DIRECT) && !(n in READS) && !NOT_EDITS.has(n));
       assert.deepEqual(unlisted, [], 'a method that edits belongs in EDITS, any other in NOT_EDITS');
+    });
+
+    await t.test('trial edits prepare preview parameters without changing the open photo', async () => {
+      const { s } = await live(a);
+      const before = sent.length;
+      const trial = s.trialEdits({ exposure: 1.5 });
+      assert.ok(Array.isArray(trial));
+      assert.deepEqual(sent.slice(before), []);
+      s.abandon();
+      await request({ cmd: 'close' });
+    });
+
+    await t.test('a fresh RAW renders the same final pixels with gated defaults, and opens without defaults', async () => {
+      const capture = async (defer, applyDefaults) => {
+        const raw = await rawPhoto(dir, `open-${defer}-${applyDefaults}.dng`);
+        const frames = [], errors = [], start = sent.length;
+        const renders = () => sent.slice(start).filter(c => c === 'render').length;
+        const s = await Session.open(raw.path, raw.imgid, view, (f) => frames.push(new Uint8Array(f.pixels)),
+          (e) => errors.push(String(e)), false, null, defer);
+        try {
+          assert.equal(s.raw, true);
+          assert.equal(s.wasEdited, false);
+          if (applyDefaults) s.setMany([['tm_mode', TM_AGX], ['exp_comp', 0.25]]);
+          if (defer) assert.equal(renders(), 0);
+          if (defer) s.releaseInitialRender();
+          await s.settled();
+          assert.deepEqual(errors, []);
+          assert.equal(renders(), defer ? 1 : 2);
+          assert.ok(frames.length, 'the opening render is delivered');
+          return frames.at(-1);
+        } finally {
+          s.abandon();
+          await request({ cmd: 'close' });
+        }
+      };
+      const ordinary = await capture(false, true);
+      const gated = await capture(true, true);
+      assert.deepEqual(gated, ordinary, 'synchronous fresh-RAW defaults preserve final RGBA');
+      const noDefaults = await capture(true, false);
+      assert.ok(noDefaults.length, 'releasing with no defaults still renders');
+    });
+
+    await t.test('a Basic sibling or Before during an Advanced drag keeps the applied exposure', async () => {
+      const raw = await rawPhoto(dir, 'adv-drag.dng');
+      const errors = [];
+      const s = await Session.open(raw.path, raw.imgid, view, () => {}, e => errors.push(String(e)));
+      const read = async () => (await commands.getParams({
+        exposure: ['exposure', 'compensate_exposure_bias'],
+      })).modules.exposure.params;
+      await s.settled();
+      const original = await read();
+      const render = commands.render;
+      try {
+        const offset = original.exposure - s.values.exposure;
+        for (const [action, exposure, expected, bias] of [
+          ['sibling', 2, 2, 0],
+          ['before', 3, 3, 0],
+          ['reset', 4, 3, 1],
+          ['failure', 5, 5, 1],
+        ]) {
+          const held = Promise.withResolvers(), ready = Promise.withResolvers();
+          commands.render = async args => {
+            commands.render = render;
+            const frame = await render(args);
+            ready.resolve();
+            await held.promise;
+            if (action === 'failure') throw Error('lost preview');
+            return frame;
+          };
+          s.setFields('exposure', 0, { exposure }, true);
+          s.flushEdits();
+          await ready.promise;
+          if (action === 'sibling') s.set('exp_bias', 0);
+          if (action === 'before') s.showBefore(() => false);
+          if (action === 'reset') s.setMany([['exposure', s.values.exposure], ['exp_bias', 1]]);
+          held.resolve();
+          await s.settled();
+          if (action === 'before') {
+            s.showBefore(null);
+            await s.settled();
+          }
+          const actual = await read();
+          assert.equal(actual.exposure, expected, action);
+          assert.equal(actual.compensate_exposure_bias, bias, action);
+          assert.ok(Math.abs(s.values.exposure + offset - actual.exposure) < .001, action);
+        }
+        assert.equal(errors.length, 1);
+        assert.match(errors[0], /lost preview/);
+        s.setFields('exposure', 0, original);
+        await s.settled();
+        assert.deepEqual(await read(), original);
+      } finally {
+        commands.render = render;
+        s.abandon();
+        await request({ cmd: 'close' });
+      }
     });
 
     await t.test('the edits above do edit a photo in use', async () => {

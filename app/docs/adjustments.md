@@ -71,7 +71,7 @@ Set the photo's overall look by moving one dot, instead of several sliders.
 
 1. Open **Adjustments**, expand **Basic**, and select the **Look** tab under **Treatment**. The **Look** pad opens below the tab.
 2. Look at the pad. It shows your photo divided into nine parts, and each part has the look that part of the pad gives. The top left part is the brightest and softest, and the bottom right part is the darkest and sharpest. The pad fills in soon after you open a photo, starting with the parts around the dot. While it fills in, **Preparing live preview** at the bottom of the pad counts the nine looks. Moving a slider does not fill the pad in again, so the pad's pictures can differ a little from the photo after you change other sliders. A new crop, rotation, **Treatment** or **Strength** fills it in again.
-3. Drag the dot toward the look you want. Up is **Bright**, down is **Dark**, right is **Sharp** and left is **Soft**. For a bright, clear landscape, drag up and to the right. A few seconds after the pad has filled in, the photo follows the dot smoothly while you drag. Before that, and after you move another slider, the photo updates at each move of the dot, which can be slower on a computer without a GPU. When you release the dot, Immage renders the photo with the exact look.
+3. Drag the dot toward the look you want. Up is **Bright**, down is **Dark**, right is **Sharp** and left is **Soft**. For a bright, clear landscape, drag up and to the right. A few seconds after the pad has filled in, the photo follows the dot smoothly as you drag. Before that, and after you move another slider, the photo updates at each move of the dot. This can be slower on a computer without a GPU. Release the dot to see the exact look. The preview stays in place until the finished photo is ready.
 4. Check the photo. A line from the center of the pad to the dot shows how far you pulled, and the dashed lines mark the center. The labels around the pad show the amount, for example **Bright 62** and **Sharp 30**.
 5. If the corners are too strong or not strong enough for this photo, drag **Strength** under the pad. At 100% the pad has its normal effect. Lower it toward 50% for a gentler look, or raise it up to 200% for a bolder one. The pad's surface fills in again at the new strength.
 
@@ -138,7 +138,7 @@ Make the colors of a photo richer or quieter, and its tones lighter or deeper, b
 1. Expand **Color Grading** and select the **Mood** tab.
 2. Look at the pad. Like the [Look pad](#give-a-photo-more-punch-with-the-look-pad), it shows your photo as each part of the pad would make it look. Left is **Rich**, right is **Muted**, up is **Airy** and down is **Deep**.
 3. Drag the dot toward the mood you want. For a quiet, film-like street photo, drag right and down. The dot snaps to the center lines, so you can move along one axis only.
-4. Check the photo. The text under the pad shows the amounts, for example **Muted 40 · Deep 20**.
+4. Release the dot. The finished photo replaces the live preview as soon as it is ready. The text under the pad shows the amounts, for example **Muted 40 · Deep 20**.
 
 The center of the pad changes nothing. **Rich** adds less color to skin tones, so faces stay natural. **Muted** never turns a color fully gray, but it mutes skin too. To keep a face's color while you mute, keep its color or pick the subject (see below). **Deep** darkens the shadows without crushing them to black. **Airy** lifts the shadows and softens the contrast.
 

@@ -266,14 +266,15 @@ const COMMANDS = {
   combine: ({ name, members, ranges }) => request({ cmd: "combine", name, members, ranges: ranges ?? null }),
   set_params: ({ edit }) => request(setRequest(edit)),
   // a move's module edits go first, as set_params sends them
-  render: async ({ request: { width, height, scale, x, y, skip, draft, have, edits } }) => {
+  render: async ({ request: { width, height, scale, x, y, skip, draft, warmup, have, edits } }) => {
     for (const e of edits ?? []) await request(setRequest(e));
-    const req = { cmd: "render", width, height, rgba: frame };
+    const req = { cmd: "render", width, height, ...(warmup ? { warmup } : { rgba: frame }) };
     if (skip) req.skip = skip;
     if (draft) req.draft = true;
     if (have) req.have = have;
     if (scale != null) Object.assign(req, { scale, x: x ?? 0, y: y ?? 0 });
-    return framed(await request(req));
+    const reply = await request(req);
+    return framed(warmup ? { ...reply, kept: true, width: 0, height: 0 } : reply);
   },
   // an 8-byte header, width and height, then RGBA
   preview: async ({ size, edits, withLook, look }) => {

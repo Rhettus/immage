@@ -37,7 +37,7 @@ import type { ImageEntry } from "./library";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
-import { LookPad, lookMapKey, lookText, editKey } from "./LookPad";
+import { LookPad, type PadPaint, lookMapKey, lookText, editKey } from "./LookPad";
 import { lookLayer, LOOK_STRENGTH, LOOK_X, LOOK_Y } from "./lookPadModel";
 import { MoodPanel, moodText, type MoodSubject } from "./MoodPanel";
 import { MOOD_IDS, MOOD_X, MOOD_Y, moodOn } from "./moodModel";
@@ -152,7 +152,7 @@ export type PanelProps = {
   colorValues?: Values;
   // the Look pad's live drag over the photo (App): the long side the photo
   // is shown at, and the blend to show there (null: back to the render)
-  lookView?: { size: number; aspect: number; show: (frame: HTMLCanvasElement | null) => void; resumeBase: () => void };
+  lookView?: { size: number; aspect: number; show: (paint: PadPaint | null) => void; resumeBase: () => void };
   // Color Grading's Mood tab: the subject's buttons and the photo clicks they arm (App.tsx, useMoodSubject)
   mood?: MoodSubject;
 };
@@ -254,7 +254,7 @@ export function PanelView(props: PanelProps) {
   const onChange = useLiveEvent(props.onChange);
   const onChangeMany = useLiveEvent(props.onChangeMany);
   const onPreview = useLiveEvent(props.onPreview);
-  const lookShow = useLiveEvent((frame: HTMLCanvasElement | null) => props.lookView?.show(frame));
+  const lookShow = useLiveEvent((paint: PadPaint | null) => props.lookView?.show(paint));
   const lookSize = props.lookView?.size ?? 0;
   const lookAspect = props.lookView?.aspect ?? 0;
   const lookResume = useLiveEvent(() => props.lookView?.resumeBase());

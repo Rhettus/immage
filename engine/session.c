@@ -2286,6 +2286,8 @@ gboolean session_render(dt_dev_pixelpipe_t *pipe, const int devid, const int bw,
   pipe->output_sink_user = NULL;
   // the sink takes only pixels in the display's encoding: a soft proof's
   // frame is converted here, as a window would show it
+  // A warm-up has no consumer, including when proofing bypasses the sink.
+  if(!failed && output && !output->path) output->completed = TRUE;
   if(!failed && output && !output->completed)
   {
     session_pixels_t pixels;
@@ -2404,6 +2406,7 @@ gboolean session_write_rgba(const char *path, const uint8_t *in, const int w, co
 static gboolean _preview_output_sink(void *user, const float *pixels, int w, int h)
 {
   preview_output_t *output = user;
+  if(!output->path) return TRUE; // warm the drag pipe without converting its pixels
   const gint64 started = g_get_monotonic_time();
   output->completed = _write_rgba(output->path, NULL, pixels, w, h, output->timings);
   output->elapsed_ms = engine_ms_since(started);

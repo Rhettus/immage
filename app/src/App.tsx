@@ -76,6 +76,7 @@ import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type Advanced
 import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, truncateRedo, type AsideStep } from "./undoStack";
 import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
 import { AUTO_TONE_IDS, AutoToneRun, autoExposure, autoTone, type SceneKey } from "./autoTone";
+import type { PadPaint } from "./LookPad";
 import { lookCentered, lookHeld } from "./lookPadModel";
 import { ownValue, shownControl, shownLayer } from "./filledSliders";
 
@@ -2696,6 +2697,8 @@ export default function App() {
   const hoverCanvas = useRef<HTMLCanvasElement>(null);
   const [hoverShown, setHoverShown] = useState<"tiles" | "panel" | false>(false);
   const hoverToken = useRef(0);
+  const hoverTimer = useRef(0);
+  const hoverRendering = useRef<Promise<Frame> | null>(null);
   const hoverFrom = useRef<"tiles" | "panel" | null>(null);
   const hoverTile = (key: string | null) => {
     const all = [...BUILTIN_PRESETS, ...presetsRef.current];
@@ -2711,30 +2714,28 @@ export default function App() {
   };
   // the Look pad's drag, blended in the page from its map's frames, shown
   // over the photo at once; when the drag ends the engine renders the look
-  // and the blend stays until that render is in (the session idle again)
+  // and the blend stays until the visible edit is in
   const lookWait = useRef(0);
-  const lookShow = (frame: HTMLCanvasElement | null) => {
+  const lookShow = (paint: PadPaint | null) => {
     const c = hoverCanvas.current;
     const token = ++hoverToken.current;
+    presetHoverBusy.current = false;
     window.clearTimeout(lookWait.current);
-    if (!frame) {
-      const started = performance.now();
+    if (!paint) {
       const done = () => {
         if (token !== hoverToken.current) return;
-        // a render that never settles (an error) hides the blend after 20 s
-        if (session.current?.idle === false && performance.now() - started < 20000) {
-          lookWait.current = window.setTimeout(done, 60);
-          return;
-        }
+        window.clearTimeout(lookWait.current);
         hoverFrom.current = null;
         setHoverShown(false);
       };
-      lookWait.current = window.setTimeout(done, 60);
+      // Both Look and Mood hand off after the edit, before idle copies.
+      // Retain a bounded fallback if the engine hangs.
+      lookWait.current = window.setTimeout(done, 20000);
+      void (session.current?.settled(true) ?? Promise.resolve()).then(done, done);
       return;
     }
     if (!c) return;
-    if (c.width !== frame.width || c.height !== frame.height) { c.width = frame.width; c.height = frame.height; }
-    c.getContext("2d")!.drawImage(frame, 0, 0);
+    paint(c);
     if (hoverFrom.current !== "panel") {
       hoverFrom.current = "panel";
       placeLayers();
@@ -2756,12 +2757,17 @@ export default function App() {
     const token = ++hoverToken.current;
     presetHoverBusy.current = !!from;
     hoverFrom.current = from;
+    window.clearTimeout(hoverTimer.current);
     if (!from) { setHoverShown(false); return; }
-    window.setTimeout(async () => {
-      const s = session.current;
+    const s = session.current;
+    hoverTimer.current = window.setTimeout(async () => {
+      // Never queue a row of previews behind a slow one. Only the latest
+      // hover may proceed once the previous request and visible edits finish.
+      if (hoverRendering.current) await hoverRendering.current.catch(() => {});
       if (token !== hoverToken.current) return;
-      // no photo: release the flag set above, or previews stay held back
-      if (!s) { presetHoverBusy.current = false; return; }
+      if (s && !s.idle) await s.settled(true).catch(() => {});
+      if (token !== hoverToken.current) return;
+      if (!s || session.current !== s || s.closing || s.closed) { presetHoverBusy.current = false; return; }
       const { w, h } = viewport();
       // tiles stay small except film and paper tiles, which like a panel's
       // swatches (grain above all, whose look depends on the pixels) render
@@ -2770,12 +2776,14 @@ export default function App() {
       const f0 = full.current, z0 = viewZ.current;
       const shown = sharp && f0 && z0 ? Math.round(Math.max(f0.w, f0.h) * z0) : 0;
       const size = Math.min(sharp ? 3200 : 1600, Math.max(shown, Math.min(1600, Math.max(w, h))));
+      let request: Promise<Frame> | null = null;
       try {
         const r = render(s, size);
-        const f = r && await track(r);
+        request = hoverRendering.current = r && track(r);
+        const f = request && await request;
         const c = hoverCanvas.current;
         if (token !== hoverToken.current) return;
-        if (!f || !c) { setHoverShown(false); presetHoverBusy.current = false; return; }
+        if (!f || !c || session.current !== s || s.closing || s.closed) { setHoverShown(false); presetHoverBusy.current = false; return; }
         c.width = f.width;
         c.height = f.height;
         perf.time("pixels.canvasUpload", () => c.getContext("2d")!.putImageData(new ImageData(f.pixels, f.width, f.height), 0, 0));
@@ -2785,6 +2793,8 @@ export default function App() {
       } catch {
         // no preview: hide the last one, the image stays as it is
         if (token === hoverToken.current) { setHoverShown(false); presetHoverBusy.current = false; }
+      } finally {
+        if (hoverRendering.current === request) hoverRendering.current = null;
       }
     }, 250);
   };
@@ -3599,23 +3609,39 @@ export default function App() {
     const pairs: [HTMLCanvasElement | null, HTMLCanvasElement | null][] = [];
     if (layer !== "sharp") pairs.push([baseCanvas.current, clipBase.current]);
     if (layer !== "base") pairs.push([canvas.current, clipSharp.current]);
+    const owner = session.current;
+    const { mode: clipMode, ...show } = clipRef.current;
+    const requests: { key: string; src: HTMLCanvasElement; dst: HTMLCanvasElement;
+      generation: FrameGeneration; token: number; width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> }[] = [];
     for (const [src, dst] of pairs) if (src && dst) {
-      const key = dst === clipBase.current ? "clipBase" : "clipSharp";
-      pixelsWorker().cancel(key);
-      const sourceGeneration = dst === clipBase.current ? frameGenerations.base : frameGenerations.sharp;
-      const generation = sourceGeneration.capture();
-      if (dst.width !== src.width || dst.height !== src.height) { dst.width = src.width; dst.height = src.height; }
-      dst.getContext("2d")!.clearRect(0, 0, dst.width, dst.height);
-      const { mode: clipMode, ...show } = clipRef.current;
-      const width = src.width, height = src.height, owner = session.current;
+      const base = dst === clipBase.current;
+      const generation = base ? frameGenerations.base : frameGenerations.sharp;
+      const { width, height } = src;
+      if (dst.width !== width || dst.height !== height) { dst.width = width; dst.height = height; }
+      dst.getContext("2d")!.clearRect(0, 0, width, height);
       if (!width || !height || (!show.low && !show.high)) continue;
-      const pixels = frame?.pixels ?? perf.time("pixels.canvasReadback", () => src.getContext("2d")!.getImageData(0, 0, width, height).data);
-      pixelsWorker().submit(key, { kind: "clipping", pixels, width, height, show, clipMode }, result => {
-        if (session.current !== owner || !sourceGeneration.matches(generation) || src.width !== width || src.height !== height
-            || show.low !== clipRef.current.low || show.high !== clipRef.current.high || clipMode !== clipRef.current.mode) return;
-        perf.time("pixels.clippingUpload", () => dst.getContext("2d")!.putImageData(new ImageData(result as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0));
-      });
+      const pixels = frame?.pixels ?? canvasFrames.retained(src)?.pixels
+        ?? perf.time("pixels.canvasReadback", () => src.getContext("2d")!.getImageData(0, 0, width, height).data);
+      requests.push({ key: base ? "clipBase" : "clipSharp", src, dst, generation, token: generation.capture(), width, height, pixels });
     }
+    const publish = (key: string, targets: typeof requests) => {
+      const { pixels, width, height } = targets[0];
+      pixelsWorker().submit(key, { kind: "clipping", pixels, width, height, show, clipMode }, result => {
+        const now = clipRef.current;
+        if (session.current !== owner || show.low !== now.low || show.high !== now.high || clipMode !== now.mode) return;
+        const mask = new ImageData(result as Uint8ClampedArray<ArrayBuffer>, width, height);
+        for (const { generation, token, src, dst } of targets) {
+          if (!generation.matches(token) || src.width !== width || src.height !== height
+              || (frame && !canvasFrames.matches(src, frame))) continue;
+          perf.time("pixels.clippingUpload", () => dst.getContext("2d")!.putImageData(mask, 0, 0));
+        }
+      });
+    };
+    const [a, b] = requests;
+    if (a && b && a.pixels === b.pixels && a.width === b.width && a.height === b.height) {
+      pixelsWorker().cancel("clipBase"); pixelsWorker().cancel("clipSharp");
+      publish("clipBoth", requests);
+    } else for (const request of requests) publish(request.key, [request]);
   };
   useEffect(() => {
     paintClip("both");
@@ -4307,13 +4333,13 @@ export default function App() {
     // draft from the final frame without exposing application commands.
     c.dataset.renderQuality = f.view.draft ? "draft" : "final";
     perf.time("pixels.canvasUpload", () => canvasFrames.draw(c, f));
-    if (clipRef.current.low || clipRef.current.high) paintClip("sharp", f);
     full.current = { w: f.fullWidth, h: f.fullHeight };
     const scale = f.view.scale ?? f.width / f.fullWidth;
     sharpMeta.current = placed(f);
     // a drag's frame is drawn once and placed; the histogram follows it. the
     // base, navigator, split view and fade wait for the full frame after
     if (f.view.draft) {
+      if (clipRef.current.low || clipRef.current.high) paintClip("sharp", f);
       if (f.view.scale === undefined && zoomRef.current === "fit" && !anim.current.raf) {
         viewZ.current = fitScale();
         center.current = { x: 0.5, y: 0.5 };
@@ -4359,7 +4385,8 @@ export default function App() {
     const again = f.hash === overviewHash.current && !baseStale.current && !autoPending.current.waiting
       && !tonePending.current && !wbTarget.current;
     if (f.view.scale === undefined && !again) {
-      showOverview(f);
+      showOverview(f, true);
+      if (clipRef.current.low || clipRef.current.high) paintClip("both", f);
       overviewHash.current = f.hash ?? null;
       // Keep this completed frame as the overview when it already meets
       // the background preview's resolution, including native-size photos.
@@ -4370,9 +4397,13 @@ export default function App() {
           || f.height + 1 < Math.floor(f.fullHeight * scale));
       scheduleBase(sharpLater() ? SHARP_AFTER_MS : 500);
     } else if (f.view.scale === undefined) {
+      if (clipRef.current.low || clipRef.current.high) paintClip("sharp", f);
       updateHistogram(f);
     } else if (baseStale.current) {
+      if (clipRef.current.low || clipRef.current.high) paintClip("sharp", f);
       scheduleBase(300);
+    } else if (clipRef.current.low || clipRef.current.high) {
+      paintClip("sharp", f);
     }
     if (!f.before) scheduleCopy(sharpLater() ? SHARP_AFTER_MS : 600);
     // the drag pipe warmed at the view's size now (once per size, Session)
@@ -4788,7 +4819,7 @@ export default function App() {
     if (pickingRef.current) setPicking(false);
   }, [current]);
 
-  const showOverview = useCallback((f: Frame) => {
+  const showOverview = useCallback((f: Frame, clipBoth = false) => {
     if (autoPending.current.take(session.current)) changeMany(Object.entries(autoMix(f.pixels, f.width, f.height)));
     baseStale.current = false;
     refineWB(f.pixels, f.width, f.height);
@@ -4797,7 +4828,7 @@ export default function App() {
     if (bc) {
       const changed = perf.time("pixels.canvasUpload", () => canvasFrames.draw(bc, f, canvas.current));
       if (changed) invalidateClip("base");
-      if (clipRef.current.low || clipRef.current.high) paintClip("base", f);
+      if (!clipBoth && (clipRef.current.low || clipRef.current.high)) paintClip("base", f);
       baseMeta.current = placed(f);
       if (changed) setBaseTick((t) => t + 1);
     }
@@ -7831,14 +7862,15 @@ export default function App() {
         const ready = onFirstFrame;
         onFirstFrame = undefined;
         ready?.();
-      }, (e) => setStatus(t("app.status.error", { error: e })))));
+      }, (e) => setStatus(t("app.status.error", { error: e })), false, null, true)));
       fresh = s;
       // the engine's id, for a photo opened by its file alone
       const opened = { path, imgid: s.imgid };
       setCurrent(opened);
       currentRef.current = opened;
-      const entry = imagesRef.current.find((i) => isOpen(i, opened))
-        ?? (await commands.meta(s.imgid)).image;
+      const listedEntry = imagesRef.current.find((i) => isOpen(i, opened)) ?? null;
+      if (!listedEntry) s.releaseInitialRender();
+      const entry = listedEntry ?? (await commands.meta(s.imgid)).image;
       setOpenCell(entry);
       saveLibrary({ image: path, version: imagesRef.current.find((i) => i.imgid === s.imgid)?.version ?? 0 });
       // the sharp fitted frame after a quick one is in: show it (no render)
@@ -7942,7 +7974,6 @@ export default function App() {
         .then(([g, cl]) => setCpuEdits(!g.running || g.cpu_fallback || cl.stopped || !cl.running
                                        || !cl.devices.some((d) => !d.disabled)))
         .catch(() => {});
-      s.warmDrafts();
       // a saved edit makes the filmstrip's thumbnail stale; undone back to
       // where it started, the photo reads unedited again
       s.onSaved = (edited) => {
@@ -8101,6 +8132,10 @@ export default function App() {
         s.setMany([["lens_method", lensMethod]]);
         base.push({ op: "lens", name: lensMethod ? "lensfun" : "embedded", label: "lens method", enabled: true });
       }
+      // Let the first full render include these synchronous defaults. Paired
+      // JPEG sizing and photo metadata may wait on the filesystem, so release
+      // before either request.
+      s.releaseInitialRender();
       // and the crop of its camera JPEG (shot at XPAN, 16:9, 1:1), when the
       // raw has one beside it; the crop tool changes it like any other
       // the folder's listing has its size; a raw opened before the listing
@@ -8153,7 +8188,8 @@ export default function App() {
       // opened but never adopted (a throw before session.current = s): drop
       // it, stopping its save timer and render loop. not close(): that asks
       // for one more render of the photo that failed, and nothing was edited
-      if (fresh && session.current !== fresh) fresh.abandon();
+      if (fresh && session.current === fresh) fresh.releaseInitialRender();
+      else fresh?.abandon();
       editedPreviews.release();
       // still open: its frames paint again
       if (!closed && old && session.current === old) restoreViewer();
@@ -12999,7 +13035,7 @@ export default function App() {
   const lookViewProp = useMemo(() => ({
     size: lookSizeVal,
     aspect: lookAspectVal,
-    show: (f: HTMLCanvasElement | null) => lookShow(f),
+    show: (paint: PadPaint | null) => lookShow(paint),
     resumeBase: () => resumeBase(),
   }), [lookSizeVal, lookAspectVal]);
 

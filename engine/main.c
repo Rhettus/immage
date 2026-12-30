@@ -1093,6 +1093,15 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   }
   const gboolean diagnostic = wavelet || tone_mask || color_mask || balance_mask || filmic_mask
     || colorzones_mask || satcurve_mask || contrast_mask;
+  const gboolean warmup = json_object_get_boolean_member_with_default(req, "warmup", FALSE);
+  if(warmup && (diagnostic || !json_object_get_boolean_member_with_default(req, "draft", FALSE)
+                || json_object_get_boolean_member_with_default(req, "base", FALSE)
+                || json_object_has_member(req, "out") || json_object_has_member(req, "rgba")
+                || json_object_has_member(req, "have")))
+  {
+    *err = g_strdup("warmup requires a draft without output");
+    return FALSE;
+  }
 // "draft": a slider drag's frame, on the drag pipe so the main pipe's
 // cache keeps the full frame's earlier modules for the release. "base":
 // the idle whole-image render, on the base pipe and a GPU if one is free
@@ -1301,7 +1310,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   const char *rgba = json_object_get_string_member_with_default(req, "rgba", NULL);
   preview_output_t output = { .path = rgba };
 // PPM and non-byte consumers retain their ordinary owned back buffer.
-  preview_output_t *sink = rgba && !ppm ? &output : NULL;
+  preview_output_t *sink = warmup || (rgba && !ppm) ? &output : NULL;
   const int cl_errors = darktable.opencl->error_count;
   dt_hash_t wavelet_hash = DT_INVALID_HASH;
   const dt_dev_pixelpipe_display_mask_t saved_display = pipe->mask_display;

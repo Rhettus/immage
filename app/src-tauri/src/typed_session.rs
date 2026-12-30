@@ -482,6 +482,9 @@ pub struct RenderRequest {
     // a drag's frame, on the engine's drag pipe
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<bool>,
+    // Populate the drag pipe without exporting a display frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warmup: Option<bool>,
     // the idle whole-image base, on the engine's base pipe and the GPU
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<bool>,

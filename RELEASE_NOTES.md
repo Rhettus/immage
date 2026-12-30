@@ -33,6 +33,15 @@ Improvements
   cull. **Undo** takes both back. Suggested by @fourdogslong (#181), thanks to
   @ssarangi.
 
+Performance
+
+- **Editing** shows the finished photo as soon as it is ready when you release
+  the **Look** or **Mood** dot. The pads reuse previews when they can.
+- **Opening and switching photos** skips an extra preview when applying
+  new RAW defaults and avoids redrawing the photo you are leaving.
+- **Advanced** shows changes during slider drags in Exposure and other
+  supported modules. Moving across presets skips previews you have passed.
+
 Bug fixes
 
 - **Masks:** On a turned or flipped photo, such as a portrait shot, a mask's

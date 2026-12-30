@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Crosshair, Minus, Pipette, Plus, RotateCcw, Wand2, X } from "lucide-react";
 import { SegmentedControl } from "./SegmentedControl";
-import { LookPad, type PadAxes } from "./LookPad";
+import { LookPad, type PadPaint, type PadAxes } from "./LookPad";
 import { Slider, Toggle } from "./Controls";
 import { controlById, type Values } from "./manifest";
 import { ACCENT, ballName, BALLS, ballsOf, hueId, KEEPS, keepId, keptOf, measured, MOOD_BLACK,
@@ -299,7 +299,7 @@ export function MoodPanel({ values, session, disabled, visible, mapKey, edit, vi
                             onChange, subject }: {
   values: Values; session: Session | null; disabled: boolean; visible: boolean;
   mapKey: string; edit: string; viewSize: number; aspect: number;
-  onShow: (frame: HTMLCanvasElement | null) => void;
+  onShow: (paint: PadPaint | null) => void;
   onLive: (at: { x: number; y: number } | null) => void;
   resumeBase: () => void;
   onChange: (entries: [string, number][], label?: string, gesture?: number) => void;

@@ -3472,6 +3472,7 @@ export type RenderRequest = {
 	y?: number | null,
 	skip?: string[] | null,
 	draft?: boolean | null,
+	warmup?: boolean | null,
 	base?: boolean | null,
 	shared?: number | null,
 	token?: string | null,

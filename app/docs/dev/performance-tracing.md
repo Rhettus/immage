@@ -47,6 +47,13 @@ flowchart TD
     Estimate --> Draw
 ```
 
+## Checking interactive rendering
+
+- Compare fresh RAW opens with the same defaults. Count `render` calls before the first settled frame and compare the final pixels. Include a photo without defaults.
+- Trace Basic and Advanced Exposure separately. For an eligible Advanced drag, look for the field write in the render request and a mapped readback after the displayed frame. Also release while a draft is in flight.
+- Compare Look and Mood with matching and distinct surface and viewer sizes. Count submitted previews and canvas draws separately. Check the handoff while a base render is active. A `warmup-only` frame has no display pixels and does not measure display latency.
+- Compare matched native builds on the same GPU, photos and settings. Report input to display and release to final frame separately. Command counts alone establish work removed, not a latency improvement.
+
 ## Collection
 
 Run the existing GUI benchmark in Preferences → Performance → Measuring. Report

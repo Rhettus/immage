@@ -489,8 +489,17 @@ pub(crate) async fn render(
     webview: tauri::Webview,
     request: RenderRequest,
 ) -> Result<bindings::Frame, String> {
-    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, colorzones_mask, satcurvergb_mask, contrastntexture_mask, scale, x, y, skip, draft, base, shared, token, have, edits, diagnostic_request } = request;
-    let mut req = json!({ "cmd": "render", "width": width, "height": height, "rgba": state.frame_path });
+    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, colorzones_mask, satcurvergb_mask, contrastntexture_mask, scale, x, y, skip, draft, base, warmup, shared, token, have, edits, diagnostic_request } = request;
+    let warmup = warmup == Some(true);
+    if warmup && (draft != Some(true) || base == Some(true) || have.is_some()
+        || edits.as_ref().is_some_and(|edits| !edits.is_empty())
+        || tone_mask.is_some() || filmic_mask.is_some() || color_mask.is_some()
+        || color_balance_mask.is_some() || colorzones_mask.is_some() || satcurvergb_mask.is_some()
+        || contrastntexture_mask.is_some() || wavelet.is_some()) {
+        return Err("warm-up requires an unedited draft render".into());
+    }
+    let mut req = json!({ "cmd": "render", "width": width, "height": height });
+    if !warmup { req["rgba"] = json!(state.frame_path); }
     if let Some(wavelet) = wavelet { req["wavelet"] = json!(wavelet); }
     if let Some(mask) = filmic_mask { req["filmic_mask"] = json!(mask); }
     if let Some(tone_mask) = tone_mask { req["tone_mask"] = json!(tone_mask); }
@@ -512,6 +521,7 @@ pub(crate) async fn render(
     if draft == Some(true) {
         req["draft"] = json!(true);
     }
+    if warmup { req["warmup"] = json!(true); }
     // the idle whole-image base, on the engine's base pipe and the GPU;
     // numbered before it waits for the engine, so cancel_base reaches it
     // even then
@@ -524,75 +534,73 @@ pub(crate) async fn render(
         req["x"] = json!(x.unwrap_or(0));
         req["y"] = json!(y.unwrap_or(0));
     }
-    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
-    let t0 = Instant::now();
     let operation = if base == Some(true) { "base" } else { "render" };
-    // the open photo's: nothing to import first (AppState::request)
-    let mut engine = crate::blocking(|| state.engine.lock(operation, diagnostic_request));
-    engine.set_operation(operation);
-    let lock_ms = ms(t0);
-    // a move's module edits (Session.moduleEdit), sent as set_params would,
-    // under the same lock: one call from the page rather than one each,
-    // which cost 20 ms or more a call on Linux while the page draws
-    let ts = Instant::now();
-    for e in edits.unwrap_or_default() {
-        engine.request(e.request())?;
-    }
-    let set_ms = ms(ts);
-    let t1 = Instant::now();
-    let reply = engine.request(req)?;
-    let reply: RenderReply = serde_json::from_value(reply).map_err(|e| format!("render: unexpected reply: {e}"))?;
-    if let Some(output) = &reply.output_ms {
-        engine.set_output_ms([output.allocate_ms, output.convert_ms, output.file_ms, output.free_ms]);
-    }
-    let request_ms = ms(t1);
-    let field = |k: &str| match k {
-        "width" => reply.width,
-        "height" => reply.height,
-        "full_width" => reply.full_width,
-        "full_height" => reply.full_height,
-        "x" => reply.x.max(0) as u64,
-        _ => reply.y.max(0) as u64,
-    } as u32;
-    // the header, then the frame read straight in behind it: one copy of a
-    // frame that can be 17 MB, read while the engine is still ours so no
-    // other render overwrites it
-    let size = 4 * field("width") as usize * field("height") as usize;
-    let mut out = Vec::with_capacity(FRAME_HEAD + size);
-    for k in ["width", "height", "full_width", "full_height", "x", "y"] {
-        out.extend_from_slice(&field(k).to_le_bytes());
-    }
-    let timings = 24;
-    out.resize(48, 0);
-    let hash = u64::from_str_radix(&reply.hash, 16).unwrap_or(0);
-    out.extend_from_slice(&hash.to_le_bytes());
-    out.extend_from_slice(&(set_ms as f32).to_le_bytes());
-    out.resize(FRAME_HEAD, 0);
-    let kept = reply.kept;
-    let t2 = Instant::now();
-    if !kept {
-        frame_output::FrameOutput::append(&state.frame_path, &mut out)
-            .map_err(|e| format!("frame: {e}"))?;
-    }
-    let read_ms = ms(t2);
-    let t3 = Instant::now();
-    if state.perf_on.load(Ordering::Relaxed) {
-        let modules = engine.perf_mark();
-        *state.perf_last.lock().unwrap() = modules.clone();
-        if let Some(id) = diagnostic_request {
-            let mut requests = state.perf_by_request.lock().unwrap();
-            if requests.len() >= 512 {
-                if let Some(oldest) = requests.keys().copied().min() { requests.remove(&oldest); }
-                state.perf_modules_dropped.fetch_add(1, Ordering::Relaxed);
-            }
-            requests.insert(id, modules);
+    let (mut out, kept) = crate::blocking(|| -> Result<_, String> {
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let t0 = Instant::now();
+        // Keep the existing engine lock order. The output guard remains held through
+        // the file read; transport happens after it is released.
+        let mut engine = state.engine.lock(operation, diagnostic_request);
+        engine.set_operation(operation);
+        let lock_ms = ms(t0);
+        let ts = Instant::now();
+        // A move's module edits (Session.moduleEdit), sent as set_params would,
+        // stay under the same lock: one page call instead of one per edit, so
+        // the page can draw between calls rather than waiting 20 ms or more on Linux.
+        for e in edits.unwrap_or_default() { engine.request(e.request())?; }
+        let set_ms = ms(ts);
+        let t1 = Instant::now();
+        let reply = engine.request(req)?;
+        let reply: RenderReply = serde_json::from_value(reply).map_err(|e| format!("render: unexpected reply: {e}"))?;
+        if let Some(output) = &reply.output_ms {
+            engine.set_output_ms([output.allocate_ms, output.convert_ms, output.file_ms, output.free_ms]);
         }
-    }
-    let mark_ms = ms(t3);
-    drop(engine);
-    for (i, v) in [lock_ms, request_ms, reply.process_ms, reply.write_ms, read_ms, mark_ms].into_iter().enumerate() {
-        out[timings + 4 * i..timings + 4 * i + 4].copy_from_slice(&(v as f32).to_le_bytes());
-    }
+        let request_ms = ms(t1);
+        let field = |k: &str| match k {
+            "width" => reply.width,
+            "height" => reply.height,
+            "full_width" => reply.full_width,
+            "full_height" => reply.full_height,
+            "x" => reply.x.max(0) as u64,
+            _ => reply.y.max(0) as u64,
+        } as u32;
+        let kept = reply.kept;
+        let mut out = Vec::with_capacity(if warmup { FRAME_HEAD } else { FRAME_HEAD + 4 * field("width") as usize * field("height") as usize });
+        for k in ["width", "height", "full_width", "full_height", "x", "y"] {
+            out.extend_from_slice(&(if warmup { 0 } else { field(k) }).to_le_bytes());
+        }
+        let timings = 24;
+        out.resize(48, 0);
+        let hash = u64::from_str_radix(&reply.hash, 16).unwrap_or(0);
+        out.extend_from_slice(&hash.to_le_bytes());
+        out.extend_from_slice(&(set_ms as f32).to_le_bytes());
+        out.resize(FRAME_HEAD, 0);
+        let t2 = Instant::now();
+        if !kept && !warmup {
+            frame_output::FrameOutput::append(&state.frame_path, &mut out).map_err(|e| format!("frame: {e}"))?;
+        }
+        let read_ms = ms(t2);
+        let t3 = Instant::now();
+        if state.perf_on.load(Ordering::Relaxed) {
+            let modules = engine.perf_mark();
+            *state.perf_last.lock().unwrap() = modules.clone();
+            if let Some(id) = diagnostic_request {
+                let mut requests = state.perf_by_request.lock().unwrap();
+                if requests.len() >= 512 {
+                    if let Some(oldest) = requests.keys().copied().min() { requests.remove(&oldest); }
+                    state.perf_modules_dropped.fetch_add(1, Ordering::Relaxed);
+                }
+                requests.insert(id, modules);
+            }
+        }
+        let mark_ms = ms(t3);
+        drop(engine);
+        for (i, v) in [lock_ms, request_ms, reply.process_ms, reply.write_ms, read_ms, mark_ms].into_iter().enumerate() {
+            out[timings + 4 * i..timings + 4 * i + 4].copy_from_slice(&(v as f32).to_le_bytes());
+        }
+        Ok((out, kept))
+    })?;
+    if warmup { return Ok(bindings::Frame(Response::new(out))); }
     // the header alone, of no size: the page's own frame of that hash
     if kept {
         return Ok(bindings::Frame(Response::new(out)));
@@ -602,7 +610,7 @@ pub(crate) async fn render(
     #[cfg(windows)]
     if let Some(id) = shared {
         let out = std::sync::Arc::new(out);
-        match shared_frame::post(&webview, out.clone(), id) {
+        match crate::blocking(|| shared_frame::post(&webview, out.clone(), id)) {
             Ok(()) => return Ok(bindings::Frame(Response::new(out[..FRAME_HEAD].to_vec()))),
             Err(e) => {
                 eprintln!("shared frame: {e}");
@@ -613,12 +621,12 @@ pub(crate) async fn render(
     #[cfg(target_os = "linux")]
     if let (Some(id), Some(token)) = (shared, token) {
         let shared_start = Instant::now();
-        match shm_frame::write(&out, &token, id) {
+        match crate::blocking(|| shm_frame::write(&out, &token, id)) {
             Ok(()) => {
                 // Reserved header word: duration of the shared-file write. The
                 // file already contains the earlier header; the reply owns this
                 // timing and the frontend records it before reading that file.
-                out[60..64].copy_from_slice(&(ms(shared_start) as f32).to_le_bytes());
+                out[60..64].copy_from_slice(&(shared_start.elapsed().as_secs_f64() as f32 * 1000.0).to_le_bytes());
                 return Ok(bindings::Frame(Response::new(out[..FRAME_HEAD].to_vec())));
             },
             Err(e) => eprintln!("shared frame: {e}"),
@@ -906,16 +914,13 @@ pub(crate) async fn preview(
     if with_look {
         req["look"] = json!(look);
     }
-    let mut engine = state.engine("preview");
-    let reply = engine.request(req)?;
-    let reply: PreviewReply = serde_json::from_value(reply).map_err(|e| format!("preview: unexpected reply: {e}"))?;
-    let pixels = frame_output::FrameOutput::read(&state.preview_path).map_err(|e| format!("preview: {e}"))?;
-    drop(engine);
-    let mut out = Vec::with_capacity(8 + pixels.len());
-    for v in [reply.width, reply.height] {
-        out.extend_from_slice(&(v as u32).to_le_bytes());
-    }
-    out.extend_from_slice(&pixels);
+    let out = state.request_then("preview", req, |reply| {
+        let reply: PreviewReply = serde_json::from_value(reply).map_err(|e| format!("preview: unexpected reply: {e}"))?;
+        let mut out = Vec::with_capacity(8);
+        for v in [reply.width, reply.height] { out.extend_from_slice(&(v as u32).to_le_bytes()); }
+        frame_output::FrameOutput::append(&state.preview_path, &mut out).map_err(|e| format!("preview: {e}"))?;
+        Ok(out)
+    })?;
     Ok(bindings::Frame(Response::new(out)))
 }
 

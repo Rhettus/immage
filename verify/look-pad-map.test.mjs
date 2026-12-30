@@ -33,7 +33,7 @@ await import('./load-app-ts.mjs');
 registerHooks({
   resolve: (spec, ctx, next) => spec === 'react' ? { url: 'stub:react', shortCircuit: true }
     : spec === 'react/jsx-runtime'
-      ? { url: 'data:text/javascript,export const jsx = () => null, jsxs = jsx, Fragment = null;', shortCircuit: true }
+      ? { url: 'data:text/javascript,export const jsx = (type, props) => { if (props.role === "slider") globalThis.__pad = props; return null; }, jsxs = jsx, Fragment = null;', shortCircuit: true }
     : spec === './Preferences' && ctx.parentURL.endsWith('/LookPad.tsx')
       ? { url: 'data:text/javascript,export const editsOnCpu = () => false;', shortCircuit: true } : next(spec, ctx),
   load: (url, ctx, next) => url !== 'stub:react' ? next(url, ctx) : { format: 'module', shortCircuit: true,
@@ -41,6 +41,7 @@ registerHooks({
       + Object.keys(real).filter((k) => /^[A-Za-z]+$/.test(k)).map((k) => `export const ${k} = R.${k};`).join('') },
 });
 const { LookPad } = await import('../app/src/LookPad.tsx');
+const { blendAt, LOOK_X, LOOK_Y } = await import('../app/src/lookPadModel.ts');
 
 let props, queued = false;
 function render() {
@@ -93,6 +94,19 @@ test('nine small frames fill the pad before any at the photo\'s size; a zoom ren
   unmount();
 });
 
+test('one set serves both pad and drag when the requested resolutions match', async () => {
+  const s = photo();
+  mount(pad(s, { viewSize: 200 }));
+  try {
+    await until(() => s.sizes.length >= 9, 'surface filled');
+    await sleep(600);
+    assert.deepEqual(s.sizes, Array(9).fill(200));
+    props = { ...props, viewSize: 1600 }; render();
+    await until(() => s.sizes.length >= 18, 'zoom requests larger drag frames');
+    assert.deepEqual(s.sizes.slice(9), Array(9).fill(1600));
+  } finally { unmount(); }
+});
+
 test('a base render gives way to the small frames once, and is asked for again after them', async () => {
   let stops = 0, resumed = null;
   const s = photo({ idle: false, baseCanWait: true });
@@ -107,4 +121,90 @@ test('a base render gives way to the small frames once, and is asked for again a
   s.idle = true;
   await until(() => s.sizes.length >= 18, 'the large set once the base is done');
   unmount();
+});
+
+// a canvas of one value, blended as source-over does with globalAlpha
+const flat = () => {
+  const c = { width: 0, height: 0, value: null, draws: 0 };
+  const g = { globalAlpha: 1, drawImage(from) {
+    assert.ok(!from.closed, 'a frame still open');
+    c.draws++;
+    c.value = g.globalAlpha === 1 ? from.value : c.value + (from.value - c.value) * g.globalAlpha;
+  } };
+  c.getContext = () => g;
+  return c;
+};
+
+test('a drag paints the blend straight into the viewer, and keeps its frames until it ends', async () => {
+  const bitmaps = [], rows = [], raf = [];
+  const was = { bitmap: globalThis.createImageBitmap, style: globalThis.getComputedStyle,
+    raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame };
+  globalThis.createImageBitmap = async (i) => {
+    const b = { width: i.width, height: i.height, value: i.data[0], closed: false, close() { b.closed = true; } };
+    bitmaps.push(b);
+    return b;
+  };
+  globalThis.getComputedStyle = () => ({ direction: 'ltr' });
+  globalThis.requestAnimationFrame = (f) => raf.push(f);
+  globalThis.cancelAnimationFrame = () => { raf.length = 0; };
+  document.createElement = () => { const c = flat(); rows.push(c); return c; };
+  // each place of the grid its own value: 10 for the top start, 90 for the bottom end
+  const value = (i, j) => 10 * (j * 3 + i + 1);
+  const s = photo();
+  s.preview = async (size, look) => {
+    s.sizes.push(size);
+    const pixels = new Uint8ClampedArray(4);
+    pixels[0] = value(look[LOOK_X] / 100 + 1, 1 - look[LOOK_Y] / 100);
+    return { width: size, height: Math.round(size / 1.5), pixels };
+  };
+  const shown = [], changes = [], order = [];
+  const axes = { snap: 0, edges: {}, label: '', hint: '', text: () => '', parts: () => [],
+    values: (x, y) => [[LOOK_X, x], [LOOK_Y, y]] };
+  mount(pad(s, { viewSize: 200, axes, onShow: (p) => { shown.push(p); order.push(p ? 'paint' : 'end'); },
+    onChange: (v) => { changes.push(v); order.push('edit'); } }));
+  try {
+    await until(() => bitmaps.length >= 9, 'the frames');
+    await sleep(600);
+    const el = { setPointerCapture() {}, focus() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 200 }) };
+    const event = (x, y) => ({ button: 0, pointerId: 1, currentTarget: el, clientX: x + 100, clientY: 100 - y });
+    // the pad's own element, which the hooks here never mount
+    __pad.ref.current = el;
+    const target = flat();
+    const at = (x, y) => {
+      const { i, j, fx, fy } = blendAt(x, y);
+      const top = value(i, j) * (1 - fx) + value(i + 1, j) * fx, low = value(i, j + 1) * (1 - fx) + value(i + 1, j + 1) * fx;
+      return top * (1 - fy) + low * fy;
+    };
+    const paint = () => { raf.splice(0).forEach((f) => f()); target.draws = 0; shown.at(-1)(target); };
+    __pad.onPointerDown(event(40, 30));
+    paint();
+    assert.ok(Math.abs(target.value - at(40, 30)) < 1e-6, `${target.value}`);
+    assert.deepEqual([target.width, target.height], [200, 133]);
+    assert.equal(rows.length, 1, 'one scratch row, and no copy of the whole blend');
+    // [x, y, frames drawn]: corners one, the axes two, between them two and the row
+    for (const [x, y, draws] of [[100, 100, 1], [-100, -100, 1], [100, -100, 1], [-100, 100, 1], [0, 0, 1],
+                                 [50, 0, 2], [-50, 100, 2], [0, 50, 2], [100, -50, 2], [-100, 50, 2], [-60, -35, 3]]) {
+      __pad.onPointerMove(event(x, y));
+      paint();
+      assert.ok(Math.abs(target.value - at(x, y)) < 1e-6, `${x},${y}: ${target.value} for ${at(x, y)}`);
+      assert.equal(target.draws, draws, `${x},${y}`);
+    }
+    assert.equal(changes.length, 0, 'no edit until the drag ends');
+    // a zoom and a change of the photo's shape replace the frames mid-drag
+    props = { ...props, viewSize: 1600, mapKey: 'k2' }; render();
+    await until(() => bitmaps.length >= 27, 'both new sets');
+    __pad.onPointerMove(event(20, 70));
+    paint();
+    assert.ok(Math.abs(target.value - at(20, 70)) < 1e-6);
+    assert.ok(bitmaps.slice(0, 9).every((b) => !b.closed), 'held through the drag');
+    __pad.onPointerUp(event(20, 70));
+    assert.deepEqual(changes, [[[LOOK_X, 20], [LOOK_Y, 70]]]);
+    assert.deepEqual(order.slice(-2), ['edit', 'end'], 'the edit goes in before the blend is let go');
+    assert.ok(bitmaps.slice(0, 9).every((b) => b.closed), 'closed once released');
+    assert.ok(bitmaps.slice(9).every((b) => !b.closed));
+  } finally {
+    unmount();
+    globalThis.createImageBitmap = was.bitmap; globalThis.getComputedStyle = was.style;
+    globalThis.requestAnimationFrame = was.raf; globalThis.cancelAnimationFrame = was.caf;
+  }
 });
