@@ -143,9 +143,11 @@ export type PanelProps = {
   instances?: Instance[];
   onJumpAdvanced?: (target: GlobalJumpTarget) => void;
   // Basic's Look pad and Colors (PanelView fills them in): the map's key,
-  // from every panel's values, only while the Look tab is shown, and the
-  // HSL sliders the squares show
+  // from every panel's values, only while the Look tab is shown (Color
+  // Grading's while it is open, for Mood), the HSL sliders the squares show,
+  // and every panel's values now, for a pad's drag
   lookKey?: string;
+  allValues?: () => Values;
   // Basic's tab (PanelView keeps it, so the key is made only on the Look tab)
   basicView?: BasicView;
   onBasicView?: (v: BasicView) => void;
@@ -165,14 +167,6 @@ const loadGradingView = (): WheelMode => {
   return v === "mood" || v === "global" || v === "sliders" ? v : "3way";
 };
 const isMood = (id: string) => id.startsWith("mood_");
-// every value but the Mood pad's position: a drag blends the map's frames
-// only while this is as they were rendered with
-const moodEditKey = (values: Values) => {
-  let key = "";
-  for (const id in values) if (id !== MOOD_X && id !== MOOD_Y) key += `${id}=${values[id]},`;
-  return key;
-};
-
 // the values Basic's Colors squares read: the HSL sliders, Profile and
 // Treatment. the same object while they are unchanged, so the panel's memo holds
 const colorIds = (id: string) => id.startsWith("hsl_") || id === "profile" || id === "bw_mode";
@@ -248,8 +242,9 @@ export function PanelView(props: PanelProps) {
   // made on every change it would render Basic again on the Sliders tab too
   const [basicView, setBasicView] = useState<BasicView>(loadBasicView);
   const onBasicView = useCallback((v: BasicView) => { setBasicView(v); storeBasicView(v); }, []);
-  const lookKey = basic && basicView === "look" && props.open && props.session
+  const lookKey = (basic ? basicView === "look" : !!props.mood) && props.open && props.session
     ? lookMapKey(props.session, props.values) : undefined;
+  const allValues = useLiveEvent(() => props.values);
   const onToggle = useLiveEvent(props.onToggle);
   const onChange = useLiveEvent(props.onChange);
   const onChangeMany = useLiveEvent(props.onChangeMany);
@@ -268,7 +263,7 @@ export function PanelView(props: PanelProps) {
                                        session={props.session} revision={props.sessionRevision} record={props.onAdvancedEdit}
                                        onToneMapperGuard={props.onToneMapperGuard}
                                        onSimple={onChangeMany} onTurn={onTurn} pick={props.pick} onPicked={props.onPicked} photos={props.photos} />;
-  return <PanelWidget {...props} values={values} lookKey={lookKey} basicView={basic ? basicView : undefined}
+  return <PanelWidget {...props} values={values} lookKey={lookKey} allValues={allValues} basicView={basic ? basicView : undefined}
     onBasicView={basic ? onBasicView : undefined} lookView={props.lookView ? lookView : undefined} colorValues={colorValues} onToggle={onToggle} onChange={onChange}
     onChangeMany={onChangeMany} onPreview={onPreview} onAuto={props.onAuto ? auto : undefined}
     onOptionPreview={props.onOptionPreview ? option : undefined} onPeek={props.onPeek ? onPeek : undefined}
@@ -277,7 +272,7 @@ export function PanelView(props: PanelProps) {
 
 export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
                      onAuto, wbTools, toneTools, denoiseTools, denoiseHidden, colorNoise, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
-                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced, lookKey, colorValues, lookView, basicView = "sliders", onBasicView, mood }: PanelProps) {
+                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced, lookKey, allValues = () => values, colorValues, lookView, basicView = "sliders", onBasicView, mood }: PanelProps) {
   // where a blended Look pad drag is: the sliders' markers follow it
   const [lookLive, setLookLive] = useState<{ x: number; y: number } | null>(null);
   const padX = lookLive?.x ?? values.look_x ?? 0, padY = lookLive?.y ?? values.look_y ?? 0;
@@ -519,8 +514,8 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
           )}
           {moodTab && (
             <MoodPanel values={values} session={session} disabled={disabled} visible={open}
-                       mapKey={open && session ? `${lookMapKey(session, values)}|${MOOD_IDS.filter((id) => id !== MOOD_X && id !== MOOD_Y).map((id) => values[id]).join(",")}` : ""}
-                       edit={moodEditKey(values)} viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0}
+                       mapKey={lookKey ? `${lookKey}|${MOOD_IDS.filter((id) => id !== MOOD_X && id !== MOOD_Y).map((id) => values[id]).join(",")}` : ""}
+                       edit={() => editKey(allValues(), MOOD_X, MOOD_Y)} viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0}
                        onShow={(f, dropped) => lookView?.show(f, dropped)} onLive={setMoodLive} resumeBase={() => lookView?.resumeBase()}
                        onChange={(entries, label, gesture) => onChangeMany(entries, label, gesture)} subject={mood!} />
           )}
@@ -600,7 +595,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                     : null;
                   // the Look pad draws both of its controls
                   if (c.id === "look_x") return <LookPad key="look-pad" x={values.look_x ?? 0} y={values.look_y ?? 0}
-                    edit={editKey(values)}
+                    edit={() => editKey(allValues())}
                     session={session} mapKey={lookKey ?? ""} visible={open && !closed.has(`${p.id}/${s.title}`)}
                     viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0} onShow={(f, dropped) => lookView?.show(f, dropped)} onLive={setLookLive}
                     resumeBase={() => lookView?.resumeBase()}

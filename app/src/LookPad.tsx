@@ -66,10 +66,10 @@ const lookMapValue = (id: string) =>
   id.startsWith("crop_") || id.startsWith("tf_") || id === "bw_mode" || id === "tm_mode" || id === LOOK_STRENGTH;
 // every value but the pad's position, for LookPad's `edit`: a drag blends
 // the surface's frames over the photo only while this is as they were
-// rendered with
-export function editKey(values: Values): string {
+// rendered with. made from every panel's values, as each changes the photo
+export function editKey(values: Values, x: string = LOOK_X, y: string = LOOK_Y): string {
   let key = "";
-  for (const id in values) if (id !== LOOK_X && id !== LOOK_Y) key += `${id}=${values[id]},`;
+  for (const id in values) if (id !== x && id !== y) key += `${id}=${values[id]},`;
   return key;
 }
 export function lookMapKey(s: Session, values: Values): string {
@@ -135,7 +135,7 @@ const SURFACE_AFTER_MS = 250, DRAG_AFTER_MS = 600, DRAG_AFTER_CPU_MS = 4000;
 let mapRenders = 0;
 function useLookMap(session: Session | null, mapKey: string, size: number, aspect: number, visible: boolean,
                     canvas: React.RefObject<HTMLCanvasElement | null>, dot: React.RefObject<{ x: number; y: number }>,
-                    resumeBase: () => void, edit: React.RefObject<string>, editNow: string,
+                    resumeBase: () => void, edit: React.RefObject<() => string>,
                     axes: React.RefObject<PadAxes>) {
   // the edit (editKey) each frame was rendered with
   const surfaceEdit = useRef(new Map<string, string>());
@@ -197,7 +197,7 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     mapOrderFrom(dot.current.x, dot.current.y).map(([i, j]) => ({
       key: gridKey(i, j),
       run: async () => {
-        const e = edit.current;
+        const e = edit.current();
         mapRenders++;
         try {
           const f = await s.preview(at, Object.fromEntries(axes.current.values(gridLook(i, j).x, gridLook(i, j).y)));
@@ -236,17 +236,21 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
   // all are in and editing pauses, those of the edit before render again
   const evenOut = (c: PreviewCache, edits: Map<string, string>, after: number, at: () => number) => {
     if (!key || !session || c.pending) return;
-    if (!frames.every((f) => c.isFresh(f)) || !mixedFrames(edits, editNow).length) return;
-    const timer = window.setTimeout(() => {
-      const again = new Set(mixedFrames(edits, edit.current));
-      c.expire([...again]);
-      c.request(jobs(session, at(), edits).filter((j) => again.has(j.key)));
-    }, after);
+    if (!frames.every((f) => c.isFresh(f)) || !mixedFrames(edits, edit.current()).length) return;
+    let seen = edit.current(), timer = 0;
+    const again = () => {
+      const now = edit.current();
+      if (now !== seen) { seen = now; timer = window.setTimeout(again, after); return; }
+      const stale = new Set(mixedFrames(edits, now));
+      c.expire([...stale]);
+      c.request(jobs(session, at(), edits).filter((j) => stale.has(j.key)));
+    };
+    timer = window.setTimeout(again, after);
     return () => window.clearTimeout(timer);
   };
   useEffect(() => evenOut(surface.current!, surfaceEdit.current, DRAG_AFTER_MS, () => surfaceAt.current),
-    [key, session, editNow, tick]);
-  useEffect(() => evenOut(cache.current!, dragEdit.current, dragAfter(), () => size), [key, session, size, editNow, dragTick]);
+    [key, session, tick]);
+  useEffect(() => evenOut(cache.current!, dragEdit.current, dragAfter(), () => size), [key, session, size, dragTick]);
   useEffect(() => () => {
     surface.current!.clear(); cache.current!.clear();
     if (stoppedBase.current) resume.current();
@@ -362,7 +366,8 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
                           axes = LOOK_AXES }: {
   x: number; y: number;   // the dot, -100..100, y up: look_x and look_y for the Look pad
   axes?: PadAxes;
-  edit: string;           // editKey of the values: see there
+  edit: () => string;     // editKey of the photo's values now: see there. asked
+                          // for, so another panel's slider does not draw this one again
   resumeBase: () => void; // asks again for a base render the pad stopped
   session: Session | null;
   mapKey: string;         // lookMapKey: a new one renders the map again
@@ -391,7 +396,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   editNow.current = edit;
   const axesNow = useRef(axes);
   axesNow.current = axes;
-  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, aspect, visible && !disabled, canvas, dot, resumeBase, editNow, edit, axesNow);
+  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, aspect, visible && !disabled, canvas, dot, resumeBase, editNow, axesNow);
   const blend = useRef<{ row: HTMLCanvasElement; raf: number } | null>(null);
   const hand = useRef({ onShow, onLive });
   hand.current = { onShow, onLive };
@@ -473,7 +478,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
              e.currentTarget.setPointerCapture(e.pointerId);
              e.currentTarget.focus();
              const p = at(e), gesture = ++nextGesture;
-             const frames = renderedWith(edit) ? ready() : null;
+             const frames = renderedWith(edit()) ? ready() : null;
              drag.current = { session, pointer: e.pointerId, gesture, last: p, frames, release: frames ? hold(frames) : undefined };
              // ⌥ held: the dot moves from where it is, a fifth as far
              if (!e.altKey) set(p.x, p.y, gesture);

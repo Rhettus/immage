@@ -53,6 +53,9 @@ Bug fixes
   Thanks to @ssarangi.
 - **Look and Mood:** If the photo changes while you drag a pad's dot, the drag
   now stops. Before, releasing the dot could change the new photo.
+- **Look and Mood:** Dragging a pad's dot after you change a slider in another
+  panel now shows that change. The **Mood** pad also fills in again after you
+  crop or straighten the photo.
 
 ## 0.54.0
 

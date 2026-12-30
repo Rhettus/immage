@@ -8,6 +8,9 @@ import { createRequire, registerHooks } from 'node:module';
 
 const real = createRequire(new URL('../app/package.json', import.meta.url))('react');
 globalThis.window = globalThis;
+globalThis.addEventListener ??= () => {};
+globalThis.removeEventListener ??= () => {};
+globalThis.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async () => null };
 globalThis.document = { documentElement: { lang: '', dir: '' }, visibilityState: 'visible' };
 globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.ImageData ??= class { constructor(p, w, h) { this.data = p; this.width = w; this.height = h; } };
@@ -24,16 +27,21 @@ const effect = (run, deps) => {
 globalThis.__react = { ...real,
   useRef: (v) => slot(() => ({ current: v })),
   useState: (v) => {
-    const s = slot(() => ({ v }));
+    const s = slot(() => ({ v: typeof v === 'function' ? v() : v }));
     return [s.v, (n) => { s.v = typeof n === 'function' ? n(s.v) : n; again(); }];
   },
   useEffect: effect, useLayoutEffect: effect,
+  useCallback: (f) => slot(() => ({ f })).f, useMemo: (make) => make(), useSyncExternalStore: (_subscribe, get) => get(),
 };
 await import('./load-app-ts.mjs');
 registerHooks({
   resolve: (spec, ctx, next) => spec === 'react' ? { url: 'stub:react', shortCircuit: true }
+    : spec.endsWith('.css') ? { url: 'data:text/javascript,', shortCircuit: true }
+    : spec === '@immporter/api' ? { url: 'data:text/javascript,export const api = {};', shortCircuit: true }
+    // Preferences' Immich page, which brings the importer along
+    : spec === './ImmichPrefs' ? { url: 'data:text/javascript,export const ImmichPrefs = null;', shortCircuit: true }
     : spec === 'react/jsx-runtime'
-      ? { url: 'data:text/javascript,export const jsx = (type, props) => { if (props.role === "slider") globalThis.__pad = props; return null; }, jsxs = jsx, Fragment = null;', shortCircuit: true }
+      ? { url: 'data:text/javascript,export const jsx = (type, props) => { if (props.role === "slider") globalThis.__pad = props; globalThis.__made?.(type, props); return null; }, jsxs = jsx, Fragment = null;', shortCircuit: true }
     : spec === './Preferences' && ctx.parentURL.endsWith('/LookPad.tsx')
       ? { url: 'data:text/javascript,export const editsOnCpu = () => false;', shortCircuit: true } : next(spec, ctx),
   load: (url, ctx, next) => url !== 'stub:react' ? next(url, ctx) : { format: 'module', shortCircuit: true,
@@ -72,7 +80,7 @@ const photo = (more = {}) => {
     }, ...more };
   return s;
 };
-const pad = (session, more = {}) => ({ x: 0, y: 0, edit: 'a', session, mapKey: 'k', viewSize: 1600, aspect: 1.5,
+const pad = (session, more = {}) => ({ x: 0, y: 0, edit: () => 'a', session, mapKey: 'k', viewSize: 1600, aspect: 1.5,
   visible: true, disabled: false, resumeBase() {}, onChange() {}, onShow() {}, onLive() {}, ...more });
 
 test('nine small frames fill the pad before any at the photo\'s size; a zoom renders only the large ones', async () => {
@@ -88,7 +96,7 @@ test('nine small frames fill the pad before any at the photo\'s size; a zoom ren
   assert.deepEqual(s.sizes, Array(9).fill(1800));
   // a slider alone renders nothing
   s.sizes.length = 0;
-  props = { ...props, edit: 'b' }; render();
+  props = { ...props, edit: () => 'b' }; render();
   await sleep(1000);
   assert.deepEqual(s.sizes, []);
   unmount();
@@ -254,5 +262,44 @@ test('a drag ends with its photo: the next one is not painted over or edited', a
     }
   } finally {
     globalThis.getComputedStyle = was.style; globalThis.requestAnimationFrame = was.raf; globalThis.cancelAnimationFrame = was.caf;
+  }
+});
+
+test('each pad knows the edits of every panel, and no other panel\'s slider draws its panel again', async () => {
+  const { PanelView, PanelWidget } = await import('../app/src/PanelView.tsx');
+  const { MoodPanel } = await import('../app/src/MoodPanel.tsx');
+  const { panels } = await import('../app/src/manifest.ts');
+  const session = photo({ neutral: {}, context: {}, raw: true, toneMappable: true, foreign: [], adjustedModules: () => [], cardsShown: new Set() });
+  const values = { exposure: 0, crop_l: 0, cg_mid_sat: 0, vig_amount: 0, mood_x: 0, mood_y: 0, look_x: 0, look_y: 0, look_strength: 100 };
+  // the props PanelView gives its panel, and those the panel gives its pad
+  const draw = (id, view, more) => {
+    const made = [];
+    globalThis.__made = (type, p) => made.push([type, p]);
+    try {
+      slots = []; effects = []; at = 0;
+      PanelView({ panel: panels.find((p) => p.id === id), open: true, session, values: { ...values, ...more },
+        histograms: { subscribe: () => () => {}, get: () => null }, lookView: { size: 1600, aspect: 1.5, show() {}, resumeBase() {} },
+        mood: {}, onToggle() {}, onChange() {}, onChangeMany() {}, onPreview() {} });
+      const outer = effects; effects = []; outer.forEach((f) => f());
+      const widget = made.find(([type]) => type === PanelWidget)[1];
+      slots = []; at = 0; made.length = 0;
+      PanelWidget.type(widget);
+      effects = [];
+      return { widget, pad: made.find(([type]) => type === view)[1] };
+    } finally { globalThis.__made = null; }
+  };
+  const { settings } = await import('../app/src/settings.ts');
+  settings.set('immage.colorgrading.view', 'mood'); settings.set('immage.basic.view', 'look');
+  for (const [id, view, own, other] of [['colorgrading', MoodPanel, ['mood_x', 'mood_y'], 'exposure'],
+                                        ['basic', LookPad, ['look_x', 'look_y'], 'vig_amount']]) {
+    const base = draw(id, view, {});
+    assert.notEqual(draw(id, view, { [other]: 1 }).pad.edit(), base.pad.edit(), `${id}: ${other} in another panel`);
+    for (const pos of own) assert.equal(draw(id, view, { [pos]: 50 }).pad.edit(), base.pad.edit(), `${id}: ${pos}, the dot's own place`);
+    // a crop fills the pad in again, another panel's slider does not
+    assert.ok(base.pad.mapKey, id);
+    assert.notEqual(draw(id, view, { crop_l: 0.1 }).pad.mapKey, base.pad.mapKey, `${id}: a crop`);
+    assert.equal(draw(id, view, { [other]: 1 }).pad.mapKey, base.pad.mapKey, `${id}: ${other} renders no map`);
+    assert.equal(draw(id, view, { [other]: 1 }).widget.lookKey, base.widget.lookKey, id);
+    assert.deepEqual(draw(id, view, { [other]: 1 }).widget.values, base.widget.values, id);
   }
 });
