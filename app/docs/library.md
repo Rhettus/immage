@@ -357,19 +357,24 @@ The grid has three sections. Select a heading to fold or open its section. The o
 
 #### Keep look-alike sets visible after Apply
 
-When you select **Apply**, the **Apply Auto Cull** window includes two optional
-settings under **Look-alike sets** so you can still tell sets apart after
-closing the review:
+Mark each set of look-alikes, so you can still find the sets after the cull.
 
-- **Tag each set:** Adds a hierarchical keyword (`Look-alikes > Set 1`,
-  `Look-alikes > Set 2`, …) to every photo in each set (both kept and rejected
-  photos), so you can filter or browse sets in Find and the Keywording panel.
-- **Color-label each set:** Cycles color labels across sets so neighboring sets
-  stand out in the Library grid. If you also chose a color for **Highlights**,
-  that color is skipped when cycling set colors.
+1. Select **Apply** in the review bar.
+2. Under **Look-alike sets**, select one or both choices:
+   - **Tag each set** adds a keyword to every photo in a set, such as
+     `Look-alikes > Set 1`. Kept and rejected photos both get the keyword.
+   - **Color-label each set** gives every photo in a set the same color label.
+     The colors repeat after the last one. A color you chose for **Highlights**
+     is not used for sets.
+3. Select **Apply**. Immage remembers your choices for the next cull.
 
-Both choices are remembered for the next Apply, and **Undo** removes the set
-keywords and color labels that Apply added without touching your other keywords.
+To find a set later, open its folder and filter by its keyword in **Find**. Each
+cull numbers its sets from 1, so other folders can have the same set keywords.
+If you cull a set again with **Tag each set**, its new keyword replaces the old
+set keyword.
+
+**Undo** takes back the keywords and color labels that **Apply** added, and
+returns any set keyword it replaced. Your other keywords do not change.
 
 #### Move a photo to a set in another section
 

@@ -1091,6 +1091,11 @@ outlined and that a right-click does not open the set, while Enter on the card
 afterwards does. Passed in run 2026-12-23T02-38-50.994Z_390b2e2b_79c43ca9 on
 Linux aarch64 with system WebKitGTK, maximized on workspace 9 at 2556×1252.
 
+`auto-cull-set-marks` uses the same photos for **Tag each set** and **Color-label
+each set** in the Apply dialog. It reads the sidecars and the grid's color dots
+after each Apply, a keep or reject after Apply, and each Undo, with an older set
+keyword on one photo and another photo rated after Apply.
+
 `auto-cull-keywords` uses the same photos for Keyword keepers. `run.mjs` stores a
 shipped word vector as each photo's Auto Cull embedding, so words are offered
 without a CLIP model. It checks the rows and their ticked words, applies ticked

@@ -1170,6 +1170,7 @@ fn session() -> crate::cull_store::CullSession {
         edit_count: 0,
         reviewed_count: 0,
         edited_count: 0,
+        highlighted_count: 0,
     }
 }
 

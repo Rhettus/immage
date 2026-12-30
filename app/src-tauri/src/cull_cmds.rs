@@ -776,7 +776,7 @@ pub(crate) async fn cull_plan(app: AppHandle, job: u64, scope: CullScope, settin
         let mut store = Store::open(&store_path(&state))?;
         let (session, _) = store.create_session_with(&scope.label, &scope.key, &settings, items, failed, grouping)?;
         // the review comes next: bring in the photos Apply will write while the user looks
-        if let Ok(targets) = cull_apply::prepare_targets(&store, session.id) {
+        if let Ok(targets) = cull_apply::prepare_targets(&store, session.id, applies_to_sets(&state.runtime)) {
             crate::cull_prepare::start(&app, session.id, targets);
         }
         plan_of(&store, session.id)?.ok_or_else(|| "no such cull session".to_string())
@@ -929,7 +929,7 @@ pub(crate) async fn cull_session(app: AppHandle, session_id: i64) -> Result<Opti
         Ok(match store.session(session_id)? {
             Some(session) => {
                 // reviewing or undoing it is likely next: import its photos in the background
-                if let Ok(targets) = cull_apply::prepare_targets(&store, session_id) {
+                if let Ok(targets) = cull_apply::prepare_targets(&store, session_id, applies_to_sets(&app.state::<AppState>().runtime)) {
                     crate::cull_prepare::start(&app, session_id, targets);
                 }
                 let _ = session;
@@ -953,6 +953,12 @@ pub(crate) async fn cull_delete_session(state: State<'_, AppState>, session_id: 
 /// Whether the user's reviews are logged and learned from (Preferences > General > Auto Cull; experimental, so off unless turned on)
 pub(crate) fn learn_on(runtime: &Path) -> bool {
     matches!(crate::settings::read_key(runtime, "immage.cullLearn").as_deref(), Some("1" | "true"))
+}
+
+/// Whether the last Apply tagged or colored the look-alike sets (the page's remembered choices), so the next one likely will
+fn applies_to_sets(runtime: &Path) -> bool {
+    let saved = crate::settings::read_key(runtime, "immage.autoCullSettings").and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+    saved.is_some_and(|v| v["tagSets"] == true || v["colorSets"] == true)
 }
 
 fn state_runtime(app: &AppHandle) -> PathBuf {
@@ -1196,7 +1202,10 @@ impl Library for EngineLibrary {
 
     fn finish(&self, _written: &[CullTarget]) {
         let Some(pending) = &self.pending else { return };
-        let ids = std::mem::take(&mut *pending.lock().unwrap());
+        let mut ids = std::mem::take(&mut *pending.lock().unwrap());
+        // a photo given marks and a keyword is in the list twice
+        let mut seen = std::collections::HashSet::new();
+        ids.retain(|id| seen.insert(*id));
         let state = self.app.state::<AppState>();
         for imgid in ids {
             tauri::async_runtime::block_on(crate::library_cmds::refresh_search_metadata(&state, imgid));
@@ -1204,6 +1213,10 @@ impl Library for EngineLibrary {
     }
 
     fn read(&self, target: &CullTarget) -> Result<CullLibraryState, String> {
+        Ok(self.read_with_keywords(target)?.0)
+    }
+
+    fn read_with_keywords(&self, target: &CullTarget) -> Result<(CullLibraryState, Vec<String>), String> {
         let state = self.app.state::<AppState>();
         let imgid = state.tagged.cached_photo(&target.path, target.version);
         // not `tagged.request`: that goes to the engine's thumbnail pool, where the photo waits behind
@@ -1211,11 +1224,13 @@ impl Library for EngineLibrary {
         // the main loop answers at once, as it does the write below
         let reply = state.request("meta", json!({ "cmd": "meta", "imgid": imgid }))?;
         let image = reply.get("image").ok_or("meta: unexpected reply")?;
-        Ok(CullLibraryState {
+        let marks = CullLibraryState {
             rating: image.get("rating").and_then(|v| v.as_u64()).unwrap_or(0).min(5) as u8,
             rejected: image.get("rejected").and_then(|v| v.as_bool()).unwrap_or(false),
             labels: image.get("labels").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-        })
+        };
+        let keywords = image.get("keywords").and_then(|v| v.as_array());
+        Ok((marks, keywords.map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()))
     }
 
     fn write(&self, target: &CullTarget, wanted: &CullLibraryState) -> Result<(), String> {
@@ -1242,18 +1257,6 @@ impl Library for EngineLibrary {
             None => tauri::async_runtime::block_on(crate::library_cmds::refresh_search_metadata(&state, imgid)),
         }
         Ok(())
-    }
-
-    fn read_keywords(&self, target: &CullTarget) -> Result<Vec<String>, String> {
-        let state = self.app.state::<AppState>();
-        let imgid = state.tagged.cached_photo(&target.path, target.version);
-        let reply = state.request("meta", json!({ "cmd": "meta", "imgid": imgid }))?;
-        let image = reply.get("image").ok_or("meta: unexpected reply")?;
-        Ok(image
-            .get("keywords")
-            .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
-            .unwrap_or_default())
     }
 
     fn set_keywords(&self, target: &CullTarget, add: &[String], remove: &[String]) -> Result<Vec<String>, String> {

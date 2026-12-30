@@ -12163,6 +12163,8 @@ export default function App() {
           rating: c.state.rating, rejected: c.state.rejected, labels: c.state.labels,
           ...(c.keywords != null ? { keywords: c.keywords } : {}),
         });
+        // the Keywording card holds its own copy for the selected photo
+        if (c.keywords != null && inspectedIdRef.current === hit.imgid) setKeywords(c.keywords);
       }
       if (c.keywords) for (const kw of c.keywords) addedKw.add(kw);
     }

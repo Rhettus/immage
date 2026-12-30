@@ -143,6 +143,8 @@ export function ApplyDialog({ onConfirm, onClose }: { onConfirm: (rating: number
   const parts = [sum.photos ? t("cull.apply.photosDiffer", { n: sum.photos }) : "", sum.merges ? t("cull.apply.mergedSets", { n: sum.merges }) : "",
     sum.splits ? t("cull.apply.splitSets", { n: sum.splits }) : ""].filter(Boolean);
   const row = (key: string, count: number, sub = false) => <div className={`cull-sum-row${sub ? " sub" : ""}`}><span>{t(key)}</span><span>{formatNumber(count)}</span></div>;
+  // a keep in a set is changed too when its set is tagged or colored
+  const kept = hasSets && (tagSets || colorSets) ? plan.decisions.filter((d) => d.status === "keep" && !d.highlight && d.group === null).length : n.kept;
   const nothingSelected = n.reject === 0 && n.highlights === 0 && (!hasSets || (!tagSets && !colorSets));
   return <Modal title={t("cull.apply.dialogTitle")} onClose={onClose} wide>
     <div className="modal-body">
@@ -178,7 +180,7 @@ export function ApplyDialog({ onConfirm, onClose }: { onConfirm: (rating: number
             <span>{t("cull.apply.colorSets")}</span>
           </label>
         </>}
-        {row("cull.apply.kept", n.kept)}
+        {row("cull.apply.kept", kept)}
       </div>
       {sum.unreviewed > 0 && <p className="cull-note warn">{t("cull.apply.unchecked", { n: sum.unreviewed, total: formatNumber(plan.sets.length) })}</p>}
       {done.length > 0 && <>

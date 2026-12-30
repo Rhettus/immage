@@ -137,7 +137,7 @@ export function CullReviewBar({ onChanges, onRunAgain, onClose, announce, keywor
   if (stage === "applied") {
     title = t("cull.bar.appliedLine", { rejected: formatNumber(session.rejectCount) });
     sub = titleTip = session.editCount ? t("cull.panel.appliedEdits", { rejected: formatNumber(session.rejectCount), n: session.editCount })
-      : t("cull.panel.applied", { rejected: formatNumber(session.rejectCount), highlighted: formatNumber(session.highlightCount) });
+      : t("cull.panel.applied", { rejected: formatNumber(session.rejectCount), highlighted: formatNumber(session.highlightedCount ?? 0) });
   } else if (stage === "start") {
     title = counts.blurry > 0 ? t("cull.bar.summary", { sets: found, blurry: formatNumber(counts.blurry), rejects })
       : t("cull.bar.summaryNoBlurry", { sets: found, rejects });

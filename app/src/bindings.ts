@@ -1384,6 +1384,8 @@ export type CullSession = {
 	/**  sets the user marked reviewed, and photos that differ from the proposal */
 	reviewedCount?: number,
 	editedCount?: number,
+	/**  photos Apply gave a highlight rating or color (`highlight_count` is those it could) */
+	highlightedCount?: number,
 };
 
 export type CullSessionState = "planned" | "applied" | "undone";
