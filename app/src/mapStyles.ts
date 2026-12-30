@@ -53,8 +53,9 @@ export function mapStyle(look: MapLook, projection: MapProjection, language: str
   if (photo) {
     sources.satellite = { type: "raster", tiles: [`${MAP_SCHEME}://satellite/{z}/{x}/{y}`], tileSize: 256, maxzoom: 14 };
     layers.push({ id: "satellite", type: "raster", source: "satellite",
+                  // sand and not bright yellow for deserts, which the pictures have overexposed.
                   // no fade: under a stopped clock, as when a video is made, it would never end
-                  paint: { "raster-fade-duration": 0, "raster-saturation": -0.12, "raster-brightness-max": 0.85 } });
+                  paint: { "raster-fade-duration": 0, "raster-hue-rotate": -10, "raster-saturation": -0.36, "raster-brightness-max": 0.8 } });
   } else {
     layers.push(
       { id: "green", type: "fill", source: "world", "source-layer": "landcover", filter: ["in", ["get", "class"], ["literal", ["wood", "grass", "farmland"]]],
