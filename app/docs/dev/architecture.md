@@ -2775,6 +2775,19 @@ renders should start, and leaving the grid should refresh the selected area.
 Native rendering uses the full-resolution buffer loaded when opening the
 session; loupe updates add processing but do not independently reopen the file.
 
+### Unreadable photo metadata
+
+`camera_source_metadata` validates length-bearing Exiv2 values before returning C
+strings. The library JSON writer checks darktable's text, numbers and keywords.
+An unreadable field uses the existing unknown value in the reply. The image
+keeps its identity and carries `metadata_incomplete`. The engine reports the path
+and a field once per photo per process. The folder view counts unique paths
+and shows filenames after loading. Failed imports return basenames in `skipped`
+separately from unanswered drives and editable images. The log deduplication
+mutex covers only the set of paths and is released before writing. Partial replies stay out of the folder
+snapshot and search metadata writes. Edit, sidecar and export operations use
+the engine image, independently of these display values.
+
 ### Camera body filtering
 
 `engine/library.c::library_image_json` sends `exif.body_serial` for folder and metadata

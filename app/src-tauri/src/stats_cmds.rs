@@ -515,6 +515,7 @@ fn index_image(index: &Index, row: &stats::Row) -> Option<LibraryImage> {
         version: 0,
         copy: false,
         morfphoto_preview: None,
+        metadata_incomplete: None,
     })
 }
 

@@ -1362,16 +1362,27 @@ char *library_lens_override(const dt_imgid_t imgid)
 // text fields for library listings and metadata reads
 // Lightroom's keywords are darktable's tags, "|" between the levels of a
 // hierarchy; the "darktable|..." ones are darktable's own bookkeeping
-void library_keywords_json(JsonBuilder *b, const dt_imgid_t imgid)
+static gboolean _keywords_json(JsonBuilder *b, const dt_imgid_t imgid)
 {
   GList *tags = NULL;
   dt_tag_get_attached(imgid, &tags, TRUE);
   json_builder_set_member_name(b, "keywords");
   json_builder_begin_array(b);
+  gboolean complete = TRUE;
   for(const GList *t = tags; t; t = g_list_next(t))
-    json_builder_add_string_value(b, ((dt_tag_t *)t->data)->tag);
+  {
+    const char *tag = ((dt_tag_t *)t->data)->tag;
+    if(metadata_text_valid(tag, -1)) json_builder_add_string_value(b, tag);
+    else complete = FALSE;
+  }
   json_builder_end_array(b);
   dt_tag_free_result(&tags);
+  return complete;
+}
+
+void library_keywords_json(JsonBuilder *b, const dt_imgid_t imgid)
+{
+  _keywords_json(b, imgid);
 }
 
 // a consistent copy of data.db for Backup, made while the engine has it open.
@@ -1416,7 +1427,10 @@ void library_all_keywords(JsonBuilder *b)
   json_builder_set_member_name(b, "keywords");
   json_builder_begin_array(b);
   while(sqlite3_step(stmt) == SQLITE_ROW)
-    json_builder_add_string_value(b, (const char *)sqlite3_column_text(stmt, 0));
+  {
+    const char *name = (const char *)sqlite3_column_text(stmt, 0);
+    if(metadata_text_valid(name, sqlite3_column_bytes(stmt, 0))) json_builder_add_string_value(b, name);
+  }
   json_builder_end_array(b);
   sqlite3_finalize(stmt);
 }
@@ -1454,70 +1468,129 @@ gboolean library_keywords_set(const dt_imgid_t imgid, JsonObject *req, JsonBuild
   return TRUE;
 }
 
-void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean full)
+// The library, editor and metadata workers all publish this same record.
+// Use the existing unknown values for individual fields, keeping the image id.
+static void _photo_text(JsonBuilder *b, const char **issue, const char *field, const char *value)
+{
+  if(value && !metadata_text_valid(value, -1))
+  {
+    *issue = field;
+    value = "";
+  }
+  engine_add_string(b, field, value);
+}
+
+static void _photo_number(JsonBuilder *b, const char **issue, const char *field, double value)
+{
+  const gboolean bias = !strcmp(field, "exposure_bias");
+  if(!isfinite(value) || (!bias && value < 0))
+  {
+    *issue = field;
+    value = 0;
+  }
+  engine_add_double(b, field, value);
+}
+
+static void _report_metadata(const char *path, const char *field)
+{
+  static GMutex lock;
+  static GHashTable *reported;
+  g_mutex_lock(&lock);
+  if(!reported) reported = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  const gboolean first = g_hash_table_add(reported, g_strdup(path));
+  g_mutex_unlock(&lock);
+  if(first)
+  {
+    gchar *escaped = g_strescape(path, NULL);
+    fprintf(stderr, "[engine] unreadable metadata (%s): %s\n", field, escaped);
+    g_free(escaped);
+  }
+}
+
+static void _image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean full, const char *source)
 {
   const dt_image_t *img = dt_image_cache_get(imgid, 'r');
   if(!img) return;
+  char buffer[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  if(!source) dt_image_full_path(imgid, buffer, sizeof(buffer), &from_cache);
+  const char *issue = NULL;
+  // Paths are identities, never display substitutions. The request came
+  // through UTF-8 JSON. Use its exact path if darktable's buffer truncated it.
+  const char *path = source ? source : buffer;
+  if(!g_utf8_validate(path, -1, NULL))
+  {
+    dt_image_cache_read_release(img);
+    _report_metadata(path, "path");
+    if(!source) json_builder_add_null_value(b);
+    return;
+  }
   json_builder_begin_object(b);
   json_builder_set_member_name(b, "imgid");
   json_builder_add_int_value(b, imgid);
-  char path[PATH_MAX] = { 0 };
-  gboolean from_cache = FALSE;
-  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
   engine_add_string(b, "path", path);
-  engine_add_string(b, "filename", img->filename);
+  gchar *filename = g_path_get_basename(path);
+  engine_add_string(b, "filename", filename);
+  g_free(filename);
   // the reject flag sits beside the stars in the same field (image.h) and
   // keeps them: a rejected photo reports the stars it will have again when
   // un-rejected, and callers that mean "no stars" check `rejected` first
   json_builder_set_member_name(b, "rating");
-  json_builder_add_int_value(b, img->flags & DT_VIEW_RATINGS_MASK);
+  const int rating = img->flags & DT_VIEW_RATINGS_MASK;
+  if(rating > 5) issue = "rating";
+  json_builder_add_int_value(b, rating <= 5 ? rating : 0);
   json_builder_set_member_name(b, "rejected");
   json_builder_add_boolean_value(b, (img->flags & DT_IMAGE_REJECTED) != 0);
+  if(img->width < 0 || img->height < 0 || img->p_width < 0 || img->p_height < 0) issue = "dimensions";
   json_builder_set_member_name(b, "width");
-  json_builder_add_int_value(b, img->final_width > 0 ? img->final_width : img->width);
+  json_builder_add_int_value(b, img->final_width > 0 ? img->final_width : MAX(0, img->width));
   json_builder_set_member_name(b, "height");
-  json_builder_add_int_value(b, img->final_height > 0 ? img->final_height : img->height);
+  json_builder_add_int_value(b, img->final_height > 0 ? img->final_height : MAX(0, img->height));
   json_builder_set_member_name(b, "location");
-  if(isfinite(img->geoloc.latitude) && isfinite(img->geoloc.longitude))
+  if(fabs(img->geoloc.latitude) <= 90 && fabs(img->geoloc.longitude) <= 180)
   {
     json_builder_begin_object(b);
     engine_add_double(b, "latitude", img->geoloc.latitude);
     engine_add_double(b, "longitude", img->geoloc.longitude);
     json_builder_end_object(b);
   }
-  else json_builder_add_null_value(b);
+  else
+  {
+    if(!isnan(img->geoloc.latitude) || !isnan(img->geoloc.longitude)) issue = "location";
+    json_builder_add_null_value(b);
+  }
   json_builder_set_member_name(b, "exif");
   json_builder_begin_object(b);
-  engine_add_string(b, "maker", img->camera_maker);
-  engine_add_string(b, "model", img->camera_model);
-  engine_add_string(b, "lens", img->exif_lens);
+  _photo_text(b, &issue, "maker", img->camera_maker);
+  _photo_text(b, &issue, "model", img->camera_model);
+  _photo_text(b, &issue, "lens", img->exif_lens);
   gchar *capture = NULL, *offset = NULL;
-  gchar *body_serial = camera_source_metadata(path, &capture, &offset);
-  engine_add_string(b, "body_serial", body_serial);
+  gchar *body_serial = camera_source_metadata(path, &capture, &offset, &issue);
+  _photo_text(b, &issue, "body_serial", body_serial);
   g_free(body_serial);
-  engine_add_string(b, "capture_time_raw", capture);
-  engine_add_string(b, "capture_offset", offset);
+  _photo_text(b, &issue, "capture_time_raw", capture);
+  _photo_text(b, &issue, "capture_offset", offset);
   g_free(capture); g_free(offset);
-  engine_add_double(b, "exposure", img->exif_exposure);
-  engine_add_double(b, "aperture", img->exif_aperture);
-  engine_add_double(b, "iso", img->exif_iso);
-  engine_add_double(b, "focal_length", img->exif_focal_length);
-  engine_add_double(b, "exposure_bias", img->exif_exposure_bias);
-  engine_add_double(b, "focus_distance", img->exif_focus_distance);
+  _photo_number(b, &issue, "exposure", img->exif_exposure);
+  _photo_number(b, &issue, "aperture", img->exif_aperture);
+  _photo_number(b, &issue, "iso", img->exif_iso);
+  _photo_number(b, &issue, "focal_length", img->exif_focal_length);
+  _photo_number(b, &issue, "exposure_bias", img->exif_exposure_bias);
+  _photo_number(b, &issue, "focus_distance", img->exif_focus_distance);
   // 0 when the camera did not record it
-  engine_add_double(b, "crop_factor", img->exif_crop);
-  engine_add_string(b, "white_balance", img->exif_whitebalance);
-  engine_add_string(b, "flash", img->exif_flash);
-  engine_add_string(b, "exposure_program", img->exif_exposure_program);
-  engine_add_string(b, "metering_mode", img->exif_metering_mode);
+  _photo_number(b, &issue, "crop_factor", img->exif_crop);
+  _photo_text(b, &issue, "white_balance", img->exif_whitebalance);
+  _photo_text(b, &issue, "flash", img->exif_flash);
+  _photo_text(b, &issue, "exposure_program", img->exif_exposure_program);
+  _photo_text(b, &issue, "metering_mode", img->exif_metering_mode);
   // the file's own pixel size, before any crop
   json_builder_set_member_name(b, "file_width");
-  json_builder_add_int_value(b, img->width);
+  json_builder_add_int_value(b, MAX(0, img->width));
   json_builder_set_member_name(b, "file_height");
-  json_builder_add_int_value(b, img->height);
+  json_builder_add_int_value(b, MAX(0, img->height));
   char datetime[DT_DATETIME_LENGTH] = { 0 };
   dt_datetime_img_to_exif(datetime, sizeof(datetime), img);
-  engine_add_string(b, "datetime", datetime);
+  _photo_text(b, &issue, "datetime", datetime);
   // a photo with no capture time (a camera whose clock was never set
   // writes zeros) is placed by its file's modified time instead
   GStatBuf st;
@@ -1525,14 +1598,14 @@ void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean f
   {
     GDateTime *mtime = g_date_time_new_from_unix_local(st.st_mtime);
     gchar *file_datetime = mtime ? g_date_time_format(mtime, "%Y:%m:%d %H:%M:%S") : NULL;
-    engine_add_string(b, "file_datetime", file_datetime ? file_datetime : "");
+    _photo_text(b, &issue, "file_datetime", file_datetime ? file_datetime : "");
     g_free(file_datetime);
     if(mtime) g_date_time_unref(mtime);
   }
   json_builder_set_member_name(b, "sensor_width");
-  json_builder_add_int_value(b, img->p_width);
+  json_builder_add_int_value(b, MAX(0, img->p_width));
   json_builder_set_member_name(b, "sensor_height");
-  json_builder_add_int_value(b, img->p_height);
+  json_builder_add_int_value(b, MAX(0, img->p_height));
   json_builder_end_object(b);
   dt_image_cache_read_release(img);
 
@@ -1577,21 +1650,32 @@ void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean f
         }
         if(id == old_notes) value = entry->next->data;
       }
-      engine_add_string(b, library_meta_keys[k][0], value);
+      _photo_text(b, &issue, library_meta_keys[k][0], value);
     }
     json_builder_end_object(b);
     const int version_key = dt_metadata_get_keyid("Xmp.darktable.version_name");
     for(const GList *entry = metadata; entry && entry->next; entry = entry->next->next)
       if(atoi(entry->data) == version_key)
       {
-        engine_add_string(b, "version_name", entry->next->data);
+        _photo_text(b, &issue, "version_name", entry->next->data);
         break;
       }
     g_list_free_full(metadata, g_free);
   }
   // always, as the filmstrip's filter narrows the folder by them
-  library_keywords_json(b, imgid);
+  if(!_keywords_json(b, imgid)) issue = "keywords";
+  if(issue)
+  {
+    _report_metadata(path, issue);
+    json_builder_set_member_name(b, "metadata_incomplete");
+    json_builder_add_boolean_value(b, TRUE);
+  }
   json_builder_end_object(b);
+}
+
+void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean full)
+{
+  _image_json(b, imgid, full, NULL);
 }
 
 // every version of the file `imgid` belongs to, lowest first: darktable's
@@ -1625,7 +1709,7 @@ static void _image_versions_json(JsonBuilder *b, const dt_imgid_t imgid, const c
   {
     const dt_imgid_t id = GPOINTER_TO_INT(l->data);
     if(tiff) library_refresh_changed(id);
-    library_image_json(b, id, TRUE);
+    _image_json(b, id, TRUE, path);
   }
   g_list_free(ids);
 }
@@ -2615,6 +2699,7 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
   const gint64 start = g_get_monotonic_time();
   const guint n = files ? json_array_get_length(files) : 0;
   guint k = 0;
+  JsonArray *skipped = json_array_new();
   GPtrArray *silent = g_ptr_array_new();
   GPtrArray *held = g_ptr_array_new(); // drives_t *, each once
   _metadata_task_t **tasks = g_new0(_metadata_task_t *, n);
@@ -2755,11 +2840,21 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
       if(!g_ptr_array_find(silent, path, NULL)) g_ptr_array_add(silent, (gpointer)path);
       if(!g_ptr_array_find(held, stuck, NULL)) g_ptr_array_add(held, stuck);
     }
+    else if(!g_ptr_array_find(silent, path, NULL))
+    {
+      gchar *name = g_path_get_basename(path);
+      json_array_add_string_element(skipped, name);
+      g_free(name);
+    }
   }
   for(guint j = 0; j < n; j++) if(tasks[j]) _metadata_release(tasks[j]);
   g_free(tasks);
   g_free(staged);
   json_builder_end_array(b);
+  json_builder_set_member_name(b, "skipped");
+  JsonNode *names = json_node_new(JSON_NODE_ARRAY);
+  json_node_take_array(names, skipped);
+  json_builder_add_value(b, names);
   json_builder_set_member_name(b, "unanswered");
   json_builder_begin_array(b);
   for(guint i = 0; i < silent->len; i++) json_builder_add_string_value(b, g_ptr_array_index(silent, i));

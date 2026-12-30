@@ -44,6 +44,13 @@ Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back t
 <a id="metadata-reads-and-library-workers"></a>
 ### Metadata and worker settings
 
+If Immage can’t read part of a photo’s metadata, the photo stays in the grid.
+You can open, edit, and export it. After the folder loads, the notice names
+the affected photo. For several photos, choose **Show filenames**. Files Immage could not open
+are listed separately. Choose **Dismiss** to close the notice.
+Immage leaves unreadable information out of the display. It makes no automatic
+repairs to the photo or its sidecar.
+
 **Preferences > Performance > Memory > Library workers** sets concurrent metadata reads, thumbnails, and transfers (default 2). Unanswered photos timeout at 30 seconds.
 
 ## Moving and copying photos

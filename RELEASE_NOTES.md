@@ -3,6 +3,14 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## Unreleased
+
+Bug fixes
+
+- A photo with unreadable metadata no longer interrupts folder loading or
+  restarts the engine. You can still edit the photo. The Library notice names
+  affected photos and lists files Immage could not open separately. Reported by Michael.
+
 ## 0.54.0
 
 **Some RAW photos will open darker or brighter than before.** Immage now keeps

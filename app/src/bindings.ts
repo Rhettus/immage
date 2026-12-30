@@ -1927,6 +1927,7 @@ export type FolderMoveSummary = {
 export type FolderReply = {
 	images: LibraryImage[],
 	unanswered?: Value[],
+	skipped?: string[],
 };
 
 export type FontFace = {
@@ -2285,6 +2286,7 @@ export type LibraryImage = {
 	version: number,
 	copy: boolean,
 	morfphotoPreview?: boolean | null,
+	metadata_incomplete?: boolean | null,
 };
 
 export type Licenses = {

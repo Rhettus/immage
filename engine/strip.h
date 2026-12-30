@@ -116,6 +116,7 @@ gboolean sidecar_adds_nothing(const char *path, const char *fresh);
 
 // Camera body serial from standard EXIF/DNG or recognized maker notes; caller frees.
 char *camera_body_serial(const char *path);
-char *camera_source_metadata(const char *path, char **capture, char **offset);
+char *camera_source_metadata(const char *path, char **capture, char **offset, const char **issue);
+gboolean metadata_text_valid(const char *text, gssize length);
 
 G_END_DECLS

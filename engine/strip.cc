@@ -44,6 +44,7 @@
 #pragma GCC diagnostic pop
 
 #include "common/darktable.h"
+#include "common/datetime.h"
 #include "recipe.h"
 #include "strip.h"
 
@@ -1150,7 +1151,24 @@ gboolean sidecar_adds_nothing(const char *path, const char *fresh)
 
 // Called on request/import threads. Cache source metadata across virtual copies
 // and repeated meta replies; source changes invalidate it, sidecar edits do not.
-char *camera_source_metadata(const char *path, char **capture, char **offset)
+// Exiv2 strings are byte sequences. Check their length before converting to
+// C strings, where an embedded NUL would silently truncate the value.
+gboolean metadata_text_valid(const char *text, gssize length)
+{
+  if(!text || !g_utf8_validate(text, length, nullptr)) return FALSE;
+  for(const char *p = text; *p; p++)
+    if(g_ascii_iscntrl(*p) && *p != '\n' && *p != '\r' && *p != '\t') return FALSE;
+  return TRUE;
+}
+
+static bool valid_offset(const std::string &s)
+{
+  return s.size() == 6 && (s[0] == '+' || s[0] == '-') && s[3] == ':'
+         && g_ascii_isdigit(s[1]) && g_ascii_isdigit(s[2]) && s.compare(1, 2, "23") <= 0
+         && g_ascii_isdigit(s[4]) && s[4] <= '5' && g_ascii_isdigit(s[5]);
+}
+
+char *camera_source_metadata(const char *path, char **capture, char **offset, const char **issue)
 {
   if(capture) *capture = g_strdup("");
   if(offset) *offset = g_strdup("");
@@ -1159,7 +1177,7 @@ char *camera_source_metadata(const char *path, char **capture, char **offset)
   GStatBuf st;
   if(g_stat(path, &st)) return g_strdup("");
   _lock lock; // Protect both Exiv2 and the cache across request/import threads.
-  struct Entry { std::string stamp, serial, capture, offset; };
+  struct Entry { std::string stamp, serial, capture, offset; const char *issue; };
   static std::map<std::string, Entry> cache;
   std::string stamp = std::to_string(st.st_mtime) + ":" + std::to_string(st.st_ctime) + ":" + std::to_string(st.st_size);
 #if defined(__APPLE__)
@@ -1170,11 +1188,13 @@ char *camera_source_metadata(const char *path, char **capture, char **offset)
   const auto hit = cache.find(path);
   if(hit != cache.end() && hit->second.stamp == stamp)
   {
+    if(issue && hit->second.issue) *issue = hit->second.issue;
     if(capture) { g_free(*capture); *capture = g_strdup(hit->second.capture.c_str()); }
     if(offset) { g_free(*offset); *offset = g_strdup(hit->second.offset.c_str()); }
     return g_strdup(hit->second.serial.c_str());
   }
   std::string serial, raw, zone;
+  const char *bad = nullptr;
   try
   {
     auto image = Exiv2::ImageFactory::open(path);
@@ -1193,13 +1213,39 @@ char *camera_source_metadata(const char *path, char **capture, char **offset)
       raw = text("Exif.Photo.DateTimeOriginal");
       if(raw.empty()) raw = text("Exif.Image.DateTimeOriginal");
       auto subsec = text("Exif.Photo.SubSecTimeOriginal");
-      if(!raw.empty() && !subsec.empty() && subsec.size() <= 32
-         && subsec.find_first_not_of("0123456789") == std::string::npos) raw += "." + subsec;
+      if(!raw.empty())
+      {
+        dt_datetime_t date;
+        if(raw.size() != 19 || raw[4] != ':' || raw[7] != ':' || raw[10] != ' '
+           || !metadata_text_valid(raw.c_str(), raw.size()) || !dt_datetime_exif_to_numbers(&date, raw.c_str()))
+        {
+          bad = "capture_time_raw";
+          raw.clear();
+        }
+        else if(!subsec.empty())
+        {
+          if(subsec.size() <= 32 && subsec.find_first_not_of("0123456789") == std::string::npos)
+            raw += "." + subsec;
+          else bad = "SubSecTimeOriginal";
+        }
+      }
       zone = text("Exif.Photo.OffsetTimeOriginal");
 
     }
   }
-  catch(const Exiv2::Error &) { /* Missing or unsupported metadata is unknown. */ }
+  catch(const std::exception &) { bad = "EXIF"; }
+  // EXIF uses spaces for an unknown offset. Preserve the original sentinel.
+  if(!zone.empty() && zone != "   :  " && !valid_offset(zone))
+  {
+    zone.clear();
+    bad = "capture_offset";
+  }
+  if(!metadata_text_valid(serial.c_str(), serial.size()))
+  {
+    serial.clear();
+    bad = "body_serial";
+  }
+  if(issue && bad) *issue = bad;
   gchar *trimmed = g_strdup(serial.c_str());
   g_strstrip(trimmed);
   serial = trimmed;
@@ -1208,10 +1254,10 @@ char *camera_source_metadata(const char *path, char **capture, char **offset)
   if(serial == "n/a" || serial == "Unknown" || serial == "unknown"
      || (!serial.empty() && serial.find_first_not_of("0 ") == std::string::npos)) serial.clear();
   if(cache.size() >= 4096) cache.clear();
-  cache[path] = { stamp, serial, raw, zone };
+  cache[path] = { stamp, serial, raw, zone, bad };
   if(capture) { g_free(*capture); *capture = g_strdup(raw.c_str()); }
   if(offset) { g_free(*offset); *offset = g_strdup(zone.c_str()); }
   return g_strdup(serial.c_str());
 }
 
-char *camera_body_serial(const char *path) { return camera_source_metadata(path, nullptr, nullptr); }
+char *camera_body_serial(const char *path) { return camera_source_metadata(path, nullptr, nullptr, nullptr); }

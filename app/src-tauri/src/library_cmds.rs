@@ -240,7 +240,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                 tauri::async_runtime::spawn_blocking(move || write.persist());
             }
             announce_source(&app, token, &config, note).await;
-            return Ok(FolderReply { images, unanswered: Vec::new() });
+            return Ok(FolderReply { images, unanswered: Vec::new(), skipped: Vec::new() });
         }
         for mut image in images {
             identify_library_image(&state.tagged, &mut image);
@@ -342,6 +342,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     }
     let mut images = supplied_images;
     let mut unanswered: Vec<Value> = Vec::new();
+    let mut skipped = Vec::new();
     let mut done = 0;
     let mut size = IMPORT_BATCH.0;
     let mut progress = Progress::default();
@@ -446,6 +447,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             unanswered.extend(silent.iter().cloned());
             if reply["held"].as_array().is_none_or(|h| h.is_empty()) { size = IMPORT_BATCH.1; }
         }
+        if let Some(names) = reply["skipped"].as_array() { skipped.extend(names.iter().cloned()); }
         images.extend(got.iter().cloned());
         if let Some(got) = progress.add(got, Instant::now(), done == total) {
             emit_progress(&app, &json!({ "token": token, "done": done + supplied_count, "total": total + supplied_count, "images": got }));
@@ -457,7 +459,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
         let kept = images.clone();
         tauri::async_runtime::spawn_blocking(move || write_snapshot(&snapshot, &kept));
     }
-    serde_json::from_value(json!({ "images": images, "unanswered": unanswered }))
+    serde_json::from_value(json!({ "images": images, "unanswered": unanswered, "skipped": skipped }))
         .map_err(|e| format!("open_folder: unexpected reply: {e}"))
 }
 
@@ -714,6 +716,11 @@ fn cached_folder_metadata(
     validate_cached_folder_metadata(listed, path, &rows)
 }
 
+// A partial UI reply must never replace metadata on disk.
+pub(crate) fn complete_metadata(image: &Value) -> bool {
+    image.get("metadata_incomplete").and_then(Value::as_bool) != Some(true)
+}
+
 // Keep the already-extracted EXIF/library metadata in the disposable local
 // index. The engine's imgid is deliberately omitted: it exists only for this
 // process and must never become the persistent search identity.
@@ -730,6 +737,7 @@ pub(crate) fn index_imported_metadata(
         ns: Option<i64>, raw: Option<String>, offset: Option<i32>, json: Option<String> }
     let mut rows = Vec::new();
     for image in images {
+        if !complete_metadata(image) { continue; }
         let Some(path) = image.get("path").and_then(Value::as_str) else { continue };
         let version = image.get("version").and_then(Value::as_i64).unwrap_or(0);
         let Some((original, edited)) =
@@ -794,6 +802,7 @@ fn prepare_mutation_metadata(
     row: &crate::catalog_index::PendingAnalysis,
     image: &Value,
 ) -> Result<Option<PreparedMetadata>, String> {
+    if !complete_metadata(image) { return Ok(None); }
     let Some(path) = image.get("path").and_then(Value::as_str) else { return Ok(None) };
     let Some(version) = image.get("version").and_then(Value::as_i64) else { return Ok(None) };
     if version < 0 { return Ok(None) }
@@ -957,7 +966,7 @@ fn read_snapshot(path: &Path) -> Option<Value> {
 // without imgids, which are the engine's for this session only. written
 // beside and renamed, so a read never finds half a file
 fn write_snapshot(path: &Path, images: &[Value]) {
-    let list: Vec<Value> = images.iter().map(|i| {
+    let list: Vec<Value> = images.iter().filter(|i| complete_metadata(i)).map(|i| {
         let mut i = i.clone();
         if let Some(o) = i.as_object_mut() {
             o.remove("imgid");
@@ -1075,7 +1084,7 @@ pub(crate) async fn register_capture(
                 Err(e) => return Err(e.to_string()),
             };
             if !ready {
-                return Ok(FolderReply { images: Vec::new(), unanswered: Vec::new() });
+                return Ok(FolderReply { images: Vec::new(), unanswered: Vec::new(), skipped: Vec::new() });
             }
         }
         let reply = engine.request_until(
@@ -1257,7 +1266,13 @@ fn walk_folder(dir: &Path, real: PathBuf, recursive: bool, skip: &HashSet<PathBu
     // derivative names or touch regular export temps.
     crate::export_cmds::lama_remove_sweep_listing(dir, &entries);
     for e in entries {
-        let name = e.name.to_string_lossy().to_lowercase();
+        // The engine protocol needs a UTF-8 identity. A lossy conversion
+        // could target a different file containing a literal replacement character.
+        let Some(name) = e.name.to_str() else {
+            eprintln!("unrepresentable photo path: {:?}", dir.join(&e.name));
+            continue;
+        };
+        let name = name.to_lowercase();
         if name.starts_with('.') {
             continue;
         }
@@ -2517,6 +2532,15 @@ mod tests {
         assert!(saved.get("imgid").is_none());
         assert_eq!(saved["exif"]["datetime"], "2025:02:03 04:05:06");
         assert_eq!(original.capture_time_raw.as_deref(), Some("2025:02:03 04:05:06"));
+
+        let mut partial = image.clone();
+        partial["metadata_incomplete"] = json!(true);
+        partial["exif"]["datetime"] = json!("");
+        index_imported_metadata(Some(&index), &listed, std::slice::from_ref(&partial));
+        assert_eq!(index.metadata(original.id).unwrap().unwrap(), saved.to_string());
+        let snapshot = dir.join("snapshot.json");
+        write_snapshot(&snapshot, &[partial, image.clone()]);
+        assert_eq!(read_snapshot(&snapshot).unwrap().as_array().unwrap().len(), 1);
 
         std::fs::write(photo.with_file_name("a.jpg.xmp"), b"edit sidecar").unwrap();
         let mut listed2 = cache::Listed::default();

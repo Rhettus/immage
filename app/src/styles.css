@@ -2683,6 +2683,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   padding: 1px 8px; background: var(--hover, #2a2a2a); border: none; border-radius: 5px; color: var(--text); font: inherit; cursor: pointer;
 }
 .activity.waiting button:hover:not(:disabled) { background: var(--ui-inset-353535, #353535); }
+.activity.metadata-notice { max-width: min(440px, 85vw); color: var(--text); background: var(--card); }
+.metadata-notice > div { min-width: 0; overflow-wrap: anywhere; }
+.metadata-notice summary { cursor: pointer; line-height: 24px; }
+.metadata-notice ul { max-height: 24vh; overflow: auto; margin: 0; padding-inline-start: 16px; }
+.metadata-notice button { min-height: 24px; }
 .activity.waiting button:disabled { opacity: 0.5; cursor: default; }
 
 /* the value lists of Find's editors */

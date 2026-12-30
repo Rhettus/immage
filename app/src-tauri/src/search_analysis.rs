@@ -35,6 +35,8 @@ struct Progress {
     last_work_ms: AtomicU64,
     wanted_ms: AtomicU64,
     unavailable: Mutex<HashMap<i64, String>>,
+    // Avoid backfilling the same display-only metadata every five seconds.
+    incomplete: Mutex<HashMap<i64, (String, String)>>,
 }
 impl Progress {
     fn new() -> Self {
@@ -45,6 +47,7 @@ impl Progress {
             last_work_ms: AtomicU64::new(0),
             wanted_ms: AtomicU64::new(0),
             unavailable: Mutex::default(),
+            incomplete: Mutex::default(),
         }
     }
     fn count_requested(&self) -> bool {
@@ -356,8 +359,10 @@ impl Service {
                 {
                     continue;
                 }
+                let needs_metadata = row.needs_metadata && !self.progress.incomplete.lock().unwrap()
+                    .get(&row.variant_id).is_some_and(|(src, edit)| src == &row.original && edit == &row.edited);
                 let (run_metadata, run_clip) =
-                    row_needs_local_work(path, row.needs_metadata, row.needs_edited, &active_providers);
+                    row_needs_local_work(path, needs_metadata, row.needs_edited, &active_providers);
                 if !run_metadata && !run_clip {
                     continue;
                 }
@@ -435,6 +440,11 @@ impl Service {
             return Ok(());
         }
         if let Some(mut image) = reply.get("image").cloned() {
+            if !crate::library_cmds::complete_metadata(&image) {
+                self.progress.incomplete.lock().unwrap()
+                    .insert(row.variant_id, (row.original.clone(), row.edited.clone()));
+                return Ok(());
+            }
             let (ns, raw, offset) = crate::library_cmds::precise_capture(&image);
             if let Some(fields) = image.as_object_mut() {
                 fields.remove("imgid");

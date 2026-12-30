@@ -23,4 +23,57 @@ with tempfile.TemporaryDirectory(prefix="immage-capture-json-") as tmp:
   worker=json.loads(e.child.stdout.readline());assert worker.get("ok") and worker.get("tag")==999,worker
   assert worker["image"]["exif"]==exif,"worker metadata changed capture fields"
   print("PASS foreground/worker engine JSON preserves capture fraction, UTC offset and body serial")
+  valid = work / "capture.jpg"
+  cases = [
+   ("bad-offset", None, None, "capture_offset"),
+   ("range", b"-07:30", b"+25:99", "capture_offset"),
+   ("date", b"2026:11:15", b"2026:02:31", "capture_time_raw"),
+   ("short", b"2026:11:15", b"2026\0\0\0\0\0\0", "capture_time_raw"),
+   ("serial", b"BODY-123", b"BODY-\xff23", "body_serial"),
+   ("control", b"BODY-123", b"BODY-\x0123", "body_serial"),
+  ]
+  for name, old, new, field in cases:
+   photo = work / (name + ".jpg")
+   if old:
+    data = valid.read_bytes()
+    assert old in data and len(old) == len(new)
+    photo.write_bytes(data.replace(old, new))
+   batch = e.ask(cmd="import", files=[str(photo), str(valid)])
+   bad, good = batch["images"]
+   assert bad["path"] == str(photo) and bad["metadata_incomplete"], bad
+   assert bad["exif"][field] == "", bad
+   assert good["exif"] == exif and not good.get("metadata_incomplete"), good
+   again = e.ask(cmd="meta", imgid=bad["imgid"])["image"]
+   assert again["exif"] == bad["exif"] and again["metadata_incomplete"], again
+   print("PASS", name, "and following photo")
+  missing, good = e.ask(cmd="import", files=[str(work/"no-tags.jpg"), str(valid)])["images"]
+  assert not missing.get("metadata_incomplete") and good["exif"] == exif
+  print("PASS absent optional tags need no warning")
+  unknown = work / "unknown-offset.jpg"
+  unknown.write_bytes(valid.read_bytes().replace(b"-07:30", b"   :  "))
+  empty, good = e.ask(cmd="import", files=[str(unknown), str(valid)])["images"]
+  assert empty["exif"]["capture_offset"] == "   :  " and not empty.get("metadata_incomplete")
+  assert good["exif"] == exif
+  print("PASS unknown camera offset stays unchanged without a warning")
+  broken = work / "empty.jpg"
+  broken.touch()
+  batch = e.ask(cmd="import", files=[str(broken), str(work/"bad-offset.jpg"), str(valid)])
+  assert batch["skipped"] == ["empty.jpg"] and not batch["unanswered"], batch
+  assert [i["filename"] for i in batch["images"]] == ["bad-offset.jpg", "capture.jpg"]
+  print("PASS only empty file skipped")
+  original = (work / "bad-offset.jpg").read_bytes()
+  assert b"-07:00\xde" in original
+  opened = e.ask(cmd="open", path=str(work / "bad-offset.jpg"))
+  assert opened["ok"], opened
+  assert e.ask(cmd="baseline_end")["ok"]
+  assert e.ask(cmd="set", op="exposure", enabled=True, params={"exposure": 1.0})["ok"]
+  assert e.ask(cmd="save")["ok"]
+  assert e.ask(cmd="meta", imgid=opened["imgid"])["image"]["edited"]
+  assert (work / "bad-offset.jpg").read_bytes() == original
+  sidecar = (work / "bad-offset.jpg.xmp").read_bytes()
+  assert b"OffsetTimeOriginal" not in sidecar and b"capture_offset" not in sidecar
+  print("PASS photo with unreadable metadata is editable without rewriting its offset")
  finally:e.quit()
+ log = (work / "engine.log").read_text(errors="replace")
+ for name, _, _, field in cases:
+  assert log.count(f"unreadable metadata ({field}): {work / name}.jpg") == 1, log

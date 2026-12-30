@@ -504,6 +504,7 @@ export default function App() {
   // `known` are the photos the folder's last read found, shown until read
   const [reading, setReading] = useState<{ done: number; total: number; files: string[]; listed: boolean;
                                            known: Known[] } | null>(null);
+  const [folderIssues, setFolderIssues] = useState<{ key: string; names: string[] }[]>([]);
   const readingRef = useRef(reading);
   readingRef.current = reading;
   const [openPanels, setOpenPanels] = useState<Set<string>>(() => {
@@ -5033,6 +5034,7 @@ export default function App() {
     setImmich(null);
     setStatsResult(null);
     combined.current?.cancel();
+    setFolderIssues([]);
     folderRef.current = dir;
     setFolder(dir);
     // Startup may try several folders while a share is offline. Keep the
@@ -5090,6 +5092,7 @@ export default function App() {
     folderEdits.current.add(edits);
     try {
       setReading({ done: 0, total: 0, files, listed, known });
+      let skipped: string[] = [];
       const list = await openFolder(dir, includeSubRef.current, [...hiddenRef.current], (batch, done, total, all, last, syncedThumbnails) => {
         // an Immich search or Statistics' photos took the filmstrip while this was read
         if (immichRef.current || statsResultRef.current) return;
@@ -5123,10 +5126,16 @@ export default function App() {
         if (immichRef.current || statsResultRef.current) return;
         source = from;
         setFolderSource(from);
-      });
+      }, names => { skipped = names; });
       if (immichRef.current || statsResultRef.current) return list;
       setReading(null);
       const sorted = byCaptureTime(edits.apply(list));
+      const affected = new Map<string, string>();
+      for (const photo of sorted) if (photo.metadata_incomplete) affected.set(photo.path, photo.filename);
+      setFolderIssues([
+        { key: "app.status.incompleteMetadata", names: [...affected.values()] },
+        { key: "app.status.skippedFiles", names: skipped },
+      ].filter(group => group.names.length));
       updateImages(sorted);
       // the server did not answer: say the photos are the local copy
       const shown = source as FolderSource | null;
@@ -13608,6 +13617,22 @@ export default function App() {
                 ? t(morfPhotoFallback.fallback === "immich" ? "morfphoto.semanticFallbackImmich" : "morfphoto.semanticFallback", morfPhotoFallback)
                 : t("morfphoto.fallback", morfPhotoFallback)}</span>
             </Notice>
+          )}
+          {grid && folder && !reading && !immich && !statsResult && folderIssues.length > 0 && (
+            <div className="activity waiting metadata-notice" {...keepPointer}>
+              <div>
+                {folderIssues.map(({ key, names }) => (
+                  <div key={key}>
+                    <span role="status">{t(key, { n: names.length })}</span>
+                    {names.length === 1 ? <div><bdi>{names[0]}</bdi></div> : <details>
+                      <summary>{t("app.status.showFilenames")}</summary>
+                      <ul tabIndex={0}>{names.map((name, i) => <li key={i}><bdi>{name}</bdi></li>)}</ul>
+                    </details>}
+                  </div>
+                ))}
+              </div>
+              <button onClick={() => setFolderIssues([])}>{t("cull.done.dismiss")}</button>
+            </div>
           )}
           {engineNotice?.kind === "slow" && (
             <div className="activity waiting" {...keepPointer}>

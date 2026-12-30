@@ -256,11 +256,18 @@ static void capture_metadata_check(const std::string &dir)
     exif["Exif.Photo.SubSecTimeOriginal"] = "123456789";
     exif["Exif.Photo.OffsetTimeOriginal"] = "-07:30";
     image->writeMetadata();
+    write(dir + "/no-tags.jpg", jpeg(32, 24));
+    const auto bad = dir + "/bad-offset.jpg";
+    write(bad, jpeg(32, 24));
+    auto malformed = Exiv2::ImageFactory::open(bad);
+    exif["Exif.Photo.OffsetTimeOriginal"] = "-07:00\xde";
+    malformed->setExifData(exif);
+    malformed->writeMetadata();
   }
   for(int n = 0; n < 2; n++)
   {
     char *raw = nullptr, *offset = nullptr;
-    char *serial = camera_source_metadata(path.c_str(), &raw, &offset);
+    char *serial = camera_source_metadata(path.c_str(), &raw, &offset, nullptr);
     require(!g_strcmp0(serial, "BODY-123"), "capture read lost body serial");
     require(!g_strcmp0(raw, "2026:11:15 12:34:56.123456789"), "capture fraction lost");
     require(!g_strcmp0(offset, "-07:30"), "capture offset lost");
@@ -278,8 +285,8 @@ int main(int argc, char **argv)
   char *args[] = { argv[0], (char *)"--library", (char *)":memory:", (char *)"--configdir",
                    (char *)config.c_str(), (char *)"--cachedir", (char *)cache.c_str(),
                    (char *)"--conf", (char *)"write_sidecar_files=never",
-                   (char *)"--conf", (char *)"opencl=false" };
-  if(dt_init(11, args, FALSE, TRUE, nullptr)) return 3;
+                   (char *)"--conf", (char *)"opencl=false", (char *)"--disable-opencl" };
+  if(dt_init(12, args, FALSE, TRUE, nullptr)) return 3;
   int result = 0;
   try
   {

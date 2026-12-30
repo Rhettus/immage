@@ -793,6 +793,7 @@ fn asset_to_library_image(local_path: &str, a: &Asset) -> crate::typed_library::
         version: 0,
         copy: false,
         morfphoto_preview: None,
+        metadata_incomplete: None,
     }
 }
 

@@ -35,6 +35,7 @@ export function usableLensLabel(value?: string | null): string {
 export const takenAt = (i: Known) => i.exif.datetime || i.exif.file_datetime || "";
 
 export type ImageEntry = {
+  metadata_incomplete?: boolean | null;
   localIndex?: { assetId: string; variantId: string; subject: string };
   // a search result known from the Library Index alone, whose drive may be away
   indexOnly?: boolean;
@@ -95,6 +96,7 @@ export async function openFolder(path: string, recursive = false, skip: string[]
                                  onBatch?: (images: ImageEntry[], done: number, total: number, files?: string[],
                                             known?: Known[], syncedThumbnails?: boolean) => void,
                                  onSource?: (source: FolderSource) => void,
+                                 onSkipped?: (names: string[]) => void,
 ): Promise<ImageEntry[]> {
   const token = ++folderToken;
   type Progress = { token: number; done: number; total: number; images: ImageEntry[]; files?: string[]; known?: Known[]; syncedThumbnails?: boolean };
@@ -112,6 +114,7 @@ export async function openFolder(path: string, recursive = false, skip: string[]
     if (token !== folderToken) throw "superseded";
     const reply = await commands.openFolder(path, recursive, skip, token);
     if (token !== folderToken) throw "superseded";
+    onSkipped?.(reply.skipped ?? []);
     return reply.images;
   } catch (e) {
     if (token !== folderToken) throw "superseded";
