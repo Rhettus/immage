@@ -14,6 +14,17 @@ export function isAdvancedControl(id: string): boolean {
 // Clarity's and Texture's detail sliders stand in for their single slider:
 // each set sits in a box headed by its name, the rows without the "Texture: "
 // prefix, all on the full layout, and the tuning sliders after the three bands a little apart
+// the row's control, made once: a new object would draw its slider again at every render
+const rowControls = new WeakMap<Control, Control>();
+function rowControl(c: Control): Control {
+  let row = rowControls.get(c);
+  if (!row) {
+    row = { ...c, label: c.label.replace(/^[^:]+:\s*/, ""), wide: true };
+    rowControls.set(c, row);
+  }
+  return row;
+}
+
 export function detailRows(controls: Control[], render: (c: Control) => ReactNode, advanced: boolean): ReactNode[] {
   const visible = controls.filter((c) => advanced || !isAdvancedControl(c.id));
   const rows: ReactNode[] = [];
@@ -32,7 +43,7 @@ export function detailRows(controls: Control[], render: (c: Control) => ReactNod
       <div className="subcard detail-group" key={`${m[1]}group`} data-detail-group={title}>
         <div className="subcard-head">{title}</div>
         {group.map((d) => {
-          const row = render({ ...d, label: d.label.replace(/^[^:]+:\s*/, ""), wide: true });
+          const row = render(rowControl(d));
           const gap = !tuning && !/_gain_(coarse|medium|fine)$/.test(d.id);
           tuning ||= gap;
           return gap ? <div className="detail-tuning" key={`${d.id}-gap`}>{row}</div> : row;

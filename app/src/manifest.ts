@@ -629,15 +629,22 @@ export const NO_TM_CHOICES: Record<string, number> = {
   mod_saturation: MOD_CBRGB,
 };
 // choices for a photo with no tone mapper (non-RAW / LDR or TM_NONE): same
-// non-tone-mapper modules as masks (color balance rgb and exposure)
+// non-tone-mapper modules as masks (color balance rgb and exposure). made once
+// for each choice: a new object would draw its slider again at every render
+const nonTmChoices = new WeakMap<ModuleChoice, ModuleChoice>();
 export const nonTmModuleChoice = (c: ModuleChoice): ModuleChoice => {
   if (!(c.control in NO_TM_CHOICES)) return c;
-  const fallback = NO_TM_CHOICES[c.control];
-  return {
-    ...c,
-    options: c.options.filter((o) => o.value !== MOD_TM)
-      .map((o) => ({ ...o, preferred: o.value === fallback })),
-  };
+  let made = nonTmChoices.get(c);
+  if (!made) {
+    const fallback = NO_TM_CHOICES[c.control];
+    made = {
+      ...c,
+      options: c.options.filter((o) => o.value !== MOD_TM)
+        .map((o) => ({ ...o, preferred: o.value === fallback })),
+    };
+    nonTmChoices.set(c, made);
+  }
+  return made;
 };
 const MOD_BW_CALIBRATION = 0, MOD_BW_EQUALIZER = 1;
 const shared = (value: number, op: string, name: string, preferred: boolean): ModuleOption =>

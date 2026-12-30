@@ -294,6 +294,20 @@ export function PanelView(props: PanelProps) {
     onJumpAdvanced={props.onJumpAdvanced ? onJumpAdvanced : undefined} />;
 }
 
+// a slider a converted negative or a film simulation turns off, with the reason
+// as its note; made once, so its slider's memo holds
+const greyedControls = { negative: new WeakMap<Control, Control>(), film: new WeakMap<Control, Control>() };
+function greyed(c: Control, negative: boolean): Control {
+  const kept = negative ? greyedControls.negative : greyedControls.film;
+  let made = kept.get(c);
+  if (!made) {
+    made = { ...c, note: negative ? "set in Negative: a converted negative turns this module off"
+      : "set in Film Simulation: a film simulation turns the tone mapper off" };
+    kept.set(c, made);
+  }
+  return made;
+}
+
 type AdvancedOnly = "onTurn" | "onPicked" | "onAdvancedEdit" | "onToneMapperGuard" | "pick" | "photos";
 
 // sessionState is not read: it is there for the memo to compare
@@ -440,9 +454,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
     // a converted negative's Temp, Tint and Whites are the negative's own
     const c = routedControl(c0, values);
     return {
-    control: negative(c) ? { ...c, note: values.neg_on === 1
-      ? "set in Negative: a converted negative turns this module off"
-      : "set in Film Simulation: a film simulation turns the tone mapper off" } : withOptions(c),
+    control: negative(c) ? greyed(c, values.neg_on === 1) : withOptions(c),
     value: values[c.id] ?? c.neutral ?? 0,
     neutral: session?.neutral[c.id] ?? c.neutral ?? 0,
     disabled: disabled || !controlUsable(c0, values, session?.raw), onChange: (v: number) => onChange(c, v),

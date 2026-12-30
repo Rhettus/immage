@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The panels and sliders in Chromium with production React: a slider's move
-// draws its panel alone, and a panel still follows everything it
+// draws its panel and itself alone, and a panel still follows everything it
 // reads from the open photo. CHROMIUM names the browser when it is not `chromium`.
 import { createRequire } from 'node:module';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -85,8 +85,9 @@ function panelsOf(ldr,set={}){
 function dragged(name,ldr,set){
  const v=panelsOf(ldr,set);
  for(let n=1;n<=20;n++){v.s.values.exposure=n/100;v.draw('latest');}
- const {panels:p}=count;
+ const {panels:p,sliders:sl}=count;
  assert(JSON.stringify(p)==='{"basic":20}',name+': an Exposure drag of 20 moves rendered panels '+JSON.stringify(p));
+ assert(JSON.stringify(sl)==='{"exposure":20}',name+': an Exposure drag of 20 moves rendered sliders '+JSON.stringify(sl));
  v.div.querySelector('[data-panel-id=basic] [data-control-id=contrast] label').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
  assert(v.seen.called==='latest',name+': a memoized panel used an old callback');
  v.end();
@@ -134,7 +135,7 @@ function scopes(){
 try{
  sliders();dragged('RAW',false);dragged('JPEG',true);dragged('film simulation',false,{sf_on:1});dragged('no tone mapper',false,{tm_mode:2});
  const redrawn=fresh();scopes();
- await fetch('/result',{method:'POST',body:JSON.stringify({sliders:'ok',drags:'one panel per move',redrawn,scopes:'ok'})});
+ await fetch('/result',{method:'POST',body:JSON.stringify({sliders:'ok',drags:'one panel and one slider per move',redrawn,scopes:'ok'})});
 }catch(error){await fetch('/result',{method:'POST',body:JSON.stringify({error:String(error?.stack??error)})});}`;
 // each memoized component counts the renders its memo lets through: the first
 // line of its body, so what is counted is what React ran
