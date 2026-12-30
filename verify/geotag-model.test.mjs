@@ -48,8 +48,8 @@ registerHooks({
 const {
   parseCoordinates, sameCoordinates, classifyLocationChange, COORDINATE_TOLERANCE,
   geotagTargets, geotagTargetKey, hiddenPartnerCount, filterHiddenCount, countNotInView,
-  classifyGeotagTarget, summarizeGeotagTargets, geotagTargetPhoto, geotagTargetEligibility, geotagIntrinsicSkip,
-  indexGeotagPhotos, cachedGeotagPhotoIndex, clearCachedGeotagPhotoIndexes, geotagIndexedTargetEligibility,
+  classifyGeotagTarget, summarizeGeotagTargets, geotagTargetPhoto, geotagTargetEligibility,
+  geotagIntrinsicSkip, indexGeotagPhotos, cachedGeotagPhotoIndex, clearCachedGeotagPhotoIndexes, geotagIndexedTargetEligibility,
   ordinaryAttempt, reviewedAttempt, countGeotagOutcomes, pendingUndoTargets, retainedUndoTargets,
   geotagGroups, geotagTargetProposal, geotagStripWindow, geotagTargetEligibilityWithCurrent,
   isGeotagAttemptActionable, sameFullGeolocation,
@@ -1102,6 +1102,7 @@ test('unknown Undo recovery distinguishes not-written from restored', () => {
   assert.equal(geotagState().run.counts.unknown, 0);
   resetStore();
 });
+
 test('repeated restarts never promote an unreviewed Undo conflict', () => {
   resetStore();
   stage([photo(1)]);

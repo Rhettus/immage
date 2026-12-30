@@ -598,6 +598,7 @@ test('a reviewed unchanged conflict is actionable without calling write', async 
   assert.equal(geotagState().run.counts.unchanged, 1);
   assert.equal(geotagState().run.counts.applied, 0);
 });
+
 test('an unreviewed Undo conflict stays out of every Retry plan until review moves the baseline', async () => {
   resetStore();
   stage([photo(1)]);

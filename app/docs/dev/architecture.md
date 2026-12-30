@@ -374,7 +374,7 @@ Grid’s bottom toolbar can override the saved pair-stacking preference for the 
 | [aspectRatio.ts](../../src/aspectRatio.ts) | `displayAspectRatio` gives a cell its temporary ratio from library metadata (orientation and crop applied) until the loaded thumbnail's size replaces it (`bitmapAspectRatio`). Used by library.ts and useJustifiedFilmstrip.ts so the justified layout does not jump when thumbnails arrive. |
 | [captureTime.ts](../../src/captureTime.ts) | Capture-time arithmetic for the batch offset dialog. Camera clocks are wall times, so `captureMillis`, `captureStamp` and `captureShift` use UTC arithmetic and never the computer's DST rules. Used by CaptureTimeDialog.tsx and App.tsx (`capture_times`); `verify/capture-time.test.mjs` covers it. |
 | [folderSource.ts](../../src/folderSource.ts) | Where an open folder under the morfPhoto mapping got its photos, pure: the `FolderSource` of the engine's `folder-source` event (mapped root, `offline`, `localCopy`, `syncedAt`), `isOffline`, `within`, and `mirrorChangeTouches(folder, recursive, root, change)`, which decides whether a `mirror-changed` event (`MirrorChange`) should re-read the open folder. Used by library.ts, Filmstrip.tsx and App.tsx; `verify/folder-source.test.mjs`. |
-| [gridTurn.ts](../../src/gridTurn.ts) | `gridTurnTargets`: the photos Rotate Left/Right turns in the Library grid, the key photo's multi-selection (else itself) without stacked companions or photos off this computer. The grid hides the open photo, so App.tsx never turns that one in their place; Discard History is disabled there (`disabledViewActions`). |
+| [gridTurn.ts](../../src/gridTurn.ts) | `gridTurnTargetsFromBase` applies Rotate's stacked-companion and remote eligibility to App's already scoped base; `gridTurnTargets` retains the key-photo `markScope` wrapper for other callers. Rotate turns the key photo's multi-selection (else itself), without stacked companions or photos off this computer. The grid hides the open photo, so App.tsx never turns that one in their place; Discard History is disabled there (`disabledViewActions`). |
 | [gridSelection.ts](../../src/gridSelection.ts) | Pure rules for browsing the grid without opening photos in the darkroom: clicking or stepping with arrows only moves the selection and the inspected photo (Metadata, Keywording, Copy/Paste, Export). `gridActivePhoto`, `stepGridSelection`, `shouldOpenOnPick`, `photoToOpenOnLeaveGrid` (the session opens when the grid is left or a photo is edited). Used by App.tsx and useCullReview.ts. |
 | [justifiedLayout.ts](../../src/justifiedLayout.ts), [useJustifiedFilmstrip.ts](../../src/useJustifiedFilmstrip.ts) | The Library's justified layout. `justifiedLayout.ts` is pure row geometry: `calculateJustifiedLayout` from `JustifiedItem` aspect ratios and `JustifiedLayoutOptions`, `findRowAtY`, `findNearestInAdjacentRow` (arrow navigation between rows), `visibleRowRange`. `useJustifiedFilmstrip` measures the viewport (no layout while it has no width, as when the window is still hidden at startup, so the saved scroll position waits for the real rows), builds the layout over the listed and known photos (cell headers and footers add `JUSTIFIED_DECORATIONS`), windows the rows in view (`justifiedWindow`), drives thumbnail loading for them and gives Filmstrip the `LibraryNavigation` `move`. `justifiedDestination` is the scroll target of a move. |
 | [libraryFacets.ts](../../src/libraryFacets.ts) | Find's value lists for Search in = All folders. `useLibraryFacets(on, open, filter, search)` asks the `find_facets` command (the local morfPhoto mirror and the photo cache, see find_facets.rs) for only the lists the open editor shows (`LISTS`), counted over the whole library rather than the result pages loaded. With one folder, filter.ts `facets` stays the source. `shownValues` limits a list to the `MOST_USED` values plus chosen and typed ones. Used by FindPanel.tsx and FindEditors.tsx; tested by `verify/library-facets.test.mjs`. |
@@ -2525,7 +2525,10 @@ silently. `assignGeotagDraft` stores path, version, engine epoch, the expected
 baseline and a place-group id. Equal coordinates reuse a group, different
 coordinates create an independent group, and reassignment gives the moved
 target a fresh pending snapshot. Selection and filter changes do not retarget
-it. `replaceExisting` starts false. `refreshGeotagEpoch` is a deprecated
+it. Asynchronous map clicks capture their exact targets before cluster reads;
+a mode, data, style or scene-destruction generation change prevents a late
+commit, while a selection-only change cannot retarget the captured click.
+`replaceExisting` starts false. `refreshGeotagEpoch` is a deprecated
 compatibility no-op: engine `ready` never rewrites a snapshot's epoch or
 reauthorizes its old baseline. The post-restart recovery below revalidates the
 exact path+version identity at the current epoch before any write.
@@ -2710,7 +2713,11 @@ RTL, so scrolling and End navigation keep the correct window mounted. If scrolli
 This path is manual only. Immich reference suggestions and GPX/interpolation
 have no staging or write path. Remote Immich entries, videos, and index-only or
 missing rows remain visible as ineligible and are skipped with per-target
-reasons.
+reasons. Mounted-video classification is local to Geotag's strict negative-ID
+floor; the shared `isRemote` predicate and other photo-only scan consumers keep
+their established contract. The reusable photo index is weakly keyed by listing
+array, and App explicitly clears those indexes when Geotag closes so a map-only
+close cannot retain the old listing.
 
 A video is drawn by the page and encoded by Rust, as WebKitGTK has no encoder.
 [tripVideo.ts](../../src/tripVideo.ts) redraws its map itself in place of

@@ -7,47 +7,32 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Bulk geotagging:** Large draft, Review and Undo lists load rows as you scroll,
-  while counts and actions cover every target. Reopening a list keeps your place,
-  including the Review header and tall wrapped rows. The large-map target strip
-  follows scrolling and keyboard focus in either interface direction. When scrolling
-  moves a focused row or cell out of view, focus moves to the list’s scroll area.
-  **Done** brings the first unresolved row into view and keeps focus in the panel,
-  skipping photos Immage cannot write and unavailable actions.
-- **Bulk geotagging:** **Apply** and **Retry** show independent replacement
-  counts and action-specific hints.
-- **Bulk geotagging:** Releasing a photo drag no longer cancels its
-  asynchronous map drop.
-- **Bulk geotagging:** Map clicks keep the captured photo selection and original
-  coordinates while asynchronous cluster lookups finish.
-- **Bulk geotagging:** Saved-place names use each choice’s own coordinates,
-  with precise labels for duplicate names and coordinate fallbacks.
-- **Bulk geotagging:** Automatic recovery skips photos that cannot be written,
-  continues after an individual read failure, and stops if the engine is lost.
-- **Bulk geotagging:** A stale photo does not block later current photos after
-  a restart. A genuine engine change still stops the run.
-- **Bulk geotagging:** Changed values still require **Review** before another
-  write, even after repeated restarts. Re-reads update only their owning run.
-- **Bulk geotagging:** While the Geotag grid is open, other grid actions use
-  only photos shown in the current view.
-- **Bulk geotagging:** Selections hidden by filters or collapsed stacks stay
-  selected and are counted as out of view.
-- **Bulk geotagging:** Geotag releases its cached photo lookup when you
-  leave the map.
-- **Bulk geotagging:** Mounted videos keep their own Geotag classification
-  without changing other photo counts.
-- **Bulk geotagging:** Known location-write failures appear in the
-  interface language.
-- **Bulk geotagging:** Location updates stay attached to the correct photo
-  after an engine restart.
 - **Bulk geotagging:** Stage exact selected photo versions as draft places by
   entering coordinates, clicking a saved pin or empty map, or dragging photos.
   Review each target, then **Apply** writes in order with **Stop**, per-photo
   outcomes, reviewed **Retry** and **Undo location changes** for metadata.
+  Selections hidden by filters or stacks stay selected and are counted as out
+  of view; other grid actions use only photos shown in the current view. Saved
+  and draft pins keep their original coordinates, and saved-place buttons use
+  their own coordinates and precise labels. Automatic recovery skips photos
+  that cannot be written and continues after an individual read failure.
+  Changed values still require **Review** before another write, even after
+  repeated restarts. **Apply** and **Retry** show independent replacement
+  counts, and known location-write failures appear in the interface language.
   **Replace existing locations** is off by default. Moving a photo clears the
   old position’s elevation; Undo restores the complete previous value. Immich
-  references and GPX tracks are not included. See
-  [Map](app/docs/map.md#add-locations-to-selected-photos).
+  references and GPX tracks are not included. Thanks to Astra for the review.
+  See [Map](app/docs/map.md#add-locations-to-selected-photos).
+- **Bulk geotagging:** Large draft, Review and Undo lists load rows as you
+  scroll, while counts and actions cover every target. Reopening a list keeps
+  your place, including the Review header and tall wrapped rows. The large-map
+  target strip follows scrolling and keyboard focus in either interface
+  direction. When scrolling moves a focused row or cell out of view, focus moves
+  to the list’s scroll area. **Done** brings the first unresolved row into view
+  and keeps focus in the panel, skipping photos Immage cannot write and
+  unavailable actions.
+  Using **Re-read metadata** to resolve an Undo conflict also updates the
+  progress counts.
 - **Map:** See where the photos in the open folder were taken, on a globe or a
   flat map, in dark, light or satellite style. Open it from the Map button under
   People. Select a place to show only its photos in the grid.

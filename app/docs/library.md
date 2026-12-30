@@ -305,8 +305,7 @@ after review.
    conflicted, or when an engine restart leaves a stale row after automatic
    recovery could not finish. Immage and the photo’s drive must be available.
    A changed value still requires **Review** before another write, even after
-   repeated restarts.
-   Automatic recovery skips photos that cannot be written and
+   repeated restarts. Automatic recovery skips photos that cannot be written and
    continues after an individual read failure. A stale row does not block later
    current rows, and a stale Undo that had not started keeps **Re-read metadata**
    when reading it can help. Permanent remote entries and videos do not offer
@@ -321,9 +320,9 @@ Moving a photo to a new position clears elevation saved at the old position.
 **Undo location changes** restores the complete previous value, including
 elevation when it was captured. Saved-place choices appear 24 at a time, with
 previous and next buttons for the rest. Names use each choice’s own coordinates;
-duplicate names and coordinate fallbacks use six decimal places. Draft, Review and Undo lists
-load rows as you scroll, with counts and actions for every target. Reopening a list
-keeps your scroll position.
+duplicate names and coordinate fallbacks use six decimal places. Draft, Review
+and Undo lists load rows as you scroll, with counts and actions for every target.
+Reopening a list keeps your scroll position.
 
 While the **Geotag** grid is open, other grid actions use only photos shown in
 the current view, apart from stack partners an action intentionally includes.

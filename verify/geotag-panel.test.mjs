@@ -617,6 +617,7 @@ test('the strip shows retained Undo outcomes with their origin named', () => {
     assert.ok(cell.props.className.includes('outcome-conflicted'));
   } finally { m.unmount(); }
 });
+
 // --- action-specific Apply/Retry summaries -------------------------------------
 test('summarizeGeotagAttempts derives independent Apply and Retry summaries without double counting', () => {
   const row = (attempt, retryAttempt, eligibility) => ({ attempt, retryAttempt, eligibility });
@@ -787,6 +788,7 @@ test('mixed Apply and Retry replacement behavior suppresses only the ambiguous s
   } finally { m.unmount(); }
 });
 
+// --- indexed resolution and windowing -------------------------------------------
 test('geotagPanelRows matches scan-based resolution, eligibility and both attempt rules', () => {
   const located = { latitude: 1, longitude: 2 };
   const photos = [
@@ -1954,4 +1956,20 @@ test('Review header resize updates anchoring without reopening the dialog', () =
     m.unmount();
     globalThis.ResizeObserver = OriginalObserver;
   }
+});
+
+test('the not-in-view count keeps the path+version rule and the imgid fallback', () => {
+  resetGeotag();
+  const photos = [photo(1, 'a.jpg'), photo(2, 'b.jpg'), photo(3, 'c.jpg')];
+  assert.equal(store.stageGeotagDraft({ proposed: PROPOSED, photos, epoch: 7 }), true);
+  const spies = { apply: [], undo: [], reread: [] };
+  // the view shows b.jpg by path+version; a path-less legacy row matches a.jpg by imgid
+  const view = [photo(2, 'b.jpg'), { imgid: 1, filename: 'legacy.jpg' }];
+  const m = mount(GeotagPanel, { ...panelProps(photos, spies), view });
+  try {
+    globalThis.__tCalls = [];
+    m.rerender();
+    assert.equal(tCalls('geotag.notInView').at(-1)?.n, 1,
+      'only c.jpg is missing: path+version wins and the imgid fallback covers the path-less row');
+  } finally { m.unmount(); }
 });
