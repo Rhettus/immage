@@ -101,25 +101,29 @@ static const dt_airemove_patch_t *_entries_find(const dt_airemove_params_t *p)
   return NULL;
 }
 
-// whether the boxes are of the entry's size, and so can be read from it
-static gboolean _fits(const dt_airemove_params_t *p)
+// how many sample channels (1 for raw mosaic, 3 for RGB) the boxes and entry
+// height describe, or 0 if invalid
+static int _channels_of(const dt_airemove_params_t *p)
 {
-  if(p->count < 1 || p->count > DT_AIREMOVE_MAX || p->entry_width < 1 || p->entry_height < 1) return FALSE;
+  if(p->count < 1 || p->count > DT_AIREMOVE_MAX || p->entry_width < 1 || p->entry_height < 1) return 0;
   gint64 rows = 0;
   for(int k = 0; k < p->count; k++)
   {
     const int32_t *b = p->box + 4 * k;
     if(b[0] < 0 || b[1] < 0 || b[2] < 1 || b[3] < 1 || b[2] > p->entry_width || b[0] > G_MAXINT32 - b[2]
        || b[1] > G_MAXINT32 - b[3])
-      return FALSE;
-    rows += 2 * (gint64)b[3];
+      return 0;
+    rows += (gint64)b[3];
   }
-  return rows == p->entry_height;
+  if(2 * rows == p->entry_height) return 1;
+  if(4 * rows == p->entry_height) return 3;
+  return 0;
 }
 
 const dt_airemove_patch_t *removals_acquire(const dt_imgid_t imgid, const dt_airemove_params_t *p)
 {
-  if(g_private_get(&_off) || !_fits(p)) return NULL;
+  const int channels = _channels_of(p);
+  if(g_private_get(&_off) || !channels) return NULL;
   const guint generation = dt_dtdata_generation();
   g_mutex_lock(&_lock);
   const dt_airemove_patch_t *known = _entries_find(p);
@@ -133,7 +137,7 @@ const dt_airemove_patch_t *removals_acquire(const dt_imgid_t imgid, const dt_air
   if(missing) return NULL;
 
   dt_dtdata_ref_t ref = { .kind = DT_DTDATA_KIND_PATCH, .origin = DT_DTDATA_ORIGIN_AUTHORITATIVE,
-                          .width = p->entry_width, .height = p->entry_height, .bpc = 16 };
+                          .width = p->entry_width, .height = p->entry_height, .bpc = channels == 3 ? 8 : 16 };
   g_strlcpy(ref.entry, p->entry, sizeof(ref.entry));
   int w = 0, h = 0;
   // a photo on a drive that does not answer would hold the pipe
@@ -162,7 +166,7 @@ const dt_airemove_patch_t *removals_acquire(const dt_imgid_t imgid, const dt_air
   }
   _entry_t *e = g_new0(_entry_t, 1);
   e->data = data;
-  e->pub = (dt_airemove_patch_t){ .data = data, .width = w, .height = h };
+  e->pub = (dt_airemove_patch_t){ .data = data, .width = w, .height = h, .channels = channels };
   g_strlcpy(e->name, p->entry, sizeof(e->name));
   e->refs = 1;
   _entries = g_list_prepend(_entries, e);
@@ -310,6 +314,11 @@ gboolean removals_put(const dt_imgid_t imgid, const dt_airemove_params_t *p, flo
 {
   const dt_airemove_patch_t *patch = removals_acquire(imgid, p);
   if(!patch) return FALSE;
+  if(patch->channels != 1)
+  {
+    removals_release(patch);
+    return FALSE;
+  }
   size_t row = 0;
   for(int k = 0; k < p->count; k++)
   {
@@ -331,7 +340,9 @@ gboolean removals_put(const dt_imgid_t imgid, const dt_airemove_params_t *p, flo
 typedef struct _removal_t
 {
   int x, y, w, h;
+  int channels;      // 1: raw uint16 samples; 3: RGB uint8 interleaved
   uint16_t *samples;
+  uint8_t *rgb;
   uint8_t *mask;
   gboolean fill;   // to be filled again
 } _removal_t;
@@ -340,25 +351,38 @@ static void _clear(gpointer data)
 {
   _removal_t *r = data;
   g_free(r->samples);
+  g_free(r->rgb);
   g_free(r->mask);
 }
 
-// a removal's samples and mask out of whole-sensor buffers. FALSE when the
-// mask is empty or memory is short
-static gboolean _cut(_removal_t *r, const uint16_t *raw, const uint8_t *mask, const int w, const int h)
+// bounding box of nonzero pixels in `mask`; FALSE when empty
+static gboolean _mask_bounds(const uint8_t *mask, const int w, const int h, int *x0, int *y0, int *x1, int *y1)
 {
-  int x0 = w, y0 = h, x1 = 0, y1 = 0;
+  int a = w, b = h, c = 0, d = 0;
   for(int y = 0; y < h; y++)
     for(int x = 0; x < w; x++)
       if(mask[(size_t)y * w + x])
       {
-        x0 = MIN(x0, x);
-        y0 = MIN(y0, y);
-        x1 = MAX(x1, x + 1);
-        y1 = MAX(y1, y + 1);
+        a = MIN(a, x);
+        b = MIN(b, y);
+        c = MAX(c, x + 1);
+        d = MAX(d, y + 1);
       }
-  if(x1 <= x0) return FALSE;
-  *r = (_removal_t){ x0, y0, x1 - x0, y1 - y0 };
+  if(c <= a) return FALSE;
+  *x0 = a;
+  *y0 = b;
+  *x1 = c;
+  *y1 = d;
+  return TRUE;
+}
+
+// a removal's samples and mask out of whole-sensor buffers. FALSE when the
+// mask is empty or memory is short
+static gboolean _cut_raw(_removal_t *r, const uint16_t *raw, const uint8_t *mask, const int w, const int h)
+{
+  int x0, y0, x1, y1;
+  if(!_mask_bounds(mask, w, h, &x0, &y0, &x1, &y1)) return FALSE;
+  *r = (_removal_t){ .x = x0, .y = y0, .w = x1 - x0, .h = y1 - y0, .channels = 1 };
   r->samples = g_try_malloc((size_t)r->w * r->h * sizeof(uint16_t));
   r->mask = g_try_malloc((size_t)r->w * r->h);
   if(!r->samples || !r->mask)
@@ -374,6 +398,34 @@ static gboolean _cut(_removal_t *r, const uint16_t *raw, const uint8_t *mask, co
   return TRUE;
 }
 
+// a removal's RGB pixels and mask out of a 4-channel uint8 JPEG baseline
+static gboolean _cut_jpeg(_removal_t *r, const uint8_t *rgba, const uint8_t *mask, const int w, const int h)
+{
+  int x0, y0, x1, y1;
+  if(!_mask_bounds(mask, w, h, &x0, &y0, &x1, &y1)) return FALSE;
+  *r = (_removal_t){ .x = x0, .y = y0, .w = x1 - x0, .h = y1 - y0, .channels = 3 };
+  r->rgb = g_try_malloc((size_t)r->w * r->h * 3);
+  r->mask = g_try_malloc((size_t)r->w * r->h);
+  if(!r->rgb || !r->mask)
+  {
+    _clear(r);
+    return FALSE;
+  }
+  for(int y = 0; y < r->h; y++)
+  {
+    const uint8_t *src = rgba + ((size_t)(y + y0) * w + x0) * 4;
+    uint8_t *dst = r->rgb + (size_t)y * r->w * 3;
+    for(int x = 0; x < r->w; x++)
+    {
+      dst[3 * x] = src[4 * x];
+      dst[3 * x + 1] = src[4 * x + 1];
+      dst[3 * x + 2] = src[4 * x + 2];
+    }
+    memcpy(r->mask + (size_t)y * r->w, mask + (size_t)(y + y0) * w + x0, r->w);
+  }
+  return TRUE;
+}
+
 static GArray *_load(const dt_imgid_t imgid, const dt_airemove_params_t *p, char **err)
 {
   GArray *list = g_array_new(FALSE, TRUE, sizeof(_removal_t));
@@ -384,17 +436,40 @@ static GArray *_load(const dt_imgid_t imgid, const dt_airemove_params_t *p, char
   for(int k = 0; patch && k < p->count; k++)
   {
     const int32_t *b = p->box + 4 * k;
-    _removal_t r = { b[0], b[1], b[2], b[3] };
-    r.samples = g_malloc((size_t)r.w * r.h * sizeof(uint16_t));
+    _removal_t r = { .x = b[0], .y = b[1], .w = b[2], .h = b[3], .channels = patch->channels };
     r.mask = g_malloc((size_t)r.w * r.h);
-    for(int y = 0; y < r.h; y++)
+    if(patch->channels == 3)
     {
-      const uint16_t *const s = patch->data + (row + y) * patch->width;
-      const uint16_t *const m = s + (size_t)r.h * patch->width;
-      memcpy(r.samples + (size_t)y * r.w, s, r.w * sizeof(uint16_t));
-      for(int x = 0; x < r.w; x++) r.mask[(size_t)y * r.w + x] = m[x] / 257;
+      r.rgb = g_malloc((size_t)r.w * r.h * 3);
+      for(int y = 0; y < r.h; y++)
+      {
+        const uint16_t *const rp = patch->data + (row + y) * patch->width;
+        const uint16_t *const gp = rp + (size_t)r.h * patch->width;
+        const uint16_t *const bp = gp + (size_t)r.h * patch->width;
+        const uint16_t *const mp = bp + (size_t)r.h * patch->width;
+        uint8_t *const dst = r.rgb + (size_t)y * r.w * 3;
+        for(int x = 0; x < r.w; x++)
+        {
+          dst[3 * x] = (uint8_t)(rp[x] / 257);
+          dst[3 * x + 1] = (uint8_t)(gp[x] / 257);
+          dst[3 * x + 2] = (uint8_t)(bp[x] / 257);
+          r.mask[(size_t)y * r.w + x] = (uint8_t)(mp[x] / 257);
+        }
+      }
+      row += 4 * (size_t)r.h;
     }
-    row += 2 * (size_t)r.h;
+    else
+    {
+      r.samples = g_malloc((size_t)r.w * r.h * sizeof(uint16_t));
+      for(int y = 0; y < r.h; y++)
+      {
+        const uint16_t *const s = patch->data + (row + y) * patch->width;
+        const uint16_t *const m = s + (size_t)r.h * patch->width;
+        memcpy(r.samples + (size_t)y * r.w, s, r.w * sizeof(uint16_t));
+        for(int x = 0; x < r.w; x++) r.mask[(size_t)y * r.w + x] = (uint8_t)(m[x] / 257);
+      }
+      row += 2 * (size_t)r.h;
+    }
     g_array_append_val(list, r);
   }
   if(patch) removals_release(patch);
@@ -424,6 +499,7 @@ static gboolean _lay(lama_baseline_t *b, const dt_imgid_t snap, _removal_t *r, l
                      void *data, char **err)
 {
   const int w = lama_baseline_width(b), h = lama_baseline_height(b);
+  const gboolean jpeg = lama_baseline_kind(b) == LAMA_BASELINE_KIND_JPEG_U8_4CH;
   if(r->x + r->w > w || r->y + r->h > h)
   {
     *err = g_strdup("a removal does not fit the photo");
@@ -431,6 +507,40 @@ static gboolean _lay(lama_baseline_t *b, const dt_imgid_t snap, _removal_t *r, l
   }
   if(!r->fill)
   {
+    if(jpeg)
+    {
+      if(r->channels != 3 || !r->rgb)
+      {
+        *err = g_strdup("removal_missing");
+        return FALSE;
+      }
+      uint8_t *rgba = g_try_malloc((size_t)w * h * 4);
+      if(!rgba)
+      {
+        *err = g_strdup("out of memory for the image data");
+        return FALSE;
+      }
+      memcpy(rgba, lama_baseline_native_pixels(b), (size_t)w * h * 4);
+      for(int y = 0; y < r->h; y++)
+        for(int x = 0; x < r->w; x++)
+          if(r->mask[(size_t)y * r->w + x])
+          {
+            uint8_t *dst = rgba + ((size_t)(y + r->y) * w + x + r->x) * 4;
+            const uint8_t *src = r->rgb + ((size_t)y * r->w + x) * 3;
+            dst[0] = src[0];
+            dst[1] = src[1];
+            dst[2] = src[2];
+          }
+      const gboolean ok = lama_baseline_set_native(b, rgba);
+      g_free(rgba);
+      if(!ok) *err = g_strdup("out of memory for the image data");
+      return ok;
+    }
+    if(r->channels != 1 || !r->samples)
+    {
+      *err = g_strdup("removal_missing");
+      return FALSE;
+    }
     uint16_t *raw = g_try_malloc((size_t)w * h * sizeof(uint16_t));
     if(!raw)
     {
@@ -458,9 +568,14 @@ static gboolean _lay(lama_baseline_t *b, const dt_imgid_t snap, _removal_t *r, l
   double ms = 0.0;
   _removal_t made = { 0 };
   gboolean ok = lama_remove_fill_native(b, snap, mask, 0, FALSE, step, data, &ms, NULL, err);
-  if(ok && !(ok = _cut(&made, lama_baseline_native_pixels(b), mask, w, h)
-                  && lama_baseline_set_native(b, lama_baseline_native_pixels(b))))
-    *err = g_strdup("out of memory for a removal");
+  if(ok)
+  {
+    const gboolean cut_ok = jpeg
+      ? _cut_jpeg(&made, lama_baseline_native_pixels(b), mask, w, h)
+      : _cut_raw(&made, lama_baseline_native_pixels(b), mask, w, h);
+    if(!(ok = cut_ok && lama_baseline_set_native(b, lama_baseline_native_pixels(b))))
+      *err = g_strdup("out of memory for a removal");
+  }
   g_free(mask);
   if(!ok)
   {
@@ -473,17 +588,19 @@ static gboolean _lay(lama_baseline_t *b, const dt_imgid_t snap, _removal_t *r, l
 }
 
 // the list as one entry of `imgid`'s .dtdata, and the params that name it
-static gboolean _store(const dt_imgid_t imgid, const GArray *list, dt_airemove_params_t *p, char **err)
+static gboolean _store(const dt_imgid_t imgid, const GArray *list, const int channels,
+                       dt_airemove_params_t *p, char **err)
 {
   memset(p, 0, sizeof(*p));
   if(!list->len) return TRUE;
+  const int planes = channels == 3 ? 4 : 2;
   int width = 0;
   gint64 height = 0;
   for(guint k = 0; k < list->len; k++)
   {
     const _removal_t *r = &g_array_index(list, _removal_t, k);
     width = MAX(width, r->w);
-    height += 2 * (gint64)r->h;
+    height += (gint64)planes * r->h;
   }
   float *gray = height < G_MAXINT32 ? dt_alloc_align_float((size_t)width * height) : NULL;
   if(!gray)
@@ -496,13 +613,28 @@ static gboolean _store(const dt_imgid_t imgid, const GArray *list, dt_airemove_p
   for(guint k = 0; k < list->len; k++)
   {
     const _removal_t *r = &g_array_index(list, _removal_t, k);
-    for(int y = 0; y < r->h; y++)
-      for(int x = 0; x < r->w; x++)
-      {
-        gray[(row + y) * width + x] = r->samples[(size_t)y * r->w + x] / 65535.0f;
-        gray[(row + r->h + y) * width + x] = r->mask[(size_t)y * r->w + x] / 255.0f;
-      }
-    row += 2 * (size_t)r->h;
+    if(channels == 3)
+    {
+      for(int y = 0; y < r->h; y++)
+        for(int x = 0; x < r->w; x++)
+        {
+          const size_t idx = (size_t)y * r->w + x;
+          gray[(row + y) * width + x] = r->rgb[3 * idx] / 255.0f;
+          gray[(row + r->h + y) * width + x] = r->rgb[3 * idx + 1] / 255.0f;
+          gray[(row + 2 * (size_t)r->h + y) * width + x] = r->rgb[3 * idx + 2] / 255.0f;
+          gray[(row + 3 * (size_t)r->h + y) * width + x] = r->mask[idx] / 255.0f;
+        }
+    }
+    else
+    {
+      for(int y = 0; y < r->h; y++)
+        for(int x = 0; x < r->w; x++)
+        {
+          gray[(row + y) * width + x] = r->samples[(size_t)y * r->w + x] / 65535.0f;
+          gray[(row + r->h + y) * width + x] = r->mask[(size_t)y * r->w + x] / 255.0f;
+        }
+    }
+    row += (size_t)planes * r->h;
     p->box[4 * k] = r->x;
     p->box[4 * k + 1] = r->y;
     p->box[4 * k + 2] = r->w;
@@ -521,7 +653,7 @@ static gboolean _store(const dt_imgid_t imgid, const GArray *list, dt_airemove_p
   eng_lock(&session_dtdata_lock, ENG_LOCK_DTDATA);
   const gboolean ok = path[0]
     && dt_dtdata_file_write_gray(path, DT_DTDATA_KIND_PATCH, DT_DTDATA_ORIGIN_AUTHORITATIVE, _PRODUCER, gray, width,
-                                 (int)height, 16, &ref);
+                                 (int)height, channels == 3 ? 8 : 16, &ref);
   eng_unlock(&session_dtdata_lock, ENG_LOCK_DTDATA);
   dt_free_align(gray);
   if(!ok)
@@ -574,17 +706,21 @@ gboolean removals_run(JsonObject *req, JsonBuilder *b, char **err)
   if(!list) return FALSE;
 
   const lama_baseline_result_t opened = lama_baseline_open(snap, &base, err);
-  const gboolean raw = opened == LAMA_BASELINE_OK && lama_baseline_kind(base) == LAMA_BASELINE_KIND_RAW_CFA_U16;
-  if(!raw)
+  const lama_baseline_kind_t kind = opened == LAMA_BASELINE_OK ? lama_baseline_kind(base) : LAMA_BASELINE_KIND_RAW_CFA_U16;
+  const gboolean supported = opened == LAMA_BASELINE_OK
+    && (kind == LAMA_BASELINE_KIND_RAW_CFA_U16 || kind == LAMA_BASELINE_KIND_JPEG_U8_4CH);
+  if(!supported)
   {
     if(opened == LAMA_BASELINE_OK || opened == LAMA_BASELINE_ERR_UNSUPPORTED_SENSOR
-       || opened == LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE)
+       || opened == LAMA_BASELINE_ERR_UNSUPPORTED_DATATYPE
+       || opened == LAMA_BASELINE_ERR_COLOR_UNSUPPORTED)
     {
       g_free(*err);
-      *err = g_strdup("unsupported: only Bayer and X-Trans raw photos take a removal in place");
+      *err = g_strdup("unsupported: only Bayer, X-Trans raw and RGB JPEG photos take a removal in place");
     }
     goto done;
   }
+  const int channels = kind == LAMA_BASELINE_KIND_JPEG_U8_4CH ? 3 : 1;
   if(undo >= 0)
   {
     // those joined to it through overlaps are filled again: a later one was
@@ -608,7 +744,10 @@ gboolean removals_run(JsonObject *req, JsonBuilder *b, char **err)
     double ms = 0.0;
     if(!lama_remove_fill(req, base, snap, 0, FALSE, _step, &job, &mask, &ms, NULL, err)) goto done;
     _removal_t r = { 0 };
-    if(!_cut(&r, lama_baseline_native_pixels(base), mask, lama_baseline_width(base), lama_baseline_height(base)))
+    const gboolean cut_ok = channels == 3
+      ? _cut_jpeg(&r, lama_baseline_native_pixels(base), mask, lama_baseline_width(base), lama_baseline_height(base))
+      : _cut_raw(&r, lama_baseline_native_pixels(base), mask, lama_baseline_width(base), lama_baseline_height(base));
+    if(!cut_ok)
     {
       *err = g_strdup("the mask covers nothing to remove");
       goto done;
@@ -620,7 +759,7 @@ gboolean removals_run(JsonObject *req, JsonBuilder *b, char **err)
     *err = g_strdup("stopped");
     goto done;
   }
-  if(!_store(source, list, &now, err)) goto done;
+  if(!_store(source, list, channels, &now, err)) goto done;
 
   gchar *text = had ? g_base64_encode((const guchar *)&was, sizeof(was)) : g_strdup("");
   engine_add_string(b, "was", text);

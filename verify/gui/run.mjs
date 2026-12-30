@@ -54,7 +54,8 @@ const generativeRaw = selectedCases.includes('generative-remove-raw');
 const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
 const sharedEnhanceRawCase = selectedCases.includes('shared-enhance-raw');
 const removalInPlaceCase = selectedCases.includes('removal-inplace');
-const generativeOrt = generativeCase || sharedEnhanceRawCase || removalInPlaceCase
+const removalInPlaceJpegCase = selectedCases.includes('removal-inplace-jpeg');
+const generativeOrt = generativeCase || sharedEnhanceRawCase || removalInPlaceCase || removalInPlaceJpegCase
   ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
   : null;
 if (exportFallback && !selectedCases.includes('export-dng'))
@@ -583,6 +584,24 @@ try {
     // the case switches to this copy and back, and previews on it in DNG mode
     await copyFile(copiedFixture, join(fixtures, `removal-second${ext}`));
     report.removalInPlaceFixture = { extension: ext, second: `removal-second${ext}`, models: Object.keys(models), onnxRuntime: generativeOrt };
+  }
+  if (removalInPlaceJpegCase) {
+    const ext = extname(copiedFixture);
+    if (!/^\.jpe?g$/i.test(ext))
+      throw new Blocked('removal-inplace-jpeg needs a configured JPEG fixture');
+    const { cp } = await import('node:fs/promises');
+    const source = join(root, 'build/ai-models/lama');
+    try {
+      for (const file of ['config.json', 'model.onnx']) await access(join(source, file), constants.R_OK);
+      await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', 'lama'),
+        { recursive: true, dereference: true });
+    } catch (error) {
+      throw new Blocked(`removal-inplace-jpeg needs lama in build/ai-models (config.json, model.onnx): ${error.message}`);
+    }
+    try { await access(generativeOrt, constants.R_OK); }
+    catch (error) { throw new Blocked(`removal-inplace-jpeg needs ONNX Runtime at ${generativeOrt}: ${error.message}`); }
+    await copyFile(copiedFixture, join(fixtures, `removal-second${ext}`));
+    report.removalInPlaceFixture = { extension: ext, second: `removal-second${ext}`, models: ['lama'], onnxRuntime: generativeOrt };
   }
   if (selectedCases.includes('shared-enhance-raw')) {
     const ext = extname(copiedFixture);

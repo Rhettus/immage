@@ -302,10 +302,14 @@ def lost(run):
 
 
 def refuse(run):
-    photo, jpeg = run.copy(CR2), run.copy(JPEG)
-    a, j = run.edit(photo), run.edit(jpeg)
-    got = run.remove(j, A)
-    check(not got['ok'] and got['error'].startswith('unsupported'), 'a JPEG is refused as unsupported', got)
+    photo = run.copy(CR2)
+    a = run.edit(photo)
+    _, tif = run.export(a, 'plain.tif')
+    tif_copy = run.photos / 'plain.tif'
+    shutil.copy2(tif, tif_copy)
+    t = run.edit(tif_copy)
+    got = run.remove(t, A)
+    check(not got['ok'] and got['error'].startswith('unsupported'), 'a TIFF is refused as unsupported', got)
     got = run.remove(a, [])
     check(not got['ok'], 'an empty mask is refused', got)
     got = run.remove(a, A, on_start=run.cancel)
@@ -315,6 +319,43 @@ def refuse(run):
     check(not got['ok'], 'untagged it is refused', got)
     got = run.remove(a, A)
     check(got['ok'], 'and it works afterwards', got.get('error'))
+
+
+def jpeg(run):
+    """In place works on an RGB JPEG too: preview, full scale, export, thumb, undo and reopen."""
+    photo = run.copy(JPEG, 'shot.jpg')
+    imgid = run.edit(photo)
+    plain = run.look(photo)
+    plain_full = run.look(photo, True)
+    small = run.export(imgid, 'jpg-before.tif')[1].read_bytes()
+    thumb = run.thumb(imgid)
+    files = {p.name for p in run.photos.iterdir()}
+    _, first = run.add(photo, A)
+    new = {p.name for p in run.photos.iterdir()} - files
+    check(new == {dtdata(photo).name}, 'only .dtdata is created beside the JPEG', new)
+    after = run.look(photo)
+    changed = away(part(run, plain, A), part(run, after, A), 1)
+    check(changed[0] > 1, 'the JPEG removal shows at preview scale', changed)
+    outside = away(part(run, plain, B), part(run, after, B), 1)
+    check(outside[1] <= 1, 'outside the mask stays untouched at preview scale', outside)
+    after_full = run.look(photo, True)
+    check(after_full != plain_full, 'the JPEG removal shows at full scale')
+    reply, out = run.export(imgid, 'jpg-after.tif')
+    check(reply['ok'] and out.read_bytes() != small, 'and is in an export', reply.get('error'))
+    check(run.thumb(imgid) != thumb, 'and in the thumbnail')
+    # second removal, masks list, overlapping undo, and undo to plain
+    _, second = run.add(photo, B)
+    check(second['was'] == first['state']['params'] and second['count'] == 2, 'second JPEG removal added')
+    masks = run.masks(imgid, second['state']['params'])
+    check(masks['ok'] and len(masks['removals']) == 2 and all(m['mask'] and len(m['box']) == 4 for m in masks['removals']),
+          'both JPEG removals have a mask to show', masks.get('error'))
+    _, third = run.add(photo, OVER)
+    _, back = run.add(photo, undo=2)
+    check(back['count'] == 2, 'overlapping third JPEG removal undone')
+    run.add(photo, undo=0)
+    _, last = run.add(photo, undo=0)
+    check(last['count'] == 0 and not last['state']['enabled'], 'last JPEG removal undone')
+    check(run.look(photo) == plain, 'JPEG returns to plain after undoing all removals')
 
 
 def denoise(run):
@@ -370,7 +411,7 @@ def plain(run):
     check(not dtdata(photo).exists(), 'with no file for its pixels')
 
 
-GROUPS = {f.__name__: f for f in (same, undo, carry, lost, refuse, denoise, plain)}
+GROUPS = {f.__name__: f for f in (same, undo, carry, lost, refuse, jpeg, denoise, plain)}
 
 
 def main():

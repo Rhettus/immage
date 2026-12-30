@@ -25,9 +25,12 @@
 
 // what the airemove module (airemove.c) and the engine (removals.c) share: a
 // photo's removals made in place. all of them are one entry in the photo's
-// .dtdata, a 16-bit gray PNG holding, for each removal in the order they were
-// made, `h` rows of raw samples, as the sensor would give them, then `h` rows
-// of its mask, 0 where the photo's own sample stays. a row is padded to the
+// .dtdata, a gray PNG holding, for each removal in the order they were made:
+// - for RAW (16-bit, channels == 1): `h` rows of raw samples, as the sensor
+//   would give them, then `h` rows of its mask (2*h rows total)
+// - for RGB/JPEG (8-bit, channels == 3): `h` rows each of R, G, B, then `h`
+//   rows of its mask (4*h rows total)
+// 0 in the mask means the photo's own sample stays. a row is padded to the
 // widest removal's
 
 #define DT_AIREMOVE_MAX 64
@@ -39,13 +42,14 @@ typedef struct dt_airemove_params_t
   char entry[64];                      // the .dtdata entry; empty for none
   int32_t entry_width, entry_height;
   int32_t count;
-  int32_t box[4 * DT_AIREMOVE_MAX];    // x, y, w, h on the whole sensor, margins included
+  int32_t box[4 * DT_AIREMOVE_MAX];    // x, y, w, h on the whole sensor or stored RGB image
 } dt_airemove_params_t;
 
 typedef struct dt_airemove_patch_t
 {
   const uint16_t *data;                // the entry: width * height
   int width, height;
+  int channels;                        // 1 for raw mosaic, 3 for RGB
 } dt_airemove_patch_t;
 
 // rawprepare's conversion in one pipe, by photosite (row & 1) * 2 + (col & 1)

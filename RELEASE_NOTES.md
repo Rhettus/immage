@@ -52,6 +52,9 @@ Performance
 
 Bug fixes
 
+- **Generative remove:** With **In place** selected in Preferences, removing
+  objects from a JPEG now edits the photo directly without saving a
+  `-removed.jpg` copy, matching the RAW flow. Reported by @cjoliprsf (#180).
 - **Masks:** On a turned or flipped photo, such as a portrait shot, a mask's
   soft edge in the editor now matches the export. After you added an
   adjustment, the edge could sit a fraction of a pixel off until you zoomed or

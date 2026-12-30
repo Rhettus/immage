@@ -2361,7 +2361,7 @@ export default function App() {
   useEffect(() => {
     const s = session.current;
     // also without Heal for a photo that has some, to say when they are missing
-    if (!(healMode || s?.hasRemovals) || !current || !s || s.imgid !== current.imgid || !s.raw) return;
+    if (!(healMode || s?.hasRemovals) || !current || !s || s.imgid !== current.imgid) return;
     let active = true;
     void s.inPlaceRemovals(current.path).then((list) => {
       if (active) setLiveRemovals({ owner: s, list });
@@ -14094,9 +14094,9 @@ export default function App() {
             <HealPanel key={current?.imgid ?? current?.path} tool={spotTool} spots={spots} selection={spotSelection} onSelect={(index) => { setRemoveToolState(null); toggleSpotSelection(index); }} show={showSpots} showOverlay={showSpotOverlay} visualize={visualize} disabled={!current || generativeBusy}
                        fill={spotFill} picking={spotPick} onFill={editFill} onPick={(pick) => { setRemoveToolState(null); setSpotPick(pick); }}
                        layers={spotLayers} activeLayer={activeLayer} onAddLayer={addLayer} onRemoveLayer={removeLayer}
-                       onGenerativeRemove={() => void (removesInPlace(denoiseMode, !!session.current?.raw && session.current !== copyOnly, session.current?.hasRemovals)
+                       onGenerativeRemove={() => void (removesInPlace(denoiseMode, !!session.current && session.current !== copyOnly && (session.current.raw || /\.jpe?g$/i.test(current?.path ?? "")), session.current?.hasRemovals)
                          ? runInPlaceRemoval(null) : runGenerativeRemove())}
-                       inPlace={removesInPlace(denoiseMode, !!session.current?.raw && session.current !== copyOnly, session.current?.hasRemovals)}
+                       inPlace={removesInPlace(denoiseMode, !!session.current && session.current !== copyOnly && (session.current.raw || /\.jpe?g$/i.test(current?.path ?? "")), session.current?.hasRemovals)}
                        inPlaceRemovals={liveRemovals && liveRemovals.owner === session.current ? liveRemovals.list : undefined} onUndoInPlace={(index) => void runInPlaceRemoval(index)}
                        generativeBusy={generativeBusy} generativePreview={!!generativePreview}
                        modelInstalled={lamaModelInstalled} aiBusy={aiBusy}
