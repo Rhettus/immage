@@ -7,134 +7,55 @@ what Immage's update banner shows under Release Notes.
 
 Improvements
 
-- **Map:** See where the photos in the open folder were taken, on a globe or a
-  flat map, in dark, light or satellite style. Open it from the Map button under
-  People. Select a place to show only its photos in the grid.
-- **Play your trip:** The map flies from place to place in the order you took
-  the photos, with a plane, a route line and a photo at each stop.
-- **Export the trip as a video:** Save it as an MP4 for your own videos, wide,
-  square or vertical, in 1080p or 4K, with or without the plane, route, photos
-  and place names. See [Map](app/docs/map.md).
-- **Books:** Make a photo book from selected photos with **Photo › New Book
-  from Selection…**. Choose the printer first, so the book has its sizes, bleed
-  and page range from the start, then hardcover, layflat, softcover or a
-  stapled zine; turn the pages, arrange spreads and pages, and see what to fix
-  before you print.
-  The editor shows the book on a dark table, with curved pages, boards, page
-  edges and a closed cover that opens; turn pages by dragging their corner, and
-  a paper page curls smoothly as it turns, drawn by the graphics card and
-  showing the page as it will print. The last page faces the inside back cover,
-  and the book shuts on its back cover. Portrait photos are laid out upright.
-  Drag photos to move them: onto a frame to replace or swap, onto a page with
-  one photo to make it two, onto a spread in the list, or back to the photos
-  to take them off, and hold at the book's edge to turn the page. A dock under
-  the book changes a page's layout with a preview as you point: full page,
-  inside the safe area, white border, two or three photos, grids of four and
-  six, and overlapping prints. Select a photo to move and resize it by hand
-  with snapping to the guides and the other photos, fill its frame or show it
-  whole, and bring it to the front or send it back. The side
-  panel shows each photo's print size and sharpness and the checks to fix,
-  with **Show** to turn to each. **Pick the best photos for me** looks at
-  every photo first: it never uses a rejected photo, prefers starred and
-  picked ones and the frame of a burst you rated, varies subjects by keyword,
-  prefers open eyes and one of several group photos when Faces is on, and says
-  why each photo is left out; it leaves out blurry, badly exposed and
-  near-duplicate photos and those whose subject can hardly be seen, orders the rest by time
-  with section openers, a title page and a closing page, keeps every subject
-  in view and off the fold, and says why each spread is laid out as it is.
-  It takes one frame of a burst and at most two photos of one scene, minutes
-  apart and never side by side, leaves out photos too small to print sharp,
-  makes a shorter book rather than pad it with repeats,
-  prefers a clear subject to an empty frame, mixes wide views, medium shots
-  and close-ups, keeps neighbouring pages close in tone, starts a new section
-  when the light changes over a long day, puts a closing photo on the back
-  cover, and mixes full pages (cropped
-  round the subject where needed), large bordered photos and pages of two; a
-  book of mostly wide photos starts at a landscape size, every photo, caption
-  and full-page subject keeps inside the print guides, title and opening pages
-  set their first line as a heading (in print as in the editor), and the title page follows the book's
-  title.
-  After each change Immage fixes what it can by itself (page count, soft full
-  pages, a subject on the fold, Lift for a dark book) and says so, and
-  **In the folders** lists every photo in the book's folders with why each one
-  left out is out, to add any of them. Print guides mark and label each page's
-  safe area and fold, tint what the trim may take from a photo printed to the
-  edge, and mark what runs past them. Books are saved as you go, with Undo and earlier
-  versions, and are part of Backup. A book keeps its own copy of every photo,
-  as edited, so it still opens and prints when a photo is deleted or its drive
-  is offline. **Proof** shows the pages exactly as they will print, in fonts
-  that come with Immage: turn through them, or see them flat with the bleed
-  and cut line and a loupe at 300 pixels per inch. Thanks to @ssarangi (#191).
-- **Send a book to a printer:** **Send to printer** in the book editor writes
-  the files a printer asks for, drawn at 300 pixels per inch: for blurb.com's
-  PDF to Book, five photo book sizes as softcover, ImageWrap hardcover, layflat
-  or dust jacket, with the spine sized for the paper you choose; Lulu's pages and
-  cover spread with its spine, one PDF for Prodigi or Peecho, the eight panels
-  of a Dirty Little Zine mini zine, a postcard print per spread for a book glued
-  together from Canon SELPHY prints, or a PDF/X-4 or JPEG pages for any other
-  printer. The book sizes now include Blurb's, Lulu's and
-  Prodigi's, with their page counts, and the dialog says which printers take
-  the book as it is and what each may not like.
-- **Books with an AI assistant:** Turn on **Let assistants see your library** in
-  Preferences, choose one folder and allow it, and an assistant such as Claude
-  Code can choose photos from that folder and its subfolders, and nothing else
-  (it sees only the books whose photos are all there, and a restored backup
-  never turns its access on),
-  by stars, picks, labels and edits, lay them out as a book
-  with a reason for each spread, check it and open it in Immage. It can make
-  every change the book editor does, including frames placed by hand, focus,
-  fit, fonts and print lift. It can let Immage pick the photos, by people from
-  Faces too, say which printers take the book, write the printer's files into
-  the folder you chose in Send to printer, go back to an earlier version, copy
-  the book to try another size, and delete a book you ask it to (it can come
-  back until Immage next starts). Each of its changes is one Undo step. It changes no photos or ratings,
-  and never orders or uploads.
-- **Connect AI apps:** Preferences › General › AI assistant lists the AI apps
-  on this computer (Claude Desktop, Claude Code, ChatGPT Codex, Google
-  Antigravity, Gemini CLI, Cursor, Windsurf, LM Studio and VS Code), each with
-  a **Connect** button that adds Immage to the app's settings, so no terminal is
-  needed. **Disconnect** takes it out again. Only Immage's entry changes, and
-  the app's first settings file is kept as a backup. The terminal command is
-  still under **Show the command** for other apps.
-- **Chat in Books:** Ask for a book in plain words in a chat beside the Books
-  shelf and editor, answered by a model on your own computer through Ollama,
-  llama.cpp or LM Studio, so your photos never leave it. It uses the same book
-  tools as a connected assistant, shows each step as it happens, offers **Open**
-  on a book it makes, and stops when you select **Stop**.
+- **Photo books:** Make a photo book from selected photos with **Photo › New
+  Book from Selection…**. Choose your printer and binding (hardcover, layflat,
+  softcover or stapled zine), arrange spreads with live layout previews and
+  print guides, and check each page in **Proof** at 300 ppi. **Pick the best
+  photos for me** builds a draft from your best shots, and **Send to printer**
+  writes print-ready files for Blurb, Lulu, Prodigi, Canon SELPHY, Dirty Little
+  Zine, or PDF/X-4 and JPEG pages for any printer. Books keep versions and are
+  included in **Backup**. See [Books](app/docs/books.md). Thanks to @ssarangi
+  (#191).
+- **Map and trip videos:** See where your photos were taken on a globe or flat
+  map in dark, light or satellite style from the **Map** button under
+  **People**, and select a place to filter the grid. Press **Play** to fly
+  along your route in time order, and export the trip as a wide, square or
+  vertical 1080p or 4K MP4 video. See [Map](app/docs/map.md).
+- **AI assistant for books and one-click setup:** Connect AI apps (Claude
+  Desktop, Claude Code, ChatGPT Codex, Google Antigravity, Gemini CLI, Cursor,
+  Windsurf, LM Studio and VS Code) with one click in **Preferences › General ›
+  AI assistant**, or use **Chat in Books** with a local model through Ollama,
+  llama.cpp or LM Studio. Turn on **Let assistants see your library** and
+  choose one folder to let an assistant select photos, lay out and edit books,
+  and export print files — it sees only that folder and books made from it, and
+  never orders or uploads. Thanks to @ssarangi (#191).
 - **Mood:** Set a photo's mood with one dot in **Color Grading**'s new
-  **Mood** tab: left for richer color, right for more muted color, up for
-  airy and down for deep tones. The photo's own colors appear as balls you
-  can strengthen, shift or keep while the rest is muted. Pick the subject
-  with one click and give it more light than its surroundings. **Color
-  harmony** picks the colors that go with one main color, complementary,
-  split or analogous, shown on a wheel you can drag, with a balance between
-  them. Mood keeps skin tones natural and never changes your wheels, sliders
-  or masks.
-  Thanks to Satyajit Sarangi.
-- **Look pad:** The pad now shows one photo whose look changes gradually from
-  edge to edge, in place of nine separate tiles.
-  Thanks to Satyajit Sarangi.
-- **AI Denoise:** **Detail** is now beside **Amount** and **Color noise** in the
-  dialog, and the section that was called **More controls** is now
-  **Sharpening**, with its sliders in the same layout.
-- **AI Denoise:** The preview dialog now shows a visible hint for comparing
-  before and after and adds a **Split** view with a draggable divider. In-place
-  mode keeps the **Enable** switch visible when turned off, and the status line
-  now reads **Denoise applied** instead of **Ready** once finished. Suggested
-  by @cjoliprsf (#195).
-- **Auto Cull:** **Apply** can now tag each look-alike set with its own keyword
-  and give each set a color label, so you can still find the sets after the
-  cull. **Undo** takes both back. Suggested by @fourdogslong (#181), thanks to
+  **Mood** tab (richer or muted, airy or deep). Adjust the photo's main colors,
+  highlight the subject with one click, or pick complementary, split or
+  analogous colors on the **Color harmony** wheel — keeping skin tones natural
+  and leaving your wheels, sliders and masks intact. Thanks to @ssarangi.
+- **Look pad:** The pad now shows one continuous photo whose look changes
+  smoothly from edge to edge instead of nine separate tiles. Thanks to
   @ssarangi.
+- **AI Denoise:** The preview dialog now adds a **Split** view with a draggable
+  divider, shows a before/after compare hint, places **Detail** beside
+  **Amount** and **Color noise**, and renames **More controls** to
+  **Sharpening**. In-place mode keeps the **Enable** switch visible when turned
+  off, and shows **Denoise applied** when finished. Suggested by @cjoliprsf
+  (#195).
+- **Auto Cull:** **Apply** can now tag each look-alike set with its own keyword
+  and color label so you can find the sets afterwards. **Undo** takes both
+  back. Suggested by @fourdogslong (#181), thanks to @ssarangi.
 
 Performance
 
-- **Editing** shows the finished photo as soon as it is ready when you release
-  the **Look** or **Mood** dot. The pads reuse previews when they can.
-- **Opening and switching photos** skips an extra preview when applying
-  new RAW defaults and avoids redrawing the photo you are leaving.
-- **Advanced** shows changes during slider drags in Exposure and other
-  supported modules. Moving across presets skips previews you have passed.
+- **Editing:** The finished photo appears as soon as it is ready when you
+  release the **Look** or **Mood** dot, and both pads reuse previews when they
+  can.
+- **Opening and switching photos:** Skips an extra preview when applying new
+  RAW defaults and avoids redrawing the photo you are leaving.
+- **Advanced:** Shows live changes during slider drags in Exposure and other
+  supported modules, and skips passed presets when moving across the list.
 
 Bug fixes
 
@@ -142,21 +63,16 @@ Bug fixes
   objects from a JPEG now edits the photo directly without saving a
   `-removed.jpg` copy, matching the RAW flow. Reported by @cjoliprsf (#180).
 - **Masks:** On a turned or flipped photo, such as a portrait shot, a mask's
-  soft edge in the editor now matches the export. After you added an
-  adjustment, the edge could sit a fraction of a pixel off until you zoomed or
-  moved the photo.
-- **View menu:** While the side panels are hidden, the menu item that brings
-  them back now says **Show Panels** instead of **Hide Panels**.
-  Thanks to @ssarangi.
-- **Look and Mood:** If the photo changes while you drag a pad's dot, the drag
-  now stops. Before, releasing the dot could change the new photo.
-- **Look and Mood:** Dragging a pad's dot after you change a slider in another
-  panel now shows that change. Both pads fill in again after you choose another
-  **Profile**, and the **Mood** pad after you crop or straighten the photo.
-- **Mood:** The text and the color balls under the pad now follow the dot while
-  you drag it.
-- **Buttons:** A button that is on, such as **Pick subject** in **Mood**, stays
-  readable while the pointer is over it.
+  soft edge in the editor now matches the export instead of sitting slightly
+  off until you zoom or pan.
+- **Look and Mood:** Changing photos mid-drag now stops the drag instead of
+  editing the new photo, dragging after another panel's edit keeps that edit,
+  the pads refill after changing **Profile** or cropping, and the **Mood**
+  color balls and label follow the dot live.
+- **View menu:** While the side panels are hidden, the menu item now says
+  **Show Panels** instead of **Hide Panels**. Thanks to @ssarangi.
+- **Buttons:** Active buttons, such as **Pick subject** in **Mood**, stay
+  readable while the pointer is over them.
 
 ## 0.54.0
 
