@@ -157,6 +157,31 @@ with tempfile.TemporaryDirectory(prefix="immage-metadata-save-") as tmp:
   assert meta["edited"] and photo.read_bytes()==original,meta
   print("PASS replaced IPTC values and history persist after an engine restart")
 
+  # Begin with the bad bytes, repair inside the batch, then undo that repair.
+  # The reply must be valid JSON even though the raw restore object is not.
+  undo=work/"undo.jpg";undo.write_bytes(original)
+  imported=e.ask(cmd="import",files=[str(undo)]);assert imported.get("ok"),imported
+  uid=imported["images"][0]["imgid"]
+  assert imported["images"][0]["metadata_incomplete_fields"]==["metadata.creator","metadata.rights"]
+  begun=e.ask(cmd="paste_batch",action="begin-metadata-only",imgids=[uid]);assert begun.get("ok"),begun
+  token=begun["token"]
+  repaired=e.ask(cmd="meta_set",imgid=uid,creator="Undo Creator",rights="Undo Rights")
+  assert repaired.get("ok"),repaired
+  committed=e.ask(cmd="paste_batch",action="commit",token=token);assert committed.get("ok"),committed
+  undo_xmp=Path(str(undo)+".xmp");before_undo=undo_xmp.read_bytes()
+  undone=e.ask(cmd="paste_batch",action="undo",token=token);assert undone.get("ok"),undone
+  update=undone["updates"][0]
+  assert "unreadable metadata fields: metadata.creator, metadata.rights" in update["error"],update
+  assert update["metadata_changed"] is True and update["metadata"]=={},update
+  assert undo_xmp.read_bytes()==before_undo and undo.read_bytes()==original
+  redone=e.ask(cmd="paste_batch",action="redo",token=token);assert redone.get("ok"),redone
+  update=redone["updates"][0];assert update["error"] is None,update
+  meta=e.ask(cmd="meta",imgid=uid)["image"]
+  assert meta["metadata"]["creator"]=="Undo Creator" and meta["metadata"]["rights"]=="Undo Rights",meta
+  assert b"Undo Creator" in undo_xmp.read_bytes() and b"Undo Rights" in undo_xmp.read_bytes()
+  assert undo.read_bytes()==original
+  print("PASS undo filters only its reply, names the restore failure, and redo recovers")
+
   control=work/"control.jpg";control_original=control.read_bytes();assert b"A\x01B" in control_original
   imported=e.ask(cmd="import",files=[str(control)]);assert imported.get("ok"),imported
   assert imported["images"][0]["metadata_incomplete_fields"]==["metadata.creator","metadata.rights"]

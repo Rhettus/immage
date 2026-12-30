@@ -6697,6 +6697,7 @@
   "app.status.metadataBatchPartial_one": "Could not update 1 of {total} selected photo. {error}",
   "app.status.metadataBatchPartial_other": "Could not update {failed} of {total} selected photos. {error}",
   "app.status.metadataSaveError": "Could not save because {fields} could not be read. Type a new value for each named field in the Metadata panel, then save again.",
+  "app.status.engineReplyEncoding": "Immage could not read the engine’s reply. Check the photo before trying the action again.",
   "dialogs.metadata.field.copyright": "Copyright",
   "dialogs.metadata.field.creator": "Creator",
   "dialogs.metadata.field.publisher": "Publisher",

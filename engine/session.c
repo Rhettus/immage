@@ -4007,6 +4007,32 @@ static JsonObject *_paste_metadata_patch(JsonObject *before, JsonObject *after, 
   return patch;
 }
 
+// Replies carry a new object made only from valid members. The raw patch stays
+// untouched for stale checks and restore: undo may need those exact old bytes
+// again, and redo must still be able to replace them with the repaired value.
+// Location is numeric by construction; the text members are the raw byte risk.
+static void _metadata_reply(JsonBuilder *b, JsonObject *patch)
+{
+  JsonObject *out = json_object_new();
+  GList *keys = json_object_get_members(patch);
+  for(const GList *key = keys; key; key = key->next)
+  {
+    JsonNode *node = json_object_get_member(patch, key->data);
+    if(JSON_NODE_HOLDS_VALUE(node) && json_node_get_value_type(node) == G_TYPE_STRING)
+    {
+      const char *text = json_node_get_string(node);
+      if(!text || !g_utf8_validate(text, -1, NULL)) continue;
+    }
+    json_object_set_member(out, key->data, json_node_copy(node));
+  }
+  g_list_free(keys);
+  json_builder_set_member_name(b, "metadata");
+  JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+  json_node_set_object(node, out);
+  json_object_unref(out);
+  json_builder_add_value(b, node);
+}
+
 static gboolean _paste_metadata_matches(const paste_image_t *image)
 {
   JsonObject *current = library_preset_metadata(image->imgid);
@@ -4238,10 +4264,7 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     {
       json_builder_set_member_name(b, "metadata_changed");
       json_builder_add_boolean_value(b, TRUE);
-      json_builder_set_member_name(b, "metadata");
-      JsonNode *node = json_node_new(JSON_NODE_OBJECT);
-      json_node_set_object(node, patch);
-      json_builder_add_value(b, node);
+      _metadata_reply(b, patch);
     }
     if(i->reset) library_keywords_json(b, i->imgid);
     g_clear_pointer(&patch, json_object_unref);
@@ -4308,10 +4331,7 @@ gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
   if(json_object_get_size(patch) > 0)
   {
     engine_add_bool(b, "metadata_changed", TRUE);
-    json_builder_set_member_name(b, "metadata");
-    JsonNode *node = json_node_new(JSON_NODE_OBJECT);
-    json_node_set_object(node, patch);
-    json_builder_add_value(b, node);
+    _metadata_reply(b, patch);
   }
   json_object_unref(patch);
   library_keywords_json(b, imgid);

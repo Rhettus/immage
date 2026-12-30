@@ -6695,6 +6695,7 @@
   "app.status.metadataBatchPartial_one": "1 von {total} ausgewählten Fotos konnten nicht aktualisiert werden. {error}",
   "app.status.metadataBatchPartial_other": "{failed} von {total} ausgewählten Fotos konnten nicht aktualisiert werden. {error}",
   "app.status.metadataSaveError": "Beim Speichern trat ein Fehler auf. Nicht lesbar: {fields}. Gib in der Metadatenleiste für jedes genannte Feld einen neuen Wert ein und speichere erneut.",
+  "app.status.engineReplyEncoding": "Immage konnte die Antwort der Engine nicht lesen. Prüfe das Foto, bevor du die Aktion erneut ausführst.",
   "dialogs.metadata.field.copyright": "Copyright",
   "dialogs.metadata.field.creator": "Urheber",
   "dialogs.metadata.field.publisher": "Herausgeber",

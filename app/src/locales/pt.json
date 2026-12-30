@@ -6428,6 +6428,7 @@
   "app.status.metadataBatchPartial_one": "Não foi possível atualizar 1 de {total} fotos selecionadas. {error}",
   "app.status.metadataBatchPartial_other": "Não foi possível atualizar {failed} de {total} fotos selecionadas. {error}",
   "app.status.metadataSaveError": "Não foi possível salvar porque estas informações são ilegíveis: {fields}. Digite um novo valor para cada campo indicado no painel Metadados e salve novamente.",
+  "app.status.engineReplyEncoding": "Não foi possível ler a resposta do motor. Verifique a foto antes de tentar novamente.",
   "dialogs.metadata.field.copyright": "Direitos autorais",
   "dialogs.metadata.field.creator": "Criador",
   "dialogs.metadata.field.publisher": "Editor",

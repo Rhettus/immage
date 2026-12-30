@@ -181,6 +181,14 @@ static GMutex _reply_lock;
 // matches untagged replies by it)
 static _Thread_local gint64 _request_rid = -1;
 
+static void _reply_write(FILE *out, const char *text)
+{
+  eng_lock(&_reply_lock, ENG_LOCK_REPLY);
+  fprintf(out, "%s\n", text);
+  fflush(out);
+  eng_unlock(&_reply_lock, ENG_LOCK_REPLY);
+}
+
 void engine_reply(FILE *out, JsonBuilder *b)
 {
   JsonGenerator *gen = json_generator_new();
@@ -188,11 +196,51 @@ void engine_reply(FILE *out, JsonBuilder *b)
   if(_request_rid >= 0 && JSON_NODE_HOLDS_OBJECT(root))
     json_object_set_int_member(json_node_get_object(root), "rid", _request_rid);
   json_generator_set_root(gen, root);
-  gchar *s = json_generator_to_data(gen, NULL);
-  eng_lock(&_reply_lock, ENG_LOCK_REPLY);
-  fprintf(out, "%s\n", s);
-  fflush(out);
-  eng_unlock(&_reply_lock, ENG_LOCK_REPLY);
+  gsize length = 0;
+  gchar *s = json_generator_to_data(gen, &length);
+  if(!s || !g_utf8_validate(s, length, NULL))
+  {
+    // Never leave the caller waiting for an answer it cannot decode. Copy only
+    // the correlation IDs from the bad root; request JSON made them valid UTF-8.
+    JsonBuilder *error = json_builder_new();
+    json_builder_begin_object(error);
+    json_builder_set_member_name(error, "ok");
+    json_builder_add_boolean_value(error, FALSE);
+    json_builder_set_member_name(error, "error");
+    json_builder_add_string_value(error, "engine reply was not valid UTF-8");
+    if(JSON_NODE_HOLDS_OBJECT(root))
+    {
+      JsonObject *object = json_node_get_object(root);
+      const char *ids[] = { "rid", "tag" };
+      for(guint k = 0; k < G_N_ELEMENTS(ids); k++)
+        if(json_object_has_member(object, ids[k]))
+        {
+          json_builder_set_member_name(error, ids[k]);
+          json_builder_add_value(error, json_node_copy(json_object_get_member(object, ids[k])));
+        }
+    }
+    json_builder_end_object(error);
+    JsonNode *error_root = json_builder_get_root(error);
+    JsonGenerator *error_gen = json_generator_new();
+    json_generator_set_root(error_gen, error_root);
+    gsize error_length = 0;
+    gchar *message = json_generator_to_data(error_gen, &error_length);
+    if(!message || !g_utf8_validate(message, error_length, NULL))
+    {
+      g_free(message);
+      message = g_strdup("{\"ok\":false,\"error\":\"engine reply was not valid UTF-8\"}");
+    }
+    _reply_write(out, message);
+    g_free(message);
+    json_node_unref(error_root);
+    g_object_unref(error_gen);
+    g_object_unref(error);
+    g_free(s);
+    json_node_unref(root);
+    g_object_unref(gen);
+    return;
+  }
+  _reply_write(out, s);
   g_free(s);
   json_node_unref(root);
   g_object_unref(gen);

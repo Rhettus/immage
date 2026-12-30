@@ -11,8 +11,9 @@ Bug fixes
   restarts the engine. Automatic Creator, Copyright, and keyword defaults leave
   unreadable fields untouched. If a field prevents saving, the error names it:
   type a new value in the Metadata panel and save again. A failed save leaves
-  the original photo and previous sidecar unchanged. The Library notice names
-  affected photos and lists files Immage could not open separately.
+  the original photo and previous sidecar unchanged. Undo reports such a failure
+  without breaking the engine connection, and redo can recover. The Library
+  notice names affected photos and lists files Immage could not open separately.
   Reported by Michael.
 
 ## 0.54.0

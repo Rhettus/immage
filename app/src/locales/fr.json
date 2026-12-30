@@ -6697,6 +6697,7 @@
   "app.status.metadataBatchPartial_one": "1 photo sélectionnée sur {total} n’a pas pu être mise à jour. {error}",
   "app.status.metadataBatchPartial_other": "{failed} photos sélectionnées sur {total} n’ont pas pu être mises à jour. {error}",
   "app.status.metadataSaveError": "Enregistrement impossible, car les informations suivantes sont illisibles : {fields}. Saisissez une nouvelle valeur pour chaque champ indiqué dans le panneau Métadonnées, puis enregistrez à nouveau.",
+  "app.status.engineReplyEncoding": "Immage n’a pas pu lire la réponse du moteur. Vérifiez la photo avant de recommencer.",
   "dialogs.metadata.field.copyright": "Droits d’auteur",
   "dialogs.metadata.field.creator": "Créateur",
   "dialogs.metadata.field.publisher": "Éditeur",

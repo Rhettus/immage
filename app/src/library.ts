@@ -86,6 +86,7 @@ const METADATA_ERROR_LABELS: Record<string, string> = {
 // are interpreted here; paths and every other error are left unchanged.
 export function metadataErrorText(error: unknown): string {
   const text = String(error);
+  if (text.includes("engine reply was not valid UTF-8")) return t("app.status.engineReplyEncoding");
   const match = text.match(/unreadable metadata fields: ([a-z0-9_., -]+?)\s*$/i);
   if (!match) return text;
   const fields = match[1].split(", ").map((id) => {

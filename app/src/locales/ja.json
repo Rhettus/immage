@@ -6701,6 +6701,7 @@
   "app.status.metadataBatchPartial_one": "選択した{total}枚のうち1枚を更新できませんでした。{error}",
   "app.status.metadataBatchPartial_other": "選択した{total}枚のうち{failed}枚を更新できませんでした。{error}",
   "app.status.metadataSaveError": "保存できませんでした。読み取れないフィールド: {fields}。メタデータパネルで各フィールドに新しい値を入力してから、もう一度保存してください。",
+  "app.status.engineReplyEncoding": "エンジンの応答を読み取れませんでした。操作をやり直す前に写真を確認してください。",
   "dialogs.metadata.field.copyright": "著作権",
   "dialogs.metadata.field.creator": "作者",
   "dialogs.metadata.field.publisher": "発行者",

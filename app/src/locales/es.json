@@ -6695,6 +6695,7 @@
   "app.status.metadataBatchPartial_one": "No se pudo actualizar 1 de {total} fotos seleccionadas. {error}",
   "app.status.metadataBatchPartial_other": "No se pudieron actualizar {failed} de {total} fotos seleccionadas. {error}",
   "app.status.metadataSaveError": "No se pudo guardar porque no se pudo leer: {fields}. Escribe un valor nuevo para cada campo indicado en el panel Metadatos y vuelve a guardar.",
+  "app.status.engineReplyEncoding": "Immage no pudo leer la respuesta del motor. Comprueba la foto antes de volver a intentar la acción.",
   "dialogs.metadata.field.copyright": "Derechos de autor",
   "dialogs.metadata.field.creator": "Autor",
   "dialogs.metadata.field.publisher": "Editor",

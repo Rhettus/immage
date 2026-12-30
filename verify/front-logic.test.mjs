@@ -392,6 +392,8 @@ test('named metadata save errors use localized Metadata panel labels', () => {
   const other = L.metadataErrorText('unreadable metadata fields: metadata.publisher, metadata.notes, key.99');
   assert.ok(other.includes('Publisher, Notes, key.99'), other);
   assert.equal(L.metadataErrorText('a different error'), 'a different error');
+  assert.equal(L.metadataErrorText('engine reply was not valid UTF-8'),
+    'Immage could not read the engine’s reply. Check the photo before trying the action again.');
 });
 
 test('Preferences metadata fills valid fields beside an unreadable one', async () => {
