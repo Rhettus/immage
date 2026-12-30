@@ -9,9 +9,11 @@ Improvements
 
 - **Bulk geotagging:** Large draft, Review and Undo lists load rows as you scroll,
   while counts and actions cover every target. Reopening a list keeps your place,
-  including the Review header and tall wrapped rows. **Done** brings the first
-  unresolved row into view and keeps focus in the panel, skipping photos Immage
-  cannot write and unavailable actions.
+  including the Review header and tall wrapped rows. The large-map target strip
+  follows scrolling and keyboard focus in either interface direction. When scrolling
+  moves a focused row or cell out of view, focus moves to the list’s scroll area.
+  **Done** brings the first unresolved row into view and keeps focus in the panel,
+  skipping photos Immage cannot write and unavailable actions.
 - **Bulk geotagging:** **Apply** and **Retry** show independent replacement
   counts and action-specific hints.
 - **Bulk geotagging:** Releasing a photo drag no longer cancels its

@@ -26,7 +26,6 @@ import {
   geotagGroups,
   geotagIntrinsicSkip,
   geotagResolvedTargetEligibility,
-  geotagTargetEligibility,
   geotagTargetGroup,
   geotagTargetKey,
   geotagTargetProposal,
@@ -1576,6 +1575,14 @@ export type GeotagTargetStripProps = {
 const STRIP_STRIDE = 136;
 const STRIP_OVERSCAN = 4;
 
+type GeotagInlineRect = { left: number; right: number };
+/** Physical-rectangle inline offset, positive toward the inline end in LTR and
+ * RTL. In LTR the spacer moves left as the scroller advances, so its left edge
+ * is subtracted from the scroller's fixed left edge. */
+export function geotagStripScrollOffset(scrollerRect: GeotagInlineRect, spacerRect: GeotagInlineRect, rtl: boolean): number {
+  return Math.max(0, rtl ? spacerRect.right - scrollerRect.right : scrollerRect.left - spacerRect.left);
+}
+
 /** the corner badge text for a strip row model; a retained Undo outcome names
  * its origin, so it never looks like a draft outcome */
 const stripBadgeText = (model: GeotagStripRowModel): string | null => {
@@ -1645,10 +1652,12 @@ export function GeotagTargetStrip({ photos, thumbs, selection, epoch, busy = fal
     const scrollerRect = scrollerEl.getBoundingClientRect();
     const spacerRect = spacerEl.getBoundingClientRect();
     const rtl = getComputedStyle(scrollerEl).direction === "rtl";
-    const left = Math.max(0, rtl ? spacerRect.right - scrollerRect.right : scrollerRect.left - scrollerRect.left);
+    const left = geotagStripScrollOffset(scrollerRect, spacerRect, rtl);
     const width = scrollerEl.clientWidth;
+    const next = geotagStripWindow(photos.length, left, width || 800, STRIP_STRIDE, STRIP_OVERSCAN);
+    geotagFocusScrollerOutside(scrollerEl, next.start, next.end, "strip");
     setView((old) => old.left === left && old.width === width ? old : { left, width });
-  }, []);
+  }, [photos.length]);
 
   useEffect(() => {
     const element = scroller.current;
@@ -1741,7 +1750,7 @@ export function GeotagTargetStrip({ photos, thumbs, selection, epoch, busy = fal
           const group = target ? groupByKey.get(key) ?? null : null;
           // the cell's own photo is the target's row, so eligibility stays O(1)
           const eligibility = target && draft
-            ? geotagTargetEligibility([photo], target, geotagTargetProposal(draft, target), draft.replaceExisting)
+            ? geotagResolvedTargetEligibility(photo, target, geotagTargetProposal(draft, target), draft.replaceExisting)
             : null;
           const model = geotagStripRowModel({ photo, target, group, eligibility, undoTarget: undoByKey.get(key), epoch });
           const selected = selection.has(photo.imgid);

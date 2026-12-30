@@ -86,8 +86,10 @@ Closing and reopening a list keeps your scroll position, including when a list
 first appears after the panel was already open. Reopening the same Review group
 keeps its place; choosing a different group starts that group at the top. The
 Review header and tall wrapped rows are included when Immage restores your
-place, keeps it steady as rows resize, and brings an action into view. If scrolling moves a focused row out of view, focus moves to the list’s scroll area
-so keyboard navigation can continue. If no action
+place, keeps it steady as rows resize, and brings an action into view. The
+large-map target strip follows scrolling and keyboard navigation in either
+interface direction. If scrolling moves a focused row or cell out of view, focus
+moves to the list’s scroll area so keyboard navigation can continue. If no action
 is available after **Done**, focus stays in the Geotag panel.
 
 Moving a photo to a new position clears any elevation saved at the old position.

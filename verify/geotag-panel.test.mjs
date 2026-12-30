@@ -1763,6 +1763,122 @@ test('Done keeps focus in the panel when every remaining action is unavailable',
   }
 });
 
+test('LTR strip geometry tracks scrolling, End focus, and the scroller fallback', () => {
+  resetGeotag();
+  assert.equal(geotagStripScrollOffset(
+    { left: 100, right: 900 }, { left: -2900, right: 5260 }, false), 3000);
+  assert.equal(geotagStripScrollOffset(
+    { left: 100, right: 900 }, { left: -7100, right: 3900 }, true), 3000);
+
+  const photos = Array.from({ length: 60 }, (_, i) => photo(i + 1, `p${i}.jpg`));
+  const thumbs = { get: () => undefined, request() {}, watch: () => () => {} };
+  const m = mount(GeotagTargetStrip, {
+    photos, thumbs, selection: new Set(), epoch: 7, busy: false, needsOnly: false,
+    onNeedsOnly() {}, onSelectAll() {}, onPick() {}, onPress() {},
+  });
+  const originalGetComputedStyle = globalThis.getComputedStyle;
+  const originalActiveElement = document.activeElement;
+  let scrollLeft = 0, focusedIndex = null, prevented = 0, scrollerFocused = 0;
+  const region = () => findAll(m.tree, (n) => n.props?.className === 'geotag-target-strip-list')[0];
+  const spacer = () => findAll(m.tree, (n) => n.props?.className === 'geotag-target-strip-spacer')[0];
+  const indexes = () => findAll(m.tree, (n) => n.props?.['data-strip-index'] !== undefined)
+    .map((cell) => cell.props['data-strip-index']);
+  const scrollerElement = {
+    clientWidth: 800,
+    contains: () => true,
+    focus: () => { scrollerFocused++; document.activeElement = scrollerElement; },
+    getBoundingClientRect: () => ({ left: 100, right: 900 }),
+    querySelector: (selector) => {
+      const match = selector.match(/data-strip-index="(\d+)"/);
+      if (!match) return null;
+      const index = Number(match[1]);
+      if (!indexes().includes(index)) return null;
+      return {
+        focus: () => { focusedIndex = index; },
+        scrollIntoView: () => {
+          scrollLeft = Math.max(0, index * 136 + 136 - 800);
+          region().props.onScroll();
+        },
+      };
+    },
+  };
+  const spacerElement = {
+    getBoundingClientRect: () => ({
+      left: 100 - scrollLeft, right: 100 - scrollLeft + photos.length * 136,
+    }),
+  };
+  try {
+    globalThis.getComputedStyle = () => ({ direction: 'ltr' });
+    region().props.ref.current = scrollerElement;
+    spacer().props.ref.current = spacerElement;
+    scrollLeft = 3000;
+    region().props.onScroll();
+    assert.ok(indexes().includes(22) && indexes()[0] > 0,
+      `the middle scroll mounts its own window: ${indexes()}`);
+
+    region().props.onKeyDown({
+      code: 'End', currentTarget: scrollerElement, preventDefault() { prevented++; }, stopPropagation() {},
+    });
+    assert.equal(prevented, 1, 'End reaches the strip navigation handler');
+    assert.ok(indexes().includes(59), `End mounts the last cell: ${indexes()}, scrollLeft=${scrollLeft}`);
+    assert.equal(scrollLeft, 7360, `End reveals the last cell, focused=${focusedIndex}`);
+    assert.equal(focusedIndex, 59);
+    assert.ok(indexes().includes(focusedIndex),
+      `the focused End cell remains mounted after measurement: ${indexes()}`);
+
+    const active = new HTMLElement();
+    active.closest = () => ({ dataset: { stripIndex: '59' } });
+    document.activeElement = active;
+    scrollLeft = 0;
+    region().props.onScroll();
+    assert.equal(scrollerFocused, 1, 'scrolling the focused cell out moves focus to the scroller');
+    assert.equal(document.activeElement, scrollerElement);
+    assert.ok(!indexes().includes(59), 'the old focused cell has left the mounted window');
+
+    region().props.onKeyDown({
+      code: 'End', currentTarget: scrollerElement, preventDefault() { prevented++; }, stopPropagation() {},
+    });
+    assert.equal(prevented, 2);
+    assert.equal(focusedIndex, 59, 'End still works from the scroller');
+    assert.ok(indexes().includes(59), 'the last cell is mounted again after keyboard navigation');
+  } finally {
+    document.activeElement = originalActiveElement;
+    if (originalGetComputedStyle === undefined) delete globalThis.getComputedStyle;
+    else globalThis.getComputedStyle = originalGetComputedStyle;
+    m.unmount();
+  }
+});
+
+test('window scroll moves focus to the scroller only when the focused child leaves', () => {
+  const original = document.activeElement;
+  const element = new HTMLElement(), active = new HTMLElement();
+  let index = 50, focused = 0;
+  element.contains = () => true;
+  element.focus = () => { focused++; document.activeElement = element; };
+  active.closest = (selector) => ({
+    dataset: selector === '[data-strip-index]' ? { stripIndex: String(index) } : { geotagRowIndex: String(index) },
+  });
+  try {
+    document.activeElement = active;
+    geotagFocusScrollerOutside(element, 0, 10);
+    assert.equal(focused, 1, 'an outside row moves focus to the scroller');
+    assert.equal(document.activeElement, element);
+
+    index = 5; focused = 0; document.activeElement = active;
+    geotagFocusScrollerOutside(element, 0, 10);
+    assert.equal(focused, 0, 'a mounted focused row keeps its own focus');
+    assert.equal(document.activeElement, active);
+
+    index = 50; document.activeElement = active;
+    geotagFocusScrollerOutside(element, 0, 10, 'strip');
+    assert.equal(focused, 1, 'an outside strip cell uses the same scroller fallback');
+
+    focused = 0; document.activeElement = active; element.contains = () => false;
+    geotagFocusScrollerOutside(element, 0, 10);
+    assert.equal(focused, 0, 'focus outside this list is left alone');
+  } finally { document.activeElement = original; }
+});
+
 test('draft scrolling moves focus from an unmounting row to its scroller', () => {
   resetGeotag();
   const photos = Array.from({ length: 200 }, (_, i) => photo(i + 1, `p${i}.jpg`));

@@ -2703,7 +2703,9 @@ skip disabled, ARIA-disabled, inert, hidden and zero-rectangle controls,
 including affected ancestors; if none is focusable, the `tabIndex=-1` apply region
 retains focus. Offset and measurement revisions retry that request, so a
 replacing row cannot silently move focus to the body. A new Undo entry starts at
-offset zero. If scrolling would unmount the focused row, focus moves to the list's `tabIndex=0` scroller instead of the document body, so vertical-list users retain a logical focus target.
+offset zero. The large-map strip measures physical spacer/scroller rectangles:
+**scroller left − spacer left** in LTR and the corresponding right-edge delta in
+RTL, so scrolling and End navigation keep the correct window mounted. If scrolling would unmount the focused row or cell, focus moves to the list's `tabIndex=0` scroller instead of the document body, so strip arrows and End continue and vertical-list users retain a logical focus target.
 
 This path is manual only. Immich reference suggestions and GPX/interpolation
 have no staging or write path. Remote Immich entries, videos, and index-only or
