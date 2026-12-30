@@ -97,6 +97,20 @@ fn suppress_incomplete_metadata(progress: &Progress, row: &mut PendingAnalysis) 
     }
 }
 
+fn record_incomplete_metadata(
+    cache: &CatalogIndex,
+    progress: &Progress,
+    row: &PendingAnalysis,
+    original: &str,
+    edited: &str,
+) -> Result<bool, String> {
+    // Restore the fingerprint before marking it, so the next scan can offer
+    // CLIP against the same real file instead of an `invalid:` placeholder.
+    let stored = cache.finish_incomplete_metadata(row, edited)?;
+    progress.mark_incomplete(row.variant_id, original, edited);
+    Ok(stored)
+}
+
 pub(crate) fn now_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
@@ -467,8 +481,14 @@ impl Service {
         }
         if let Some(mut image) = reply.get("image").cloned() {
             if !crate::library_cmds::complete_metadata(&image) {
-                // Remember what this reply actually read, not a stale queue row.
-                self.progress.mark_incomplete(row.variant_id, original, edited);
+                // Remember what this reply actually read, not a stale queue row,
+                // and restore that fingerprint for the following CLIP pass.
+                let stored = job
+                    .commit(|| record_incomplete_metadata(&self.cache, &self.progress, row, original, edited))
+                    .transpose()?;
+                if stored == Some(true) {
+                    running.stored();
+                }
                 return Ok(());
             }
             let (ns, raw, offset) = crate::library_cmds::precise_capture(&image);
@@ -1067,6 +1087,52 @@ mod tests {
                 "the mark contains the fingerprints actually read");
         assert!(!progress.incomplete_at(v.id, &row.original, &row.edited),
                 "a stale queue row does not match that mark");
+    }
+
+    #[test]
+    fn incomplete_refresh_restores_invalidated_fingerprint_for_clip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.jpg");
+        std::fs::write(&path, b"photo").unwrap();
+        let path = path.to_string_lossy().into_owned();
+        let (original, edited) = crate::cache::listed_metadata_fingerprints(
+            &Mutex::new(crate::cache::Listed::default()), Path::new(&path), 0,
+        ).unwrap();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
+        let v = cache.upsert_variant(&path, "", &original, &edited, None, None, None).unwrap();
+        cache.store_metadata(v.id, "{}").unwrap();
+        let stale = cache.pending_analyses(0, 8).unwrap().remove(0);
+        cache.invalidate_edited(&path, "").unwrap();
+        assert!(!cache.finish_incomplete_metadata(&stale, &edited).unwrap(),
+                "a reply from before invalidation cannot publish");
+
+        let invalid = cache.pending_analyses(0, 8).unwrap().remove(0);
+        assert!(invalid.edited.starts_with("invalid:"));
+        assert!(invalid.needs_metadata && invalid.needs_edited);
+        let progress = Progress::new();
+        assert!(record_incomplete_metadata(&cache, &progress, &invalid, &original, &edited).unwrap());
+        assert_eq!(cache.metadata(v.id).unwrap(), None, "partial JSON is not published");
+
+        let mut offered = cache.pending_analyses(0, 8).unwrap().remove(0);
+        assert_eq!(offered.edited, edited, "the real fingerprint replaces the placeholder");
+        suppress_incomplete_metadata(&progress, &mut offered);
+        assert!(!offered.needs_metadata && offered.needs_edited);
+        assert!(current(&offered, "edited", 0), "CLIP accepts the current file fingerprint");
+        let local = ActiveProviders::default();
+        assert_eq!(row_needs_local_work(Path::new(&offered.path), offered.needs_metadata,
+                                        offered.needs_edited, &local), (false, true));
+        let config = json!({"folders":[dir.path().to_string_lossy()]});
+        let stop = AtomicBool::new(false);
+        assert_eq!(count_backlog(&cache, &config, &local, &stop, &progress, 8), Some(1),
+                   "CLIP is still owed");
+
+        cache.put_analysis(v.id, "edited", &edited, crate::local_search::ANALYSIS_VERSION,
+                           crate::local_search::MODEL_VERSION, &[0u8; 4]).unwrap();
+        let mut remaining = cache.pending_analyses(0, 8).unwrap().remove(0);
+        suppress_incomplete_metadata(&progress, &mut remaining);
+        assert!(!remaining.needs_metadata && !remaining.needs_edited);
+        assert_eq!(count_backlog(&cache, &config, &local, &stop, &progress, 8), Some(0),
+                   "the invalidated photo leaves the backlog after CLIP is stored");
     }
 
     #[test]

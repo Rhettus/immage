@@ -731,9 +731,10 @@ pub(crate) fn complete_metadata(image: &Value) -> bool {
     }
 }
 
-// Keep the already-extracted EXIF/library metadata in the disposable local
-// index. The engine's imgid is deliberately omitted: it exists only for this
-// process and must never become the persistent search identity.
+// Register folder photos and keep complete EXIF/library metadata in the
+// disposable local index. Incomplete replies contribute only their real
+// fingerprints. The engine's imgid is deliberately omitted: it exists only for
+// this process and must never become the persistent search identity.
 pub(crate) fn index_imported_metadata(
     index: Option<&crate::catalog_index::CatalogIndex>,
     listed: &std::sync::Mutex<cache::Listed>,
@@ -747,19 +748,25 @@ pub(crate) fn index_imported_metadata(
         ns: Option<i64>, raw: Option<String>, offset: Option<i32>, json: Option<String> }
     let mut rows = Vec::new();
     for image in images {
-        if !complete_metadata(image) { continue; }
+        let complete = complete_metadata(image);
         let Some(path) = image.get("path").and_then(Value::as_str) else { continue };
         let version = image.get("version").and_then(Value::as_i64).unwrap_or(0);
         let Some((original, edited)) =
             cache::listed_metadata_fingerprints(listed, Path::new(path), version)
         else { continue };
-        let (ns, raw, offset) = precise_capture(image);
+        // Register incomplete photos for CLIP, but never publish their partial
+        // JSON or capture values. A later complete reply can fill the row.
+        let (ns, raw, offset) = if complete { precise_capture(image) } else { (None, None, None) };
         let key = if version == 0 { String::new() } else { format!("version:{version}") };
-        let mut metadata = image.clone();
-        if let Some(fields) = metadata.as_object_mut() { fields.remove("imgid"); }
-        let json = match serde_json::to_string(&metadata) {
-            Ok(json) => Some(json),
-            Err(e) => { eprintln!("search metadata serialization: {e}"); None }
+        let json = if complete {
+            let mut metadata = image.clone();
+            if let Some(fields) = metadata.as_object_mut() { fields.remove("imgid"); }
+            match serde_json::to_string(&metadata) {
+                Ok(json) => Some(json),
+                Err(e) => { eprintln!("search metadata serialization: {e}"); None }
+            }
+        } else {
+            None
         };
         rows.push(Row { path: path.into(), key, original, edited, ns, raw, offset, json });
     }
@@ -802,7 +809,7 @@ fn metadata_refresh_key(row: &crate::catalog_index::PendingAnalysis) -> String {
 
 struct PreparedMetadata {
     edited: String,
-    metadata: String,
+    metadata: Option<String>,
     capture: (Option<i64>, Option<String>, Option<i32>),
 }
 
@@ -812,7 +819,6 @@ fn prepare_mutation_metadata(
     row: &crate::catalog_index::PendingAnalysis,
     image: &Value,
 ) -> Result<Option<PreparedMetadata>, String> {
-    if !complete_metadata(image) { return Ok(None); }
     let Some(path) = image.get("path").and_then(Value::as_str) else { return Ok(None) };
     let Some(version) = image.get("version").and_then(Value::as_i64) else { return Ok(None) };
     if version < 0 { return Ok(None) }
@@ -822,11 +828,16 @@ fn prepare_mutation_metadata(
         &Mutex::new(cache::Listed::default()), Path::new(path), version,
     ) else { return Ok(None) };
     if original != row.original { return Ok(None) }
+    if !complete_metadata(image) {
+        // Restore the real fingerprint so CLIP can run, but publish none of
+        // the incomplete reply's JSON or capture values.
+        return Ok(Some(PreparedMetadata { edited, metadata: None, capture: (None, None, None) }));
+    }
     let capture = precise_capture(image);
     let mut stored = image.clone();
     if let Some(fields) = stored.as_object_mut() { fields.remove("imgid"); }
     let metadata = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
-    Ok(Some(PreparedMetadata { edited, metadata, capture }))
+    Ok(Some(PreparedMetadata { edited, metadata: Some(metadata), capture }))
 }
 
 fn publish_mutation_metadata(
@@ -834,12 +845,16 @@ fn publish_mutation_metadata(
     row: &crate::catalog_index::PendingAnalysis,
     prepared: PreparedMetadata,
 ) -> Result<bool, String> {
-    index.finish_analysis_metadata(
-        row,
-        &prepared.edited,
-        &prepared.metadata,
-        (prepared.capture.0, prepared.capture.1.as_deref(), prepared.capture.2),
-    )
+    if let Some(metadata) = prepared.metadata {
+        index.finish_analysis_metadata(
+            row,
+            &prepared.edited,
+            &metadata,
+            (prepared.capture.0, prepared.capture.1.as_deref(), prepared.capture.2),
+        )
+    } else {
+        index.finish_incomplete_metadata(row, &prepared.edited)
+    }
 }
 
 fn cache_mutation_metadata(
@@ -2582,6 +2597,47 @@ mod tests {
         assert_ne!(updated.edited_fingerprint, original.edited_fingerprint);
         drop(index);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn incomplete_metadata_registers_without_publishing_partial_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("incomplete.jpg");
+        std::fs::write(&photo, b"photo").unwrap();
+        let path = photo.to_string_lossy().into_owned();
+        let listed = std::sync::Mutex::new(cache::Listed::default());
+        let (_, edited) = cache::listed_metadata_fingerprints(&listed, &photo, 0).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
+        let incomplete = json!({"imgid":41,"path":&photo,"version":0,
+                                "metadata_incomplete":true,
+                                "metadata_incomplete_fields":["exif.capture_offset"],
+                                "exif":{"datetime":""}});
+        index_imported_metadata(Some(&index), &listed, std::slice::from_ref(&incomplete));
+        let variant = index.variant(&path, "").unwrap().expect("incomplete photo gets a CLIP row");
+        assert!(index.metadata(variant.id).unwrap().is_none());
+        assert_eq!(variant.capture_time_raw, None);
+        assert_eq!(variant.capture_time_ns, None);
+        let pending = index.pending_analyses(0, 8).unwrap().remove(0);
+        assert!(pending.needs_metadata && pending.needs_edited);
+
+        index.store_metadata(variant.id, "{}").unwrap();
+        let current = mutation_metadata_snapshot(&index, &path, "").unwrap().unwrap();
+        assert!(cache_mutation_metadata(&index, &current, &incomplete).unwrap());
+        assert_eq!(index.metadata(variant.id).unwrap().as_deref(), Some("{}"),
+                   "an incomplete refresh preserves last-good JSON but marks it for refresh");
+
+        // Mirror the immediate post-edit refresh after apply_updates chose a
+        // random invalidation generation. Only the current CAS may restore it.
+        let before = mutation_metadata_snapshot(&index, &path, "").unwrap().unwrap();
+        index.invalidate_edited(&path, "").unwrap();
+        assert!(!cache_mutation_metadata(&index, &before, &incomplete).unwrap());
+        let invalid = mutation_metadata_snapshot(&index, &path, "").unwrap().unwrap();
+        assert!(invalid.edited.starts_with("invalid:"));
+        assert!(cache_mutation_metadata(&index, &invalid, &incomplete).unwrap());
+        let restored = index.variant(&path, "").unwrap().unwrap();
+        assert_eq!(restored.edited_fingerprint, edited);
+        assert!(index.metadata(restored.id).unwrap().is_none(),
+                "the incomplete reply still publishes no JSON");
     }
 
     #[test]

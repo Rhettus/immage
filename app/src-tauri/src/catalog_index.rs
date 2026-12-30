@@ -1266,6 +1266,32 @@ impl CatalogIndex {
         })
     }
 
+    /// Restore the real edited fingerprint after an incomplete reply without
+    /// publishing its partial JSON or capture values. The CAS rejects stale
+    /// replies; any last-good JSON stays intact but is marked for refresh.
+    pub fn finish_incomplete_metadata(&self, row: &PendingAnalysis, edited: &str) -> Result<bool, String> {
+        let edited = edited.to_string();
+        let row = row.clone();
+        self.db.exec_priority(move |conn| {
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            let updated = tx
+                .execute(
+                    "UPDATE variants SET edited_fingerprint=?1,metadata_refresh=1,updated_at=unixepoch()
+                     WHERE id=?2 AND photo_id=?3 AND edited_fingerprint=?4
+                     AND EXISTS(SELECT 1 FROM photos WHERE id=?3 AND original_fingerprint=?5)",
+                    params![edited, row.variant_id, row.asset_id, row.edited, row.original],
+                )
+                .map_err(|e| e.to_string())?
+                == 1;
+            if updated && edited != row.edited {
+                tx.execute("DELETE FROM analyses WHERE variant_id=?1 AND subject='edited'", [row.variant_id])
+                    .map_err(|e| e.to_string())?;
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+            Ok(updated)
+        })
+    }
+
     pub fn pending_analyses(&self, after: i64, limit: u32) -> Result<Vec<PendingAnalysis>, String> {
         let conn = self.db.read().map_err(|e| e.to_string())?;
         let roots = root_map(&conn)?;
