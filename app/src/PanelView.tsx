@@ -40,7 +40,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { LookPad, type PadPaint, lookMapKey, lookText, editKey } from "./LookPad";
 import { lookLayer, LOOK_STRENGTH, LOOK_X, LOOK_Y } from "./lookPadModel";
 import { MoodPanel, moodText, type MoodSubject } from "./MoodPanel";
-import { MOOD_X, MOOD_Y, moodOn } from "./moodModel";
+import { MOOD_IDS, MOOD_X, MOOD_Y, moodOn } from "./moodModel";
 
 // Reset on the Look section: the pad back to its center at 100%, and the
 // Main colors squares' sliders back to where they were before the squares moved them
@@ -553,6 +553,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
           {moodTab && (
             <MoodPanel values={values} session={session} disabled={disabled} visible={open}
                        mapKey={lookKey ?? ""}
+                       dragKey={MOOD_IDS.filter((id) => id !== MOOD_X && id !== MOOD_Y).map((id) => values[id]).join(",")}
                        edit={() => editKey(allValues(), MOOD_X, MOOD_Y)} viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0}
                        onShow={(f, dropped) => lookView?.show(f, dropped)} resumeBase={() => lookView?.resumeBase()}
                        onChange={(entries, label, gesture) => onChangeMany(entries, label, gesture)} subject={mood!} />

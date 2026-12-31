@@ -2191,7 +2191,10 @@ bars of the pad's background, which are pad all the same.
 
 Mood's pad is keyed as the Look pad is (`lookKey` in `PanelView`): the
 balls, the light and Color harmony do not render its map again, so the pad's
-picture stays still while they move and only the photo follows them.
+picture stays still while they move and only the photo follows them. The
+large frames a drag blends over the photo do depend on them, so `dragKey`
+(every Mood value but the dot's place, with the measurements the first Mood
+edit saves) renders those nine again once editing pauses.
 
 ## Where data lives
 

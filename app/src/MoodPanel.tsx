@@ -295,10 +295,10 @@ export type MoodSubject = {
   onClear: () => void;
 };
 
-export function MoodPanel({ values, session, disabled, visible, mapKey, edit, viewSize, aspect, onShow, resumeBase,
+export function MoodPanel({ values, session, disabled, visible, mapKey, dragKey, edit, viewSize, aspect, onShow, resumeBase,
                             onChange, subject }: {
   values: Values; session: Session | null; disabled: boolean; visible: boolean;
-  mapKey: string; edit: () => string; viewSize: number; aspect: number;
+  mapKey: string; dragKey: string; edit: () => string; viewSize: number; aspect: number;
   onShow: (paint: PadPaint | null, dropped?: boolean) => void;
   resumeBase: () => void;
   onChange: (entries: [string, number][], label?: string, gesture?: number) => void;
@@ -352,7 +352,7 @@ export function MoodPanel({ values, session, disabled, visible, mapKey, edit, vi
     <div className={`mood${disabled ? " disabled" : ""}`} data-mood>
       <div className={`mood-pad${flash ? " flash" : ""}`} key={`pad${flash}`}>
         <LookPad x={values[MOOD_X] ?? 0} y={-(values[MOOD_Y] ?? 0)} axes={axes} edit={edit} session={session}
-                 mapKey={mapKey} visible={visible} viewSize={viewSize} aspect={aspect} onShow={onShow} onLive={setAt}
+                 mapKey={mapKey} dragKey={dragKey} visible={visible} viewSize={viewSize} aspect={aspect} onShow={onShow} onLive={setAt}
                  resumeBase={resumeBase} disabled={disabled}
                  onChange={(entries, gesture) => change(entries, gesture)} />
       </div>

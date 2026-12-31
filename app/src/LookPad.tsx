@@ -126,7 +126,8 @@ function drawBlend(out: HTMLCanvasElement, row: HTMLCanvasElement, frames: Image
 // - `surface`: small, as large as the pad needs (surfaceSize), for the nine
 //   parts it draws. these come first, and only they go before a base render
 // - `drag`: at the size the photo is shown. once all nine are in, a drag
-//   shows on the photo at once, while no slider has moved since
+//   shows on the photo at once, while no slider has moved since. a new
+//   `dragKey` renders these again and leaves the surface as it is
 // how long after the last edit each begins; on the CPU each large frame
 // holds the engine for long enough that they wait for a longer pause
 const SURFACE_AFTER_MS = 250, DRAG_AFTER_MS = 600, DRAG_AFTER_CPU_MS = 4000;
@@ -134,7 +135,7 @@ const SURFACE_AFTER_MS = 250, DRAG_AFTER_MS = 600, DRAG_AFTER_CPU_MS = 4000;
 // Grading's Mood can both be open): one at a time, so two maps never stack
 // two engine previews ahead of an edit
 let mapRenders = 0;
-function useLookMap(session: Session | null, mapKey: string, size: number, aspect: number, visible: boolean,
+function useLookMap(session: Session | null, mapKey: string, dragKey: string, size: number, aspect: number, visible: boolean,
                     canvas: React.RefObject<HTMLCanvasElement | null>, dot: React.RefObject<{ x: number; y: number }>,
                     resumeBase: () => void, edit: React.RefObject<() => string>,
                     axes: React.RefObject<PadAxes>) {
@@ -184,7 +185,9 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
   cache.current ??= new PreviewCache(() => !surface.current!.pending && free(live.current),
     () => { if (!cache.current!.queued) setDragTick((n) => n + 1); });
   const surfaceKey = visible && session && size ? mapKey : "";
-  const key = surfaceKey && `${size}|${mapKey}`;
+  const key = surfaceKey && `${size}|${mapKey}|${dragKey}`;
+  const dragKeyNow = useRef(dragKey);
+  dragKeyNow.current = dragKey;
   // a new photo starts a new map
   useEffect(() => {
     surface.current!.clear(); cache.current!.clear();
@@ -209,6 +212,10 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     }));
   // the size of the surface on show, kept for the frames rendered again
   const surfaceAt = useRef(0);
+  // the dragKey the surface was asked for with: a drag can use the surface's
+  // own frames when they are as large as the photo is shown, until that changes
+  const surfaceDragKey = useRef("");
+  const shared = () => surfaceAt.current === size && surfaceDragKey.current === dragKey;
   useEffect(() => {
     const c = surface.current!;
     if (!surfaceKey || !session) { c.clear(); return; }
@@ -216,6 +223,7 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     const timer = window.setTimeout(() => {
       const box = canvas.current?.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
       surfaceAt.current = Math.min(size, surfaceSize((box?.width ?? 0) * dpr, (box?.height ?? 0) * dpr, shape.current));
+      surfaceDragKey.current = dragKeyNow.current;
       c.request(jobs(session, surfaceAt.current, surfaceEdit.current));
     }, SURFACE_AFTER_MS);
     return () => window.clearTimeout(timer);
@@ -228,7 +236,7 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     const timer = window.setTimeout(() => {
       // On high-DPI displays or narrow crops the surface can already
       // request the full drag resolution. Keep a single set of bitmaps.
-      if (surfaceAt.current === size) { c.clear(); dragEdit.current.clear(); return; }
+      if (shared()) { c.clear(); dragEdit.current.clear(); return; }
       c.request(jobs(session, size, dragEdit.current));
     }, dragAfter());
     return () => window.clearTimeout(timer);
@@ -344,7 +352,7 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
     g.putImageData(out, 0, 0);
   }, [tick, canvas]);
   // Select the owner at pointer-down, including for the lifetime hold.
-  const dragCache = () => surfaceAt.current === size ? surface.current! : cache.current!;
+  const dragCache = () => shared() ? surface.current! : cache.current!;
   const ready = (): ImageBitmap[] | null => {
     const c = dragCache();
     if (!key) return null;
@@ -359,13 +367,13 @@ function useLookMap(session: Session | null, mapKey: string, size: number, aspec
   const hold = (bs: ImageBitmap[]) => dragCache().hold(bs);
   // all nine large frames rendered with this edit
   const renderedWith = (e: string) => {
-    const edits = surfaceAt.current === size ? surfaceEdit.current : dragEdit.current;
+    const edits = shared() ? surfaceEdit.current : dragEdit.current;
     return frames.every((f) => edits.get(f) === e);
   };
   return { ready, done, hold, renderedWith };
 }
 
-export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, aspect, visible, disabled, onChange, onShow, onLive,
+export function LookPad({ x, y, edit, resumeBase, session, mapKey, dragKey = "", viewSize, aspect, visible, disabled, onChange, onShow, onLive,
                           axes = LOOK_AXES }: {
   x: number; y: number;   // the dot, -100..100, y up: look_x and look_y for the Look pad
   axes?: PadAxes;
@@ -374,6 +382,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   resumeBase: () => void; // asks again for a base render the pad stopped
   session: Session | null;
   mapKey: string;         // lookMapKey: a new one renders the map again
+  dragKey?: string;       // a new one renders only a drag's frames again, not the pad's picture
   viewSize: number;       // the long side the photo is shown at: a drag's frames render at it
   aspect: number;         // the photo's width over its height
   visible: boolean;       // the section is open: the map renders only then
@@ -399,7 +408,7 @@ export function LookPad({ x, y, edit, resumeBase, session, mapKey, viewSize, asp
   editNow.current = edit;
   const axesNow = useRef(axes);
   axesNow.current = axes;
-  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, viewSize, aspect, visible && !disabled, canvas, dot, resumeBase, editNow, axesNow);
+  const { ready, done, hold, renderedWith } = useLookMap(session, mapKey, dragKey, viewSize, aspect, visible && !disabled, canvas, dot, resumeBase, editNow, axesNow);
   const blend = useRef<{ row: HTMLCanvasElement; raf: number } | null>(null);
   const hand = useRef({ onShow, onLive });
   hand.current = { onShow, onLive };
