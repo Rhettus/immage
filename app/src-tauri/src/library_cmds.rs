@@ -2193,7 +2193,7 @@ fn parse_location_set_reply(reply: Value) -> Result<LocationSetReply, String> {
 }
 
 fn location_set_reply_or_unknown(reply: Value) -> LocationSetReply {
-    parse_location_set_reply(reply).unwrap_or_else(|error| location_set_unknown(error))
+    parse_location_set_reply(reply).unwrap_or_else(location_set_unknown)
 }
 
 fn location_set_request_error(error: RequestError) -> LocationSetReply {
@@ -2276,6 +2276,7 @@ async fn location_drive(path: String) -> Result<(), String> {
 // never an old imgid, define the target.
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn location_set(app: AppHandle, state: State<'_, AppState>, path: String, version: i64,
                                  epoch: u64, expected: Option<EngineGeolocationValue>,
                                  after: Option<EngineGeolocationValue>, restoring: bool,
