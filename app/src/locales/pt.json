@@ -9554,5 +9554,10 @@
   "geotag.undo_one": "Desfazer alterações de localização de {count} foto",
   "geotag.undo_other": "Desfazer alterações de localização de {count} fotos",
   "geotag.undoing": "Desfazendo {done} de {total}…",
-  "geotag.valueUnknown": "Desconhecida"
+  "geotag.valueUnknown": "Desconhecida",
+  "app.pageError.title": "Algo deu errado",
+  "app.pageError.body": "Esta janela parou de funcionar. Recarregar mantém suas edições: o Immage as salva enquanto você trabalha.",
+  "app.pageError.reload": "Recarregar",
+  "app.pageError.copy": "Copiar detalhes",
+  "app.pageError.copied": "Copiado"
 }

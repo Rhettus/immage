@@ -9554,5 +9554,10 @@
   "geotag.undo_one": "Ortsänderungen für {count} Foto rückgängig machen",
   "geotag.undo_other": "Ortsänderungen für {count} Fotos rückgängig machen",
   "geotag.undoing": "Rückgängig: {done} von {total} …",
-  "geotag.valueUnknown": "Unbekannt"
+  "geotag.valueUnknown": "Unbekannt",
+  "app.pageError.title": "Etwas ist schiefgelaufen",
+  "app.pageError.body": "Dieses Fenster funktioniert nicht mehr. Beim Neuladen bleiben Ihre Bearbeitungen erhalten: Immage speichert sie während der Arbeit.",
+  "app.pageError.reload": "Neu laden",
+  "app.pageError.copy": "Details kopieren",
+  "app.pageError.copied": "Kopiert"
 }

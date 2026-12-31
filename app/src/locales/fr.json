@@ -9554,5 +9554,10 @@
   "geotag.undo_one": "Annuler les changements d’emplacement pour {count} photo",
   "geotag.undo_other": "Annuler les changements d’emplacement pour {count} photos",
   "geotag.undoing": "Annulation de {done} sur {total}…",
-  "geotag.valueUnknown": "Inconnu"
+  "geotag.valueUnknown": "Inconnu",
+  "app.pageError.title": "Un problème est survenu",
+  "app.pageError.body": "Cette fenêtre ne fonctionne plus. Le rechargement conserve vos retouches : Immage les enregistre au fur et à mesure.",
+  "app.pageError.reload": "Recharger",
+  "app.pageError.copy": "Copier les détails",
+  "app.pageError.copied": "Copié"
 }

@@ -13,6 +13,8 @@ import SelectMenu from "./SelectMenu";
 import { perf } from "./perf";
 import { startCameraBiasNotice } from "./cameraBias";
 import { logCspViolations } from "./cspLog";
+import ErrorBoundary from "./ErrorBoundary";
+import { logPageErrors } from "./pageErrors";
 import { watchStalls } from "./commands";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
@@ -25,6 +27,7 @@ import "./styles.css";
 document.documentElement.classList.toggle("windows", navigator.userAgent.includes("Windows"));
 
 logCspViolations();
+logPageErrors();
 watchStalls();
 loadThemes();
 applyFilledSliders();
@@ -33,7 +36,7 @@ await loadAgxProfiles();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Profiler id="app" onRender={perf.reactCommit}><App /></Profiler>
+    <ErrorBoundary><Profiler id="app" onRender={perf.reactCommit}><App /></Profiler></ErrorBoundary>
     <SelectMenu />
   </StrictMode>,
 );

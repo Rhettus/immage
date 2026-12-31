@@ -9554,5 +9554,10 @@
   "geotag.undo_one": "Annulla le modifiche di posizione per {count} foto",
   "geotag.undo_other": "Annulla le modifiche di posizione per {count} foto",
   "geotag.undoing": "Annullamento: {done} di {total}…",
-  "geotag.valueUnknown": "Sconosciuta"
+  "geotag.valueUnknown": "Sconosciuta",
+  "app.pageError.title": "Si è verificato un problema",
+  "app.pageError.body": "Questa finestra ha smesso di funzionare. Ricaricando, le modifiche restano: Immage le salva mentre lavori.",
+  "app.pageError.reload": "Ricarica",
+  "app.pageError.copy": "Copia dettagli",
+  "app.pageError.copied": "Copiato"
 }
