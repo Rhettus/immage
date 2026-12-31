@@ -105,7 +105,7 @@ pub trait ScanFs: Send + Sync {
     fn identity(&self) -> Option<String>;
 }
 
-fn nanos(t: std::io::Result<std::time::SystemTime>) -> i64 {
+pub(crate) fn nanos(t: std::io::Result<std::time::SystemTime>) -> i64 {
     t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64)
 }
 
