@@ -2843,8 +2843,9 @@ After a writer failure, `library_invalid_metadata_error` reads the real
 `main.meta_data` row with `sqlite3_column_blob`, `sqlite3_column_bytes` and UTF-8
 validation. It returns stable field IDs without changing the row or taking
 another lock. Metadata, keyword, capture-time and session saves propagate that
-named error. `begin-reset` checks every selected row before creating a token,
-and `history_discard` repeats the check before deleting history, so a preflight
+named error, as do ordinary paste undo/redo and History snapshot restore.
+`begin-reset` checks every selected row before creating a token, and
+`history_discard` repeats the check before deleting history, so a preflight
 failure cannot leave a half-done reset or trigger an unnecessary abort write.
 `metadataErrorText` turns only the marked IDs into localized Metadata panel
 labels, preserves rollback/recovery suffixes, and leaves unrelated errors

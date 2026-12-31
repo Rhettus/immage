@@ -12,8 +12,9 @@ Bug fixes
   unreadable fields untouched. If a field prevents saving, the error names it:
   type a new value in the Metadata panel and save again. A failed save leaves
   the original photo and previous sidecar unchanged. Undo reports such a failure
-  without breaking the engine connection, and redo can recover. Smart search
-  stops rereading metadata already known to be unreadable without skipping the
+  without breaking the engine connection, History snapshot restore names the
+  same fields, and redo can recover. Smart search stops rereading metadata
+  already known to be unreadable without skipping the
   photo's other analysis. Readable formats without metadata support no longer
   produce false warnings. Reset checks every selected photo before removing any
   history. The Library notice names affected photos and lists skipped files

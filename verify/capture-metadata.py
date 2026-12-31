@@ -209,6 +209,27 @@ with tempfile.TemporaryDirectory(prefix="immage-metadata-save-") as tmp:
   assert meta["edited"] and photo.read_bytes()==original,meta
   print("PASS replaced IPTC values and history persist after an engine restart")
 
+  # Ordinary history undo and snapshot restore also propagate the writer's
+  # named error rather than hiding it behind a generic sidecar failure.
+  e.ask(cmd="close")
+  failure=work/"failure.jpg";failure.write_bytes(original)
+  imported=e.ask(cmd="import",files=[str(failure)]);assert imported.get("ok"),imported
+  fid=imported["images"][0]["imgid"]
+  begun=e.ask(cmd="paste_batch",action="begin",imgids=[fid]);assert begun.get("ok"),begun
+  token=begun["token"]
+  assert e.ask(cmd="paste_batch",action="commit",token=token).get("ok")
+  undone=e.ask(cmd="paste_batch",action="undo",token=token);assert undone.get("ok"),undone
+  update=undone["updates"][0]
+  assert "unreadable metadata fields: metadata.creator, metadata.rights" in update["error"],update
+  assert e.ask(cmd="paste_batch",action="release",token=token).get("ok")
+  opened=e.ask(cmd="open",path=str(failure));assert opened.get("ok"),opened
+  taken=e.ask(cmd="snapshot",action="take",imgid=fid);assert taken.get("ok"),taken
+  restored=e.ask(cmd="snapshot",action="restore",imgid=fid,id=taken["id"])
+  assert not restored.get("ok"),restored
+  assert "unreadable metadata fields: metadata.creator, metadata.rights" in restored.get("error",""),restored
+  assert failure.read_bytes()==original and not Path(str(failure)+".xmp").exists()
+  print("PASS undo and snapshot restore name unreadable fields")
+
   # Begin with the bad bytes, repair inside the batch, then undo that repair.
   # The reply must be valid JSON even though the raw restore object is not.
   undo=work/"undo.jpg";undo.write_bytes(original)

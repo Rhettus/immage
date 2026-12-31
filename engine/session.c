@@ -4268,7 +4268,7 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     json_builder_set_member_name(b, "edited"); json_builder_add_boolean_value(b, edited);
     json_builder_set_member_name(b, "error");
     if(failed) json_builder_add_string_value(b, metadata_error
-      ? metadata_error : copied ? "could not write the XMP sidecar" : "could not restore history");
+      ? metadata_error : copied ? library_sidecar_error() : "could not restore history");
     else json_builder_add_null_value(b);
     if(metadata_changed)
     {
@@ -4453,7 +4453,7 @@ static gboolean _snapshot_restore(const snapshot_t *s, JsonBuilder *b, char **er
   { *err = g_strdup("could not restore history"); return FALSE; }
   const gboolean failed = library_write_sidecar(imgid);
   dt_mipmap_cache_remove(imgid);
-  if(failed) { *err = g_strdup("could not write the XMP sidecar"); return FALSE; }
+  if(failed) { *err = g_strdup(library_sidecar_error()); return FALSE; }
   engine_add_int(b, "imgid", imgid);
   engine_add_bool(b, "edited", dt_image_altered(imgid));
   return TRUE;
