@@ -729,9 +729,10 @@ try {
       await utimes(file, timelineDate(i), timelineDate(i));
     }
   }
-  if (selectedCases.includes('map-view')) {
+  if (['map-view', 'map-one-place', 'geotag-strip', 'geotag-apply', 'geotag-replace'].some(c => selectedCases.includes(c))) {
     const { mapFixtures } = await import('./specs/map-view.mjs');
     report.mapFixtures = await mapFixtures(fixtures, copiedFixture);
+    if (selectedCases.includes('map-one-place')) await (await import('./specs/map-geotag.mjs')).onePlaceFixtures(fixtures, copiedFixture);
   }
   if (selectedCases.includes('fit-preview')) {
     const { fitPreviewFixtures } = await import('./specs/fit-preview.mjs');

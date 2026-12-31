@@ -169,6 +169,7 @@ import { autoCullResume } from './specs/auto-cull-resume.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { gridTimeline } from './specs/grid-timeline.mjs';
 import { mapView } from './specs/map-view.mjs';
+import { geotagApply, geotagReplace, geotagStrip, mapOnePlace } from './specs/map-geotag.mjs';
 import { statistics } from './specs/statistics.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
@@ -248,6 +249,10 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'justified-layout': justifiedLayout,
   'grid-timeline': gridTimeline,
   'map-view': mapView,
+  'map-one-place': mapOnePlace,
+  'geotag-strip': geotagStrip,
+  'geotag-apply': geotagApply,
+  'geotag-replace': geotagReplace,
   statistics,
   'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,

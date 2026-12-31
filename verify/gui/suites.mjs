@@ -183,6 +183,15 @@ export const cases = {
     limitation: 'Exercises a local fixture with the installed decoder. Remote providers and native player control interactions require separate verification.' },
   'map-view': { scope: 'The Map panel beside the grid: rail button, two places with their names, a place picked and all places again, closing the panel, the large map, the trip played, and the video dialog', fixture: 'any photo (5 hard links with sidecars that hold a place and a date)', liveValidated: true,
     limitation: 'Needs the internet for the map itself. The video is not exported: its file is chosen in a native dialog.' },
+  'map-one-place': { scope: 'A folder whose photos share one place: listed on the map with no playback and no Export Video; both return with a folder of two places', fixture: 'any photo without a location (map-view\'s 5 hard links are made)', liveValidated: true,
+    verification: 'Linux ARM64 WebKitGTK, maximized on empty workspace 9, suite map on 983e0ef2 with the Geotag strip change: passed in run 2026-12-31T07-24-34.784Z_983e0ef2_d8db818a.' },
+  'geotag-strip': { scope: 'The large map\'s Geotag strip: the filmstrip\'s tile with its name, type and picture in place, Saved badge, click and Shift-click selection without leaving the map, Needs location, Select All, and Map alone lit in the rail', fixture: 'any photo without a location (map-view\'s 5 hard links are made)', liveValidated: true,
+    verification: 'Linux ARM64 WebKitGTK, maximized on empty workspace 9, suite map on 983e0ef2 with the Geotag strip change: passed in run 2026-12-31T07-24-34.784Z_983e0ef2_d8db818a.' },
+  'geotag-apply': { scope: 'Geotag: an impossible coordinate refused, a place staged without writing, Apply into the photo\'s XMP sidecar, and Undo taking it out again', fixture: 'any photo without a location (map-view\'s 5 hard links are made)', liveValidated: true,
+    verification: 'Linux ARM64 WebKitGTK, maximized on empty workspace 9, suite map on 983e0ef2 with the Geotag strip change: passed in run 2026-12-31T07-24-34.784Z_983e0ef2_d8db818a.' },
+  'geotag-replace': { scope: 'Geotag on a photo with a location: skipped by default, offered with a warning by Replace existing locations, and Clear draft leaving the saved location alone', fixture: 'any photo without a location (map-view\'s 5 hard links are made)', liveValidated: true,
+    verification: 'Linux ARM64 WebKitGTK, maximized on empty workspace 9, suite map on 983e0ef2 with the Geotag strip change: passed in run 2026-12-31T07-24-34.784Z_983e0ef2_d8db818a.',
+    limitation: 'Dragging photos onto the map, picking a point on it, Stop, Retry and conflicts are covered by verify/geotag-harness.test.mjs, not here.' },
   'grid-timeline': { scope: 'The timeline at the Library grid\'s edge: header button, years and days marked with no long stretch blank, the date under the pointer, a click to a place, Home and End, newest photo first and back, Grid and Justified, and the choice after an isolated app restart', fixture: 'any photo (60 copies with dates of their own)', liveValidated: true },
   'justified-layout': { scope: 'Library panel layout toggle, selection retention, completed-row alignment, Home and adjacent-row navigation, and persistence after an isolated app restart', fixture: 'any photo (12 copies made)', liveValidated: true,
     verification: 'Linux ARM64 WebKitGTK, maximized on empty workspace 9. Run 2026-11-29T06-46-21.401Z_4b46b70_45788866 passed with the prior toolbar control. The panel toggle awaits a live run.',
@@ -951,6 +960,7 @@ export const cases = {
   ...generated,
 };
 export const suites = {
+  map: ['startup', 'map-view', 'map-one-place', 'geotag-strip', 'geotag-apply', 'geotag-replace'],
   library: ['startup', 'justified-layout', 'grid-timeline', 'grid-transform', 'batch-metadata', 'collections-menu', 'crop-rating-keys'],
   smoke: ['startup', 'exposure'],
   search: ['startup', 'local-search', 'find-folder-return'],
