@@ -103,7 +103,7 @@ Performance
   when you open it, or redraws the photo you are leaving.
 - **Advanced mode:** More modules show your changes while you drag a slider.
 - **Look and Mood:** The finished photo appears as soon as it is ready when you
-  release the dot.
+  release the dot. The first move of either dot on a photo is faster.
 
 Bug fixes
 

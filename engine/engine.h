@@ -139,6 +139,10 @@ typedef struct dt_engine_session_t
   // changes deferred on the main pipe until it renders or is queried (drags
   // render on `_s.drag` and do not need synchronous main-pipe commits)
   dt_dev_pixelpipe_change_t pipe_pending;
+  // a `set` is running: a new or moved instance waits in pipe_pending too, so
+  // a tool that adds several (Mood's seven, a Look's five) rebuilds the nodes
+  // once, not once each. every other command applies it first (_handle())
+  gboolean in_set;
   dt_mipmap_buffer_t buf;
   // a second, small pipe on the same develop for previews (`preview`), so
   // trying a setting never touches the edit or the main pipe's cache

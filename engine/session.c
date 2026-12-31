@@ -68,7 +68,7 @@ void session_changed(dt_dev_pixelpipe_change_t flags)
   }
   if(!_s.pipeless)
   {
-    if(flags & DT_DEV_PIPE_REMOVE)
+    if((flags & DT_DEV_PIPE_REMOVE) && !_s.in_set)
     {
       _s.pipe.changed |= _s.pipe_pending | flags;
       _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;

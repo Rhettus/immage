@@ -1505,6 +1505,15 @@ holds one session, `_s` (`dt_engine_session_t`): the open image, its develop
 The preview pipe exists so trying a setting never touches the edit or the
 main pipe's cache.
 
+An edit does not bring the main pipe up to date at once: `session_changed`
+adds it to `pipe_pending`, and `session_pipe_ready` applies it when the pipe
+next renders or is read. A new, moved or deleted instance means new nodes, a
+rebuild of the whole pipe (65 to 135 ms each on an i7-9750H). That is
+deferred only while a `set` runs (`_s.in_set`), and `_handle` applies it
+before any other command, so a tool that adds several instances with one
+`set` each (Mood seven, a Look five) rebuilds once, before its render, and
+every other command finds the nodes as they would have been.
+
 The base renders the whole raw, so each module's output is large (760 MB at
 50 megapixels). darktable holds a pipe's cache to its share of memory only
 between runs, so `_limit_lines` (session.c) also gives the base and the GPU

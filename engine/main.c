@@ -976,10 +976,11 @@ static gboolean _cmd_set(JsonObject *req, JsonBuilder *b, char **err)
   JsonObject *refine = json_object_has_member(req, "refine")
     ? json_object_get_object_member(req, "refine") : NULL;
   const int priority = json_object_get_int_member_with_default(req, "priority", 0);
-  if(!op || !session_set(op, field, value, params, has_enabled, enabled, after, before, instance, mask, anchored, invert, opacity,
-                  refine, priority, err))
-    return FALSE;
-  return TRUE;
+  _s.in_set = TRUE;
+  const gboolean ok = op && session_set(op, field, value, params, has_enabled, enabled, after, before, instance, mask,
+                                        anchored, invert, opacity, refine, priority, err);
+  _s.in_set = FALSE;
+  return ok;
 }
 
 static gboolean _cmd_color_profiles(JsonObject *req, JsonBuilder *b, char **err)
@@ -2633,6 +2634,9 @@ static void _handle(JsonObject *req, FILE *out)
     err = g_strdup_printf("'%s' needs the photo opened with its pipe", cmd);
     goto fail;
   }
+  // nodes a run of `set`s left to rebuild (in_set) are rebuilt before any
+  // other command, which may read the main pipe's nodes or size
+  if(g_strcmp0(cmd, "set") && (_s.pipe_pending & DT_DEV_PIPE_REMOVE)) session_pipe_ready();
   if(!entry->fn(req, b, &err)) goto fail;
 
   if(_s.open && (entry->flags & _CMD_EDITS)) _s.unsaved = TRUE;
