@@ -1339,6 +1339,10 @@ void library_snapshot_remove(const dt_imgid_t snap)
   char data[PATH_MAX] = { 0 };
   dt_dtdata_path(snap, data, sizeof(data));
   if(data[0]) g_unlink(data);
+  // dt_image_remove() clears only the 8-bit levels, and nothing asks for this
+  // id again: what an export decoded would stay
+  _evict(snap, DT_MIPMAP_FULL);
+  _evict(snap, DT_MIPMAP_F);
   dt_image_remove(snap);
 }
 
