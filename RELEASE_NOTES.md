@@ -88,6 +88,9 @@ Performance
 
 Bug fixes
 
+- **Library Index:** A drive you unplug and plug in again comes back online.
+  Before, some drives, such as an exFAT SSD on a Mac, stayed shown as
+  disconnected after they were plugged in again.
 - **Generative remove:** With **In place** selected in Preferences, removing
   objects from a JPEG now edits the photo directly without saving a
   `-removed.jpg` copy, matching the RAW flow. Reported by @cjoliprsf (#180).

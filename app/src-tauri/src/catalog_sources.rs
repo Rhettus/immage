@@ -1073,7 +1073,19 @@ pub struct SourceStatus {
 /// volume has appeared learns its identity, as does one known by its device node; a volume mounted somewhere else is
 /// relinked with one UPDATE. Returns each source's availability.
 pub fn reconcile(db: &CatalogDb, table: &MountTable, uuid_of: &dyn Fn(&str) -> Option<String>) -> Result<Vec<SourceStatus>, String> {
+    // a drive's files, behind the stuck-drive guard
+    reconcile_with(db, table, uuid_of, &|p: &Path| crate::volumes::answering(p) && p.exists())
+}
+
+/// `reconcile`, with the file check a drive plugged in again is recognised by.
+pub fn reconcile_with(
+    db: &CatalogDb,
+    table: &MountTable,
+    uuid_of: &dyn Fn(&str) -> Option<String>,
+    exists: &dyn Fn(&Path) -> bool,
+) -> Result<Vec<SourceStatus>, String> {
     let sources = list_sources(&db.read().map_err(|e| e.to_string())?)?;
+    let keys: Vec<(i64, String)> = sources.iter().map(|s| (s.id, s.volume_key.clone())).collect();
     let mut out = Vec::new();
     for s in sources {
         let mut s = s;
@@ -1103,8 +1115,30 @@ pub fn reconcile(db: &CatalogDb, table: &MountTable, uuid_of: &dyn Fn(&str) -> O
         if let Some(device) = s.volume_key.strip_prefix("dev:") {
             // from before its drive's UUID was read (macOS): taken while the drive is where it was,
             // on the node it had
-            let here = s.mount_path.as_deref().and_then(|p| table.real_at_point(p)).filter(|e| e.source == device);
-            if let Some(id) = here.map(|e| identity_of(e, uuid_of)).filter(|id| id.key.starts_with("uuid:")) {
+            let at = s.mount_path.as_deref().and_then(|p| table.real_at_point(p));
+            let here = at.filter(|e| e.source == device).map(|e| identity_of(e, uuid_of)).filter(|id| id.key.starts_with("uuid:"));
+            // or plugged in again: macOS and Linux number a drive's device anew each time (disk21s1,
+            // then disk8s1; sdb1, then sdc1), so the source never matched again. a local drive with the
+            // same file system, known by its UUID or by its new device when it has none, that no other
+            // source holds, is it when the photos last seen on it are there. where the source was
+            // mounted is tried first. Windows keeps a volume's id when its letter changes
+            let again = || {
+                let mut drives: Vec<&MountEntry> = table
+                    .real_mounts()
+                    .into_iter()
+                    .filter(|e| e.source != device && e.source.starts_with("/dev/") && e.fs_type == s.fs_type)
+                    .collect();
+                drives.sort_by_key(|e| s.mount_path.as_deref() != Some(e.mount_point.as_str()));
+                drives.into_iter().find_map(|e| {
+                    let id = identity_of(e, uuid_of);
+                    if id.network || keys.iter().any(|(_, key)| *key == id.key) {
+                        return None;
+                    }
+                    let root = PathBuf::from(join_path(&e.mount_point, &rel_strip(&s.rel_root, &id.subpath)?));
+                    same_photos(db, s.id, &root, exists).then_some(id)
+                })
+            };
+            if let Some(id) = here.or_else(again) {
                 let (sid, key) = (s.id, id.key.clone());
                 db.exec(move |c| {
                     c.execute("UPDATE sources SET volume_key=?2 WHERE id=?1", params![sid, key]).map(|_| ()).map_err(|e| e.to_string())
@@ -1150,6 +1184,21 @@ pub fn reconcile(db: &CatalogDb, table: &MountTable, uuid_of: &dyn Fn(&str) -> O
         out.push(SourceStatus { source: s, availability: a });
     }
     Ok(out)
+}
+
+/// Whether the folder at `root` holds the source's photos: at least half of up to
+/// `RELINK_SAMPLE` of those last seen, or, with none indexed yet, the folder itself.
+fn same_photos(db: &CatalogDb, id: i64, root: &Path, exists: &dyn Fn(&Path) -> bool) -> bool {
+    let Ok(conn) = db.read() else { return false };
+    let paths: Vec<String> = conn
+        .prepare("SELECT rel_path FROM photos WHERE source_id=?1 AND status='present' ORDER BY id LIMIT ?2")
+        .and_then(|mut st| st.query_map(params![id, RELINK_SAMPLE], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    if paths.is_empty() {
+        return exists(root);
+    }
+    let matched = paths.iter().filter(|p| exists(&root.join(p))).count();
+    matched * 2 >= paths.len()
 }
 
 /// Explicit relink: point a source at `new_path`. With `dry_run` only checks
@@ -1686,6 +1735,79 @@ mod tests {
         let s = reconcile(&db, &moved, &swapped).unwrap().remove(0);
         assert!(matches!(&s.availability, Availability::Online { abs_root, .. } if abs_root == "/Volumes/T7 1/Photos"), "{:?}", s.availability);
         assert_eq!(now(&mac(&[("/dev/disk4s1", "/Volumes/T7")]), &|_| Some("OTHER".into())).1, false);
+    }
+
+    #[test]
+    fn a_mac_drive_known_by_its_device_node_is_recognised_when_plugged_in_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+        db.exec(|c| {
+            c.execute_batch(
+                "INSERT INTO sources(id,name,kind,volume_key,fs_type,mount_path,rel_root,created_at)
+                   VALUES(1,'SSD','drive','dev:/dev/disk21s1','apfs','/Volumes/Extreme SSD','PhotosBackup/Photos',1);
+                 INSERT INTO dirs(id,source_id,rel_path) VALUES(1,1,'');
+                 INSERT INTO photos(source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at)
+                   VALUES(1,1,'a.arw','2024/a.arw','arw',1,1,1,1),(1,1,'b.arw','2024/b.arw','arw',1,1,1,1);",
+            ).map_err(|e| e.to_string())
+        }).unwrap();
+        let uuid = |d: &str| (d == "/dev/disk8s1").then(|| "SSD".to_string());
+        let on = |files: &'static [&'static str]| {
+            move |p: &Path| files.iter().any(|f| p == Path::new(f))
+        };
+        let ours: &[&str] = &["/Volumes/Extreme SSD/PhotosBackup/Photos/2024/a.arw", "/Volumes/Extreme SSD/PhotosBackup/Photos/2024/b.arw"];
+        let now = |t: &MountTable, exists: &dyn Fn(&Path) -> bool| {
+            let s = reconcile_with(&db, t, &uuid, exists).unwrap().remove(0);
+            (s.source.volume_key, matches!(s.availability, Availability::Online { .. }))
+        };
+        let back = mac(&[("/dev/disk8s1", "/Volumes/Extreme SSD")]);
+        // another drive of that name, without the photos, is not it
+        assert_eq!(now(&back, &on(&[])), ("dev:/dev/disk21s1".into(), false));
+        // another file system at that place is not it either
+        let mut other_fs = back.clone();
+        other_fs.entries[0].fs_type = "exfat".into();
+        assert_eq!(now(&other_fs, &on(ours)), ("dev:/dev/disk21s1".into(), false));
+        // the drive back on a new node, with the photos: its UUID is taken, and kept
+        assert_eq!(now(&back, &on(ours)), ("uuid:SSD".into(), true));
+        assert_eq!(get_source(&db.read().unwrap(), 1).unwrap().unwrap().volume_key, "uuid:SSD");
+    }
+
+    #[test]
+    fn a_linux_drive_without_a_uuid_is_recognised_on_a_new_device_and_mount_point() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+        db.exec(|c| {
+            c.execute_batch(
+                "INSERT INTO sources(id,name,kind,volume_key,fs_type,mount_path,rel_root,created_at)
+                   VALUES(1,'Card','drive','dev:/dev/sdb1','exfat','/run/media/me/CARD','DCIM',1);
+                 INSERT INTO dirs(id,source_id,rel_path) VALUES(1,1,'');
+                 INSERT INTO photos(source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at)
+                   VALUES(1,1,'a.cr3','100CANON/a.cr3','cr3',1,1,1,1);",
+            ).map_err(|e| e.to_string())
+        }).unwrap();
+        let table = MountTable::parse(
+            "22 1 259:2 / / rw,relatime - ext4 /dev/nvme0n1p2 rw\n\
+             30 22 8:33 / /run/media/me/CARD1 rw,nosuid,nodev - exfat /dev/sdc1 rw\n",
+        );
+        let exists = |p: &Path| p == Path::new("/run/media/me/CARD1/DCIM/100CANON/a.cr3");
+        let s = reconcile_with(&db, &table, &no_uuid, &exists).unwrap().remove(0);
+        assert_eq!(s.source.volume_key, "dev:/dev/sdc1");
+        assert!(matches!(&s.availability, Availability::Online { abs_root, .. } if abs_root == "/run/media/me/CARD1/DCIM"), "{:?}", s.availability);
+    }
+
+    #[test]
+    fn a_mac_drive_known_by_its_device_node_is_not_taken_when_another_source_has_its_uuid() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+        db.exec(|c| {
+            c.execute_batch(
+                "INSERT INTO sources(id,name,kind,volume_key,fs_type,mount_path,rel_root,created_at)
+                   VALUES(1,'Old','drive','dev:/dev/disk21s1','apfs','/Volumes/SSD','A',1),
+                         (2,'New','drive','uuid:SSD','apfs','/Volumes/SSD','B',1);",
+            ).map_err(|e| e.to_string())
+        }).unwrap();
+        let uuid = |d: &str| (d == "/dev/disk8s1").then(|| "SSD".to_string());
+        let list = reconcile_with(&db, &mac(&[("/dev/disk8s1", "/Volumes/SSD")]), &uuid, &|_: &Path| true).unwrap();
+        assert_eq!(list[0].source.volume_key, "dev:/dev/disk21s1");
     }
 
     #[test]

@@ -58,6 +58,8 @@ Progress also appears in the **Folders** card title when collapsed.
 
 Offline folders appear dimmed under their drive name with preserved counts and subfolders. Click for last-checked timestamps, or click **Check again** to reconnect. Photos cannot be opened or viewed in the grid until the drive reconnects.
 
+When you plug a drive in again, its folders come back online, even if the drive now has another name or place on your computer, such as **Extreme SSD 1**. Immage recognizes the drive by its identity and by the photos it found there before. A different drive with the same name stays separate.
+
 ## Exclude a folder
 
 1. Right-click a folder or subfolder in the **Folders** card and choose **Exclude from Library Index**.
