@@ -1103,15 +1103,27 @@ export class ThumbLoader {
   }
 
   // over the limit, down to 90% of it, so a folder being read does not
-  // sort the cache for every thumbnail; never one on screen
+  // sort the cache for every thumbnail; never one on screen. a tile's larger
+  // picture takes several times a standard one's memory: while those off
+  // screen hold over half the limit, the longest unseen of them go first,
+  // rather than many standard ones of the rest of the folder
   private trim(limit = this.limit()) {
     if (this.bytes <= limit && limit > 0) return;
     const gone = [...this.cache.keys()].filter((id) => !this.shown(id))
       .sort((a, b) => (this.seen.get(a) ?? 0) - (this.seen.get(b) ?? 0));
-    for (const id of gone) {
+    const size = (id: Id) => { const b = this.cache.get(id)!; return b.width * b.height * 4; };
+    const large = gone.filter((id) => { const b = this.cache.get(id)!; return Math.max(b.width, b.height) >= JUSTIFIED_THUMB_SIZES[0]; });
+    let largeBytes = large.reduce<number>((sum, id) => sum + size(id), 0);
+    const first = new Set<Id>();
+    for (const id of large) {
+      if (largeBytes <= limit / 2) break;
+      first.add(id);
+      largeBytes -= size(id);
+    }
+    for (const id of [...first, ...gone.filter((id) => !first.has(id))]) {
       if (this.bytes <= limit * 0.9) break;
       const b = this.cache.get(id)!;
-      this.bytes -= b.width * b.height * 4;
+      this.bytes -= size(id);
       this.cache.delete(id);
       // its pixels go now rather than at the next garbage collection, which
       // the small script heap gives WebKit little reason to run. a closed

@@ -266,6 +266,19 @@ test('trim() and release(): evict oldest off-screen bitmaps, never evict visible
   loader.clear();
 });
 
+test('trim(): larger pictures off screen go before standard ones, the longest unseen first', async () => {
+  const loader = new ThumbLoader(() => undefined, () => 5_000_000);
+  // three larger ones (600 x 400, 960 kB each), seen in this order, then standard ones never on screen
+  for (const id of [1, 2, 3]) { loader.keep(id, new FakeBitmap(600, 400)); loader.show([id], true); loader.show([id], false); }
+  for (let id = 10; id < 18; id++) loader.keep(id, new FakeBitmap(360, 240)); // 345.6 kB each
+  assert.equal(loader.get(1), undefined, 'the longest unseen larger one goes');
+  assert.ok(loader.get(2) && loader.get(3), 'the larger ones seen last stay, for scrolling back');
+  for (let id = 10; id < 18; id++) assert.ok(loader.get(id), `standard ${id} stays`);
+  loader.release();
+  assert.equal(loader.cache.size, 0);
+  loader.clear();
+});
+
 test('retain(): grid and independent strip owners cannot evict each other\'s bitmaps', async () => {
   const entries = new Map([1, 2, 3].map((id) => [id, entry(id)]));
   globalThis.__invoke = async (cmd) => {

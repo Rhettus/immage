@@ -3368,6 +3368,14 @@ export class Session {
     this.current.set(key, f);
     this.framesBytes = f.pixels.byteLength;
   }
+  // the photo is closed: none of its frames is shown again. the page may
+  // hold a closed session (App's pasteUndoSession), which kept them all
+  private dropFrames() {
+    this.frames.clear();
+    this.current.clear();
+    this.framesBytes = 0;
+    this.copy = this.putAside = null;
+  }
   private heldFor(key: string) {
     return [...this.frames].filter(([k]) => k.startsWith(`${key}|`)).map(([, f]) => f);
   }
@@ -4333,6 +4341,7 @@ export class Session {
       if (!this.dead) this.requestRender();
       throw e;
     }
+    this.dropFrames();
   }
 
   private async finish(confirmSave: boolean, last = false) {

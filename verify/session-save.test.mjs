@@ -44,9 +44,12 @@ test('saving', { timeout: 300000 }, async (t) => {
         await s.settled(); await wait(900);
         assert.deepEqual(saveErrors, ['error: disk full']);
         assert.equal(exposure(a.path), before);
+        assert.ok(s.frames.size > 0 && s.framesBytes > 0);
         await s.close();
       } finally { restore(); }
       assert.notEqual(exposure(a.path), before);
+      // the page may keep the closed session, but not its frames
+      assert.deepEqual([s.frames.size, s.current.size, s.framesBytes, s.copy, s.putAside], [0, 0, 0, null, null]);
     });
 
     await t.test('a close that cannot save fails, and the photo can still be saved', async () => {
