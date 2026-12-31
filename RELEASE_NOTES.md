@@ -73,7 +73,9 @@ Performance
 - **Smart search:** Its AI models, up to 640 MB, are freed after five minutes
   without a search. The next search takes about a second longer.
 - **Exporting and browsing:** Exported photos and photos you have moved on from no
-  longer stay in memory. This matters most for large JPEG and TIFF files.
+  longer stay in memory. This matters most for large JPEG and TIFF files. On a
+  Mac, memory used to export, draw thumbnails and analyze photos is given back
+  within seconds.
 - **When memory runs low:** Immage frees more of the memory it does not need. On
   a Mac, it now also notices sooner that memory is short.
 - **Opening and switching photos:** Immage no longer draws a new RAW photo twice

@@ -217,6 +217,7 @@ static void _faces_run(gpointer data, gpointer user)
   json_builder_end_object(b); engine_reply(user, b);
   g_free(error); g_object_unref(b); g_object_unref(parser);
   eng_lock(&_faces_lock, ENG_LOCK_POOL); _faces_pending--; eng_unlock(&_faces_lock, ENG_LOCK_POOL);
+  engine_trim_later();
 }
 
 void faces_start(FILE *out)

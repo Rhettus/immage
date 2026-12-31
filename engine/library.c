@@ -3626,6 +3626,14 @@ gint library_thumb_order(gconstpointer a, gconstpointer b, gpointer user_data)
   return _thumb_rank((JsonParser *)a) - _thumb_rank((JsonParser *)b);
 }
 
+// from a job's push to its end; the main loop reads it (_give_back_after_work)
+static gint _thumbs_queued = 0;
+
+gint library_thumbs_queued(void)
+{
+  return g_atomic_int_get(&_thumbs_queued);
+}
+
 void library_thumb_run(gpointer data, gpointer user_data)
 {
   JsonParser *parser = data;
@@ -3642,6 +3650,7 @@ void library_thumb_run(gpointer data, gpointer user_data)
   const char *cmd = json_object_get_string_member_with_default(req, "cmd", "");
   const gboolean analysis = !g_strcmp0(cmd, "analysis_preview");
   const gboolean metadata = !g_strcmp0(cmd, "meta");
+  const gboolean rendered = analysis || !g_strcmp0(cmd, "thumb");
   const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
   gboolean ok = FALSE;
   gboolean answered = FALSE;
@@ -3696,6 +3705,8 @@ void library_thumb_run(gpointer data, gpointer user_data)
   g_object_unref(b);
   g_free(err);
   g_object_unref(parser);
+  if(rendered) engine_trim_later();
+  g_atomic_int_dec_and_test(&_thumbs_queued);
 }
 
 // FALSE once the pool has stopped; the request then gets no reply
@@ -3703,7 +3714,11 @@ gboolean library_thumb_queue(JsonParser *parser)
 {
   eng_lock(&_thumb_lock, ENG_LOCK_POOL);
   const gboolean queued = library_thumb_pool != NULL;
-  if(queued) g_thread_pool_push(library_thumb_pool, parser, NULL);
+  if(queued)
+  {
+    g_atomic_int_inc(&_thumbs_queued);
+    g_thread_pool_push(library_thumb_pool, parser, NULL);
+  }
   eng_unlock(&_thumb_lock, ENG_LOCK_POOL);
   return queued;
 }

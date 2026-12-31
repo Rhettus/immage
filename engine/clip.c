@@ -162,6 +162,7 @@ static void _clip_run(gpointer data, gpointer user)
   json_builder_end_object(b); engine_reply(user, b);
   g_free(error); g_object_unref(b); g_object_unref(parser);
   g_mutex_lock(&_clip_lock); _clip_pending--; _clip_used = g_get_monotonic_time(); g_mutex_unlock(&_clip_lock);
+  engine_trim_later();
 }
 static FILE *_clip_out = NULL;
 void clip_start(FILE *out)

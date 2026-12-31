@@ -162,6 +162,7 @@ static void _subject_run(gpointer data, gpointer user)
   g_mutex_lock(&_subject_lock);
   _subject_pending--;
   g_mutex_unlock(&_subject_lock);
+  engine_trim_later();
 }
 
 void subject_start(FILE *out)

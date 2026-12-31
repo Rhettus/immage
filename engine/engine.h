@@ -376,6 +376,8 @@ gboolean engine_memory_pressure(void);
 // Platform C-library trim only: no pixelpipe or other session state. Safe to
 // call outside engine locks from the main or export thread.
 void engine_trim_memory(void);
+// the main loop does it once quiet: for a worker, after its last free
+void engine_trim_later(void);
 
 // session.c
 void session_changed(const dt_dev_pixelpipe_change_t flags);
@@ -800,6 +802,8 @@ gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean pr
 extern GThreadPool *library_thumb_pool;
 void library_thumb_run(gpointer data, gpointer user_data);
 gboolean library_thumb_queue(JsonParser *parser);
+// thumbnail and analysis jobs not yet done, those waiting included
+gint library_thumbs_queued(void);
 gint library_thumb_order(gconstpointer a, gconstpointer b, gpointer user_data);
 void library_thumb_wait(void);
 void library_thumb_threads(gint n);

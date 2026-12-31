@@ -501,7 +501,7 @@ static gboolean _cmd_prefetch(JsonObject *req, JsonBuilder *b, char **err)
 }
 
 // the open photo is out of sight (the grid is up): its render caches are cut
-// now rather than after _REST_US. nothing to do with no photo open
+// now rather than after _REST_US
 static gboolean _cmd_rest(JsonObject *req, JsonBuilder *b, char **err)
 {
   _rest();
@@ -2761,6 +2761,47 @@ void engine_trim_memory(void)
 #endif
 }
 
+// background jobs done, which freed memory: macOS counts what the C library
+// keeps of it as the engine's, gigabytes after a few full renders. a worker
+// adds one as its last step; the rest is the main loop's own
+static gint _work_done = 0;
+static gint _work_given = 0;     // _work_done at the last give-back
+static gint64 _work_since = 0;   // when the main loop first saw more than that
+#define _WORK_TRIM_US (10 * G_USEC_PER_SEC)
+
+void engine_trim_later(void)
+{
+  g_atomic_int_inc(&_work_done);
+}
+
+// on the main loop. a job ending meanwhile counts for the next time
+static void _give_back(void)
+{
+  _work_given = g_atomic_int_get(&_work_done);
+  _work_since = 0;
+  engine_trim_memory();
+}
+
+// each quiet tick of the main loop: gives back once no job is left and none
+// has ended since the tick before, so that a run of jobs (a thumbnail burst,
+// photos analyzed one by one) costs one, and a long run one in _WORK_TRIM_US
+static void _give_back_after_work(const gint64 now)
+{
+  static gint before = 0;
+  // the jobs left first: one adds to _work_done before it stops counting there
+  const gboolean busy = library_thumbs_queued() > 0 || g_atomic_int_get(&export_jobs) > 0;
+  const gint done = g_atomic_int_get(&_work_done);
+  const gboolean settled = !busy && done == before;
+  before = done;
+  if(done == _work_given) return;
+  if(!_work_since) _work_since = now;
+  if(!settled && now - _work_since < _WORK_TRIM_US) return;
+  const gint64 start = g_get_monotonic_time();
+  _give_back();
+  fprintf(stderr, "[engine] gave back memory after background work %.1f ms\n",
+          (g_get_monotonic_time() - start) / 1000.0);
+}
+
 // test only (IMMAGE_TEST_REST_MS): a shorter _REST_US
 static gint64 _rest_us(void)
 {
@@ -2782,17 +2823,20 @@ static size_t _rest_pipe(dt_dev_pixelpipe_t *pipe)
   return before - MIN(before, cache->allmem);
 }
 
-// a long pause: called on the main loop, so no pipe of the session runs
+// a long pause: called on the main loop, so no pipe of the session runs. the
+// C library gives back its freed pages even when no line went
 static void _rest(void)
 {
-  if(!_s.open || _s.pipeless) return;
-  size_t freed = _rest_pipe(&_s.pipe);
-  if(_s.ppipe_ok) freed += _rest_pipe(&_s.ppipe);
-  if(_s.drag.ok) freed += _rest_pipe(&_s.drag.pipe);
-  if(_s.base.ok) freed += _rest_pipe(&_s.base.pipe);
-  if(_s.check.ok) freed += _rest_pipe(&_s.check.pipe);
-  if(!freed) return;
-  engine_trim_memory();
+  size_t freed = 0;
+  if(_s.open && !_s.pipeless)
+  {
+    freed += _rest_pipe(&_s.pipe);
+    if(_s.ppipe_ok) freed += _rest_pipe(&_s.ppipe);
+    if(_s.drag.ok) freed += _rest_pipe(&_s.drag.pipe);
+    if(_s.base.ok) freed += _rest_pipe(&_s.base.pipe);
+    if(_s.check.ok) freed += _rest_pipe(&_s.check.pipe);
+  }
+  _give_back();
   fprintf(stderr, "[engine] idle: freed %zu MB of the open photo's render caches\n", freed >> 20);
 }
 
@@ -2807,7 +2851,7 @@ static void _trim(const gboolean pressure)
     if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure);
   }
   if(pressure) library_pixels_release(TRUE);
-  engine_trim_memory();
+  _give_back();
 }
 
 // stdin is read on a thread of its own, so a `cancel_base` (written by the
@@ -3091,6 +3135,7 @@ int main(int argc, char **argv)
         _rest();
         rested = TRUE;
       }
+      _give_back_after_work(now);
 #ifdef HAVE_AI
       ai_denoise_idle_release();
       export_upscale_idle_release();

@@ -2434,6 +2434,7 @@ void export_run(gpointer data, gpointer user_data)
   g_object_unref(b);
   g_free(err);
   g_object_unref(parser);
+  engine_trim_later();
   // export_queue counted it; read ahead pauses while any is left
   g_atomic_int_add(&export_jobs, -1);
 }
