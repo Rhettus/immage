@@ -70,8 +70,10 @@ Performance
 - **AI Denoise and AI upscaling:** Both free their memory about 30 seconds after
   you last use them, instead of when you quit. For **AI Denoise**, that is up to
   about 1.4 GB.
-- **Smart search:** Its AI models, up to 640 MB, are freed after five minutes
-  without a search. The next search takes about a second longer.
+- **Smart search:** Its AI models, up to 640 MB, no longer stay in memory. The
+  model for your photos goes about 30 seconds after Immage has analyzed them, and
+  the one for searches after five minutes without a search. The next search takes
+  about a second longer.
 - **Exporting and browsing:** Exported photos and photos you have moved on from no
   longer stay in memory. This matters most for large JPEG and TIFF files. On a
   Mac, memory used to export, draw thumbnails and analyze photos is given back

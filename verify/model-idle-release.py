@@ -149,6 +149,26 @@ def clip(args, work, report):
                      str(args.clip), 'input': str(work / tower)}, least=5)['embedding'])
     finally:
         run.eng.shutdown()
+    # with both loaded, the image model goes first and the text one stays
+    idle = os.environ['IMMAGE_TEST_AI_IDLE_MS']
+    os.environ['IMMAGE_TEST_AI_IDLE_MS'] = '1500'
+    (work / 'both').mkdir()
+    run = Run(args, work / 'both', report, 'CLIP idle release', args.models)
+    try:
+        for tower in ('vision', 'text'):
+            run.quiet({'cmd': 'clip_embed', 'tower': tower, 'model_root': str(args.clip), 'input': str(work / tower)})
+        used, seen = time.monotonic(), []
+        while len(seen) < 2 and time.monotonic() - used < 25:
+            time.sleep(0.2)
+            if run.count() > len(seen):
+                seen.append(time.monotonic() - used)
+        lines = [l for l in run.log().splitlines() if run.line in l]
+        report.ok('CLIP: the image model goes first, the text model waits ten times as long') \
+            if len(lines) == 2 and '(vision)' in lines[0] and '(text)' in lines[1] and seen[0] < 8 and seen[1] >= 14 \
+            else report.fail(f'CLIP: the order of release {seen} {lines}')
+    finally:
+        os.environ['IMMAGE_TEST_AI_IDLE_MS'] = idle
+        run.eng.shutdown()
 
 
 def upscale(args, work, report):
