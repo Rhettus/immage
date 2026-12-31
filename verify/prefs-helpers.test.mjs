@@ -79,7 +79,7 @@ test('layoutPrefs: handles corrupt JSON, migrates old findWidth/find fallback, a
 test('memoryBudget: defaults before refresh, updates on success, keeps last budget on error', async () => {
   assert.equal(MB.currentMemoryBudget(), null);
   assert.equal(MB.loadFrameCacheMb(), 256);
-  assert.equal(MB.loadThumbMemoryMb(), 1024);
+  assert.equal(MB.loadThumbMemoryMb(), 512);
 
   globalThis.__invoke = async (cmd) => {
     if (cmd === 'settings_set') return null;

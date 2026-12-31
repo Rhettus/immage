@@ -61,8 +61,9 @@ Performance
   while you drag. Thanks to @ssarangi (#202).
 - **Opening and switching photos:** Immage does less extra work when you open a new
   RAW photo or move to another photo.
-- **Memory:** On a Mac that runs low on memory, Immage now frees what it does not
-  need.
+- **Memory:** Immage keeps fewer thumbnails and recent views in memory, most
+  noticeably in large folders on computers with 16 GB or more. On a Mac that runs
+  low on memory, it now frees what it does not need.
 
 Bug fixes
 

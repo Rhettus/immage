@@ -186,7 +186,7 @@ In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
 
 ### Memory and read ahead
 
-- **Memory**: Budget for previews/thumbnails (**Small**, **Default** (~half RAM), **Large** (~two thirds)). Select **Relaunch**.
+- **Memory**: How much memory Immage may use to render photos: **Small** (about ⅛ of system memory), **Default** (about half) or **Large** (about two thirds). The setting also limits the recent views and thumbnails kept ready: up to 384 MB with **Small**, 768 MB with **Default** and 1.5 GB with **Large**. Choose **Large** if you often scroll back and forth in large folders. Select **Relaunch** to apply the change.
 - **Read ahead**: Prepares upcoming photos (default 1). **Read ahead both ways** also prepares preceding photos.
 - **Library workers**: Concurrent thumbnails/metadata tasks (1–8, default 2).
 

@@ -1,8 +1,9 @@
 //! One memory budget for Immage's caches, from the computer's RAM and the
 //! Memory level (Preferences). The figure is darktable's own available
 //! memory at that level (darktable.c: dt_get_available_mem and the
-//! resourcelevel fractions), so the render caches, the page's frame cache and
-//! its thumbnails all scale together.
+//! resourcelevel fractions). The page's frame cache and thumbnails take a
+//! share of it up to a ceiling for the level: past that they only hold what
+//! the disk cache or a render gives back quickly.
 
 use serde::Serialize;
 use std::time::{Duration, Instant};
@@ -30,17 +31,28 @@ fn fraction(level: &str) -> u64 {
     }
 }
 
+/// the most the page keeps at a level, in MB: views shown, thumbnails. a
+/// share of the RAM alone let them reach 2.7 GB on a 24 GB computer
+fn ceilings(level: &str) -> (u64, u64) {
+    match level {
+        "small" => (128, 256),
+        "large" => (512, 1024),
+        _ => (256, 512),
+    }
+}
+
 pub fn compute(total_mb: u64, level: &str) -> MemoryBudget {
     let level = if engine::RESOURCE_LEVELS.contains(&level) { level } else { "default" };
     // darktable leaves a gigabyte to the system below 8 GB
     let usable = if total_mb < 8192 { total_mb.saturating_sub(1024) } else { total_mb };
     let budget_mb = (usable * fraction(level) / 1024).max(512);
+    let (frames, thumbs) = ceilings(level);
     MemoryBudget {
         total_mb,
         level: level.to_string(),
         budget_mb,
-        frame_cache_mb: (budget_mb / 10).clamp(128, 2048),
-        thumb_memory_mb: (budget_mb / 8).clamp(128, 4096),
+        frame_cache_mb: (budget_mb / 10).clamp(128, frames),
+        thumb_memory_mb: (budget_mb / 8).clamp(128, thumbs),
     }
 }
 
@@ -120,11 +132,11 @@ mod tests {
     #[test]
     fn default_level_sizes() {
         let b = compute(8192, "default");
-        assert_eq!((b.budget_mb, b.frame_cache_mb, b.thumb_memory_mb), (4096, 409, 512));
+        assert_eq!((b.budget_mb, b.frame_cache_mb, b.thumb_memory_mb), (4096, 256, 512));
         let b = compute(16384, "default");
-        assert_eq!((b.budget_mb, b.frame_cache_mb, b.thumb_memory_mb), (8192, 819, 1024));
+        assert_eq!((b.budget_mb, b.frame_cache_mb, b.thumb_memory_mb), (8192, 256, 512));
         let b = compute(65536, "default");
-        assert_eq!((b.budget_mb, b.frame_cache_mb, b.thumb_memory_mb), (32768, 2048, 4096));
+        assert_eq!((b.budget_mb, b.frame_cache_mb, b.thumb_memory_mb), (32768, 256, 512));
     }
 
     #[test]
@@ -133,6 +145,8 @@ mod tests {
         assert_eq!(compute(16384, "large").budget_mb, 11200);
         assert_eq!(compute(65536, "small").budget_mb, 8192);
         assert_eq!(compute(65536, "large").budget_mb, 44800);
+        let page = |level| { let b = compute(24576, level); (b.frame_cache_mb, b.thumb_memory_mb) };
+        assert_eq!((page("small"), page("default"), page("large")), ((128, 256), (256, 512), (512, 1024)));
     }
 
     #[test]
@@ -146,7 +160,7 @@ mod tests {
         let b = compute(1024, "small");
         assert_eq!((b.budget_mb, b.frame_cache_mb, b.thumb_memory_mb), (512, 128, 128));
         let b = compute(1 << 20, "large");
-        assert_eq!((b.frame_cache_mb, b.thumb_memory_mb), (2048, 4096));
+        assert_eq!((b.frame_cache_mb, b.thumb_memory_mb), (512, 1024));
         assert_eq!(compute(16384, "bogus"), compute(16384, "default"));
     }
 
