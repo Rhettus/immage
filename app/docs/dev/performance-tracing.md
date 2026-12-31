@@ -658,3 +658,20 @@ tunable.
 Headless drags: 3072 px frames 87-92 -> 64-71 ms, window-sized drafts
 18 -> 14 ms, at the same peak memory. GUI benchmark: simple drag frames
 58 -> 53 ms (median of two runs), heavy sliders' engine time ~190 -> ~155 ms.
+
+### Display gamma on the GPU
+
+darktable's last module, `gamma`, had no OpenCL path. On a GPU pipe the
+frame was read back to the host after colorout, into a fresh cache line,
+before gamma copied it on the CPU: 7 of a draft frame's 20 ms, and about
+35 ms at 3072 px. The darktable patch adds `process_cl` to gamma.c (kernel
+`gamma_copy_alpha` in basic.cl), which does the same copy with channel 3 made
+opaque on the GPU; the final read-back is then the only one. Mask and channel
+views, which draw their tones on the CPU, still return
+`DT_OPENCL_PROCESS_CL` and fall back.
+
+Frames are byte-identical to the CPU path for drafts, full renders, 100%
+zoom and the mask views. Headless, with huge pages: drafts 20 -> 14-17 ms,
+3072 px 74-81 -> 58-62 ms. GUI benchmark: simple drag frames 56 -> 49 ms,
+heavy sliders' engine time 151 -> 138 ms (medians of two runs), release
+frames unchanged. Measured on NVIDIA only.

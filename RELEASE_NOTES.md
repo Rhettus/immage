@@ -93,6 +93,8 @@ Performance
   Linux.
 - **Linux:** The photo follows slider drags more quickly, because the engine
   asks Linux for larger memory pages for its working images.
+- **Editing with a GPU:** Slider drags show the photo sooner, because the last
+  step of each frame now runs on the GPU too.
 
 Bug fixes
 

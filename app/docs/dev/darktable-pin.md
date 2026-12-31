@@ -61,6 +61,11 @@ check the result.
   unless it is locked, without `dt_cache_remove`'s wait, so the engine can
   drop the pixels of a photo saved over by another program
   (`library_refresh_changed`) without waiting on a reader of them.
+  The display gamma module gets an OpenCL `process_cl`
+  (`src/iop/gamma.c`, kernel `gamma_copy_alpha` in
+  `data/kernels/basic.cl`): without one, every GPU frame was read back to
+  the host before gamma, the slowest step of a drag. Mask and channel views
+  still run gamma on the CPU.
   On Windows, darktable's lock check (`src/common/database.c`,
   `pid_is_alive`) counts only a running `darktable.exe` as the holder of
   `data.db.lock`; the patch also accepts `darktable-engine.exe`, so a
@@ -266,6 +271,10 @@ These break silently, and are the reason this page has a checklist:
   `important_input` the patch may still apply but no longer work: each
   GPU drag frame then reruns from the raw. The `heavydrag` benchmark
   shows it, at about 10 ms a frame with the hunk and 100 or more without.
+- **Drags spend time in `gamma` again.** With `-d perf`, a GPU drag
+  frame shows `gamma` on the CPU when gamma.c lost its `process_cl` or
+  `basic.cl` its `gamma_copy_alpha` kernel. A new kernel needs `cmake` re-run before it is in
+  the build tree (`FILE(COPY)` happens at configure time).
 - **The engine crashes when a share drops again.** A new
   `ImageFactory::open(path)` reading a photo in exif.cc, or a new
   `TIFFOpen` without `m`, maps the file again. The `fixes` check "a
