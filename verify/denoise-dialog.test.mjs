@@ -486,3 +486,50 @@ test('compare bar shows visible hint, switches to split view with draggable divi
   assert.equal(moved.props['aria-valuenow'], 55);
   ui.unmount();
 });
+
+test('the divider stays on the before/after boundary of a picture narrower than its box', async () => {
+  listeners.clear();
+  settings.set('immage.denoiseCompare', 'split');
+  // 8 pixels at a ratio of 2: 4 CSS pixels, centered in the 480 pixel box
+  const W = 8;
+  const buf = fakePiece(W, 1);
+  // before is black, after is white
+  new Float32Array(buf, 16 + 4 * 3 * W).fill(1);
+  invokeHandler = async (cmd) => cmd === 'ai_denoise_preview' ? buf : {};
+  const raf = globalThis.requestAnimationFrame;
+  let drawn = null;
+  const canvas = {
+    style: {},
+    getBoundingClientRect: () => ({ left: 238, width: W / 2 }),
+    getContext: () => ({
+      createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      putImageData: (img) => { drawn = img.data; },
+    }),
+  };
+  // the canvas ref is set before the effects run, as React does
+  globalThis.requestAnimationFrame = (fn) => { fn(); return 1; };
+  const ui = mount({
+    imgid: 102, center: { u: 0.5, v: 0.5 }, prepare: async () => {}, onRun: () => {}, onClose: () => {},
+  });
+  try {
+    ui.all().find((n) => n.type === 'canvas').props.ref.current = canvas;
+    await flush();
+    const bar = () => ui.all().find((n) => n.props?.className === 'split-bar');
+    const target = { setPointerCapture: () => {} };
+    const drag = (clientX) => {
+      bar().props.onPointerDown({ stopPropagation: () => {}, currentTarget: target, pointerId: 1, clientX });
+      bar().props.onPointerUp({ clientX });
+      const before = [...Array(W).keys()].filter((x) => drawn[x * 4] === 0).length;
+      const [, px] = /^calc\(50% \+ (-?[\d.]+)px\)$/.exec(bar().props.style.left);
+      return { before, line: 240 + Number(px), now: bar().props['aria-valuenow'] };
+    };
+    assert.deepEqual(drag(241), { before: 6, line: 241, now: 75 });
+    // past either edge the divider stops there, with no strip of the other side left
+    assert.deepEqual(drag(470), { before: W, line: 242, now: 100 });
+    assert.deepEqual(drag(10), { before: 0, line: 238, now: 0 });
+  } finally {
+    ui.unmount();
+    globalThis.requestAnimationFrame = raf;
+    settings.set('immage.denoiseCompare', 'single');
+  }
+});

@@ -117,7 +117,6 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
   const [compare, setCompare] = useState<CompareMode>(loadCompare);
   const [split, setSplit] = useState(0.5);
   const [sliding, setSliding] = useState(false);
-  const viewBox = useRef<HTMLDivElement>(null);
   const view = useRef<HTMLCanvasElement>(null);
   const overview = useRef<HTMLCanvasElement>(null);
   const ready = useRef<Promise<void> | null>(null);
@@ -274,11 +273,13 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
     setCompare(next);
     setHolding(false);
   };
+  // the split is a part of the picture, which can be narrower than its box
   const splitAt = (clientX: number) => {
-    const r = viewBox.current?.getBoundingClientRect();
+    const r = view.current?.getBoundingClientRect();
     if (!r || r.width <= 0) return split;
-    return Math.min(0.95, Math.max(0.05, (clientX - r.left) / r.width));
+    return Math.min(1, Math.max(0, (clientX - r.left) / r.width));
   };
+  const pieceWidth = (piece?.width ?? 0) / (window.devicePixelRatio || 1);
   const run = () => {
     try {
       settings.set(AMOUNT_KEY, String(amount));
@@ -316,7 +317,7 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
         <div className="modal-head"><h2 id="denoise-title">{t("dialogs.denoise.title")}</h2></div>
         <div className="modal-body denoise-body">
           {canPreview && <div className="denoise-preview-col">
-            <div ref={viewBox} className={`denoise-view${compare === "split" ? " split" : ""}`}
+            <div className={`denoise-view${compare === "split" ? " split" : ""}`}
                  title={compare === "single" ? t("dialogs.denoise.holdToCompare") : undefined}
                  onPointerDown={() => { if (compare === "single") setHolding(true); }}
                  onPointerUp={() => setHolding(false)}
@@ -330,9 +331,9 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
               {compare === "split" && piece && !maskOp && peek?.kind !== "gray" && <>
                 <div className="split-label left">{t("app.beforeAfter.before")}</div>
                 <div className="split-label right">{t("app.beforeAfter.after")}</div>
-                <div className="split-bar" style={{ left: `${split * 100}%` }}
+                <div className="split-bar" style={{ left: `calc(50% + ${(split - 0.5) * pieceWidth}px)` }}
                      role="slider" tabIndex={0} aria-label={t("dialogs.denoise.splitLabel")}
-                     aria-valuemin={5} aria-valuemax={95} aria-valuenow={Math.round(split * 100)}
+                     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(split * 100)}
                      onPointerDown={(e) => {
                        e.stopPropagation();
                        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -346,8 +347,8 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
                        setSplit(splitAt(e.clientX));
                      }}
                      onKeyDown={(e) => {
-                       if (e.code === "ArrowLeft") { e.preventDefault(); setSplit((s) => Math.max(0.05, +(s - 0.05).toFixed(2))); }
-                       else if (e.code === "ArrowRight") { e.preventDefault(); setSplit((s) => Math.min(0.95, +(s + 0.05).toFixed(2))); }
+                       if (e.code === "ArrowLeft") { e.preventDefault(); setSplit((s) => Math.max(0, +(s - 0.05).toFixed(2))); }
+                       else if (e.code === "ArrowRight") { e.preventDefault(); setSplit((s) => Math.min(1, +(s + 0.05).toFixed(2))); }
                      }}>
                   <div className="split-grip" />
                 </div>
