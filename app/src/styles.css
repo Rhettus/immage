@@ -924,7 +924,10 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 }
 .thumb-foot button:hover { color: var(--text-2); }
 .thumb-foot button.on { color: var(--ui-text-e8e8e8, #e8e8e8); }
-.thumb-foot .thumb-reject.on { color: var(--error); }
+/* the same marks where they are not buttons (PhotoTile.tsx) */
+.thumb-foot.read-only .thumb-star, .thumb-foot.read-only .thumb-reject { color: var(--ui-text-3-4e4e4e, #4e4e4e); font-size: var(--fs-micro); line-height: 1; }
+.thumb-foot.read-only .thumb-star.on { color: var(--ui-text-e8e8e8, #e8e8e8); }
+.thumb-foot .thumb-reject.on, .thumb-foot.read-only .thumb-reject.on { color: var(--error); }
 .thumb-foot .thumb-cull { display: none; }
 .filmstrip.grid .thumb-foot .thumb-cull { display: inline-flex; margin-left: auto; }
 .filmstrip.grid .thumb-foot .labels { margin-left: 0; }
@@ -1931,9 +1934,6 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   height: 100%;
   object-fit: contain;
 }
-.filmstrip.justified .thumb-head,
-.filmstrip.justified .thumb-foot { overflow: hidden; }
-/* the space of the cells not drawn (filmWindow.ts): a whole row in the grid */
 /* a collapsed stack's photo gives up the room its backing cards take, so
    they stay inside the tile and off the marks below */
 .filmstrip.justified .thumb.stack-collapsed { --stack-room: 5px; }
@@ -1947,6 +1947,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 }
 /* over the backing cards' soft shadow */
 .filmstrip.justified .thumb.stack-collapsed .thumb-foot { position: relative; }
+.filmstrip.justified .thumb-head,
+.filmstrip.justified .thumb-foot { overflow: hidden; }
+/* the space of the cells not drawn (filmWindow.ts): a whole row in the grid */
 .film-spacer { flex: none; }
 .filmstrip.grid .film-spacer { grid-column: 1 / -1; }
 .grid-empty { color: var(--text-3); font-size: var(--fs-body); }
@@ -3603,7 +3606,7 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .modal.conflict .note-plain { color: var(--text-3); font-size: var(--fs-small); overflow-wrap: anywhere; }
 
 /* an Immich result's stars: Immich's rating, shown as any other, not set
-   here; and a known photo's, set once it is read */
+   here */
 .thumb-foot.read-only button:disabled { cursor: default; opacity: 1; }
 .thumb.ghost.more { opacity: 0.4; }
 

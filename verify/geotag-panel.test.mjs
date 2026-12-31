@@ -100,6 +100,8 @@ registerHooks({
     }
     if (spec === '@tauri-apps/api/core') return { url: 'data:text/javascript,export const invoke=async()=>({});export class Channel{}', shortCircuit: true };
     if (spec === '@tauri-apps/api/event') return { url: 'data:text/javascript,export const listen=async()=>()=>{};', shortCircuit: true };
+    // PhotoTile's icons: lucide's own module needs React itself
+    if (spec === './icons' || spec === './VideoMedia') return { url: 'data:text/javascript,export const EditedIcon=()=>null;export const VideoBadge=()=>null;', shortCircuit: true };
     if (spec === '@immporter/api') return { url: 'data:text/javascript,export const api={};', shortCircuit: true };
     return next(spec, ctx);
   },
@@ -565,6 +567,10 @@ test('the strip renders outcome-first badges, data-strip-index cells, and guards
     assert.equal(badgeOf(cells[3]), 'geotag.skipBadge');
     assert.ok(textOf(cells[3]).includes('geotag.statusIndexOnly'));
     assert.equal(badgeOf(cells[4]), '', 'a plain local photo without a location has no badge');
+
+    // each cell is the filmstrip's tile, and holds no button of its own
+    assert.ok(cells.every((c) => /\bthumb\b/.test(c.props.className) && findAll(c, (n) => n.type === 'button').length === 1));
+    assert.equal(textOf(findAll(cells[0], (n) => n.props?.className === 'thumb-name')[0]), 'saved');
 
     // the scroll region is labelled and focusable
     const region = findAll(m.tree, (n) => n.props?.className === 'geotag-target-strip-list')[0];

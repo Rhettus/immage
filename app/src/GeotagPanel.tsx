@@ -68,6 +68,7 @@ import {
 } from "./geotagStore";
 import { baseName } from "./paths";
 import { PanelCard } from "./PanelCard";
+import { PhotoTileFace, ThumbCanvas } from "./PhotoTile";
 import { useDialogFocus } from "./useDialogFocus";
 import "./geotag.css";
 
@@ -1538,23 +1539,13 @@ export type GeotagThumbs = {
   retain?(id: number): () => void;
 };
 
-function StripThumb({ id, thumbs }: { id: number; thumbs: GeotagThumbs }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+function StripThumb({ id, thumbs, dogEar }: { id: number; thumbs: GeotagThumbs; dogEar: boolean }) {
   useEffect(() => {
-    const draw = () => {
-      const canvas = ref.current, bitmap = thumbs.get(id);
-      if (!canvas || !bitmap) return;
-      const scale = Math.max(canvas.width / bitmap.width, canvas.height / bitmap.height);
-      const width = bitmap.width * scale, height = bitmap.height * scale;
-      canvas.getContext("2d")!.drawImage(bitmap, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-    };
-    draw();
-    const unwatch = thumbs.watch(id, draw);
     const release = thumbs.retain?.(id);
     thumbs.request([id]);
-    return () => { unwatch(); release?.(); };
+    return release;
   }, [id, thumbs]);
-  return <canvas ref={ref} width={88} height={60} aria-hidden="true" />;
+  return <ThumbCanvas loader={thumbs} imgid={id} dogEar={dogEar} />;
 }
 
 export type GeotagTargetStripProps = {
@@ -1757,15 +1748,16 @@ export function GeotagTargetStrip({ photos, thumbs, selection, epoch, busy = fal
           const badge = stripBadgeText(model);
           const status = stripStatusText(model);
           return <button type="button" key={key}
-            className={`geotag-strip-photo${selected ? " selected" : ""}${target ? " drafted" : ""}${model.cellClass}`}
+            className={`thumb geotag-strip-photo${photo.rejected ? " rejected" : ""}${photo.rating || photo.rejected || photo.labels ? " rated" : ""}`
+              + `${selected ? " selected" : ""}${target ? " drafted" : ""}${model.cellClass}`}
+            title={photo.filename}
             style={{ insetInlineStart: `${index * STRIP_STRIDE}px` }}
             data-imgid={photo.imgid} data-geotag-target="" data-strip-index={index} aria-pressed={selected}
             aria-disabled={busy || undefined}
             onClick={(event) => { if (!busy) onPick(photo, event); }}
             onPointerDown={(event) => { if (!busy) onPress(photo, event); }}>
-            <StripThumb id={photo.imgid} thumbs={thumbs} />
-            {!!badge && <span className="geotag-strip-badge">{badge}</span>}
-            <span className="geotag-strip-name">{photo.filename}</span>
+            <PhotoTileFace entry={photo} picture={<StripThumb id={photo.imgid} thumbs={thumbs} dogEar={!!photo.copy} />}
+              overlay={!!badge && <span className="geotag-strip-badge">{badge}</span>} />
             {!!model.place && <span className="geotag-strip-place" dir="ltr">
               {model.place.label ?? coordinateText(model.place.proposed)}
             </span>}

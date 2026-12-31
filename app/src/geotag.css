@@ -133,10 +133,10 @@
 .geotag-review-table th { color: var(--text-2); font-weight: 500; }
 
 /* The large map keeps its targets beside the drop surface, without mounting
-   another Filmstrip or a second thumbnail-visibility owner. */
+   another Filmstrip (only its tile, PhotoTile.tsx) or a second thumbnail-visibility owner. */
 .geotag-target-strip {
   position: absolute; z-index: 2; inset-inline: 8px; inset-block-end: 24px;
-  display: flex; flex-direction: column; max-block-size: 190px; overflow: hidden;
+  display: flex; flex-direction: column; max-block-size: 212px; overflow: hidden;
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-card);
 }
 .geotag-target-strip-head {
@@ -150,34 +150,31 @@
   position: relative; flex: 1; min-block-size: 0; overflow-x: auto; overflow-y: hidden;
   padding: var(--sp-2); overscroll-behavior-inline: contain;
 }
-.geotag-target-strip-spacer { position: relative; block-size: 126px; min-inline-size: 100%; }
-.geotag-strip-photo {
-  position: absolute; inset-block-start: var(--sp-2); inline-size: 124px;
-  display: grid; gap: 2px; padding: 4px; border: 1px solid var(--border);
-  border-radius: var(--radius-ctl); background: var(--card); color: var(--text);
-  font: inherit; text-align: start; cursor: grab;
+.geotag-target-strip-spacer { position: relative; block-size: 148px; min-inline-size: 100%; }
+/* the filmstrip's tile (.thumb), with the location on two lines below its marks */
+.thumb.geotag-strip-photo {
+  position: absolute; inset-block-start: 0; inline-size: 133px; block-size: 148px;
+  padding: 0 0 30px; border: 0; color: var(--text); font: inherit; text-align: start; cursor: grab;
 }
-.geotag-strip-photo.selected { outline: 2px solid var(--accent); outline-offset: -2px; }
-.geotag-strip-photo.drafted { border-color: var(--accent); }
-.geotag-strip-photo.selected.drafted { box-shadow: inset 0 0 0 2px var(--accent); }
+/* its marks cannot be set here: no empty stars under the pointer */
+.geotag-strip-photo:not(.rated) .thumb-foot { visibility: hidden; }
 .geotag-strip-photo.skipped, .geotag-strip-photo.outcome-skipped, .geotag-strip-photo.outcome-not-attempted { opacity: 0.52; }
-.geotag-strip-photo.outcome-failed, .geotag-strip-photo.outcome-conflicted, .geotag-strip-photo.outcome-unknown {
+.thumb.geotag-strip-photo.outcome-failed, .thumb.geotag-strip-photo.outcome-conflicted, .thumb.geotag-strip-photo.outcome-unknown {
   box-shadow: inset 0 0 0 2px var(--warn);
 }
-.geotag-strip-photo.outcome-unchanged { box-shadow: inset 0 0 0 2px var(--success); }
-.geotag-strip-photo:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.geotag-strip-photo canvas { inline-size: 100%; block-size: 60px; border-radius: 4px; background: var(--inset); }
+.thumb.geotag-strip-photo.outcome-unchanged { box-shadow: inset 0 0 0 2px var(--success); }
+.geotag-strip-photo:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .geotag-strip-badge {
-  position: absolute; z-index: 1; inset-block-start: 7px; inset-inline-end: 7px;
-  max-inline-size: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  padding: 1px 4px; border-radius: 4px; background: var(--scrim); color: var(--text);
+  position: absolute; z-index: 1; inset-block-start: 6px; inset-inline-end: 12px;
+  max-inline-size: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1px 4px; border-radius: 4px; background: var(--panel); color: var(--text);
   font-size: var(--fs-micro); font-weight: 600; pointer-events: none;
 }
 .geotag-strip-photo.drafted .geotag-strip-badge { color: var(--accent); }
 .geotag-strip-photo.saved .geotag-strip-badge { color: var(--success); }
-.geotag-strip-name, .geotag-strip-place, .geotag-strip-status {
-  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--fs-micro);
+.geotag-strip-place, .geotag-strip-status {
+  position: absolute; inset-inline: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-micro); line-height: 13px;
 }
-.geotag-strip-place { color: var(--accent); }
-.geotag-strip-status { color: var(--text-2); }
+.geotag-strip-place { inset-block-end: 17px; color: var(--accent); }
+.geotag-strip-status { inset-block-end: 4px; color: var(--text-2); }

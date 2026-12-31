@@ -43,10 +43,10 @@ Improvements
   Using **Re-read metadata** to resolve an Undo conflict also updates the
   progress counts.
 - **Map and trip videos:** See where your photos were taken on a globe or flat
-  map in dark, light or satellite style from the **Map** button under
-  **People**, and select a place to filter the grid. Press **Play** to fly
-  along your route in time order, and export the trip as a wide, square or
-  vertical 1080p or 4K MP4 video. See [Map](app/docs/map.md).
+  map in dark, light or satellite style. Select **Map** (the globe button) in
+  the tool rail, then select a place to filter the grid. In **Places**, select **Play trip** to fly along your
+  route in time order, and **Export Video…** to save the trip as a wide, square
+  or vertical 1080p or 4K MP4 video. See [Map](app/docs/map.md).
 - **AI assistant for books and one-click setup:** Connect AI apps (Claude
   Desktop, Claude Code, ChatGPT Codex, Google Antigravity, Gemini CLI, Cursor,
   Windsurf, LM Studio and VS Code) with one click in **Preferences › General ›

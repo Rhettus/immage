@@ -12,8 +12,8 @@ Stage one or more draft places for the exact photo versions you select, then
 apply them when you are ready. No photo’s location changes until you select
 **Apply**.
 
-1. Select photos in the grid. Open **Map** in the tool rail, under **People**,
-   and choose the **Geotag** tab. The **Places** tab keeps the map browsing and
+1. Select photos in the grid. Open **Map** (the globe button) in the tool
+   rail, and choose the **Geotag** tab. The **Places** tab keeps the map browsing and
    trip tools described below.
 2. Stage a place in one of these ways:
    - Enter the latitude and longitude in decimal degrees, then select
@@ -26,7 +26,8 @@ apply them when you are ready. No photo’s location changes until you select
      selection; dragging an unselected photo uses that photo alone. Select
      **Large map** to drag from the target strip along the bottom of the map.
      Selected versions hidden by filters or collapsed stacks remain targets,
-     although the strip shows only the current view.
+     although the strip shows only the current view. The strip shows ratings and
+     color labels, but you cannot change them there.
 3. Check the draft place and its targets. Repeat the assignment with other
    photos or coordinates to build independent draft places. The same
    coordinates reuse a place; different coordinates create a separate one.
@@ -118,8 +119,8 @@ drive that does not answer gets its own per-photo result.
 
 ## Find photos by place
 
-1. Open a folder and select **Map** in the tool rail, under **People**. Choose
-   the **Places** tab. The **Map** panel opens beside the grid. Each circle is
+1. Open a folder and select **Map** (the globe button) in the tool rail.
+   Choose the **Places** tab. The **Map** panel opens beside the grid. Each circle is
    a place, and its number is how many photos you took there.
 2. Drag the map to turn it. Scroll, or select **+** and **−**, to zoom.
 3. Select a circle on the map, or a place in the list. The grid shows only the

@@ -1468,12 +1468,13 @@ def geo_strip():
         ('IMG_0246.RAW', 'Porto', 'Remote Immich; local original required', False, '', 'Skip'),
     )
     buttons = ''.join(
-        f'<button type="button" class="geotag-strip-photo{" selected" if selected else ""}" '
+        f'<button type="button" class="thumb geotag-strip-photo{" selected" if selected else ""}" '
         f'style="inset-inline-start:{index * 136}px" data-geotag-target="" data-strip-index="{index}" '
         f'aria-pressed="{str(selected).lower()}">'
-        f'<canvas class="photo-fake {variant}" width="88" height="60" aria-hidden="true"></canvas>'
+        f'<span class="thumb-head"><span class="thumb-name">{name.rsplit(".", 1)[0]}</span><span class="thumb-type">{name.rsplit(".", 1)[1]}</span></span>'
+        f'<span class="thumb-image" style="position:relative"><span class="pic{" b" if variant else ""}"></span>'
         + (f'<span class="geotag-strip-badge">{badge}</span>' if badge else '')
-        + f'<span class="geotag-strip-name">{name}</span>'
+        + '</span><span class="thumb-foot"></span>'
         + (f'<span class="geotag-strip-place" dir="ltr">{place}</span>' if place else '')
         + (f'<span class="geotag-strip-status">{status}</span>' if status else '')
         + '</button>'
@@ -1517,7 +1518,7 @@ C.append(comp('c-geotag','Organism','Map · Geotag panel and target strip',
   ('Apply and results','The sticky block-end area keeps progress, Stop, result counts, Apply/Retry, Cancel, Done and metadata Undo in wrapping shared-button rows. Retained Undo outcomes stay in their own card with per-target Review, Re-read metadata or Retry undo; the main Undo covers current pending targets only. Stale pending rows remain visible for Re-read with an unknown/stale status, never a false unchanged result; finished rows stay hidden.'),
   ('Saved-place choices','Actual photo coordinates are grouped within the shared tolerance and mounted 24 at a time. Names are looked up for each page’s own coordinates, not an aggregate trip stop. Duplicate names receive six-decimal coordinate suffixes; unnamed places use precise coordinates. Previous/Next buttons keep the complete set, including undated photos, keyboard reachable without mounting every place or looking up every name.'),
   ('Map drop state','Geotag photo dragging suspends map panning. Every visible pin glow, room, count and label layer keeps its target identity. Exact staging coordinates come from scene-owned photo, draft and stop records, never quantized rendered geometry. Clicks capture targets before asynchronous cluster reads, and a changed scene generation cannot commit late work. A valid point adds <code>.map-drop-ready</code>: a 3px inset <code>--accent</code> outline. <code>.map-drag-hint</code> is a pointer-transparent <code>--accent</code> plate with <code>--panel</code> text. Releasing outside the map cancels without changing the draft.'),
-  ('Large-map target strip','Only the large Geotag map portals <code>.geotag-target-strip</code> over the map above the credit. Rectangle-based windowing mounts only visible cells and uses the shared thumbnail cache. Arrow/Home/End navigation mirrors RTL; outcome-first badges retain draft and Undo results, including an unknown/stale badge for stale pending Undo while current pending rows stay with the main action. Selection uses <code>aria-pressed</code>, <code>--accent</code> and <code>--focus</code>.'),
+  ('Large-map target strip','Only the large Geotag map portals <code>.geotag-target-strip</code> over the map above the credit. Rectangle-based windowing mounts only visible cells and uses the shared thumbnail cache. Each cell is the filmstrip\'s tile (<code>PhotoTileFace</code>, PhotoTile.tsx) with read-only marks, the Geotag badge on the picture and the place and status below. Arrow/Home/End navigation mirrors RTL; outcome-first badges retain draft and Undo results, including an unknown/stale badge for stale pending Undo while current pending rows stay with the main action. Selection uses <code>aria-pressed</code>, the filmstrip\'s <code>.thumb.selected</code> and <code>--focus</code>.'),
   ('Tokens and RTL','Surfaces, copy, borders, status colors, type, spacing and radii all reuse existing theme/root tokens, including <code>--warn</code>, <code>--success</code> and <code>--error</code>; there are no Geotag-specific color tokens. Layout uses logical properties, and coordinate/place readouts stay <code>dir="ltr"</code>.'),
   ('Source','GeotagPanel.tsx, geotag.css, geotagModel.ts, geotagStore.ts, MapPanel.tsx, map.css, tripScene.ts, photoDrag.ts; canonical SegmentedControl.tsx, PanelCard.tsx and GroupHeading.tsx. Map artwork and thumbnails in these examples are schematic sample data.')],
  [ex('Production panel with saved-place paging and independent draft sections',geo_panel(),'stack','on-panel'),
