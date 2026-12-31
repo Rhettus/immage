@@ -22,7 +22,9 @@ import type { HoveredDot, TripScene } from "./tripScene";
 import { keepMapSize, keptLarge, setTrip, tripState, useTrip } from "./tripStore";
 import { hoverLayout, type MapHover } from "./mapModel";
 import { MapHoverPhotos, MapPhotoStrip, MapSearch, MapThumb, usePlaceName, type Hovered, type OwnPlace, type Thumbs } from "./MapOverlays";
-import { countryName, degrees, placeTitle } from "./placeTitle";
+import { automaticTitle, countryName, degrees, placeTitle } from "./placeTitle";
+import { NAME_LENGTH, namePlace, ownPlaceName, useOwnPlaces } from "./ownPlaces";
+import { PeopleMenu, type MenuState } from "./PeopleMenu";
 import { COORDINATE_TOLERANCE, geotagGroups, sameCoordinates, type GeoCoordinates } from "./geotagModel";
 import { clearGeotagDraft, geotagState as readGeotagState, useGeotag } from "./geotagStore";
 import { GeotagDiscardDialog } from "./GeotagPanel";
@@ -44,13 +46,33 @@ const samePlaces = (a: readonly ImageEntry[], b: readonly ImageEntry[]) => a.len
 
 export { placeTitle };
 
+/** The name in a row of the list, as a field. Enter or the focus leaving saves, Escape leaves it as it was; emptied, the automatic name comes back. */
+function PlaceNameField({ name, automatic, onSave, onClose }: { name: string; automatic: string; onSave(name: string): void; onClose(): void }) {
+  const [text, setText] = useState(name);
+  const input = useRef<HTMLInputElement>(null), done = useRef(false);
+  useEffect(() => { input.current?.focus(); input.current?.select(); }, []);
+  const end = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (save && text.trim() !== name) onSave(text);
+    onClose();
+  };
+  return <input ref={input} className="map-place-name" value={text} placeholder={automatic} maxLength={NAME_LENGTH} spellCheck={false}
+    aria-label={t("map.renameField")} onChange={(e) => setText(e.target.value)} onBlur={() => { if (document.hasFocus()) end(true); }}
+    onKeyDown={(e) => {
+      e.stopPropagation();   // typing is not the grid's shortcuts
+      if (e.nativeEvent.isComposing) return;
+      if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); end(e.key === "Enter"); }
+    }} />;
+}
+
 export type GeotagSavedPlace = { at: LngLat; photos: number[] };
 const savedDegrees = (n: number) => formatNumber(n, { minimumFractionDigits: 6, maximumFractionDigits: 6 });
 /** Labels for one bounded saved-place page. Distinct places never hide behind
  * an aggregate stop name or the same two-decimal coordinate fallback. */
 export function geotagSavedPlaceTitles(places: readonly GeotagSavedPlace[], names: readonly PlaceName[] = []): string[] {
   const coordinates = places.map((place) => `${savedDegrees(place.at[1])}°, ${savedDegrees(place.at[0])}°`);
-  const bases = places.map((place, index) => names[index]?.name
+  const bases = places.map((place, index) => ownPlaceName(place.at) ?? names[index]?.name
     ?? (names[index]?.country ? countryName(names[index].country) : ""));
   const counts = new Map<string, number>();
   for (const base of bases) if (base) counts.set(base, (counts.get(base) ?? 0) + 1);
@@ -255,6 +277,9 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
   }, [stops]);
   // until the new names arrive, a place that has not moved keeps the one it had
   const nameOf = (stop: Stop) => names?.names[names.stops.findIndex((s) => s === stop || (s.at[0] === stop.at[0] && s.at[1] === stop.at[1]))];
+  const ownNames = useOwnPlaces();
+  const [renaming, setRenaming] = useState<string | null>(null);   // the row whose name is a field
+  const [placeMenu, setPlaceMenu] = useState<MenuState | null>(null);
   const title = (i: number) => placeTitle(stops[i], nameOf(stops[i]));
   // Name only the mounted page, at each place's own coordinates. Late answers
   // from an earlier page cannot relabel the current choices.
@@ -515,7 +540,7 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
       if (known) known.photos.push(...s.photos); else places.set(name, { title: name, photos: [...s.photos] });
     });
     return [...places.values()];
-  }, [stops, names]);
+  }, [stops, names, ownNames]);
   const goTo = (place: Place) => {
     setPlaying(false); clearCard();
     const b = place.bounds;   // south, west, north, east
@@ -529,6 +554,7 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
   };
   const strip = useMemo(() => trip.pick ? now.filter((i) => trip.pick!.has(i.imgid)) : [], [now, trip.pick]);
   const stripName = usePlaceName(large && mode === "places" && trip.pick && !trip.area && strip.length ? at(strip[0]) : null);
+  const pickedStop = trip.pick ? stops.findIndex((_, i) => picked(i)) : -1;   // called what its row is
   const all = () => { setPlaying(false); clearCard(); setTrip({ pick: null }); scene.current?.look(located.map(at), true); };
   const choose = (i: number) => {
     const ids = stops[i].photos;
@@ -537,7 +563,7 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
     pick(ids);
     scene.current?.look(ids.flatMap((id) => { const e = byId.get(id); return e ? [at(e)] : []; }), true);
   };
-  const picked = (i: number) => !!trip.pick && trip.pick.size === stops[i].photos.length && stops[i].photos.every((id) => trip.pick!.has(id));
+  function picked(i: number) { return !!trip.pick && trip.pick.size === stops[i].photos.length && stops[i].photos.every((id) => trip.pick!.has(id)); }
   const [asking, setAsking] = useState(false);
   const exporting = useJobs().some((j) => j.cancel === "trip" && j.summary === null);
   const exportVideo = async (settings: VideoSettings) => {
@@ -589,7 +615,7 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
         {armed && <p className="map-drag-hint">{t("map.areaHint")}</p>}
         {mode === "places" && hovered && <MapHoverPhotos hovered={hovered} thumbs={thumbs} onHold={(on) => scene.current?.holdHover(on)} onOpen={open}
           onAll={() => { pick(hovered.photos.map((i) => i.imgid)); scene.current?.closeHover(); }} />}
-        {large && mode === "places" && trip.pick && !playing && <MapPhotoStrip title={trip.area ? t("map.areaTitle") : stripName} photos={strip} thumbs={thumbs}
+        {large && mode === "places" && trip.pick && !playing && <MapPhotoStrip title={trip.area ? t("map.areaTitle") : pickedStop >= 0 ? title(pickedStop) : stripName} photos={strip} thumbs={thumbs}
           selection={selection} onPick={onPickPhoto} onOpen={open} onGrid={onShowGrid} clearLabel={t(trip.area ? "map.areaClear" : "map.showAll")} onClear={all} />}
         {mode === "geotag" && mapDragging && <p className="map-drag-hint">{t("geotag.dragHint")}</p>}
         {large && mode === "geotag" && targetStrip}
@@ -627,17 +653,34 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
       {asking && createPortal(<TripVideoDialog length={(speed) => clock(timeline(stops, speed).duration)} onExport={(s) => void exportVideo(s)} onClose={() => setAsking(false)} />, document.body)}
       {located.length === 0 ? <p className="note-plain">{t("map.none")}</p> : (
         <ul className="map-places" aria-label={t("map.places")}>
-          {stops.map((s, i) => (
-            <li key={`${s.from}:${s.photos[0]}`}>
-              <button className={picked(i) ? "on" : ""} aria-pressed={picked(i)} onClick={() => choose(i)}>
+          {stops.map((s, i) => { const row = `${s.from}:${s.photos[0]}`; return (
+            <li key={row}>
+              {renaming === row ? <div className="map-place-edit">
+                <MapThumb id={coverOf(s, byId)} thumbs={thumbs} />
+                <span className="map-place"><PlaceNameField name={title(i)} automatic={automaticTitle(s, nameOf(s))}
+                  onSave={(name) => namePlace(s.at, name)} onClose={() => setRenaming(null)} /><small>{dates(s)}</small></span>
+                <span className="map-count" aria-hidden="true">{formatNumber(s.photos.length)}</span>
+              </div> :
+              <button className={picked(i) ? "on" : ""} aria-pressed={picked(i)}
+                onClick={(e) => { if (e.detail < 2) choose(i); }} onDoubleClick={() => setRenaming(row)}
+                onKeyDown={(e) => { if (e.key === "F2") { e.preventDefault(); e.stopPropagation(); setRenaming(row); } }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  const r = e.currentTarget.getBoundingClientRect(), keyed = !e.clientX && !e.clientY;
+                  setPlaceMenu({ x: keyed ? r.left + 16 : e.clientX, y: keyed ? r.bottom : e.clientY, items: [
+                    { label: t("map.rename"), run: () => setRenaming(row) },
+                    ...(ownPlaceName(s.at) ? [{ label: t("map.renameRemove"), run: () => namePlace(s.at, "") }] : []),
+                  ] });
+                }}>
                 <MapThumb id={coverOf(s, byId)} thumbs={thumbs} />
                 <span className="map-place"><b>{title(i)}</b><small>{dates(s)}</small></span>
                 <span className="map-count" aria-label={t("map.photos", { n: s.photos.length })}>{formatNumber(s.photos.length)}</span>
-              </button>
+              </button>}
             </li>
-          ))}
+          ); })}
         </ul>
       )}
+      {placeMenu && <PeopleMenu menu={placeMenu} label={t("map.rename")} onClose={() => setPlaceMenu(null)} />}
       {located.length > 0 && unplaced > 0 && <p className="note-plain">{t("map.unplaced", { n: unplaced })}</p>}
       </>}
       {mode === "geotag" && <>

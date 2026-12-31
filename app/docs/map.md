@@ -140,6 +140,27 @@ one photo. Under the list, the panel says how many photos have no location.
 To change how photos appear around a circle, choose **Ring** or **Card** under
 **Photos on hover**. A small map always uses the card.
 
+## Rename a place
+
+Give a place your own name, such as **Stafford Lake** instead of the nearest town.
+
+1. In **Places**, double-click the place in the list. You can also right-click it
+   and select **Rename**.
+2. Type the name and press **Enter**. Press **Escape** to keep the old name.
+
+The new name also appears on the map, in **Search places**, in **Geotag**, in
+**Play trip** and in videos you export afterwards.
+
+Immage uses your name for all photos taken within about 1 km, in every folder,
+including photos you add later. If two of your names are that close, Immage uses
+the nearer one. If the photos in a place are far apart, the name belongs to the
+middle of them. A different folder or range of dates can then group the photos
+differently and show another name.
+
+To use the automatic name again, right-click the place and select
+**Remove custom name**. Your names stay in Immage. They are not written to your
+photos. A backup of **Preferences & library** includes them.
+
 ## Select an area
 
 See the photos from a whole region, such as a coast or a city and its
@@ -238,7 +259,8 @@ you publish the video.
   If you search for a place with **Enter**, Geoapify receives the text you typed.
 - **Without a connection:** Areas you have already viewed still appear. The list
   of places always works.
-- **Place names in the list:** Immage finds the nearest town on your computer.
+- **Place names in the list:** Immage finds the nearest town on your computer,
+  unless you [renamed the place](#rename-a-place).
   At sea or far from a town, you see the country or the coordinates.
 - **Places in the list:** Photos taken close together become one place. The
   distance depends on the size of the trip, and a trip has 24 places at most. If

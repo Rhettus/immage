@@ -58,6 +58,7 @@ registerHooks({
     if (parent === mapPanelUrl) {
       if (spec === './MapOverlays') return { url: data('const n=()=>null;export {n as MapHoverPhotos,n as MapPhotoStrip,n as MapSearch,n as MapThumb};export const usePlaceName=()=>"";'), shortCircuit: true };
       if (spec === './map.css') return { url: data('export {};'), shortCircuit: true };
+      if (spec === './PeopleMenu') return { url: data('export const PeopleMenu=()=>null;'), shortCircuit: true };
       if (spec === './SegmentedControl') return { url: data('export const SegmentedControl=()=>null;'), shortCircuit: true };
       // mirrors filter.ts hasLocation exactly
       if (spec === './filter') return { url: data('export const hasLocation=({location})=>location!=null&&Math.abs(location.latitude)<=90&&Math.abs(location.longitude)<=180;'), shortCircuit: true };

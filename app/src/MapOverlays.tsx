@@ -5,11 +5,12 @@
 // the photos of the picked place or area along the bottom, and the place search
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { commands, type Place } from "./commands";
+import { commands, type Place, type PlaceName } from "./commands";
 import { formatNumber, t } from "./i18n";
 import type { ImageEntry } from "./library";
 import { CARD_PHOTOS, SMALL_PHOTOS, bestPhotos, type Card, type Ring } from "./mapModel";
 import { PhotoTileFace } from "./PhotoTile";
+import { ownPlaceName, useOwnPlaces } from "./ownPlaces";
 import { needsPlaceKey } from "./placeSearch";
 import { placeTitle } from "./placeTitle";
 import type { LngLat } from "./tripModel";
@@ -39,16 +40,18 @@ export function MapThumb({ id, thumbs, width = 88, height = 60 }: { id: number; 
   return <canvas ref={ref} width={width} height={height} aria-hidden="true" />;
 }
 
-/** The name of the town at a point, once it is known. */
+/** What the place at a point is called: the user's own name, else the town once it is known. */
 export function usePlaceName(at: LngLat | null): string {
   const key = at ? `${at[1]},${at[0]}` : "";
-  const [found, setFound] = useState({ key: "", name: "" });
+  const [found, setFound] = useState<{ key: string; name: PlaceName } | null>(null);
+  useOwnPlaces();
   useEffect(() => {
     let live = true;
-    if (at) commands.placeNames([[at[1], at[0]]]).then(([place]) => { if (live) setFound({ key, name: placeTitle({ at }, place) }); }, () => {});
+    if (at) commands.placeNames([[at[1], at[0]]]).then(([place]) => { if (live) setFound({ key, name: place }); }, () => {});
     return () => { live = false; };
   }, [key]);
-  return found.key === key ? found.name : "";
+  if (!at) return "";
+  return found?.key === key ? placeTitle({ at }, found.name) : ownPlaceName(at) ?? "";
 }
 
 export interface Hovered { photos: ImageEntry[]; at: LngLat; layout: Ring | Card }

@@ -40,6 +40,12 @@
 .map-place b, .map-place small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-place b { font-weight: 500; }
 .map-place small { color: var(--text-3); font-size: var(--fs-small); }
+.map-place-edit { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-ctl); background: var(--inset); }
+/* as tall as the name it stands for, so the list does not move */
+.map-place-name {
+  display: block; box-sizing: border-box; inline-size: 100%; block-size: 1lh; padding: 0; border: none; border-radius: 2px;
+  background: transparent; color: var(--text); font: inherit; font-weight: 500; outline: 2px solid var(--focus); outline-offset: 1px;
+}
 .map-count { color: var(--text-2); font-variant-numeric: tabular-nums; }
 
 .map-drop-ready { outline: 3px solid var(--accent); outline-offset: -3px; }

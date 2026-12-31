@@ -234,6 +234,7 @@ const Statistics = lazy(() => import("./Statistics"));
 const MapPanel = lazy(() => import("./MapPanel").then((m) => ({ default: m.MapPanel })));
 const MapDates = lazy(() => import("./MapDates").then((m) => ({ default: m.MapDates })));
 import type { MapDropReader, MapGeotagPoint, MapMode, MapPointReader, MapRefineReader } from "./MapPanel";
+import { ownPlaceName } from "./ownPlaces";
 import { GeotagDiscardDialog, GeotagPanel, GeotagTargetStrip } from "./GeotagPanel";
 import { planGeotagApply, planGeotagUndo, runGeotagApply, runGeotagUndo } from "./geotagApply";
 import { geotagPublicationValue, type GeotagWireReply } from "./geotagWire";
@@ -6621,7 +6622,8 @@ export default function App() {
     // The draft is usable immediately; the existing offline lookup only adds
     // its optional label when it answers, and cannot rename a newer group.
     void commands.placeNames([[proposed.latitude, proposed.longitude]]).then(([place]) => {
-      if (place?.name) labelGeotagGroup(assignment.groupId, proposed, place.name);
+      const name = ownPlaceName([proposed.longitude, proposed.latitude]) ?? place?.name;
+      if (name) labelGeotagGroup(assignment.groupId, proposed, name);
     }).catch(() => {});
   };
   const stageGeotagPoint = (point: MapGeotagPoint, from: ImageEntry | null = null) => {

@@ -132,6 +132,7 @@ jobs:
             verify/timeline.test.mjs \
             verify/trip-model.test.mjs \
             verify/map-model.test.mjs \
+            verify/own-places.test.mjs \
             verify/geotag-model.test.mjs \
             verify/geotag-apply.test.mjs \
             verify/geotag-wire.test.mjs \

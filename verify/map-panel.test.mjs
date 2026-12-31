@@ -74,6 +74,43 @@ test('a place picked in the list is the pick, and all come back', { skip }, asyn
   await page.close();
 });
 
+test('a place is renamed in the list, and gets its automatic name back', { skip }, async () => {
+  const page = await open(), names = () => page.locator('.map-places b').allTextContents();
+  await page.waitForSelector('.map-play');
+  await page.waitForFunction(() => document.querySelector('.map-places b')?.textContent === 'Lisbon');
+  const row = page.locator('.map-places li').nth(1), next = page.locator('.map-places li').nth(2), top = (await next.boundingBox()).y;
+  const field = page.locator('.map-place-name');
+  await row.locator('button').dblclick();
+  assert.equal(await field.inputValue(), 'Marrakech');
+  assert.equal(await picked(page), 112, 'a double click picks once');
+  assert.ok(Math.abs((await next.boundingBox()).y - top) < 0.6, 'the list moved');
+  await field.fill('Nowhere');
+  await field.press('Escape');
+  assert.equal((await names())[1], 'Marrakech');
+  await row.locator('button').click({ button: 'right' });
+  await page.locator('.context-menu button').first().click();
+  assert.ok(await field.evaluate((el) => el === document.activeElement), 'the menu gives the field the focus');
+  await field.fill('  Red City ');
+  await field.press('Enter');
+  assert.deepEqual(await names(), ['Lisbon', 'Red City', 'Cairo', 'Reykjavík']);
+  await page.locator('.map-search input').fill('red');
+  assert.match(await page.locator('.map-search-result').first().textContent(), /Red City/);
+  await page.locator('.map-search input').fill('');
+  await row.locator('button').click({ button: 'right' });
+  await page.locator('.context-menu button').nth(1).click();
+  assert.equal((await names())[1], 'Marrakech');
+  await row.locator('button').press('F2');
+  await field.fill('Old Town');
+  await page.locator('.map-hover-choice span').first().click();
+  assert.equal((await names())[1], 'Old Town', 'the focus leaving saves');
+  await row.locator('button').press('F2');
+  await field.fill('');
+  await field.press('Enter');
+  assert.equal((await names())[1], 'Marrakech');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test('a picked place follows its photos, and is let go with the last of them', { skip }, async () => {
   const page = await open('trip=pacific');
   await page.waitForSelector('.map-play');
