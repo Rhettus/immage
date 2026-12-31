@@ -96,9 +96,8 @@ Performance
   Linux. Thanks to @ssarangi (#202).
 - **Linux:** The photo follows slider drags more quickly, because the engine
   uses memory more efficiently. Thanks to @ssarangi (#202).
-- **Editing with a GPU:** Slider drags can show the photo sooner with **Edit on
-  the GPU** on, measured with an NVIDIA graphics card. Thanks to @ssarangi
-  (#202).
+- **Editing with a GPU:** Slider drags are faster with **Edit on the GPU** on.
+  Thanks to @ssarangi (#202).
 
 Bug fixes
 
