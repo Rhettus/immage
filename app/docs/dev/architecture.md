@@ -1521,6 +1521,14 @@ reduced raw reports the full raw's size (`full_width`, scaled by
 `small_iscale`, within a few pixels), as the page places every frame by it. A
 drag's frames are slightly softer than the release's; their colors match.
 
+With Capture Sharpening on, the main pipe's demosaic sharpens the whole raw
+for any frame (5.8 s for 105 MP on an i7-9750H), as darktable's own darkroom
+does. A fitted render after an edit to a module at or before demosaic, or one
+that moves pixels (`RAW_STAGE` in `session.ts`; a turn or reframing written
+ahead of its render sets `rawRerun`), first renders a draft on the drag pipe's
+reduced raw (about 0.5 s) and shows it, then the sharp frame. Another edit or
+a new view during the draft drops the sharp frame for that edit's own.
+
 An edit does not bring the main pipe up to date at once: `session_changed`
 adds it to `pipe_pending`, and `session_pipe_ready` applies it when the pipe
 next renders or is read. A new, moved or deleted instance means new nodes, a

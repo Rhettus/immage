@@ -131,6 +131,12 @@ const BASE_SKIP: Record<Preview, string[]> = {
 // the modules besides flip that move pixels: an edit to one moves the
 // shown frame that masks and spots are kept in (flip is turn()'s)
 const FRAMING = new Set(["crop", "ashift", "lens"]);
+// an edit to one of these, or to a module that moves pixels, has the main pipe
+// demosaic the whole raw again. with Capture Sharpening on that is seconds on
+// the CPU (5.8 s for a 105 MP raw on an i7-9750H), so the photo first shows a
+// frame from the drag pipe's reduced raw (0.5 s), then the sharp one (pump)
+const RAW_STAGE = new Set(["rawprepare", "temperature", "highlights", "cacorrect", "hotpixels", "rawdenoise",
+                           "demosaic", "flip", "liquify", ...FRAMING]);
 // mask tools whose color balance rgb option is the slider in the mask's
 // shared instance, with no choice map of its own (manifest.ts,
 // MASK_MODULE_CHOICES): the slider says whether the tool is used, and a mask
@@ -3261,6 +3267,9 @@ export class Session {
   draftLimits: () => DraftLimits = () => ({ target: 60, smallest: 0.7 });
   // the modules the drag's edits are for, and the size of its last draft
   private draftKey = "";
+  // a turn or reframing was written ahead of the render it waits for, which
+  // then shows a quick frame first (RAW_STAGE)
+  private rawRerun = false;
   private draftWas = "";
   private needWarm = false;
 
@@ -3807,6 +3816,7 @@ export class Session {
           const edits = ops.map((op) => this.mappedEdit(op));
           for (const edit of edits) await this.pumpTyped("set_params", () => commands.setParams(edit));
           this.changed();
+          this.rawRerun = true;
           // a background paste reads no shapes: a pipeless session has none to map
           if (framing && !this.pipeless) this.reshape = true;
           if (!this.before) this.markUnsaved();
@@ -4314,8 +4324,29 @@ export class Session {
           const have = view.draft ? [] : this.heldFor(key);
           if (drag) this.dragReadbackIds = new Set(mapsFor(drag.op).flatMap(m => m.controls));
           let f: Frame;
+          let sent = edits;
+          // geometry's own writes went ahead of the render (rawRerun)
+          const rawEdit = this.rawRerun || ops.some((op) => RAW_STAGE.has(op.split("#")[0]));
+          this.rawRerun = false;
+          if (rawEdit && !view.draft && !drag && !before && view.scale === undefined && this.raw && this.values.capture) {
+            const quick = await this.renderView({ width: view.width, height: view.height, draft: true }, "edit", cycle,
+                                                false, [], edits);
+            sent = [];
+            // another edit, or the view changed: that one's quick frame comes
+            // next, and this sharp one is not wanted
+            const now = this.size();
+            if (this.dirty.size || requestedKey !== this.frameKey(now, !!this.before) || !!now.draft) {
+              this.needRender = true;
+              // the sharp frame was not rendered: the next one, whatever its
+              // edit, shows a quick frame first
+              this.rawRerun = true;
+              progress(job);
+              continue;
+            }
+            this.onFrame({ ...quick, before });
+          }
           try {
-            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, edits);
+            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent);
           } catch (error) {
             // The engine may have committed the settings before the frame failed.
             if (drag && !this.gone) await this.reread(drag.op).catch(() => {});
