@@ -130,6 +130,43 @@ test('measuring keeps the five largest colors when a photo has more', () => {
   assert.ok(shares[4] > 0.07, 'the two smallest colors are the ones left out: ' + shares.map((s) => s.toFixed(2)));
 });
 
+// the panel looks each ball up with balls.find(b => b.hue === ...): a list
+// with an empty slot made that throw and the whole window went blank. a photo
+// of few colors gives a short list without gaps, and its saved slots after
+// the last ball say "no ball"
+test('Mood copes with photos that have fewer colors than balls', () => {
+  const photo = (main, accent) => {
+    const w = 100, h = 100, px = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      const x = i % w, y = Math.floor(i / w);
+      const rgb = accent && x < 3 && y < 50 ? [230, 20, 160] : main[Math.min(main.length - 1, Math.floor(y * main.length / h))];
+      px.set([...rgb, 255], i * 4);
+    }
+    return D.measure(px);
+  };
+  const cases = {
+    'one color and a vivid patch': photo([[60, 110, 190]], true),
+    'two colors and a vivid patch': photo([[60, 110, 190], [150, 120, 60]], true),
+    'two colors': photo([[60, 110, 190], [150, 120, 60]], false),
+    'gray with a vivid patch': photo([[128, 128, 128]], true),
+    'gray': photo([[128, 128, 128]], false),
+  };
+  for (const [name, { meas, balls }] of Object.entries(cases)) {
+    assert.ok(balls.length <= D.BALLS, name);
+    for (let k = 0; k < balls.length; k++) assert.ok(balls[k] && Number.isFinite(balls[k].hue), `${name}: ball ${k}`);
+    for (const b of balls) assert.equal(balls.find((q) => q.hue === b.hue), b, name);
+    assert.doesNotThrow(() => D.suggestHarmony(balls), name);
+    const values = Object.fromEntries(P.measuredValues({ imgid: 1, meas, balls, frame: { w: 1, h: 1, px: new Uint8ClampedArray(4) } }));
+    for (let k = 0; k < D.BALLS; k++) {
+      const hue = values[D.hueId(k)];
+      assert.ok(Number.isFinite(hue), `${name}: slot ${k}`);
+      if (k >= balls.length) assert.equal(hue, -1, `${name}: slot ${k} after the last ball`);
+    }
+  }
+  assert.ok(cases['one color and a vivid patch'].balls.length < D.BALLS, 'a short list');
+  assert.equal(cases.gray.balls.length, 0, 'a gray photo has no balls');
+});
+
 test('the Mood copy group leaves out the photo\'s measurements and subject', async () => {
   const C = await import('../app/src/CopySettings.tsx');
   const g = C.COPY_GROUPS.find((x) => x.id === C.MOOD_GROUP);
