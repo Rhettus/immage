@@ -641,3 +641,20 @@ Measured with the GUI benchmark on X11 (i7-7700K, GTX 1080, WebKitGTK 2.52):
 page-thread time during drags went from 67% to 49%, and the frame transport
 from 14 to 8 ms. The simple drags' frame time did not change in that run,
 because the engine sets their pace.
+
+### Huge pages for the engine
+
+darktable's pipe cache lines are large `posix_memalign` blocks, which glibc
+maps fresh, and during a drag they are allocated anew for most frames. The
+first write to each 4 KB page faults: reading a 3072x2048 float frame from the
+GPU took 46 ms into fresh memory and 11 ms into memory already touched.
+`with_huge_pages` in engine.rs starts the engine with
+`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, which has glibc ask for transparent
+huge pages on those mappings (THP in `madvise` mode, the usual default, is
+enough). It is added to a user's own `GLIBC_TUNABLES`, and a user's own
+`glibc.malloc.hugetlb` setting is kept. glibc older than 2.35 ignores the
+tunable.
+
+Headless drags: 3072 px frames 87-92 -> 64-71 ms, window-sized drafts
+18 -> 14 ms, at the same peak memory. GUI benchmark: simple drag frames
+58 -> 53 ms (median of two runs), heavy sliders' engine time ~190 -> ~155 ms.

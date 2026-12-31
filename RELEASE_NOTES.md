@@ -91,6 +91,8 @@ Performance
 - **Slider drags:** Only the adjustment panel redraws while you drag one of
   its sliders, which leaves more time for showing the photo, especially on
   Linux.
+- **Linux:** The photo follows slider drags more quickly, because the engine
+  asks Linux for larger memory pages for its working images.
 
 Bug fixes
 
