@@ -885,10 +885,11 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 .thumb-type { flex: none; padding: 2px 4px; border-radius: 3px; background: var(--hover, #2a2a2a); color: var(--text-2);
               font-size: var(--fs-micro); font-weight: 600; }
 .thumb.active .thumb-type { background: var(--ui-inset-3a3a3a, #3a3a3a); color: var(--text); }
-/* edited: beside the type, which it pushes along with it to the right */
-.thumb-edited { flex: none; display: flex; margin-left: auto; margin-right: -2px; color: var(--text-2); }
-.thumb-edited .icon { width: 12px; height: 12px; }
-.thumb.active .thumb-edited { color: var(--text); }
+/* edited: the type's tag turns solid, in a softened accent, and carries the mark */
+.thumb .thumb-type.edited { display: inline-flex; align-items: center; gap: 3px;
+  background: color-mix(in srgb, var(--accent) 65%, var(--panel)); color: var(--on-accent, #111); }
+.thumb-edited { flex: none; display: flex; }
+.thumb-edited .icon { width: 11px; height: 11px; margin-block: -1px; }
 .thumb-image { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 4px 10px;
   position: relative; container-type: inline-size; }
 .thumb-offline { position: absolute; inset-block-start: 26px; inset-inline-end: 9px; width: 7px; height: 7px;

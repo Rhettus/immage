@@ -277,6 +277,11 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
 .tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border: 1px solid var(--focus, #555); border-radius: 999px; color: var(--text); font-size: var(--fs-micro); }
 .module-card-tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: var(--hover); color: var(--text-2); }
 .thumb-type { flex: none; padding: 2px 4px; border-radius: 3px; background: var(--hover, #2a2a2a); color: var(--text-2); font-size: var(--fs-micro); font-weight: 600; }
+/* edited: the type's tag turns solid, in a softened accent, and carries the mark */
+.thumb-type.edited { display: inline-flex; align-items: center; gap: 3px;
+  background: color-mix(in srgb, var(--accent) 65%, var(--panel)); color: var(--on-accent, #111); }
+.thumb-edited { flex: none; display: flex; }
+.thumb-edited .icon { width: 11px; height: 11px; margin-block: -1px; }
 .advanced-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 
 /* Keyboard key (S:1556) */

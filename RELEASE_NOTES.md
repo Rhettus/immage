@@ -75,6 +75,9 @@ Improvements
 - **When something goes wrong:** If part of the window fails, Immage now shows
   **Something went wrong** with **Reload** and **Copy details**, instead of a
   blank window. Reloading keeps your edits. Thanks to @ssarangi.
+- **Library:** Edited photos are easier to spot in the grid and filmstrip. Their
+  file type tag is now solid and carries a bolder sliders icon. Thanks to
+  @ssarangi (#199).
 
 Performance
 

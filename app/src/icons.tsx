@@ -32,6 +32,9 @@ export const RefreshIcon = () => icon(<><path d="M20 11a8 8 0 0 0-14.6-4.5L4 8" 
 export const BanIcon = () => icon(<><circle cx="12" cy="12" r="8.5" /><path d="m6 6 12 12" /></>);
 export const SlidersIcon = () => icon(<><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
   <circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>);
+// the sliders with fewer, heavier parts, to read at 11px in a thumbnail's file type tag
+export const EditedIcon = () => icon(<g strokeWidth="2.8"><path d="M2.5 7.5h9M19 7.5h2.5M2.5 16.5h2.5M12.5 16.5h9" />
+  <circle cx="15.5" cy="7.5" r="3.2" fill="currentColor" /><circle cx="8.5" cy="16.5" r="3.2" fill="currentColor" /></g>);
 
 // the Zone System's gray scale, dark to light
 export const ZonesIcon = () => icon(<><rect x="3" y="8" width="18" height="8" rx="1.5" />

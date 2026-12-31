@@ -7,7 +7,7 @@ import { type StackBadge } from "./stacking";
 import { ThumbnailMarks } from "./PhotoMarkControls";
 import { summarizeMarks, type PhotoMark } from "./photoMarks";
 import { starMeta } from "./starRating";
-import { CullingIcon, SlidersIcon } from "./icons";
+import { CullingIcon, EditedIcon } from "./icons";
 import { anchorAt, arrowTarget, badgeOf, dockedRows, dockInsets, sectionScroll, nextSet, reasonOf, scrollFor, spotOf, type GroupedGeometry, type RowAnchor } from "./cullModel";
 import { GRID_GAP, GroupBands, useGroupedGrid, type Arranged } from "./CullGroups";
 import { useDecision, useHeld, useOpenSet, useSetNumber, useWaiting, springSection } from "./cullStore";
@@ -967,6 +967,10 @@ function OfflineDot() {
   return <span className="thumb-offline" role="img" aria-label={t("library.filmstrip.offline")} title={t("library.filmstrip.offline")} />;
 }
 
+// an edited photo's mark, in its file type tag: altered, as darktable counts
+// it, so its lighttable agrees
+const EditedMark = () => <span className="thumb-edited" title={t("library.filmstrip.edited")}><EditedIcon /></span>;
+
 // `dogEar` turns the bottom left corner over, as Lightroom marks a virtual
 // copy: drawn on the thumbnail, which the cell fits, so it sits on the
 // photo's own corner whatever its shape
@@ -1030,19 +1034,17 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
          onContextMenu={(e) => { clickGuard.current.contextMenu(e.button); e.stopPropagation(); on.current!.onMenu(e, i.imgid); }}>
       <div className="thumb-head">
         <span className="thumb-name">{i.filename.replace(/\.[^.]+$/, "")}</span>
-        {/* altered, as darktable counts it, so its lighttable agrees */}
-        {i.edited && <span className="thumb-edited" title={t("library.filmstrip.edited")}><SlidersIcon /></span>}
         {stack ? (
-          <button type="button" className="thumb-type thumb-stack-toggle"
+          <button type="button" className={`thumb-type thumb-stack-toggle${i.edited ? " edited" : ""}`}
                   aria-expanded={stack.expanded}
                   title={stack.expanded ? t("library.filmstrip.collapseStack") : t("library.filmstrip.expandStack", { types: stack.types })}
                   onPointerDown={(e) => e.stopPropagation()}
                   onDoubleClick={(e) => e.stopPropagation()}
                   onClick={(e) => { e.stopPropagation(); on.current!.onToggleStack?.(stack); }}>
-            {types}{copyName(i)}<span className="thumb-stack-chevron" aria-hidden="true">{stack.expanded ? "▾" : "▸"}</span>
+            {i.edited && <EditedMark />}{types}{copyName(i)}<span className="thumb-stack-chevron" aria-hidden="true">{stack.expanded ? "▾" : "▸"}</span>
           </button>
         ) : (
-          <span className="thumb-type">{types}{copyName(i)}</span>
+          <span className={`thumb-type${i.edited ? " edited" : ""}`}>{i.edited && <EditedMark />}{types}{copyName(i)}</span>
         )}
       </div>
       <div className="thumb-image">
@@ -1096,8 +1098,7 @@ export const KnownCell = memo(function KnownCell({ entry: i, loader, cell, open,
          onDoubleClick={() => { if (doubleOpens) open.current!(i, true); }}>
       <div className="thumb-head">
         <span className="thumb-name">{i.filename.replace(/\.[^.]+$/, "")}</span>
-        {i.edited && <span className="thumb-edited" title={t("library.filmstrip.edited")}><SlidersIcon /></span>}
-        <span className="thumb-type">{(i.filename.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase()}{copyName(i)}</span>
+        <span className={`thumb-type${i.edited ? " edited" : ""}`}>{i.edited && <EditedMark />}{(i.filename.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase()}{copyName(i)}</span>
       </div>
       <div className="thumb-image">{isVideo(i) ? <VideoBadge /> : <ThumbCanvas loader={loader} imgid={knownKey(i)} dogEar={!!i.copy} />}{offline && <OfflineDot />}</div>
       <div className="thumb-foot read-only">
