@@ -42,7 +42,7 @@ registerHooks({
     if (spec === 'maplibre-gl') return { url: data('export const setWorkerUrl=()=>{};export const addProtocol=()=>{};export class Map{}'), shortCircuit: true };
     if (spec === 'maplibre-gl/dist/maplibre-gl.css') return { url: data('export {};'), shortCircuit: true };
     if (spec === 'maplibre-gl/dist/maplibre-gl-worker.mjs?url') return { url: data('export default "";'), shortCircuit: true };
-    if (spec === 'lucide-react') return { url: data('const i=()=>null;export {i as ChevronLeft,i as ChevronRight,i as Maximize2,i as Minimize2,i as Minus,i as Pause,i as Play,i as Plus};'), shortCircuit: true };
+    if (spec === 'lucide-react') return { url: data('const i=()=>null;export {i as ChevronLeft,i as ChevronRight,i as CircleDot,i as Maximize2,i as Minimize2,i as Minus,i as Pause,i as Play,i as Plus};'), shortCircuit: true };
     if (spec === 'react') return { url: data('export const useSyncExternalStore=(s,g)=>g();export const useEffect=()=>{};export const useLayoutEffect=()=>{};export const useMemo=(f)=>f();export const useRef=(v)=>({current:v});export const useState=(v)=>[typeof v==="function"?v():v,()=>{}];'), shortCircuit: true };
     if (spec === 'react/jsx-runtime') return { url: data('export const jsx=()=>null;export const jsxs=()=>null;export const Fragment=Symbol("Fragment");'), shortCircuit: true };
     if (spec === 'react-dom') return { url: data('export const createPortal=()=>null;'), shortCircuit: true };
@@ -54,14 +54,16 @@ registerHooks({
     if (spec === './commands' && (parent === tripSceneUrl || parent === mapPanelUrl)) return { url: data('export const commands={placeNames:async()=>[]};'), shortCircuit: true };
     if (spec === './i18n' && (parent === tripSceneUrl || parent === mapPanelUrl)) return { url: data('export const language="en";export const formatDate=()=>"";export const formatNumber=(n)=>String(n);export const t=(k)=>k;'), shortCircuit: true };
     if (spec === './mapStyles' && (parent === tripSceneUrl || parent === mapPanelUrl)) return { url: data('export const FONT=[];export const MAP_SCHEME="immage-map";export const mapStyle=()=>({sources:{},layers:[]});export const mapCredit=()=>"";'), shortCircuit: true };
+    if (spec === './i18n' && parent.endsWith('/placeTitle.ts')) return { url: data('export const language="en";export const formatNumber=(n)=>String(n);'), shortCircuit: true };
     if (parent === mapPanelUrl) {
+      if (spec === './MapOverlays') return { url: data('const n=()=>null;export {n as MapHoverPhotos,n as MapPhotoStrip,n as MapSearch,n as MapThumb};export const usePlaceName=()=>"";'), shortCircuit: true };
       if (spec === './map.css') return { url: data('export {};'), shortCircuit: true };
       if (spec === './SegmentedControl') return { url: data('export const SegmentedControl=()=>null;'), shortCircuit: true };
       // mirrors filter.ts hasLocation exactly
       if (spec === './filter') return { url: data('export const hasLocation=({location})=>location!=null&&Math.abs(location.latitude)<=90&&Math.abs(location.longitude)<=180;'), shortCircuit: true };
       if (spec === './paths') return { url: data('export const baseName=(p)=>p;'), shortCircuit: true };
       if (spec === './tripOverlay') return { url: data('export const drawCard=()=>{};'), shortCircuit: true };
-      if (spec === './tripStore') return { url: data('export const setTrip=()=>{};export const tripState=()=>({});export const useTrip=()=>({});'), shortCircuit: true };
+      if (spec === './tripStore') return { url: data('export const keepMapSize=()=>{};export const keptLarge=()=>true;export const setTrip=()=>{};export const tripState=()=>({});export const useTrip=()=>({});'), shortCircuit: true };
       if (spec === './geotagStore') return { url: data('export const clearGeotagDraft=()=>{};export const geotagState=()=>({draft:null,run:null,undo:null});export const useGeotag=()=>({draft:null,run:null,undo:null});'), shortCircuit: true };
       if (spec === './GeotagPanel') return { url: data('export const GeotagDiscardDialog=()=>null;'), shortCircuit: true };
       if (spec === './photoDrag') return { url: data('export const usePhotoDrag=()=>null;'), shortCircuit: true };
@@ -170,8 +172,8 @@ test('draft symbol pixel offsets are paint properties accepted by MapLibre', () 
   Object.assign(scene, { photos: [], drafts: [], route: [], mover: [], playing: false,
     stopFeatures: () => [], shown: { plane: true, route: true, names: true } });
   const style = scene.style();
-  assert.deepEqual(style.sources.photos.clusterProperties, { revision: ['max', ['get', 'revision']] },
-    'cluster features carry the newest leaf source revision');
+  assert.deepEqual(style.sources.photos.clusterProperties, { revision: ['max', ['get', 'revision']], inside: ['max', ['get', 'inside']] },
+    'cluster features carry the newest leaf source revision, and whether any leaf is in the picked area');
   for (const [id, offset] of [['draft-pin-count', [4, -4]], ['draft-pin-label', [4, 18]]]) {
     const layer = style.layers.find((candidate) => candidate.id === id);
     assert.ok(layer, id);

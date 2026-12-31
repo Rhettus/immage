@@ -232,6 +232,7 @@ import { BeforeAfterIcon, CompareIcon, CropIcon, DriveIcon, ExportIcon, FilmIcon
 // Statistics and its styles load with the view, not with the shell
 const Statistics = lazy(() => import("./Statistics"));
 const MapPanel = lazy(() => import("./MapPanel").then((m) => ({ default: m.MapPanel })));
+const MapDates = lazy(() => import("./MapDates").then((m) => ({ default: m.MapDates })));
 import type { MapDropReader, MapGeotagPoint, MapMode, MapPointReader, MapRefineReader } from "./MapPanel";
 import { GeotagDiscardDialog, GeotagPanel, GeotagTargetStrip } from "./GeotagPanel";
 import { planGeotagApply, planGeotagUndo, runGeotagApply, runGeotagUndo } from "./geotagApply";
@@ -6504,6 +6505,20 @@ export default function App() {
     // large map. The ordinary grid/filmstrip keeps its existing behavior.
     if (!isVideo(i) && shouldOpenOnPick(order ? true : gridRef.current)) void openEntry(i);
   };
+  // a photo opened from the map, as from the grid
+  const openFromMap = (i: ImageEntry) => {
+    if (isVideo(i)) { setTrip({ large: false }); openCulling(i.imgid); return; }
+    setCompare(null); void openEntry(i); setGrid(false);
+  };
+  // a large map covers a photo opened from the grid under it: it makes room, and comes back with the grid
+  const largeMapWaits = useRef(false), gridBefore = useRef(grid);
+  useLayoutEffect(() => {
+    const left = gridBefore.current && !grid;
+    gridBefore.current = grid;
+    if (!mapOpen) largeMapWaits.current = false;
+    else if (left && tripState().large) { largeMapWaits.current = true; setTrip({ large: false }); }
+    else if (grid && largeMapWaits.current) { largeMapWaits.current = false; setTrip({ large: true }); }
+  }, [grid, mapOpen]);
   const setMeta = async (imgid: number, fields: Partial<ImageEntry> & Record<string, unknown>, patch: Partial<ImageEntry> | null = fields) => {
     if (patch) patchImage(imgid, patch);
     try {
@@ -12497,7 +12512,9 @@ export default function App() {
     for (const [head, companions] of allPartners) if (mapPick.has(head)) for (const i of companions) ids.add(i.imgid);
     return filtered.filter((i) => ids.has(i.imgid));
   }, [filtered, mapPick, allPartners]);
-  useEffect(() => { if (tripState().pick) setTrip({ pick: null }); }, [folder, filter, immich, statsResult]);
+  useEffect(() => { if (tripState().pick) setTrip({ pick: null }); }, [folder]);
+  // an area is a place of its own, whichever photos the filters leave in it: MapPanel picks them again
+  useEffect(() => { if (tripState().pick && !tripState().area) setTrip({ pick: null }); }, [filter, immich, statsResult]);
   // the photos the folder's last read found that this one has not reached:
   // shown as they were, through the filters, until they are read. once the
   // folder is listed, those no longer in it go
@@ -14907,6 +14924,10 @@ export default function App() {
             refineReader={mapRefineReader} geotagBusy={geotagOperationActive(geotag) || geotagRecovering}
             onGeotagBusy={() => setStatus(t("geotag.operationActive"))}
             onGeotagPoint={(point) => stageGeotagPoint(point)}
+            dates={<MapDates state={find} onChange={changeFind} images={images} immichAvailable={!!immichBase} />}
+            selection={selection} onPickPhoto={(photo, event, order) => pickPhoto(photo, event, order, stripPickAnchor)}
+            onOpenPhoto={openFromMap} onShowGrid={() => { setTrip({ large: false }); setGrid(true); }}
+            onSearchSetUp={() => { setPrefsCard("map-search"); setPrefsOpen("general"); }}
             captureGeotagPoint={captureGeotagPoint}
             onGeotagDraft={reviewGeotagGroup}
             geotag={<GeotagPanel photos={geotagImages} view={shown} selection={selection} companions={partners}

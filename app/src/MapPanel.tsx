@@ -5,10 +5,10 @@
 // and zoom, and the trip they make played along the map. a place clicked here
 // is shown alone in the grid. the map itself can move to the middle of the
 // window and back; it is one element that changes places, so it never reloads
-import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Minus, Pause, Play, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, CircleDot, Maximize2, Minimize2, Minus, Pause, Play, Plus } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { commands, type PlaceName } from "./commands";
+import { commands, type Place, type PlaceName } from "./commands";
 import { formatDate, formatNumber, language, t } from "./i18n";
 import { takenAt, type ImageEntry } from "./library";
 import { mapCredit, type MapLook, type MapProjection } from "./mapStyles";
@@ -16,10 +16,13 @@ import "./map.css";
 import { SegmentedControl } from "./SegmentedControl";
 import { hasLocation } from "./filter";
 import { baseName } from "./paths";
-import { MAX_STOPS, photoShown, timeline, tripStops, type LngLat, type Stop } from "./tripModel";
+import { MAX_STOPS, inArea, photoShown, timeline, tripStops, type Area, type LngLat, type Stop } from "./tripModel";
 import { drawCard } from "./tripOverlay";
-import type { TripScene } from "./tripScene";
-import { setTrip, tripState, useTrip } from "./tripStore";
+import type { HoveredDot, TripScene } from "./tripScene";
+import { keepMapSize, keptLarge, setTrip, tripState, useTrip } from "./tripStore";
+import { hoverLayout, type MapHover } from "./mapModel";
+import { MapHoverPhotos, MapPhotoStrip, MapSearch, MapThumb, usePlaceName, type Hovered, type OwnPlace, type Thumbs } from "./MapOverlays";
+import { countryName, degrees, placeTitle } from "./placeTitle";
 import { COORDINATE_TOLERANCE, geotagGroups, sameCoordinates, type GeoCoordinates } from "./geotagModel";
 import { clearGeotagDraft, geotagState as readGeotagState, useGeotag } from "./geotagStore";
 import { GeotagDiscardDialog } from "./GeotagPanel";
@@ -29,22 +32,17 @@ import type { VideoSettings } from "./tripVideo";
 import { runTripVideo, useJobs } from "./background";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
-export interface Thumbs { get(id: number): ImageBitmap | undefined; request(ids: number[]): void; watch(id: number, on: () => void): () => void; retain?(id: number): () => void }
+export type { Thumbs };
 
 const at = (i: ImageEntry): LngLat => [i.location!.longitude, i.location!.latitude];
+const photosIn = (area: Area, images: readonly ImageEntry[]) => new Set(images.filter((i) => inArea(area, at(i))).map((i) => i.imgid));
+const kilometers = (km: number) => formatNumber(km, { style: "unit", unit: "kilometer", maximumFractionDigits: km < 10 ? 1 : 0 });
 const samePlaces = (a: readonly ImageEntry[], b: readonly ImageEntry[]) => a.length === b.length && a.every((i, n) => {
   const j = b[n];
   return i === j || (i.imgid === j.imgid && i.location!.latitude === j.location!.latitude && i.location!.longitude === j.location!.longitude && takenAt(i) === takenAt(j));
 });
 
-let regions: Intl.DisplayNames | null = null;
-const countryName = (code: string) => {
-  try { return (regions ??= new Intl.DisplayNames([language], { type: "region" })).of(code) ?? code; } catch { return code; }
-};
-const degrees = (n: number) => formatNumber(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** the nearest town, else the country, else the position: a photo at sea still has a line of its own */
-export const placeTitle = (place: { at: LngLat }, name: PlaceName | undefined) =>
-  name?.name ?? (name?.country ? countryName(name.country) : `${degrees(place.at[1])}°, ${degrees(place.at[0])}°`);
+export { placeTitle };
 
 export type GeotagSavedPlace = { at: LngLat; photos: number[] };
 const savedDegrees = (n: number) => formatNumber(n, { minimumFractionDigits: 6, maximumFractionDigits: 6 });
@@ -147,24 +145,6 @@ export function coverOf(stop: Stop, byId: ReadonlyMap<number, ImageEntry>): numb
   return stop.photos[best];
 }
 
-function Thumb({ id, thumbs }: { id: number; thumbs: Thumbs }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const draw = () => {
-      const c = ref.current, b = thumbs.get(id);
-      if (!c || !b) return;
-      const k = Math.max(c.width / b.width, c.height / b.height), w = b.width * k, h = b.height * k;
-      c.getContext("2d")!.drawImage(b, (c.width - w) / 2, (c.height - h) / 2, w, h);
-    };
-    draw();
-    const unwatch = thumbs.watch(id, draw);
-    const release = thumbs.retain?.(id);
-    thumbs.request([id]);
-    return () => { unwatch(); release?.(); };
-  }, [id, thumbs]);
-  return <canvas ref={ref} width={88} height={60} aria-hidden="true" />;
-}
-
 export type MapMode = "places" | "geotag";
 export type MapGeotagPoint = {
   coordinates: GeoCoordinates;
@@ -184,7 +164,7 @@ export type MapDropReader = {
 };
 export type MapRefineReader = { current: (() => void) | null };
 
-export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geotag, targetStrip, pointReader, dropReader, refineReader, onGeotagPoint, captureGeotagPoint, onGeotagDraft, geotagBusy, onGeotagBusy }: {
+export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geotag, targetStrip, pointReader, dropReader, refineReader, onGeotagPoint, captureGeotagPoint, onGeotagDraft, geotagBusy, onGeotagBusy, selection, onPickPhoto, onOpenPhoto, onShowGrid, onSearchSetUp, dates: dateFilter }: {
   /** the grid's photos before a place was picked, a stack as its cover */
   images: readonly ImageEntry[];
   thumbs: Thumbs;
@@ -213,6 +193,16 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
   geotagBusy?: boolean;
   /** called when a mode change or discard is refused because geotagBusy is set */
   onGeotagBusy?: () => void;
+  /** the grid's selection, and a click in the picked photos over the large map: they stand in for the grid it covers */
+  selection: ReadonlySet<number>;
+  onPickPhoto(image: ImageEntry, e: MouseEvent, order: readonly ImageEntry[]): void;
+  onOpenPhoto(image: ImageEntry): void;
+  /** the date filter (MapDates), over the list of places */
+  dates?: ReactNode;
+  /** the grid, with the picked photos in it */
+  onShowGrid(): void;
+  /** Preferences, where the key for the place search goes */
+  onSearchSetUp?(): void;
 }) {
   const trip = useTrip();
   const geotagState = useGeotag();
@@ -263,7 +253,9 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
       .then((found) => { if (live) setNames({ stops, names: found }); }, () => {});
     return () => { live = false; };
   }, [stops]);
-  const title = (i: number) => placeTitle(stops[i], names?.stops === stops ? names.names[i] : undefined);
+  // until the new names arrive, a place that has not moved keeps the one it had
+  const nameOf = (stop: Stop) => names?.names[names.stops.findIndex((s) => s === stop || (s.at[0] === stop.at[0] && s.at[1] === stop.at[1]))];
+  const title = (i: number) => placeTitle(stops[i], nameOf(stops[i]));
   // Name only the mounted page, at each place's own coordinates. Late answers
   // from an earlier page cannot relabel the current choices.
   const [savedNames, setSavedNames] = useState<{ choices: readonly GeotagSavedPlace[]; names: PlaceName[] } | null>(null);
@@ -292,25 +284,56 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
     return () => { stage.remove(); };
   }, [large, largeSlot, stage]);
 
+  const [armed, setArmed] = useState(false);
+  const [hovered, setHovered] = useState<Hovered | null>(null);
+  const showHovered = (dot: HoveredDot | null) => {
+    if (!dot) { setHovered(null); return null; }
+    const { byId: known, hover } = latest.current;
+    const photos = dot.ids.flatMap((id) => known.get(id) ?? []);
+    if (!photos.length) return null;
+    const layout = hoverLayout(hover, dot, { width: stage.clientWidth, height: stage.clientHeight }, photos.length);
+    setHovered({ photos, at: dot.at, layout });
+    return layout.keep;
+  };
+  // Escape takes away the last thing put on the map, before the grid hears it
+  const escape = useRef<() => boolean>(() => false);
+  escape.current = () => {
+    if (armed) { scene.current?.armArea(false); return true; }
+    if (hovered) { scene.current?.closeHover(); return true; }
+    if (trip.area || (trip.pick && large)) { all(); return true; }
+    return false;
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || (e.target as HTMLElement | null)?.closest?.("input:not([type=range]), textarea, select") || document.querySelector(".modal-backdrop, [role=dialog], dialog[open], .context-menu")) return;
+      if (escape.current()) { e.preventDefault(); e.stopImmediatePropagation(); }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, []);
+
   const seconds = useRef(0);
   const [shownAt, setShownAt] = useState(0);
   const [playing, setPlaying] = useState(false);
   const pick = (ids: number[]) => { setPlaying(false); setTrip({ pick: new Set(ids) }); };
   // closed, the panel leaves nothing picked: opened again, it shows every place
-  useEffect(() => () => setTrip({ pick: null }), []);
+  // and at the size it was last given, whatever it was shown at for a moment
+  useEffect(() => () => setTrip({ pick: null, large: keptLarge() }), []);
   // a picked place that gained or lost photos stays picked, with the photos it has now
   const before = useRef(stops);
   useEffect(() => {
     const old = before.current, { pick: ids } = tripState();
     before.current = stops;
     if (!ids || old === stops) return;
+    const { area } = tripState();
+    if (area) { setTrip({ pick: photosIn(area, located), area }); return; }
     const was = old.some((s) => s.photos.length === ids.size && s.photos.every((id) => ids.has(id)));
     const next = was ? stops.find((s) => s.photos.some((id) => ids.has(id))) : null;
     if (next) setTrip({ pick: new Set(next.photos) });
     else if (was || !located.some((i) => ids.has(i.imgid))) setTrip({ pick: null });
   }, [stops, located]);
-  const latest = useRef({ located, stops, pick, look: trip.look, projection: trip.projection, mode });
-  latest.current = { located, stops, pick, look: trip.look, projection: trip.projection, mode };
+  const latest = useRef({ located, stops, pick, look: trip.look, projection: trip.projection, mode, hover: trip.hover, byId });
+  latest.current = { located, stops, pick, look: trip.look, projection: trip.projection, mode, hover: trip.hover, byId };
 
   useEffect(() => {
     let live = true;
@@ -336,7 +359,17 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
           }) : undefined;
         },
         onDraft: (id) => draftCallback.current?.(id),
+        onHover: (dot) => showHovered(dot),
+        onArmed: setArmed,
+        onArea: (area) => setTrip({ pick: photosIn(area, latest.current.located), area }),
+        areaLabel: (area) => {
+          const { located: all } = latest.current;
+          let n = 0;
+          for (const i of all) if (inArea(area, at(i))) n++;
+          return t("map.areaLabel", { photos: t("map.photos", { n }), distance: kilometers(area.km) });
+        },
       });
+      if (import.meta.env.DEV) Object.assign(window, { mapScene: s });   // for the harness
       const canvas = s.map.getCanvas();
       canvas.setAttribute("aria-label", t("map.canvas"));
       s.setPhotos(now.located.map((i) => ({ id: i.imgid, at: at(i) })));
@@ -431,8 +464,14 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
     setShownAt(0);
     clearCard();
     const extent = stops.map((x) => x.at.map((n) => n.toFixed(1)).join()).join(";");
-    if (mode !== "geotag" && extent !== fitted.current) { fitted.current = extent; s.look(located.map(at), true); }
+    if (mode !== "geotag" && extent !== fitted.current) {
+      fitted.current = extent;
+      // a filter changed while an area is picked: the view stays on the area
+      if (!tripState().area) s.look(located.map(at), true);
+    }
   }, [located, stops, state, mode]);
+  useEffect(() => { if (state === "ready") scene.current?.setArea(trip.area); }, [trip.area, state, located]);   // its label counts the photos
+  useEffect(() => { scene.current?.closeHover(); }, [trip.hover, large]);
   useEffect(() => { scene.current?.setLook(trip.look); }, [trip.look, state]);
   useEffect(() => { scene.current?.setProjection(trip.projection); }, [trip.projection, state]);
 
@@ -467,6 +506,29 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
     return () => cancelAnimationFrame(frame);
   }, [playing, times]);
 
+  const open = (image: ImageEntry) => { scene.current?.closeHover(); onOpenPhoto(image); };
+  // a place visited twice is two stops, but one place to look for
+  const own = useMemo(() => {
+    const places = new Map<string, OwnPlace>();
+    stops.forEach((s, i) => {
+      const name = title(i), known = places.get(name);
+      if (known) known.photos.push(...s.photos); else places.set(name, { title: name, photos: [...s.photos] });
+    });
+    return [...places.values()];
+  }, [stops, names]);
+  const goTo = (place: Place) => {
+    setPlaying(false); clearCard();
+    const b = place.bounds;   // south, west, north, east
+    scene.current?.find([place.longitude, place.latitude], b ? [b[1], b[0], b[3], b[2]] : undefined);
+  };
+  const goToOwn = (place: OwnPlace) => {
+    setPlaying(false); clearCard();
+    scene.current?.clearFound();
+    scene.current?.look(place.photos.flatMap((id) => { const e = byId.get(id); return e ? [at(e)] : []; }), true);
+    if (mode === "places") pick(place.photos);
+  };
+  const strip = useMemo(() => trip.pick ? now.filter((i) => trip.pick!.has(i.imgid)) : [], [now, trip.pick]);
+  const stripName = usePlaceName(large && mode === "places" && trip.pick && !trip.area && strip.length ? at(strip[0]) : null);
   const all = () => { setPlaying(false); clearCard(); setTrip({ pick: null }); scene.current?.look(located.map(at), true); };
   const choose = (i: number) => {
     const ids = stops[i].photos;
@@ -511,7 +573,9 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
       <button className="tool" title={t("map.zoomIn")} aria-label={t("map.zoomIn")} onClick={() => scene.current?.zoomBy(1)}><Plus size={16} /></button>
       <button className="tool" title={t("map.zoomOut")} aria-label={t("map.zoomOut")} onClick={() => scene.current?.zoomBy(-1)}><Minus size={16} /></button>
       <button className="tool" title={t(large ? "map.smaller" : "map.larger")} aria-label={t(large ? "map.smaller" : "map.larger")}
-              onClick={() => setTrip({ large: !trip.large })}>{large ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
+              onClick={() => keepMapSize(!trip.large)}>{large ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
+      {mode === "places" && located.length > 0 && <button className={`tool${armed || trip.area ? " on" : ""}`} title={t("map.area")} aria-label={t("map.area")} aria-pressed={armed || !!trip.area} data-map-area
+              onClick={() => { if (armed) scene.current?.armArea(false); else if (trip.area) all(); else { setPlaying(false); clearCard(); scene.current?.browse(); scene.current?.armArea(true); } }}><CircleDot size={16} /></button>}
     </div>
   );
   return (
@@ -521,17 +585,27 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
       <div ref={small} className="map-small" hidden={large} />
       {createPortal(<>
         {state === "ready" && tools}
+        {state === "ready" && <MapSearch own={own} onOwn={goToOwn} onPlace={goTo} onClear={() => scene.current?.clearFound()} onSetUp={onSearchSetUp} />}
+        {armed && <p className="map-drag-hint">{t("map.areaHint")}</p>}
+        {mode === "places" && hovered && <MapHoverPhotos hovered={hovered} thumbs={thumbs} onHold={(on) => scene.current?.holdHover(on)} onOpen={open}
+          onAll={() => { pick(hovered.photos.map((i) => i.imgid)); scene.current?.closeHover(); }} />}
+        {large && mode === "places" && trip.pick && !playing && <MapPhotoStrip title={trip.area ? t("map.areaTitle") : stripName} photos={strip} thumbs={thumbs}
+          selection={selection} onPick={onPickPhoto} onOpen={open} onGrid={onShowGrid} clearLabel={t(trip.area ? "map.areaClear" : "map.showAll")} onClear={all} />}
         {mode === "geotag" && mapDragging && <p className="map-drag-hint">{t("geotag.dragHint")}</p>}
         {large && mode === "geotag" && targetStrip}
         <p className="map-credit" dir="ltr">{mapCredit(trip.look)}</p>
       </>, stage)}
       {state === "failed" && <p className="note-plain" role="status">{t("map.noWebgl")}</p>}
       {offline && <p className="note-plain" role="status">{t("map.offline")}</p>}
+      {mode === "places" && dateFilter}
       {mode === "places" && <>
         <SegmentedControl<MapLook> label={t("map.look")} value={trip.look} onChange={(look) => setTrip({ look })}
           options={[{ value: "dark", label: t("map.dark") }, { value: "light", label: t("map.light") }, { value: "satellite", label: t("map.satellite") }]} />
         <SegmentedControl<MapProjection> label={t("map.shape")} value={trip.projection} onChange={(projection) => setTrip({ projection })}
           options={[{ value: "globe", label: t("map.globe") }, { value: "mercator", label: t("map.flat") }]} />
+        <div className="map-hover-choice"><span>{t("map.hover")}</span>
+          <SegmentedControl<MapHover> label={t("map.hover")} value={trip.hover} onChange={(hover) => setTrip({ hover })}
+            options={[{ value: "ring", label: t("map.ring") }, { value: "card", label: t("map.card") }]} /></div>
       </>}
       {mode === "places" && <>
       {stops.length > 1 && state === "ready" && (
@@ -556,7 +630,7 @@ export function MapPanel({ images, thumbs, largeSlot, folder, mode, onMode, geot
           {stops.map((s, i) => (
             <li key={`${s.from}:${s.photos[0]}`}>
               <button className={picked(i) ? "on" : ""} aria-pressed={picked(i)} onClick={() => choose(i)}>
-                <Thumb id={coverOf(s, byId)} thumbs={thumbs} />
+                <MapThumb id={coverOf(s, byId)} thumbs={thumbs} />
                 <span className="map-place"><b>{title(i)}</b><small>{dates(s)}</small></span>
                 <span className="map-count" aria-label={t("map.photos", { n: s.photos.length })}>{formatNumber(s.photos.length)}</span>
               </button>

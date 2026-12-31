@@ -45,8 +45,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.kill(); });
 
-async function open(query = '') {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+async function open(query = '', width = 1000) {
+  const page = await browser.newPage({ viewport: { width, height: 860 } });
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.setDefaultTimeout(20000);
@@ -171,7 +171,7 @@ test('a pin does not cover the name of its place', { skip }, async () => {
       scene.map.jumpTo({ center: at, zoom });
       await scene.map.once('idle');
       const { x, y } = scene.map.project(at), names = (box) => scene.map.queryRenderedFeatures(box, { layers: ['name-city'] }).length;
-      return { under: names([[x - 5, y - 5], [x + 5, y + 5]]), below: names([[x - 5, y + 14], [x + 5, y + 40]]), any: names() };
+      return { under: names([[x - 5, y - 5], [x + 5, y + 5]]), below: names([[x - 5, y + 14], [x + 5, y + 56]]), any: names() };
     };
     const out = [];
     for (const zoom of [5.1, 7]) {
@@ -186,5 +186,162 @@ test('a pin does not cover the name of its place', { skip }, async () => {
   // with no pin the name is on its place
   for (const s of seen) assert.deepEqual([s.under > 0, s.below > 0], s.count ? [false, true] : [true, false], JSON.stringify(s));
   assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+// Reykjavík stands alone: the others are near enough to share a dot on a map of all four
+// where a place is on the page, once the map stands still
+const settled = (page) => page.waitForSelector('.map-stage[data-drawn]').then(() => page.waitForTimeout(1900));
+const dotAt = (page, n) => page.evaluate((i) => window.mapDot(i), n);
+
+for (const hover of ['ring', 'card']) test(`the pointer on a dot shows its best photos in a ${hover}, and leaving closes them`, { skip }, async () => {
+  const page = await open(`tiles=names&large=1&hover=${hover}`, 1400);
+  await settled(page);
+  const dot = await dotAt(page, 3), box = hover === 'ring' ? '.map-ring' : '.map-hover-card';
+  await page.mouse.move(dot.x, dot.y, { steps: 3 });
+  await page.waitForSelector(box);
+  const first = page.locator(`${box} .map-photo`).first();
+  assert.equal(await first.locator('.map-photo-stars').textContent(), '★★★★★', 'the rated photo comes first');
+  assert.equal(await page.locator(`${box} .map-photo`).count(), hover === 'ring' ? 8 : 6);
+  // the way to a photo does not close them
+  const to = await page.locator(`${box} .map-photo`).nth(2).boundingBox();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 25 });
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(box).count(), 1);
+  await page.locator(`${box} .map-photo`).nth(2).click();
+  assert.ok(await page.evaluate(() => window.opened > 0), 'a click opens the photo');
+  await page.waitForSelector(box, { state: 'detached' });
+  await page.mouse.move(dot.x + 3, dot.y, { steps: 3 });
+  await page.waitForSelector(box);
+  await page.mouse.move(1390, 790, { steps: 4 });
+  await page.waitForSelector(box, { state: 'detached' });
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('the picked place\'s photos are over the large map, and the grid is one click away', { skip }, async () => {
+  const page = await open('tiles=names&large=1');
+  await settled(page);
+  const dot = await dotAt(page, 3);
+  await page.mouse.click(dot.x, dot.y);
+  await page.waitForSelector('.map-strip .geotag-strip-photo');
+  assert.equal(await picked(page), 205);
+  assert.match(await page.locator('.map-strip .geotag-target-strip-head').textContent(), /Reykjavík.*205/);
+  assert.ok(await page.locator('.map-strip .geotag-strip-photo').count() < 30, 'only the tiles in view');
+  await page.click('[data-map-grid]');
+  await page.waitForSelector('.map-small .maplibregl-canvas');
+  assert.equal(await picked(page), 205, 'the grid keeps the pick');
+  assert.equal(await page.locator('.map-strip').count(), 0);
+  await page.close();
+});
+
+test('an area drawn on the map picks the photos in it, moves, and a plain drag still turns the map', { skip }, async () => {
+  const page = await open('tiles=names&large=1&trip=city');
+  await settled(page);
+  const dot = await dotAt(page, 0), drag = async (x0, y0, x1, y1) => {
+    await page.mouse.move(x0, y0); await page.mouse.down(); await page.mouse.move((x0 + x1) / 2, (y0 + y1) / 2, { steps: 4 }); await page.mouse.move(x1, y1, { steps: 4 }); await page.mouse.up();
+  };
+  const area = () => page.evaluate(() => window.trip.state().area);
+  await page.click('[data-map-area]');
+  await page.waitForSelector('.map-drag-hint');
+  await drag(dot.x, dot.y, dot.x + 60, dot.y);
+  assert.equal(await picked(page), 9);
+  assert.equal(await page.locator('.map-drag-hint').count(), 0, 'one drag draws one area');
+  const drawn = await area();
+  // inside the circle but not on it: the map moves, the area stays on its place
+  await drag(dot.x + 28, dot.y + 28, dot.x + 68, dot.y + 48);
+  await page.waitForTimeout(1200);
+  assert.deepEqual(await area(), drawn);
+  const now = await dotAt(page, 0);
+  assert.ok(Math.hypot(now.x - dot.x, now.y - dot.y) > 25, 'the map moved');
+  // its edge makes it larger, its center moves it
+  await drag(now.x + 60, now.y, now.x + 90, now.y);
+  const larger = await area();
+  assert.ok(larger.km > drawn.km * 1.3, `${drawn.km} to ${larger.km}`);
+  const other = await dotAt(page, 1);
+  await drag(now.x, now.y, other.x, other.y);
+  const moved = await area();
+  assert.ok(Math.abs(moved.km - larger.km) < 0.01 && Math.abs(moved.center[0] - larger.center[0]) > 0.01);
+  assert.ok(await page.evaluate(() => window.images.filter((i) => window.trip.state().pick.has(i.imgid)).some((i) => i.location.longitude < -9.2)), 'the other place is in it');
+  await page.keyboard.press('Escape');
+  assert.deepEqual([await area(), await picked(page)], [null, null]);
+  // Shift draws one without the button
+  await page.keyboard.down('Shift');
+  await drag(now.x, now.y, now.x + 50, now.y);
+  await page.keyboard.up('Shift');
+  assert.equal(await picked(page), 9);
+  await page.click('[data-map-clear]');
+  assert.deepEqual([await area(), await picked(page)], [null, null]);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('a date range leaves only its photos on the map, and an area stays with those it still holds', { skip }, async () => {
+  const page = await open('tiles=names&large=1&trip=city');
+  await settled(page);
+  const days = await page.evaluate(() => {
+    const of = (i) => i.exif.datetime.slice(0, 10).replaceAll(':', '-');
+    const placed = window.images.filter((i) => i.location && i.exif.datetime).map(of).sort();
+    return { first: placed[0], last: placed.at(-1) };
+  });
+  const onMap = () => page.evaluate(() => [...document.querySelectorAll('.map-count')].reduce((n, e) => n + Number(e.textContent), 0));
+  const everything = await onMap(), expected = (from, to) => page.evaluate(([a, b]) => window.images.filter((i) => {
+    const d = (i.exif.datetime ?? '').slice(0, 10).replaceAll(':', '-'); return i.location && d && d >= a && d <= b; }).length, [from, to]);
+  await page.click('#map-row-taken');
+  // an area over the first dot, then dates it is outside of: the area stays, with nothing in it
+  const dot = await dotAt(page, 0);
+  await page.click('[data-map-area]');
+  await page.waitForSelector('.map-drag-hint');
+  await page.mouse.move(dot.x, dot.y); await page.mouse.down(); await page.mouse.move(dot.x + 60, dot.y, { steps: 5 }); await page.mouse.up();
+  const drawn = await page.evaluate(() => window.trip.state().area);
+  assert.equal(await picked(page), 9);
+  await page.fill('.map-dates input[type=date] >> nth=0', '2030-01-01');
+  await page.waitForFunction(() => window.trip.state().pick?.size === 0);
+  assert.deepEqual(await page.evaluate(() => window.trip.state().area), drawn);
+  const labelDrawn = (n) => page.waitForFunction((want) => window.mapScene.map.getSource('area').serialize().data.features.some((f) => f.properties.label?.startsWith(want)), `${n} photo`);
+  await labelDrawn(0);
+  // and takes its photos back with them
+  await page.click('.map-dates .fr-x');
+  await page.waitForFunction(() => window.trip.state().pick?.size === 9);
+  await labelDrawn(9);
+  await page.click('[data-map-clear]');
+  await page.fill('.map-dates input[type=date] >> nth=0', days.first);
+  await page.fill('.map-dates input[type=date] >> nth=1', days.first);
+  const n = await expected(days.first, days.first);
+  assert.ok(n > 0 && n <= everything);
+  await page.waitForFunction((want) => [...document.querySelectorAll('.map-count')].reduce((k, e) => k + Number(e.textContent), 0) === want, n);
+  await page.click('.map-dates .fr-x');
+  await page.waitForFunction((want) => [...document.querySelectorAll('.map-count')].reduce((k, e) => k + Number(e.textContent), 0) === want, everything);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('the search finds the photos\' own places as you type, and any place on Enter', { skip }, async () => {
+  const page = await open('tiles=names&large=1');
+  await settled(page);
+  await page.fill('.map-search input', 'mar');
+  await page.click('.map-search-result');
+  assert.equal(await picked(page), 112);
+  await page.fill('.map-search input', 'vienna');
+  await page.press('.map-search input', 'Enter');
+  await page.click('.map-search-result[data-found]');
+  await page.waitForTimeout(2000);
+  const middle = await page.evaluate(() => window.mapCenter());
+  assert.ok(Math.hypot(middle[0] - 16.37, middle[1] - 48.21) < 0.1, middle.join());
+  await page.evaluate(() => { window.placeSearch = 'key'; });
+  await page.fill('.map-search input', 'rome');
+  await page.press('.map-search input', 'Enter');
+  await page.click('.map-search-results .btn');
+  assert.equal(await page.evaluate(() => window.searchSetUp), true);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('the map keeps the size and the photo style it was given', { skip }, async () => {
+  const page = await open('large=1');
+  await page.waitForSelector('.map-large .maplibregl-canvas');
+  await page.click('.map-tools button:nth-child(3)');
+  await page.click('.map-hover-choice button:nth-child(2)');
+  assert.deepEqual(await page.evaluate(() => window.mapKept()), ['0', 'card']);
   await page.close();
 });

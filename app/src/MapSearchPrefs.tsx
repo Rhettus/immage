@@ -50,7 +50,7 @@ export function MapSearchPrefs() {
     } finally { setBusy(false); }
   }
 
-  return <PrefCard title={t("mapkey.card")}>
+  return <PrefCard title={t("mapkey.card")} card="map-search">
     <PrefRow id="Place search" label={t("mapkey.row")} summary={hasKey === null ? (error ? t("mapkey.unavailable") : t("mapkey.checking")) : hasKey ? t("mapkey.saved") : t("mapkey.none")}
              hint={t("mapkey.hint")}>
       <div className="pref-inline">

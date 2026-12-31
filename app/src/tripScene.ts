@@ -12,7 +12,8 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { commands, type MapSource } from "./commands";
 import { language } from "./i18n";
 import { FONT, MAP_SCHEME, mapStyle, type MapLook, type MapProjection } from "./mapStyles";
-import { camera, distanceKm, flight, longitudeDistance, moment, normalizeLngLat, overview, path, screenDistance, timeline, type Flight, type LngLat, type Moment, type Stop, type Timeline } from "./tripModel";
+import { dotRadius, dotRadiusOf, dotTextOf, within, type Box, type Dot } from "./mapModel";
+import { areaEdge, areaOutline, areaRadius, camera, distanceKm, inArea, type Area, flight, longitudeDistance, moment, normalizeLngLat, overview, path, screenDistance, timeline, type Flight, type LngLat, type Moment, type Stop, type Timeline } from "./tripModel";
 
 let ready = false;
 function setUp() {
@@ -73,7 +74,16 @@ export interface SceneOptions {
   /** the user took hold of the map */
   onGrab?: () => void;
   onTrouble?: (offline: boolean) => void;
+  /** the pointer rests on a dot. the answer is where on the stage the pointer may go before `onHover(null)` */
+  onHover?: (dot: HoveredDot | null) => Box | null;
+  /** the area was drawn, moved or resized, and the pointer let go of it */
+  onArea?: (area: Area) => void;
+  /** what the area's label says while it changes */
+  areaLabel?: (area: Area) => string;
+  /** the next drag no longer draws an area */
+  onArmed?: (on: boolean) => void;
 }
+export interface HoveredDot extends Dot { ids: number[]; at: LngLat }
 export interface Shown { plane: boolean; route: boolean; names: boolean }
 
 const ACCENT = "#f2a33a", ON_ACCENT = "#1a1206";
@@ -85,6 +95,9 @@ const PICK_LAYERS = [
   "stop-count", "stop-room", "stop", "stop-glow",
   "pin-count", "pin-room", "pin", "pin-glow",
 ];
+/** the area's parts a drag can take hold of */
+const AREA_LAYERS = ["area-size", "area-center", "area-edge"];
+const OPEN_MS = 140, SWITCH_MS = 450, CLOSE_MS = 200;
 const pickKind = (layer: string): "draft" | "stop" | "pin" | null =>
   layer.startsWith("draft-pin") ? "draft" : layer.startsWith("stop") ? "stop" : layer.startsWith("pin") ? "pin" : null;
 /** shorter ways than this have a dot, not a plane */
@@ -139,6 +152,19 @@ export class TripScene {
   private photoRevision = 0;
   private draftRevision = 0;
   private stopRevision = 0;
+  private area: Area | null = null;
+  private armed = false;
+  /** the drag that draws, moves or resizes the area */
+  private hold: { kind: "move" | "size"; km: number; from: LngLat; start: LngLat; drawn: boolean; moved: boolean } | null = null;
+  /** the click MapLibre sends after a press that only touched the area is not one on the map */
+  private pressedArea = false;
+  private found: Feature[] = [];
+  private hovered: { key: string; keep: Box | null } | null = null;
+  private waiting: { key: string | null; timer: number } | null = null;
+  /** the pointer is on the open photos. a flag, as the map hears that it left only after they hear that it came */
+  private held = false;
+  /** the dot whose photos are being read */
+  private opening: string | null = null;
   /** some of the map could not be read */
   incomplete = false;
 
@@ -166,16 +192,178 @@ export class TripScene {
       this.set("stops", this.stopFeatures());
       this.set("route", this.route);
       this.set("mover", this.mover);
+      this.set("area", this.areaFeatures());
+      this.set("found", this.found);
     });
     if (options.still) return;
     for (const event of ["mousedown", "wheel", "touchstart"] as const) this.map.on(event, () => this.options.onGrab?.());
     for (const layer of PICK_LAYERS) {
-      this.map.on("mouseenter", layer, () => { this.map.getCanvas().style.cursor = "pointer"; });
-      this.map.on("mouseleave", layer, () => { this.map.getCanvas().style.cursor = ""; });
+      this.map.on("mouseenter", layer, () => { if (!this.armed) this.map.getCanvas().style.cursor = "pointer"; });
+      this.map.on("mouseleave", layer, () => this.resetCursor());
+    }
+    this.map.on("mousedown", (e) => this.press(e));
+    this.map.on("mousemove", (e) => this.rest(e));
+    this.map.on("mouseout", () => this.wait(null));
+    this.map.on("movestart", () => this.closeHover());
+    for (const layer of AREA_LAYERS) {
+      this.map.on("mouseenter", layer, () => { if (!this.armed) this.map.getCanvas().style.cursor = layer === "area-size" ? "nwse-resize" : "move"; });
+      this.map.on("mouseleave", layer, () => this.resetCursor());
     }
     // One dispatcher prevents a pin click from also becoming an empty-map drop.
     this.map.on("click", (e) => void this.click(e));
   }
+
+  private resetCursor() { this.map.getCanvas().style.cursor = this.armed ? "crosshair" : ""; }
+
+  // ---- the area: a circle that stays on its place while the map turns
+
+  /** Shows this area, or none. */
+  setArea(area: Area | null) {
+    if (this.hold || (area === this.area && !area)) return;
+    const same = area && this.area && area.km === this.area.km && sameAt(area.center, this.area.center);
+    this.area = area;
+    this.set("area", this.areaFeatures());
+    if (!same) this.markArea();
+  }
+
+  /** The next drag draws an area instead of turning the map. */
+  armArea(on: boolean) {
+    if (!!this.armed === on) return;
+    this.armed = on;
+    this.closeHover();
+    this.resetCursor();
+    this.options.onArmed?.(on);
+  }
+
+  private areaFeatures(): Feature[] {
+    const { area } = this;
+    if (!area) return [];
+    return [{ type: "Feature", properties: { part: "fill" }, geometry: { type: "Polygon", coordinates: [areaOutline(area)] } },
+      point(area.center, { part: "center" }),
+      ...[0, 90, 180, 270].map((bearing) => point(areaEdge(area, bearing), { part: "size" })),
+      point(areaEdge(area, 0), { part: "label", label: this.options.areaLabel?.(area) ?? "" })];
+  }
+
+  // the dots outside step back. a dot that is partly inside does not
+  private markArea() {
+    for (const f of this.photos) f.properties.inside = this.insideArea(f.geometry.coordinates as LngLat);
+    this.set("photos", this.photos);
+  }
+  private insideArea(at: LngLat) { return !this.area || inArea(this.area, at) ? 1 : 0; }
+
+  private press(e: maplibre.MapMouseEvent) {
+    this.pressedArea = false;
+    this.closeHover();
+    if (e.originalEvent.button !== 0 || this.options.geotag || this.playing || this.hold) return;
+    const near: [[number, number], [number, number]] = [[e.point.x - 7, e.point.y - 7], [e.point.x + 7, e.point.y + 7]];
+    const parts = !this.area || this.armed || e.originalEvent.shiftKey ? []
+      : this.map.queryRenderedFeatures(near, { layers: AREA_LAYERS }).map((f) => f.layer.id);
+    const draws = this.armed || e.originalEvent.shiftKey;
+    if (!draws && !parts.length) return;   // the map's own drag
+    const at = this.pointAt(e.originalEvent.clientX, e.originalEvent.clientY)?.at;
+    if (!at) return;
+    e.preventDefault();
+    this.pressedArea = true;
+    if (draws) this.area = { center: at, km: areaRadius(at, 0) };
+    this.hold = { kind: draws || parts.includes("area-size") ? "size" : "move", km: this.area!.km, from: at, start: [e.originalEvent.clientX, e.originalEvent.clientY], drawn: draws, moved: false };
+    const end = new AbortController();
+    const finish = () => {
+      end.abort();
+      const { hold } = this;
+      this.hold = null;
+      if (!hold || !this.area || this.gone) return;
+      if (hold.drawn && !hold.moved) {   // a click: an area to start from
+        const middle = this.map.project(this.area.center), side = this.map.unproject([middle.x + 60, middle.y]);
+        this.area = { center: this.area.center, km: areaRadius(this.area.center, distanceKm(this.area.center, [side.lng, side.lat])) };
+      }
+      this.armArea(false);
+      this.set("area", this.areaFeatures());
+      this.markArea();
+      this.options.onArea?.(this.area);
+    };
+    window.addEventListener("mousemove", (move) => this.drag(move), { signal: end.signal });
+    window.addEventListener("mouseup", finish, { signal: end.signal });
+    window.addEventListener("blur", finish, { signal: end.signal });
+  }
+
+  private drag(e: MouseEvent) {
+    const { hold, area } = this;
+    if (!hold || !area || this.gone) return;
+    const rect = this.map.getCanvas().getBoundingClientRect(), read = this.map.unproject([e.clientX - rect.left, e.clientY - rect.top]);
+    const at = normalizeLngLat(read.lng, read.lat);
+    if (!at || (!hold.moved && screenDistance([e.clientX, e.clientY], hold.start) < 3)) return;
+    hold.moved = true;
+    if (hold.kind === "size") this.area = { center: area.center, km: areaRadius(area.center, distanceKm(area.center, at)) };
+    else {
+      const center = normalizeLngLat(area.center[0] + at[0] - hold.from[0], Math.max(-85, Math.min(85, area.center[1] + at[1] - hold.from[1])));
+      if (!center) return;
+      hold.from = at;
+      this.area = { center, km: areaRadius(center, hold.km) };
+    }
+    this.set("area", this.areaFeatures());
+  }
+
+  // ---- the photos of the dot under the pointer
+
+  /** The pointer is on the photos around a dot, which are over the map: they stay. */
+  holdHover(on: boolean) { this.held = on; if (on) this.stopWaiting(); else this.wait(null); }
+
+  closeHover() {
+    this.held = false;
+    this.stopWaiting();
+    if (!this.hovered) return;
+    this.hovered = null;
+    this.options.onHover?.(null);
+  }
+  private stopWaiting() { if (this.waiting) window.clearTimeout(this.waiting.timer); this.waiting = null; this.opening = null; }
+
+  /** After a moment, shows a dot's photos, or closes them. Asked again for the same, it goes on waiting. */
+  private wait(key: string | null, then?: () => void) {
+    if (this.waiting?.key === key || (key && this.opening === key)) return;
+    this.stopWaiting();
+    if (!key && (!this.hovered || this.held)) return;
+    // a dot among the photos of another one takes longer: the pointer may only be passing over it
+    const ms = !key ? CLOSE_MS : this.hovered ? SWITCH_MS : OPEN_MS;
+    this.waiting = { key, timer: window.setTimeout(() => { this.waiting = null; if (then) then(); else this.closeHover(); }, ms) };
+  }
+
+  private rest(e: maplibre.MapMouseEvent) {
+    if (!this.options.onHover || this.options.geotag || this.playing || this.armed || this.hold || e.originalEvent.buttons) return;
+    const pin = this.map.queryRenderedFeatures(e.point, { layers: ["pin", "pin-count"] })[0];
+    if (!pin || !this.renderedCurrent(pin, "pin")) {
+      if (this.hovered?.keep && within(this.hovered.keep, e.point.x, e.point.y)) this.stopWaiting(); else this.wait(null);
+      return;
+    }
+    const { cluster_id, photo } = pin.properties, key = cluster_id === undefined ? `p${photo}` : `c${cluster_id}`;
+    if (this.hovered?.key === key) { this.stopWaiting(); return; }
+    this.wait(key, () => void this.openHover(pin, key));
+  }
+
+  private async openHover(pin: maplibre.MapGeoJSONFeature, key: string) {
+    const revision = this.photoRevision, at = featureAt(pin);
+    this.opening = key;
+    try {
+      const { cluster_id, point_count, photo } = pin.properties;
+      const ids = cluster_id === undefined ? [Number(photo)]
+        : (await this.clusterLeaves(Number(cluster_id), Number(point_count))).map((f) => Number(f.properties?.photo));
+      // the pointer went on, or the photos changed, while they were read
+      if (this.gone || !at || revision !== this.photoRevision || this.opening !== key || this.playing || this.hold || !ids.length) return;
+      this.opening = null;
+      const { x, y } = this.map.project(at);
+      this.hovered = { key, keep: null };
+      this.hovered.keep = this.options.onHover?.({ ids, at, x, y, radius: dotRadius(ids.length) }) ?? null;
+    } catch { /* the photos changed under the pointer: the pin is gone */ }
+  }
+
+  /** Shows a place that was searched for, with a mark on it. */
+  find(at: LngLat, bounds?: [west: number, south: number, east: number, north: number]) {
+    this.browse();
+    this.set("found", this.found = [point(at)]);
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const view = (bounds && this.map.cameraForBounds(bounds, { padding: 40, maxZoom: 14 })) ?? { center: at, zoom: 12 };
+    if (calm) this.map.jumpTo(view); else this.map.flyTo({ ...view, duration: 1600 });
+  }
+  clearFound() { if (this.found.length) this.set("found", this.found = []); }
 
   /** Whether a rendered feature belongs to the same source data as the
    * synchronous lookup maps. Cluster features carry the maximum leaf revision
@@ -188,6 +376,7 @@ export class TripScene {
   }
 
   private async click(e: maplibre.MapMouseEvent) {
+    if (this.pressedArea) return;
     const generation = this.generation;
     if (this.options.geotag) {
       // Capture exact targets before the first await. A selection change alone
@@ -365,15 +554,16 @@ export class TripScene {
       id, type: "line" as const, source: "route", layout: { "line-cap": "round" as const, "line-join": "round" as const },
       paint: { "line-color": ACCENT, "line-width": width, "line-opacity": opacity, "line-blur": blur } });
     const disc = (id: string, source: string, count: unknown) => [
-      { id: `${id}-glow`, type: "circle", source, paint: { "circle-radius": ["+", 6, radius(count)], "circle-color": ACCENT, "circle-opacity": 0.25, "circle-blur": 0.4 } },
-      { id, type: "circle", source, paint: { "circle-radius": radius(count), "circle-color": ACCENT, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } },
+      { id: `${id}-glow`, type: "circle", source, paint: { "circle-radius": ["+", 6, radius(count)], "circle-color": ACCENT, "circle-opacity": near(0.25, 0), "circle-blur": 0.4 } },
+      { id, type: "circle", source, paint: { "circle-radius": radius(count), "circle-color": ACCENT, "circle-opacity": near(1, 0.3), "circle-stroke-color": "#fff", "circle-stroke-width": 1.5, "circle-stroke-opacity": near(1, 0.3) } },
       // nothing to see: names make room for symbols only, not for circles. less than the disc, as a name has some
       // space of its own: beside the largest one it still fits at the smallest size
       { id: `${id}-room`, type: "symbol", source, layout: { "icon-image": "room", "icon-size": ["/", ["-", radius(count), 4], 10], "icon-padding": 0, "icon-allow-overlap": true } },
       { id: `${id}-count`, type: "symbol", source, filter: [">", count, 1],
-        layout: { "text-field": ["to-string", count], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
-        paint: { "text-color": ON_ACCENT } }];
-    const radius = (count: unknown) => ["step", count, 6, 2, 11, 10, 13, 100, 16, 1000, 19];
+        layout: { "text-field": ["to-string", count], "text-font": FONT, "text-size": dotTextOf(count), "text-allow-overlap": true, "text-ignore-placement": true },
+        paint: { "text-color": ON_ACCENT, "text-opacity": near(1, 0.5) } }];
+    const near = (inside: number, outside: number) => ["case", ["==", ["coalesce", ["get", "inside"], 1], 0], outside, inside];
+    const radius = dotRadiusOf;
     // Drafts use the same amber family but a dark centre and a small pixel
     // offset, so a saved and a draft pin at one coordinate both remain visible.
     const draftDisc = (id: string, source: string, count: unknown) => [
@@ -386,17 +576,34 @@ export class TripScene {
         layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
         paint: { "text-color": ACCENT, "text-halo-color": "#000", "text-halo-width": 1, "text-translate": [4, 18] } }];
     Object.assign(style.sources, {
-      photos: { type: "geojson", data: collection(this.photos), cluster: true, clusterRadius: 42, clusterMaxZoom: 17,
-        clusterProperties: { revision: ["max", ["get", "revision"]] } },
+      photos: { type: "geojson", data: collection(this.photos), cluster: true, clusterRadius: 60, clusterMaxZoom: 17,
+        clusterProperties: { revision: ["max", ["get", "revision"]], inside: ["max", ["get", "inside"]] } },
       drafts: { type: "geojson", data: collection(this.drafts) },
       stops: { type: "geojson", data: collection(this.stopFeatures()) },
       route: { type: "geojson", data: collection([]) },
       mover: { type: "geojson", data: collection([]) },
+      area: { type: "geojson", data: collection(this.areaFeatures()) },
+      found: { type: "geojson", data: collection(this.found) },
     });
     const count = ["coalesce", ["get", "point_count"], 1];
-    style.layers.push(line("route-glow", 11, 0.3, 8), line("route", 2.5, 1, 0),
+    // drawn as a radial mask's guide is: a thin white line that dark edges keep visible, with the same handles
+    const part = (name: string) => ["==", ["get", "part"], name], handle = (name: string, fill: string) => ({
+      id: `area-${name}`, type: "circle", source: "area", filter: part(name),
+      paint: { "circle-radius": 5.5, "circle-color": fill, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } });
+    const edge = (id: string, color: string, width: number) => ({ id, type: "line", source: "area", filter: part("fill"), paint: { "line-color": color, "line-width": width } });
+    const area = [
+      { id: "area-fill", type: "fill", source: "area", filter: part("fill"), paint: { "fill-color": "#fff", "fill-opacity": 0.1 } },
+      edge("area-shadow", "rgba(0, 0, 0, 0.45)", 3.5), edge("area-edge", "#fff", 1.5)];
+    const areaHandles = [handle("size", "#181818"), handle("center", "#fff"),
+      { id: "area-label", type: "symbol", source: "area", filter: part("label"),
+        layout: { "text-field": ["get", "label"], "text-font": FONT, "text-size": 13, "text-max-width": 60, "text-anchor": "bottom", "text-offset": [0, -0.9], "text-allow-overlap": true, "text-ignore-placement": true },
+        paint: { "text-color": "#fff", "text-halo-color": "rgba(0, 0, 0, 0.85)", "text-halo-width": 2 } }];
+    style.layers.push(...area as never[], line("route-glow", 11, 0.3, 8), line("route", 2.5, 1, 0),
       ...disc("pin", "photos", count) as never[], ...disc("stop", "stops", ["get", "count"]) as never[],
       ...draftDisc("draft-pin", "drafts", ["get", "count"]) as never[],
+      ...areaHandles as never[],
+      { id: "found", type: "circle", source: "found",
+        paint: { "circle-radius": 7, "circle-color": "rgba(0, 0, 0, 0.35)", "circle-stroke-color": "#fff", "circle-stroke-width": 3 } },
       { id: "dot", type: "circle", source: "mover", filter: ["!", ["get", "flies"]],
         paint: { "circle-radius": 7, "circle-color": "#fff", "circle-stroke-color": ACCENT, "circle-stroke-width": 3 } },
       { id: "plane", type: "symbol", source: "mover", filter: ["get", "flies"],
@@ -408,7 +615,8 @@ export class TripScene {
 
   private visible(layer: string): boolean {
     if (layer.startsWith("draft-")) return !!this.options.geotag;
-    if (layer.startsWith("pin")) return !this.playing;
+    if (layer.startsWith("pin") || layer === "found") return !this.playing;
+    if (layer.startsWith("area")) return !this.playing && !this.options.geotag;
     if (layer.startsWith("stop")) return this.playing;
     if (layer.startsWith("name-")) return this.shown.names;
     return true;
@@ -428,7 +636,8 @@ export class TripScene {
     this.generation++;
     this.photoRevision++;
     this.photoCoordinates = new Map(photos.map((p) => [p.id, p.at] as const));
-    this.photos = photos.map((p) => point(p.at, { photo: p.id, revision: this.photoRevision }));
+    this.closeHover();
+    this.photos = photos.map((p) => point(p.at, { photo: p.id, revision: this.photoRevision, inside: this.insideArea(p.at) }));
     this.set("photos", this.photos);
   }
 
@@ -450,6 +659,8 @@ export class TripScene {
     if (this.options.geotag === on) return;
     this.generation++;
     this.options.geotag = on;
+    this.closeHover();
+    this.armArea(false);
     if (on) this.browse();
     this.applyVisibility();
   }
@@ -541,6 +752,7 @@ export class TripScene {
   private play(on: boolean) {
     if (this.playing === on) return;
     this.playing = on;
+    if (on) { this.closeHover(); this.armArea(false); }
     this.applyVisibility();
   }
 
@@ -602,7 +814,7 @@ export class TripScene {
 
   zoomBy(step: number) { this.map.zoomTo(this.map.getZoom() + step, { duration: 250 }); }
   resize() { this.map.resize(); }
-  destroy() { this.gone = true; this.generation++; this.map.remove(); }
+  destroy() { this.gone = true; this.stopWaiting(); this.generation++; this.map.remove(); }
 }
 
 // the last point of the leg under way comes straight from the moment: put it on the line's side of the date line

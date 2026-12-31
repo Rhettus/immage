@@ -14,10 +14,12 @@ Improvements
   Canon SELPHY, Dirty Little Zine or any other printer. See
   [Books](app/docs/books.md). Thanks to @ssarangi (#191).
 - **Map and trip videos:** See where your photos were taken on a globe or flat
-  map. Open it with **Map** (the globe button) in the tool rail, and select a
-  place to show only its photos. **Play trip** flies along your route, and
-  **Export Video…** saves the trip as a video in up to 4K. A trip needs photos
-  from at least two places. See [Map](app/docs/map.md).
+  map. Open it with **Map** (the globe button) in the tool rail. Places with more
+  photos have larger circles: point at one to see its best photos, or select it
+  to show only that place. Draw a circle to show the photos from a whole area,
+  choose a range of dates, and search to go to any place. **Play trip** flies
+  along your route, and **Export Video…** saves the trip as a video in up to 4K.
+  A trip needs photos from at least two places. See [Map](app/docs/map.md).
 - **Add locations to many photos:** In **Map**, select the **Geotag** tab, then
   click the map, drag photos onto it, or enter coordinates. Nothing is saved
   until you select **Apply**, and you can undo it afterwards. Photos that already

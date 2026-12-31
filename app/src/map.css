@@ -66,3 +66,65 @@
 .geotag-map-choice:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .geotag-map-choice.draft { border-color: var(--accent); }
 .geotag-map-choice small { display: block; color: var(--text-2); font-size: var(--fs-micro); }
+
+/* over the map: the place search, the photos of a dot and those of the picked place (MapOverlays.tsx) */
+.map-search { position: absolute; z-index: 4; inset-block-start: 8px; inset-inline-start: 8px; inline-size: min(320px, calc(100% - 56px)); }
+.map-search .field { inline-size: 100%; box-sizing: border-box; border-color: var(--border); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+.map-search-results {
+  max-block-size: min(320px, 50vh); margin-block-start: var(--sp-2); padding: var(--sp-2); overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-7); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+.map-search-results h4 { margin: 0; padding: var(--sp-3) var(--sp-4) var(--sp-1); color: var(--text-2); font-size: var(--fs-small); font-weight: 600; }
+.map-search-result {
+  display: flex; justify-content: space-between; gap: var(--sp-5); inline-size: 100%; padding: var(--sp-3) var(--sp-4);
+  border: 0; border-radius: 5px; background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer;
+}
+.map-search-result:hover, .map-search-result:focus-visible { background: var(--hover); }
+.map-search-result:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.map-search-result small { flex: none; color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.map-search-results .note-plain { margin: var(--sp-2) var(--sp-4); }
+.map-search-results .note-plain:empty { display: none; }
+.map-search-results .btn { margin: var(--sp-1) var(--sp-4) var(--sp-3); }
+.map-search-credit { padding: var(--sp-1) var(--sp-4) var(--sp-2); border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--fs-micro); text-decoration: underline; cursor: pointer; }
+.map-tools .tool.on, .map-tools .tool.on:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+
+.map-photo {
+  position: relative; display: block; padding: 0; overflow: hidden; cursor: pointer;
+  background: var(--inset); border: 0; border-radius: var(--radius-7);
+}
+.map-photo canvas { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.map-photo:hover, .map-photo:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.map-photo-stars {
+  position: absolute; inset-inline: 0; inset-block-end: 0; padding: 8px 5px 2px; color: #fff; font-size: var(--fs-micro); text-align: start;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.7)); /* over a photo, in every theme */
+}
+.map-ring { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.map-ring .map-photo, .map-ring-all { position: absolute; pointer-events: auto; animation: map-photos-in 0.14s ease-out; }
+.map-ring .map-photo { inline-size: 92px; block-size: 62px; border: 2px solid var(--panel); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6); }
+.map-ring .map-photo:hover, .map-ring .map-photo:focus-visible { z-index: 1; }
+.btn.map-ring-all { translate: -50% -50%; background: var(--panel); white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6); }
+.map-hover-card {
+  position: absolute; z-index: 3; box-sizing: border-box; padding: var(--sp-5);
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  animation: map-photos-in 0.14s ease-out;
+}
+.map-hover-card header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-4); min-block-size: 20px; margin-block-end: var(--sp-3); }
+.map-hover-card header b { overflow: hidden; font-size: var(--fs-body); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.map-hover-card header span { flex: none; color: var(--text-2); font-size: var(--fs-small); }
+.map-card-photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.map-card-photos .map-photo { aspect-ratio: 3 / 2; }
+.map-hover-card:not(.small) .map-photo:first-child { grid-column: span 2; grid-row: span 2; aspect-ratio: auto; }
+.map-hover-card:not(.small) .n1 .map-photo:first-child { grid-column: span 3; aspect-ratio: 3 / 2; }
+.map-hover-card .btn { inline-size: 100%; margin-block-start: var(--sp-4); }
+@keyframes map-photos-in { from { opacity: 0; scale: 0.9; } }
+@media (prefers-reduced-motion: reduce) { .map-ring .map-photo, .map-ring-all, .map-hover-card { animation: none; } }
+
+/* the Geotag strip's look (geotag.css), and no lines below the tile's marks */
+.map-strip .geotag-target-strip-spacer { block-size: 118px; }
+.map-strip .thumb.geotag-strip-photo { block-size: 118px; padding-block-end: 0; cursor: pointer; }
+.map-strip .geotag-target-strip-head b { font-weight: 600; }
+/* Find's row is a list row there; here it is one control among the panel's */
+.map-dates .fr-row { background: var(--inset); }
+.map-dates .fr-editor { margin-block-end: 0; }
+.map-hover-choice { display: grid; gap: var(--sp-2); }
+.map-hover-choice > span { color: var(--text-2); font-size: var(--fs-small); }

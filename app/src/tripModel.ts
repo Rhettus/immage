@@ -48,6 +48,24 @@ const angle = (a: Vec, b: Vec) => Math.atan2(
   a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
 export const distanceKm = (a: LngLat, b: LngLat): number => EARTH_KM * angle(vec(a), vec(b));
 
+// ---- an area: a circle on the globe
+
+export interface Area { center: LngLat; km: number }
+const MIN_AREA_KM = 0.02, MAX_AREA_KM = 5000;
+/** A radius the map can draw: a circle over a pole has no outline on a flat map. */
+export const areaRadius = (center: LngLat, km: number): number =>
+  Math.max(MIN_AREA_KM, Math.min(km, MAX_AREA_KM, (90 - Math.abs(center[1])) * RAD * EARTH_KM * 0.98));
+export const inArea = ({ center, km }: Area, at: LngLat): boolean => distanceKm(center, at) <= km;
+/** The point on the area's edge in a direction, in degrees clockwise from north. Its longitude runs on past 180. */
+export function areaEdge({ center: [lng, lat], km }: Area, bearing: number): LngLat {
+  const d = km / EARTH_KM, b = bearing * RAD, p = lat * RAD;
+  const q = Math.asin(Math.sin(p) * Math.cos(d) + Math.cos(p) * Math.sin(d) * Math.cos(b));
+  const turn = Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p), Math.cos(d) - Math.sin(p) * Math.sin(q));
+  return [lng + turn / RAD, q / RAD];
+}
+export const areaOutline = (area: Area, steps = 96): LngLat[] =>
+  Array.from({ length: steps + 1 }, (_, i) => areaEdge(area, ((i % steps) * 360) / steps));
+
 // ---- stops
 
 const MIN_RADIUS_KM = 0.2, MAX_RADIUS_KM = 50;

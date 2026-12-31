@@ -11,6 +11,7 @@ import { formatNumber, t } from "./i18n";
 import { batchLocation } from "./metaBatch";
 import { parseCoordinates } from "./geotagModel";
 import { commands, type Place } from "./commands";
+import { needsPlaceKey } from "./placeSearch";
 
 type Location = NonNullable<ImageEntry["location"]>;
 const osmCopyright = "https://www.openstreetmap.org/copyright";
@@ -194,9 +195,9 @@ export function LocationEditor({ image, onSaved, batch = [], onBatchSave }: {
     } catch (e) {
       if (request !== placeRequest.current) return;
       const message = String(e);
-      setError(/(?:missing|required|add).*(?:geoapify|api.?key)|(?:geoapify|api.?key).*(?:missing|required|settings)/i.test(message)
+      setError(needsPlaceKey(message)
         ? t("library.location.apiKey")
-        : `Place search failed: ${message}`);
+        : t("map.search.failed", { error: message }));
     } finally { if (request === placeRequest.current) setSearching(false); }
   };
 

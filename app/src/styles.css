@@ -1487,7 +1487,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .modal-body .row input[type="range"] { flex: 1; }
 .modal-body .num { width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
 .modal-body .folder { width: 100%; margin: 0; }
-.modal-body .field, .modal-body select, .prefs-scroll .field, .prefs-scroll select, .shortcuts-search .field, .prefs-search .field {
+.modal-body .field, .modal-body select, .prefs-scroll .field, .prefs-scroll select, .shortcuts-search .field, .prefs-search .field, .map-search .field {
   padding: 6px 9px;
   background: var(--inset);
   border: 1px solid transparent;
@@ -1499,7 +1499,7 @@ dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 }
 .modal-body .field { flex: 1; min-width: 0; }
 .modal-body .field:focus, .modal-body select:focus,
-.prefs-scroll .field:focus, .prefs-scroll select:focus, .shortcuts-search .field:focus, .prefs-search .field:focus { border-color: var(--focus, #555); }
+.prefs-scroll .field:focus, .prefs-scroll select:focus, .shortcuts-search .field:focus, .prefs-search .field:focus, .map-search .field:focus { border-color: var(--focus, #555); }
 .modal-body .field:disabled { opacity: 0.4; }
 .modal-body .num-field { flex: 0 0 90px; }
 .modal-body select { flex: 1; }

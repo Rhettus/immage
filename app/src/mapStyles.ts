@@ -44,8 +44,8 @@ export function mapStyle(look: MapLook, projection: MapProjection, language: str
   const names = (id: string, from: string, filter: unknown, size: unknown, extra: Record<string, unknown> = {}): LayerSpecification => ({
     id, type: "symbol", source: "world", "source-layer": from, filter, ...extra,
     layout: { "text-field": text, "text-font": FONT, "text-size": size, "text-max-width": 8, "text-padding": 3,
-              // on its place, or beside it where a pin is: below first (the pins keep their room, `-room` in tripScene.ts)
-              "text-variable-anchor-offset": ["center", [0, 0], "top", [0, 1.65], "bottom", [0, -1.65], "left", [1.7, 0], "right", [-1.7, 0]],
+              // on its place, or beside it where a pin is: below first, further down for a large one (the pins keep their room, `-room` in tripScene.ts)
+              "text-variable-anchor-offset": ["center", [0, 0], "top", [0, 1.65], "top", [0, 2.4], "top", [0, 3.3], "bottom", [0, -1.65], "left", [1.7, 0], "right", [-1.7, 0]],
               "symbol-sort-key": ["coalesce", ["get", "rank"], 99] },
     paint: { "text-color": c.name, "text-halo-color": c.halo, "text-halo-width": 1.2, "text-halo-blur": 0.4 },
   }) as LayerSpecification;

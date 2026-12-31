@@ -10,11 +10,12 @@
 //   tiles  none (default: every tile fails, as offline) | net (from the map servers) | names (the trip's places as cities, and nothing else)
 //   look   dark (default) | light | satellite        theme  a built-in theme id
 //   mode   places (default) | geotag (the real draft, selection, target strip, Apply and Undo path)
-//   large  1 starts on the large map, where Geotag shows its target strip
+//   large  1 starts on the large map, where Geotag shows its target strip and a picked place its photos
+//   hover  ring (default) | card: the photos of the dot under the pointer
 // `window.trip` is the panel's state store, for a test to read the pick.
 // `window.geotag` exposes the real store, current selection/photos and mock calls.
 import "./tauriShim";
-import { StrictMode, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { StrictMode, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
@@ -40,8 +41,13 @@ import type { ImageEntry } from "../src/library";
 import { MapPanel, type MapDropReader, type MapGeotagPoint, type MapMode, type MapPointReader, type MapRefineReader, type Thumbs } from "../src/MapPanel";
 import { gridActivePhoto, gridSelectionRange } from "../src/gridSelection";
 import { pressPhoto } from "../src/photoDrag";
+import { passes } from "../src/filter";
+import { NO_FIND } from "../src/findModel";
+import { MapDates } from "../src/MapDates";
+import type * as maplibregl from "maplibre-gl";
+import { settings } from "../src/settings";
 import { BUILTIN_THEMES, THEME_TOKENS } from "../src/themes";
-import { setTrip, tripState, useTrip } from "../src/tripStore";
+import { keepMapSize, setTrip, tripState, useTrip } from "../src/tripStore";
 import type { MapLook } from "../src/mapStyles";
 
 const q = new URLSearchParams(location.search);
@@ -67,7 +73,7 @@ const images = trip.flatMap(([, , latitude, longitude, day, count]) => Array.fro
   location: { latitude: latitude + Math.sin(n) * 0.0008, longitude: longitude + Math.cos(n * 2) * 0.0008 },
   exif: { datetime: name === "undated" ? "" : `2026:05:${String(day + Math.floor(n / 60)).padStart(2, "0")} ${String(8 + Math.floor((n % 60) / 6)).padStart(2, "0")}:${String((n % 6) * 10).padStart(2, "0")}:00` },
 }) as unknown as ImageEntry));
-images.push({ ...images[0], imgid: ++id, location: null, exif: {} } as unknown as ImageEntry);
+images.push({ path: "/p/none.ORF", filename: "none.ORF", rating: 0, rejected: false, labels: 0, edited: false, width: 6000, height: 4000, ...(images[0] as ImageEntry | undefined), imgid: ++id, location: null, exif: {} } as unknown as ImageEntry);
 // The Places fixture only needs one unplaced row. Geotag keys real writes by
 // path+version, so its extra row needs its own identity.
 if (geotagMode) {
@@ -107,6 +113,11 @@ VERSION.catch(() => {});
 (window as unknown as { __TAURI_INTERNALS__: { invoke: unknown } }).__TAURI_INTERNALS__.invoke = async (cmd: string, a: Record<string, never>) => {
   if (cmd.startsWith("plugin:event|")) return 1;
   if (cmd === "place_names" || cmd === "location_get" || cmd === "location_set") geotagCalls.push({ cmd, args: { ...a } });
+  // `window.placeSearch`: "key" for no key yet, else one place
+  if (cmd === "map_search") {
+    if ((window as unknown as { placeSearch?: string }).placeSearch === "key") throw "Add a Geoapify API key in map settings";
+    return [{ label: "Vienna, Austria", latitude: 48.21, longitude: 16.37, bounds: [48.12, 16.18, 48.32, 16.58] }];
+  }
   if (cmd === "place_names") return (a.points as [number, number][]).map(([lat, lng]) => {
     const t = trip.find((p) => Math.hypot(p[2] - lat, p[3] - lng) < 0.05);
     return { name: t?.[0] ?? null, country: t?.[1] ?? null };
@@ -179,8 +190,18 @@ const thumbs: Thumbs = {
 };
 const NO_COMPANIONS = new Map<number, readonly ImageEntry[]>();
 
-setTrip({ look: (q.get("look") as MapLook) ?? "dark", projection: "globe", pick: null, large: geotagMode && q.get("large") === "1" });
+setTrip({ look: (q.get("look") as MapLook) ?? "dark", projection: "globe", pick: null, hover: q.get("hover") === "card" ? "card" : "ring" });
+keepMapSize(q.get("large") === "1");
 Object.assign(window, { trip: { state: tripState, set: setTrip }, images });
+const scene = () => (window as unknown as { mapScene: { map: maplibregl.Map } }).mapScene.map;
+Object.assign(window, {
+  mapDot: (n: number) => {
+    const { x, y } = scene().project([trip[n][3], trip[n][2]]), stage = scene().getCanvas().getBoundingClientRect();
+    return { x: stage.left + x, y: stage.top + y };
+  },
+  mapCenter: () => scene().getCenter().toArray(),
+  mapKept: () => [settings.get("immage.mapLarge"), settings.get("immage.mapHover")],
+});
 function Page() {
   const [list, setList] = useState(images);
   const listRef = useRef(list);
@@ -189,6 +210,8 @@ function Page() {
     ? images.filter((image) => image.location).slice(0, 3).map((image) => image.imgid) : []));
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
+  const [find, setFind] = useState(NO_FIND);
+  const mapped = useMemo(() => list.filter((i) => passes(i, find.filter)), [list, find.filter]);
   const [mode, setMode] = useState<MapMode>(geotagMode ? "geotag" : "places");
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -425,7 +448,9 @@ function Page() {
     <div style={{ display: "grid", gridTemplateColumns: "1fr 340px", gap: 8, height: "100vh", padding: 8, boxSizing: "border-box" }}>
       <section className="center" id="center">{large && <div className="map-large" ref={setSlot} />}</section>
       <aside className="right" id="panel" style={{ width: 340, overflow: "auto" }}><div className="panel-head"><h1>Map</h1></div>
-        <div className="panel-body" style={{ padding: "0 12px" }}><MapPanel images={list} thumbs={thumbs} largeSlot={slot} folder="Spring"
+        <div className="panel-body" style={{ padding: "0 12px" }}><MapPanel images={mapped} dates={<MapDates state={find} onChange={setFind} images={list} immichAvailable={false} />} thumbs={thumbs} largeSlot={slot} folder="Spring" selection={selection}
+          onPickPhoto={(photo) => setSelection(new Set([photo.imgid]))} onOpenPhoto={(photo) => Object.assign(window, { opened: photo.imgid })}
+          onShowGrid={() => setTrip({ large: false })} onSearchSetUp={() => Object.assign(window, { searchSetUp: true })}
           mode={mode} onMode={geotagMode ? setMode : () => {}} geotag={<GeotagPanel photos={list} view={list} selection={selection} companions={NO_COMPANIONS}
             busy={geotagOperationActive(geotag)} epoch={EPOCH} onStage={stageGeotagTargets} onApply={applyGeotag}
             onRefine={() => refineReader.current?.()} onStop={stopGeotag} onUndo={undoGeotag}

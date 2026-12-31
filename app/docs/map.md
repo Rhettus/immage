@@ -119,21 +119,75 @@ drive that does not answer gets its own per-photo result.
 
 ## Find photos by place
 
+See only the photos from one place.
+
 1. Open a folder and select **Map** (the globe button) in the tool rail.
-   Choose the **Places** tab. The **Map** panel opens beside the grid. Each circle is
-   a place, and its number is how many photos you took there.
+   Choose the **Places** tab. Each circle is a place, and its number is how many
+   photos you took there. A place with more photos has a larger circle.
 2. Drag the map to turn it. Scroll, or select **+** and **−**, to zoom.
-3. Select a circle on the map, or a place in the list. The grid shows only the
-   photos from that place.
-4. Select **Show all places** to see all your photos again. They also come back
-   when you close the panel or open another folder.
+3. Rest the pointer on a circle to see its photos, highest rated first. Select
+   one of them to open it.
+4. Select a circle on the map, or a place in the list. The photos from that
+   place appear along the bottom of the map. Double-click a photo to open it.
+5. To work with these photos in the grid, select **Show in grid**.
+6. Select **Show all places**, or press **Escape** on the large map, to see all
+   your photos again. They also come back when you close the panel or open
+   another folder.
 
 The map shows the photos that pass your filters in **Find**. A stack counts as
 one photo. Under the list, the panel says how many photos have no location.
 
-To see more of the map, select **Large map**. The map takes the place of the
-grid. In **Geotag**, the large map also shows the target strip described above.
-Select **Map in the panel** to return to the grid.
+To change how photos appear around a circle, choose **Ring** or **Card** under
+**Photos on hover**. A small map always uses the card.
+
+## Select an area
+
+See the photos from a whole region, such as a coast or a city and its
+surroundings.
+
+1. In **Places**, select **Select an area** (the circle button) on the map.
+2. Drag from the center of the area outward. A circle appears, with the number
+   of photos in it and its radius. When you release, only those photos show.
+3. To move the circle, drag its center or its line. To resize it, drag one of
+   the four handles on the line.
+4. To remove the circle, select **Clear area** or press **Escape**.
+
+The button draws one circle. After that, dragging turns the map again, inside
+the circle too. You can also hold **Shift** and drag to draw a circle without
+the button.
+
+## Choose the dates
+
+See where you were on a trip, in a month or in a year.
+
+1. In **Places**, select **Captured** above the list of places.
+2. Enter the first and last day, or select a recent period, a year or a month.
+   The map, the list and the grid show only the photos from those dates.
+3. To see all dates again, select the **×** beside **Captured**.
+
+**Captured** is the same filter as in **Find**, so a change in one place shows in
+the other. If you selected an area, the circle stays when you change the dates.
+**Play trip** and **Export Video…** also use only the photos from those dates.
+
+## Go to a place
+
+Type in **Search places** on the map. Places in your photos appear as you type.
+Select one to go there and show its photos.
+
+To find any other place, press **Enter** and select a result. The map goes there
+and marks it. This needs a free Geoapify API key in **Preferences › General ›
+Map search**, the same key as for [a photo’s location](library.md#location). You
+can also search in the **Geotag** tab, then click the map to stage the location.
+
+## Change the size of the map
+
+The map opens large, in place of the grid. Select **Map in the panel** to see
+the grid beside a small map, and **Large map** to change back. Immage remembers
+the size you chose. In **Geotag**, the large map also shows the target strip
+described above.
+
+When you open a photo from the map, the editing tools replace the **Map**
+panel. Select **Map** in the tool rail to return to the map.
 
 ## Play your trip
 
@@ -181,6 +235,7 @@ you publish the video.
 - **Internet:** Immage downloads the parts of the map you look at. The map
   servers can see which areas those are, and your IP address. They do not
   receive your photos. Immage contacts them only when you open **Map**.
+  If you search for a place with **Enter**, Geoapify receives the text you typed.
 - **Without a connection:** Areas you have already viewed still appear. The list
   of places always works.
 - **Place names in the list:** Immage finds the nearest town on your computer.

@@ -395,9 +395,12 @@ Grid’s bottom toolbar can override the saved pair-stacking preference for the 
 | [PhotoMarkControls.tsx](../../src/PhotoMarkControls.tsx) | The rating, flag and color label controls over `PhotoMark` and `MarkState` (photoMarks.ts, with `mixed` for a selection that differs). `MarkSelection` is the toolbar's menu (App.tsx); `ThumbnailMarks`, with `compact`, is the strip on a filmstrip cell (Filmstrip.tsx). Menus use cardMenu.ts (`useCardMenu`, `menuKeys`). |
 | [FrameImage.tsx](../../src/FrameImage.tsx) | `FrameImage`: one photo on a canvas at the size shown, from the thumbnail on disk else a render. Keeps the last picture until the next arrives, and never sizes its box. Used by the cull merge dialog and the move menu (CullEditDialogs.tsx, CullMenus.tsx). |
 | [timeline.ts](../../src/timeline.ts), [GridTimeline.tsx](../../src/GridTimeline.tsx) | The dates at the Library grid's edge. `timeline.ts` is pure: `timelineDays` (each photo's date to the minute, made to never get newer down the list, as derived files sit beside their sources), `runs` and `timelineMarks` (year, month or day labels by the span of the dates, then `filled` puts months, days, hours and minutes in the stretches left without a mark, for folders mostly from one month or day; a label names the coarsest part of its date that differs from the label above; the tag names days once they have 4 px each), and `fixedPlace`/`justifiedPlace`, which match a photo and a height of the grid's content in each layout. Pointing at a fraction of the strip scrolls the grid to that fraction of its range, so the photo pointed at is always in view. `GridTimeline` draws it, follows the grid's scroll and takes the pointer and its own arrow keys. Filmstrip.tsx mounts it beside the grid (`.timed` hides the scrollbar) and keeps the first photo in view in place when it comes or goes. App.tsx offers it only for a folder (`inDateOrder`): a search is ranked, and a review and Statistics' photos have their own order. While it is on, `newestFirst` (library.ts) turns the list the grid, filmstrip and arrow keys share, keeping pairs, copies, derived files and open stacks in their order; `images` stays oldest first, and `oldestFirst` gives Rename and Export their numbering. The choice is `getGridTimeline`/`setGridTimeline` in settings.ts, off by default. Tests: `verify/timeline.test.mjs`, GUI case `grid-timeline`. |
-| [tripModel.ts](../../src/tripModel.ts) | A trip on the map without its drawing, for the Map view. Pure: `tripStops` groups dated photos into stops in the order of their capture times, by a radius that follows the size of the trip and grows until at most `MAX_STOPS` are left; `along`, `path` and `heading` follow the shortest path over the globe, with lines that run on past the date line; `timeline` and `moment` say where the trip is at a given second, so playback, the slider and a video's frames give the same picture; `photoShown` fades a stop's photo, and `overview`, `flight` and `camera` say how near the map is |
-| [MapPanel.tsx](../../src/MapPanel.tsx), [map.css](../../src/map.css), [tripStore.ts](../../src/tripStore.ts) | The Map panel: its Places/Geotag tabs, map, looks, playback, and the list of places, which is the map's keyboard form and works without WebGL 2. `tripStore` holds what outlives the panel: the picked photos, whether the map is large, its look and shape. The map lives in one element that moves between the panel and the middle of the window, so it never reloads. See [Map view](#map-view) and [Manual bulk geotagging](#manual-bulk-geotagging) |
-| [tripScene.ts](../../src/tripScene.ts), [mapStyles.ts](../../src/mapStyles.ts) | The one file that imports MapLibre, loaded on first use. `browse`/`look` show the photos as clustered pins, `showMoment` the trip at a second, `frame` the same drawn whole for a video. Geotag adds a separate draft-pin source, saved/draft/empty-map location dispatch, drag suspension and validated `pointAt` reads. `mapStyles` holds the dark, light and satellite styles and the credit each must show |
+| [tripModel.ts](../../src/tripModel.ts) | A trip on the map without its drawing, for the Map view. Pure: `tripStops` groups dated photos into stops in the order of their capture times, by a radius that follows the size of the trip and grows until at most `MAX_STOPS` are left; `along`, `path` and `heading` follow the shortest path over the globe, with lines that run on past the date line; `timeline` and `moment` say where the trip is at a given second, so playback, the slider and a video's frames give the same picture; `photoShown` fades a stop's photo, and `overview`, `flight` and `camera` say how near the map is. An `Area` is a circle on the globe: `inArea`, its outline, and the radius the map can draw |
+| [mapModel.ts](../../src/mapModel.ts) | The Map view's arithmetic without the map: `dotRadius` and the same as a MapLibre expression, `bestPhotos` (which photos a hovered dot shows) and `hoverLayout` (where the ring or card goes, and the box that keeps it open). Pure; `verify/map-model.test.mjs` |
+| [MapDates.tsx](../../src/MapDates.tsx) | The Map panel's dates: Find's own `FilterRow` and `FilterEditor` for `taken`, over App's one `FindState`, so there is no second date filter |
+| [MapOverlays.tsx](../../src/MapOverlays.tsx), [placeTitle.ts](../../src/placeTitle.ts), [placeSearch.ts](../../src/placeSearch.ts) | What lies over the map: `MapHoverPhotos`, `MapPhotoStrip` (the picked photos over the large map, in the filmstrip's tiles, only those in view) and `MapSearch`. `placeTitle` names a place; `placeSearch` tells a missing Geoapify key from other failures, here and in `LocationEditor.tsx` |
+| [MapPanel.tsx](../../src/MapPanel.tsx), [map.css](../../src/map.css), [tripStore.ts](../../src/tripStore.ts) | The Map panel: its Places/Geotag tabs, map, looks, playback, and the list of places, which is the map's keyboard form and works without WebGL 2. `tripStore` holds what outlives the panel: the picked photos and the area that picked them, the map's size, look and shape, and the hover style. The map lives in one element that moves between the panel and the middle of the window, so it never reloads. See [Map view](#map-view) and [Manual bulk geotagging](#manual-bulk-geotagging) |
+| [tripScene.ts](../../src/tripScene.ts), [mapStyles.ts](../../src/mapStyles.ts) | The one file that imports MapLibre, loaded on first use. `browse`/`look` show the photos as clustered pins, sized by their count. It also draws the picked area, takes the drags that draw, move and resize it, and says which dot the pointer rests on (`onHover`). `showMoment` the trip at a second, `frame` the same drawn whole for a video. Geotag adds a separate draft-pin source, saved/draft/empty-map location dispatch, drag suspension and validated `pointAt` reads. `mapStyles` holds the dark, light and satellite styles and the credit each must show |
 | [tripVideo.ts](../../src/tripVideo.ts), [TripVideoDialog.tsx](../../src/TripVideoDialog.tsx), [tripOverlay.ts](../../src/tripOverlay.ts) | A trip's video: the dialog, the frame loop on a second map out of sight, and the photo card and credit, drawn by the same code in the panel and the video |
 | [LibraryLayoutToggle.tsx](../../src/LibraryLayoutToggle.tsx) | The Grid / Justified switch of the library view (`LibraryLayoutToggle`, over `LibraryLayoutMode`); the choice is kept by `getLibraryLayout` and `setLibraryLayout` in settings.ts. Mounted by App.tsx. |
 | [FolderMoveDialog.tsx](../../src/FolderMoveDialog.tsx) | The confirmation for moving or copying a whole folder: shows the `FolderMovePlan` (counts, bytes, whether the move is instant on one volume, free space, clashes to overwrite one by one) with a Move or Copy choice. App.tsx builds the plan with `folderMovePlan` and runs `folderMove` on confirm; the Rust side is move_cmds.rs. |
@@ -2606,7 +2609,32 @@ photos after its filters, a stack as its cover. A place picked on the map is
 `tripStore`'s `pick`, a set of photo ids beside the filters and never in them,
 so the map keeps its other pins. `mapPick` applies it to the grid, with the
 files stacked under a picked cover, only while the panel is open and no Auto
-Cull shows its own photos. A new folder, filter or search clears it.
+Cull shows its own photos. A new folder clears it, and so does a filter or search unless an area
+made the pick.
+
+`tripStore`'s `area` is the circle that made the pick. Setting any other `pick`
+drops it. Photos that arrive or move, and a changed filter or search, pick again
+from it, and the view stays; only another folder clears it. While it
+changes only the map redraws; the grid is filtered when the pointer lets go.
+The dots outside are dimmed by a feature property, `inside`, that clusters
+aggregate. A press on the circle's line or handles, with **Shift**, or after
+`armArea` calls `preventDefault` on MapLibre's `mousedown`, which keeps the
+map's own drag from starting; every other press is the map's.
+
+A hovered dot's photos are ordinary elements over the canvas, so MapLibre hears
+the pointer leave. They stay while the pointer is on them (`holdHover`) or in
+the layout's `keep` box, and close when the map moves. Geotag has no hover and
+no area: there a click or drop stages a location.
+
+`tripStore` starts `large` from `immage.mapLarge`, large when it was never set.
+Only the size button writes it (`keepMapSize`); **Show in grid** makes it small
+for now. A newly opened photo starts on Adjustments, which closes the panel and
+drops its pick. When the grid is left with the panel still open (the photo was
+already open), the large map makes room and returns with the grid
+(`largeMapWaits` in App.tsx).
+
+`MapSearch` matches the stops' names on the page and calls `map_search`
+(Geoapify) only on Enter.
 
 The page's CSP lets it reach no server, so MapLibre asks for `immage-map://`
 addresses, which `tripScene.ts` answers through `map_source_tile` in

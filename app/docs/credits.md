@@ -129,7 +129,7 @@ Immage identifies its requests, caches viewed tiles for seven days, and does not
 prefetch areas for offline use. Opening the map sends the viewed area and your
 IP address to the tile service.
 
-Optional place-name search is provided by [Geoapify](https://www.geoapify.com/)
+Optional place-name search, for a photo's location and in **Map**, is provided by [Geoapify](https://www.geoapify.com/)
 and requires a user-supplied API key. Searching sends the entered place name and
 the key to Geoapify; Immage stores the key in the operating system keyring.
 
