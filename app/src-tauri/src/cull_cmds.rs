@@ -178,7 +178,7 @@ fn cached_camera(bytes: &[u8]) -> Option<image::RgbImage> {
 }
 
 /// the analysis preview of one photo as pixels
-fn load_preview(app: &AppHandle, target: &CullTarget) -> Result<image::RgbImage, String> {
+pub(crate) fn load_preview(app: &AppHandle, target: &CullTarget) -> Result<image::RgbImage, String> {
     let state = app.state::<AppState>();
     // not mark_active: this is not the user at work, and marking it would make the run hold
     // back its own jobs (and Smart search on a share) for the quiet spell it just ended. The
@@ -254,7 +254,7 @@ fn decode_jpeg(bytes: &[u8]) -> Result<image::RgbImage, String> {
 /// (a file modified at 21:41:39 local, UTC-8, comes back as `2026:12:01 05:41:39.000`), so both the
 /// UTC and the local reading of the modified time are compared.
 /// None when the file has no capture time, which the grouping then handles by look alone.
-fn parse_capture(raw: &str, datetime: &str, modified_ms: i64) -> Option<i64> {
+pub(crate) fn parse_capture(raw: &str, datetime: &str, modified_ms: i64) -> Option<i64> {
     let modified = chrono::DateTime::from_timestamp_millis(modified_ms);
     let file_times: [Option<i64>; 2] = [
         modified.map(|t| t.naive_utc().and_utc().timestamp()),
@@ -282,7 +282,7 @@ fn sidecar_ms(target: &CullTarget) -> Option<i64> {
 
 /// the photo's capture time from the engine's `meta`; the photo is already imported for its preview.
 /// Err when the engine could not say, which is not the same as a photo without a time (Ok(None))
-fn capture_time(app: &AppHandle, target: &CullTarget, modified_ms: i64) -> Result<Option<i64>, String> {
+pub(crate) fn capture_time(app: &AppHandle, target: &CullTarget, modified_ms: i64) -> Result<Option<i64>, String> {
     let state = app.state::<AppState>();
     let imgid = state.tagged.cached_photo(&target.path, target.version);
     let tag = state.tagged.tag();
@@ -312,7 +312,7 @@ fn clip_embedding(app: &AppHandle, preview: &image::RgbImage) -> Result<Vec<f32>
 
 /// The engine's subject mask of a decoded preview: one byte per pixel, 255 where the subject is. It runs
 /// BiRefNet on the engine's own serial worker (engine/subject.c), seconds a photo on the CPU.
-fn mask_from_engine(tagged: &crate::engine::Tagged, runtime: &Path, image: &image::RgbImage) -> Result<Vec<u8>, String> {
+pub(crate) fn mask_from_engine(tagged: &crate::engine::Tagged, runtime: &Path, image: &image::RgbImage) -> Result<Vec<u8>, String> {
     let dir = runtime.join("cull-subject");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let id = uuid::Uuid::new_v4();
@@ -343,16 +343,30 @@ fn subject_reading(app: &AppHandle, path: &Path, image: &image::RgbImage) -> Res
     let state = app.state::<AppState>();
     let ai = app.state::<crate::pack_cmds::AiState>();
     match cached_face_reading(&ai, &state.runtime, path, image) {
-        Some(Some(seen)) => return Ok(seen),
-        Some(None) => {}
-        None => {
-            if let Some(seen) = face_reading(&state.tagged, &state.runtime, &ai.faces, image) {
-                return Ok(seen);
-            }
-        }
+        Some(Some(seen)) => Ok(seen),
+        // already scanned with no usable faces: straight to the mask, without YuNet
+        Some(None) => engine_mask(app, image).map(|(_, seen, _)| seen),
+        None => subject_mask(app, image).map(|(_, seen, _)| seen),
     }
-    mask_from_engine(&state.tagged, &state.runtime, image)
-        .and_then(|mask| crate::cull_subject::measure_subject(image, &mask).ok_or_else(|| "the mask does not fit the photo".to_string()))
+}
+
+/// The mask `subject_reading` measures and what it showed, with true when it is the photo's faces. Books
+/// read the mask itself, to tell how well the subject stands out (books_insight.rs `visibility`).
+pub(crate) fn subject_mask(app: &AppHandle, image: &image::RgbImage) -> Result<(Vec<u8>, crate::cull_subject::SubjectReading, bool), String> {
+    let state = app.state::<AppState>();
+    let ai = app.state::<crate::pack_cmds::AiState>();
+    if let Some((mask, seen)) = face_mask(&state.tagged, &state.runtime, &ai.faces, image) {
+        return Ok((mask, seen, true));
+    }
+    engine_mask(app, image)
+}
+
+/// The engine's subject mask and what it shows.
+fn engine_mask(app: &AppHandle, image: &image::RgbImage) -> Result<(Vec<u8>, crate::cull_subject::SubjectReading, bool), String> {
+    let state = app.state::<AppState>();
+    let mask = mask_from_engine(&state.tagged, &state.runtime, image)?;
+    let seen = crate::cull_subject::measure_subject(image, &mask).ok_or_else(|| "the mask does not fit the photo".to_string())?;
+    Ok((mask, seen, false))
 }
 
 /// Reuses faces already in `faces.sqlite` or on Immage Accelerator so Auto Cull does not re-run YuNet.
@@ -418,15 +432,21 @@ fn cached_face_reading(
 /// The faces of a photo measured as its subject; None when it has none that can be judged
 /// from the Faces model pack when it is installed, and never downloading it: without the pack there is no
 /// face check, and the photo goes on to the subject mask
-fn face_reading(tagged: &crate::engine::Tagged, runtime: &Path, faces: &crate::faces_models::Models, image: &image::RgbImage) -> Option<crate::cull_subject::SubjectReading> {
+fn face_mask(tagged: &crate::engine::Tagged, runtime: &Path, faces: &crate::faces_models::Models, image: &image::RgbImage) -> Option<(Vec<u8>, crate::cull_subject::SubjectReading)> {
     let root = faces.package().ok()?;
-    face_reading_at(tagged, runtime, &root, image)
+    face_mask_at(tagged, runtime, &root, image)
 }
 
-fn face_reading_at(tagged: &crate::engine::Tagged, runtime: &Path, root: &Path, image: &image::RgbImage) -> Option<crate::cull_subject::SubjectReading> {
+fn face_mask_at(tagged: &crate::engine::Tagged, runtime: &Path, root: &Path, image: &image::RgbImage) -> Option<(Vec<u8>, crate::cull_subject::SubjectReading)> {
     let faces = crate::cull_faces::detect(tagged, runtime, root, image).ok()?;
     let mask = crate::cull_faces::face_mask(&faces, image.width(), image.height())?;
-    crate::cull_subject::measure_subject(image, &mask).filter(|r| r.crispness.is_some())
+    let seen = crate::cull_subject::measure_subject(image, &mask).filter(|r| r.crispness.is_some())?;
+    Some((mask, seen))
+}
+
+#[cfg(test)]
+fn face_reading_at(tagged: &crate::engine::Tagged, runtime: &Path, root: &Path, image: &image::RgbImage) -> Option<crate::cull_subject::SubjectReading> {
+    face_mask_at(tagged, runtime, root, image).map(|(_, seen)| seen)
 }
 
 /// How a run looks at the subject: how far, and the crispness below which a photo is soft

@@ -532,12 +532,16 @@ section h3 { margin: 7px 0 5px; font-size: var(--fs-body); font-weight: 600; col
 .pano-merge .note-plain { margin-top: 20px; }
 .pano-foot-status { margin-right: auto; color: var(--text-2); font-size: var(--fs-small); }
 .denoise-body { display: flex; gap: 18px; padding-top: 8px; }
+.denoise-preview-col { display: flex; flex-direction: column; gap: 8px; flex: none; width: 480px; }
 .denoise-view {
   position: relative; flex: none; width: 480px; height: 480px; overflow: hidden;
   display: flex; align-items: center; justify-content: center;
   background: var(--ui-window-141414, #141414); border-radius: 8px; cursor: pointer;
 }
+.denoise-view.split { cursor: default; }
 .denoise-view canvas { display: block; }
+.denoise-compare-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; }
+.denoise-compare-bar .note-plain { margin: 0; }
 .denoise-state {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
   background: rgba(0, 0, 0, 0.45); color: var(--text); text-align: center;
@@ -5391,6 +5395,16 @@ button.idx-icon:hover { background: var(--hover); color: var(--text); }
   font-size: var(--fs-small); text-overflow: ellipsis; text-align: start;
 }
 .pref-hint.assistant-status { padding-block: 0 10px; }
+.pref-hint.assistant-folder { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 0 10px; overflow-wrap: anywhere; }
+.pref-hint.assistant-folder .btn { flex: none; white-space: nowrap; }
+/* Connect AI apps: a heading over one pref-row per app, the apps not found, and the command */
+.assistant-apps { border-top: 1px solid var(--hover, #2a2a2a); padding-block-start: 10px; }
+.assistant-apps-head { display: flex; flex-direction: column; gap: 3px; padding-block-end: 4px; font-size: var(--fs-body); }
+.assistant-apps .pref-row .btn.small { min-inline-size: 92px; }
+.assistant-apps-missing { padding-block: 8px; border-top: 1px solid var(--hover, #2a2a2a); }
+.assistant-command { border-top: 1px solid var(--hover, #2a2a2a); }
+.assistant-command-body { display: flex; flex-direction: column; gap: 8px; padding-block-end: 12px; }
+.assistant-apps + .pref-row { border-top: 1px solid var(--hover, #2a2a2a); }
 /* the toolbar's mark that an assistant is connected, and its popover */
 .assistant-indicator { display: inline-flex; }
 .assistant-spinner {
@@ -5433,3 +5447,6 @@ button.idx-icon:hover { background: var(--hover); color: var(--text); }
 .cull-keywords .modal-foot { align-items: center; flex-wrap: wrap; }
 .cull-kw-sum { flex: 1 1 auto; color: var(--text-2); font-size: var(--fs-body); }
 .kw-status { margin: 6px 0; color: var(--text-3); font-size: var(--fs-small); }
+/* Books covers the window under the title strip (books/books.css has the rest) */
+/* above the rail and toolbar (--z-chrome), below menus, like .import-view */
+.books-slot { position: fixed; inset: 34px 8px 8px; z-index: 45; background: var(--panel); border-radius: var(--radius-panel); overflow: hidden; }

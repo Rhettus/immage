@@ -519,6 +519,12 @@ static gboolean _cmd_meta_set(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static gboolean _cmd_location_set(JsonObject *req, JsonBuilder *b, char **err)
+{
+  if(!library_location_set(json_object_get_int_member_with_default(req, "imgid", 0), req, b, err)) return FALSE;
+  return TRUE;
+}
+
 static gboolean _cmd_export(JsonObject *req, JsonBuilder *b, char **err)
 {
   const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
@@ -2347,6 +2353,7 @@ static const eng_cmd_t _commands[] =
   { "keywords_set", _cmd_keywords_set, 0 },
   { "capture_times", _cmd_capture_times, 0 },
   { "meta_set", _cmd_meta_set, 0 },
+  { "location_set", _cmd_location_set, 0 },
   { "export", _cmd_export, 0 },
   { "print", _cmd_print, 0 },
   { "print_profiles", _cmd_print_profiles, 0 },

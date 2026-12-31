@@ -338,6 +338,18 @@ const COMMANDS = {
   pano_merge: ({ imgids, projection, crop }) => requestTagged({ cmd: "pano_merge", imgids, projection, crop }),
   pano_can_merge: async () => (await request({ cmd: "version" })).pano ?? false,
   meta_set: ({ imgid, fields }) => request({ cmd: "meta_set", imgid, ...fields }),
+  // Engine-level checks supply the current imgid; the app's Rust commands
+  // resolve their cached path+version handle before sending these requests.
+  location_get: async ({ imgid }) => {
+    const location = (await request({ cmd: "meta", imgid })).image.location;
+    return { current: location ? {
+      latitude: location.latitude, longitude: location.longitude, elevation: location.elevation ?? null,
+    } : null };
+  },
+  location_set: ({ imgid, path, version, epoch, expected, after, restoring, force }) => request({
+    cmd: "location_set", imgid, path, version, epoch, expected, after,
+    restoring: restoring ?? false, force: force ?? false,
+  }),
   // the Print panel, as main.rs sends it (engine/print.c)
   rasterfile_info: ({ priority }) => request({ cmd: "rasterfile_info", priority }),
   rasterfile_import: ({ priority, path }) => request({ cmd: "rasterfile_import", priority, ...(path != null ? { path } : {}) }),

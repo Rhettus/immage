@@ -89,7 +89,7 @@ export async function aidenoiseMode(t) {
   await choose(t, 2);
   await textButton(t, DIALOG, 'Turn on in place');
   s = await until(async () => { const x = await look(t); return !x.dialog && chosen(x) === 'In place' && x; }, 'the choice made');
-  assert.equal(s.toggle, null, 'no switch before the photo has the edit');
+  assert.equal(s.toggle, false, 'the Enable switch is visible and off before the photo has the edit');
   assert(s.buttons.includes('Denoise…'), 'the same action as for a DNG');
   await until(async () => await mode(t) === 'inplace', 'the choice saved');
   await t.evidence('preference');
@@ -135,7 +135,7 @@ export async function aidenoiseMode(t) {
   await until(async () => !(await loupe(t)).gray, 'the photo again', 60000);
   await textButton(t, '.modal.denoise', 'Cancel');
   await until(async () => !(await dialogState(t)), 'the dialog closed');
-  assert.equal((await look(t)).toggle, null, 'Cancel changes nothing');
+  assert.equal((await look(t)).toggle, false, 'Cancel leaves the Enable switch off');
   assert.equal(await t.driver.observe(p => Number(document.querySelector(`${p} [data-control-id="usm_amount"] input[type="range"]`)?.value ?? NaN), P), 0,
     'Cancel leaves the photo\'s Sharpening');
   await textButton(t, P, 'Denoise…');

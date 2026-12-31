@@ -180,6 +180,86 @@ pub(crate) const UNOPENABLE: &str = "the engine cannot open ";
 // imports it with the engine lock let go (Tagged::resolve) and asks again
 pub const NEEDS_IMPORT: &str = "cached photo not imported yet";
 
+// The stage at which a request failed. The existing string-returning request
+// APIs remain as compatibility wrappers; geotag uses these phases so it never
+// has to guess whether a write occurred from an error message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RequestPhase {
+    // Import, drive, or validation work before the location request is sent.
+    Resolve,
+    // A resolve failure for which the existing retry policy may try again.
+    ResolveRestart,
+    // The requested path+version and handle/real id do not agree.
+    Identity,
+    // The requested engine epoch no longer matches.
+    Epoch,
+    // The cached photo must be imported before another attempt.
+    NeedsImport,
+    // Writing the request may have partially reached the engine.
+    Write,
+    // The request was sent, but its reply was lost or the engine exited.
+    Reply,
+    // A reply was readable but violated the request/reply protocol.
+    Protocol,
+    // The engine returned an explicit error reply, without a structured
+    // location outcome or rollback value.
+    Refused,
+    // A reply arrived, but the caller's reply callback failed.
+    Callback,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RequestError {
+    phase: RequestPhase,
+    message: String,
+}
+
+impl RequestError {
+    pub(crate) fn new(phase: RequestPhase, message: impl Into<String>) -> Self {
+        Self { phase, message: message.into() }
+    }
+
+    pub(crate) fn phase(&self) -> RequestPhase {
+        self.phase
+    }
+
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl From<RequestError> for String {
+    fn from(error: RequestError) -> Self {
+        error.message
+    }
+}
+
+impl std::fmt::Display for RequestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+fn check_request_identity(
+    req: &Value,
+    identity: Option<&crate::library_ids::Photo>,
+) -> Result<(), RequestError> {
+    let Some(expected) = identity else { return Ok(()) };
+    if req.get("path").and_then(Value::as_str) == Some(expected.path.as_str())
+        && req.get("version").and_then(Value::as_i64) == Some(expected.version)
+    {
+        Ok(())
+    } else {
+        Err(RequestError::new(
+            RequestPhase::Identity,
+            crate::library_ids::location_id_message(
+                crate::library_ids::LocationIdError::Mismatch,
+                expected,
+            ),
+        ))
+    }
+}
+
 // the error for a photo on a drive that is not answering, as the folder
 // read words it (library_cmds.rs, open_folder)
 pub fn not_answering(at: &str) -> String {
@@ -462,6 +542,25 @@ impl Tagged {
         self.link.library_ids.lock().unwrap().advertise(path, version)
     }
 
+    // Geotag identity starts with a handle, never the real-id fast path in
+    // cached_photo. The handle is revalidated with path+version under the
+    // engine lock after the epoch check.
+    pub(crate) fn location_handle(
+        &self,
+        path: &str,
+        version: i64,
+    ) -> Result<i64, crate::library_ids::LocationIdError> {
+        self.link.library_ids.lock().unwrap().location_handle(path, version)
+    }
+
+    pub(crate) fn resolve_location_reply(
+        &self,
+        imgid: i64,
+        expected: &crate::library_ids::Photo,
+    ) -> Result<i64, crate::library_ids::LocationIdError> {
+        self.link.library_ids.lock().unwrap().resolve_location_reply(imgid, expected)
+    }
+
     // Resolve an image id known to the current engine session back to its
     // library identity, including both cached handles and imported ids.
     pub fn known_photo(&self, imgid: i64) -> Option<crate::library_ids::Photo> {
@@ -507,8 +606,37 @@ impl Tagged {
     // with the Engine mutex held, as an import waits on the photo's gate and
     // on the engine's one import thread, behind any slow share's
     pub fn resolve(&self, req: &Value) -> Result<(), String> {
+        self.resolve_phased(req, None).map_err(String::from)
+    }
+
+    pub(crate) fn resolve_phased(
+        &self,
+        req: &Value,
+        identity: Option<&crate::library_ids::Photo>,
+    ) -> Result<(), RequestError> {
+        check_request_identity(req, identity)?;
+        if let Some(expected) = identity {
+            let handle = req.get("imgid").and_then(Value::as_i64)
+                .ok_or_else(|| Self::location_error(crate::library_ids::LocationIdError::Mismatch, expected))?;
+            let actual = self.link.library_ids.lock().unwrap().photo(handle)
+                .map_err(|error| RequestError::new(RequestPhase::Identity, error))?;
+            if actual.as_ref() != Some(expected) {
+                return Err(Self::location_error(crate::library_ids::LocationIdError::Mismatch, expected));
+            }
+        }
+        // The copy may take the legacy real-id fast path while importing.
+        // Its rewritten id is deliberately discarded: prepare_cached resolves
+        // the original stable handle again after the engine epoch check.
         let mut copy = req.clone();
-        self.prepare(&mut copy, &self.link.current())
+        let conn = self.link.current();
+        let result = self.prepare(&mut copy, &conn);
+        if identity.is_some() && conn.epoch != self.link.current().epoch {
+            return Err(RequestError::new(RequestPhase::Epoch, "engine restarted"));
+        }
+        if let Err(error) = result {
+            return Err(self.resolve_error(error, identity.is_some()));
+        }
+        Ok(())
     }
 
     // an error resolve() gives when the engine went, or was replaced, while
@@ -528,18 +656,66 @@ impl Tagged {
         }).collect()
     }
 
+    fn location_error(
+        error: crate::library_ids::LocationIdError,
+        photo: &crate::library_ids::Photo,
+    ) -> RequestError {
+        use crate::library_ids::LocationIdError;
+        let phase = if error == LocationIdError::NotImported {
+            RequestPhase::NeedsImport
+        } else {
+            RequestPhase::Identity
+        };
+        RequestError::new(phase, crate::library_ids::location_id_message(error, photo))
+    }
+
+    // Only legacy requests use restart text to decide whether to retry an
+    // import. Exact geotag requests keep a structural pre-send phase and do
+    // not retry resolve failures into another epoch.
+    fn resolve_error(&self, error: String, exact_identity: bool) -> RequestError {
+        let phase = if !exact_identity && self.restarted(&error) {
+            RequestPhase::ResolveRestart
+        } else {
+            RequestPhase::Resolve
+        };
+        RequestError::new(phase, error)
+    }
+
     // the request's cached photos as the engine's ids, without importing:
     // NEEDS_IMPORT for one that resolve() has not imported (a respawn since
-    // cleared it), so that the caller imports it with the engine lock let go
-    fn prepare_cached(&self, req: &mut Value) -> Result<(), String> {
-        crate::library_ids::request_ids(req, &mut |id| {
+    // cleared it), so that the caller imports it with the engine lock let go.
+    // An exact location identity is resolved again here, under the engine
+    // lock and after the caller's epoch check.
+    fn prepare_cached(
+        &self,
+        req: &mut Value,
+        identity: Option<&crate::library_ids::Photo>,
+    ) -> Result<(), RequestError> {
+        crate::library_ids::request_ids_with(req, &mut |id| {
+            if let Some(expected) = identity {
+                let resolved = self.link.library_ids.lock().unwrap().resolve_location(id, expected);
+                return match resolved {
+                    Ok(real) => Ok(real),
+                    Err(crate::library_ids::LocationIdError::NotImported) => {
+                        match self.link.held(&expected.path) {
+                            Some(mount) => Err(RequestError::new(
+                                RequestPhase::Resolve,
+                                not_answering(&mount),
+                            )),
+                            None => Err(RequestError::new(RequestPhase::NeedsImport, NEEDS_IMPORT)),
+                        }
+                    }
+                    Err(error) => Err(Self::location_error(error, expected)),
+                };
+            }
             let library = self.link.library_ids.lock().unwrap();
-            let Some(photo) = library.photo(id)? else { return Ok(id) };
+            let photo = library.photo(id).map_err(|error| RequestError::new(RequestPhase::Resolve, error))?;
+            let Some(photo) = photo else { return Ok(id) };
             if let Some(real) = library.resolved(&photo) { return Ok(real); }
             drop(library);
             match self.link.held(&photo.path) {
-                Some(mount) => Err(not_answering(&mount)),
-                None => Err(NEEDS_IMPORT.into()),
+                Some(mount) => Err(RequestError::new(RequestPhase::Resolve, not_answering(&mount))),
+                None => Err(RequestError::new(RequestPhase::NeedsImport, NEEDS_IMPORT)),
             }
         })
     }
@@ -735,12 +911,22 @@ impl Answer {
     }
 }
 
-fn outcome(reply: Value) -> Result<Value, String> {
+const PROTOCOL_ERROR: &str = "_immage_protocol_error";
+
+fn outcome_phased(reply: Value) -> Result<Value, RequestError> {
+    let message = reply["error"].as_str().unwrap_or("engine request failed").to_string();
+    if reply.get(PROTOCOL_ERROR).and_then(Value::as_bool) == Some(true) {
+        return Err(RequestError::new(RequestPhase::Protocol, message));
+    }
     if reply["ok"].as_bool() == Some(true) {
         Ok(reply)
     } else {
-        Err(reply["error"].as_str().unwrap_or("engine request failed").to_string())
+        Err(RequestError::new(RequestPhase::Refused, message))
     }
+}
+
+fn outcome(reply: Value) -> Result<Value, String> {
+    outcome_phased(reply).map_err(String::from)
 }
 
 // the engine's replies: a tagged one to the caller waiting on it, a tagged
@@ -756,8 +942,11 @@ fn read_stdout(stdout: ChildStdout, replies: Sender<Value>, conn: Arc<Conn>, lin
             Ok(0) | Err(_) => break,
             Ok(_) => {}
         }
-        let mut reply: Value = serde_json::from_str(&line)
-            .unwrap_or_else(|e| json!({ "ok": false, "error": format!("engine reply: {e}") }));
+        let mut reply: Value = serde_json::from_str(&line).unwrap_or_else(|e| json!({
+            "ok": false,
+            "error": format!("engine reply: {e}"),
+            "_immage_protocol_error": true,
+        }));
         { let current = link.current.lock().unwrap();
           if conn.epoch == current.epoch { link.library_ids.lock().unwrap().reply(&mut reply); } }
         link.holds.note(&reply, Instant::now());
@@ -1366,11 +1555,22 @@ impl Engine {
     // (Link::note_ids under the lock, update_catalog_index after it): the
     // request as sent, and the reply. a cached photo not imported yet is
     // NEEDS_IMPORT, before anything is sent
-    pub fn request_unsettled(&mut self, mut req: Value) -> Result<(Value, Value), String> {
+    pub fn request_unsettled(&mut self, req: Value) -> Result<(Value, Value), String> {
+        self.request_unsettled_phased(req, None).map_err(String::from)
+    }
+
+    // With an exact identity, the caller must hold the engine lock and have
+    // checked its epoch; AppState::request_in_epoch_phased enforces that pair.
+    pub(crate) fn request_unsettled_phased(
+        &mut self,
+        mut req: Value,
+        identity: Option<&crate::library_ids::Photo>,
+    ) -> Result<(Value, Value), RequestError> {
+        check_request_identity(&req, identity)?;
         if matches!(req.get("cmd").and_then(Value::as_str), Some("open" | "render")) {
             self.tagged().mark_active();
         }
-        self.tagged().prepare_cached(&mut req)?;
+        self.tagged().prepare_cached(&mut req, identity)?;
         if self.cache_trace { req["cache_trace"] = json!(true); }
         self.last_id += 1;
         let id = self.last_id;
@@ -1381,8 +1581,12 @@ impl Engine {
         let deadline = soft_deadline(self.operation, &req);
         {
             let mut stdin = self.conn.stdin.lock().unwrap();
-            writeln!(stdin, "{req}").map_err(|e| format!("engine write: {e}"))?;
-            stdin.flush().map_err(|e| format!("engine write: {e}"))?;
+            writeln!(stdin, "{req}").map_err(|e| {
+                RequestError::new(RequestPhase::Write, format!("engine write: {e}"))
+            })?;
+            stdin.flush().map_err(|e| {
+                RequestError::new(RequestPhase::Write, format!("engine write: {e}"))
+            })?;
         }
         let started = Instant::now();
         let mut slow = false;
@@ -1401,12 +1605,12 @@ impl Engine {
                                            "seconds": deadline.map_or(0, |d| d.as_secs()) }));
                     continue;
                 }
-                Err(_) => return Err(self.link.exited.clone()),
+                Err(_) => return Err(RequestError::new(RequestPhase::Reply, self.link.exited.clone())),
             };
             let result = match reply.get("rid").and_then(Value::as_u64) {
                 Some(got) if got == id => {
                     self.echoes_ids = true;
-                    outcome(reply)
+                    outcome_phased(reply)
                 }
                 Some(got) => {
                     self.echoes_ids = true;
@@ -1416,8 +1620,11 @@ impl Engine {
                     continue;
                 }
                 // an engine that has echoed ids and now does not is out of step
-                None if self.echoes_ids => Err("engine reply without rid".into()),
-                None => outcome(reply),
+                None if self.echoes_ids => Err(RequestError::new(
+                    RequestPhase::Protocol,
+                    "engine reply without rid",
+                )),
+                None => outcome_phased(reply),
             };
             if slow {
                 self.link.emit(json!({ "state": "ready", "epoch": self.conn.epoch }));
@@ -1523,10 +1730,38 @@ impl Drop for Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::{gpu_edits, thumb_threads, parse_timing, resource_level, set_resource_level, reap, rocm_installed, set_gpu_edits, CacheLog, CACHE_RECORD_LIMIT, covering, Holds, HOLD_HINT};
+    use super::{gpu_edits, thumb_threads, parse_timing, resource_level, set_resource_level, reap, rocm_installed, set_gpu_edits, CacheLog, CACHE_RECORD_LIMIT, covering, Holds, HOLD_HINT, outcome_phased, check_request_identity, RequestPhase};
     use serde_json::json;
     use crate::settings::Settings;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn reply_errors_keep_protocol_and_refusal_phases() {
+        let protocol = outcome_phased(json!({
+            "ok": false,
+            "error": "engine reply: bad json",
+            "_immage_protocol_error": true,
+        })).unwrap_err();
+        assert_eq!(protocol.phase(), RequestPhase::Protocol);
+        let refused = outcome_phased(json!({"ok": false, "error": "invalid request"})).unwrap_err();
+        assert_eq!(refused.phase(), RequestPhase::Refused);
+        assert!(outcome_phased(json!({"ok": true})).is_ok());
+    }
+
+    #[test]
+    fn location_request_rejects_path_version_envelope_mismatch() {
+        let photo = crate::library_ids::Photo { path: "/a.raw".into(), version: 2 };
+        assert!(check_request_identity(
+            &json!({"path": "/a.raw", "version": 2}),
+            Some(&photo),
+        ).is_ok());
+        let error = check_request_identity(
+            &json!({"path": "/a.raw", "version": 3}),
+            Some(&photo),
+        ).unwrap_err();
+        assert_eq!(error.phase(), RequestPhase::Identity);
+        assert!(check_request_identity(&json!({"path": "/b.raw", "version": 2}), Some(&photo)).is_err());
+    }
 
     #[cfg(unix)]
     #[test]

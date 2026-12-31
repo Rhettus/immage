@@ -1,0 +1,103 @@
+{
+  "note": "Book sizes and the rules printers publish. Each printer rule names its source page and the day it was checked there; a rule that could not be confirmed on the printer's own page is left out. Sizes of the printer 'any' are suggestions, not any printer's rule.",
+  "bindings": {
+    "hardcover": { "gutter": "deep" },
+    "layflat": { "gutter": "crease" },
+    "softcover": { "gutter": "glued" },
+    "zine": { "gutter": "staple" }
+  },
+  "guides": {
+    "note": "The editor's print guides for the sizes of the printer 'any': the strictest rule of the printers checked (notes/photobooks-printers.md). Safe area: Prodigi asks for 10 mm from every edge (P-HC, P-SC, P-MAG), Blurb for 0.25 in. Binding edge: Blurb's calculator asks for 0.625 in (15.9 mm) at the gutter (B-CALC; its table says 0.5 in, the stricter is used), none for layflat (B-PREV); Prodigi says the gutter hides about 6 mm (P-ALL), used for a stapled zine, which neither printer makes.",
+    "safe_mm": 10,
+    "gutter_mm": { "hardcover": 15.9, "softcover": 15.9, "layflat": 0, "zine": 6 }
+  },
+  "printers": {
+    "any": {
+      "name": "Any printer",
+      "pages": {
+        "hardcover": { "min": 0, "max": 0, "multiple": 2 },
+        "layflat": { "min": 0, "max": 0, "multiple": 2 },
+        "softcover": { "min": 0, "max": 0, "multiple": 2 },
+        "zine": { "min": 8, "max": 64, "multiple": 4 }
+      }
+    },
+    "lulu": {
+      "name": "Lulu",
+      "note": "Casewrap 24-800 pages, perfect bound 32-800 (Tips for formatting documents; Book Creation Guide p. 13). No hard step; even here as pages come in spreads.",
+      "source": "https://assets.lulu.com/media/guides/en/lulu-book-creation-guide.pdf",
+      "checked": "2026-12-28",
+      "pages": {
+        "hardcover": { "min": 24, "max": 800, "multiple": 2 },
+        "softcover": { "min": 32, "max": 800, "multiple": 2 }
+      }
+    },
+    "blurbweb": {
+      "name": "Blurb.com",
+      "note": "Blurb.com PDF to Book: pages with bleed on the top, bottom and outside edges only; softcover, ImageWrap or dust jacket covers, each size's and paper's measures from the calculator. Standard paper takes 20-440 pages, Premium and the Mohawk papers 20-240, layflat 20-110 (the calculator's own limits).",
+      "source": "https://www.blurb.com/make/pdf_to_book/booksize_calculator",
+      "checked": "2026-12-28",
+      "pages": {
+        "hardcover": { "min": 20, "max": 440, "multiple": 2 },
+        "softcover": { "min": 20, "max": 440, "multiple": 2 },
+        "layflat": { "min": 20, "max": 110, "multiple": 2 }
+      }
+    },
+    "dirtylittlezine": {
+      "name": "Dirty Little Zine",
+      "note": "A free layout tool, not a printer: eight panels on one sheet of US Letter, A4 or A3, folded and cut into an eight-page zine (\"One sheet. One cut. Eight pages.\"). It takes eight pictures in order: the cover, pages 2-3, 4-5 and 6-7, and the back. No bleed or margin is asked for.",
+      "source": "https://dirtylittlezine.com/",
+      "checked": "2026-12-29",
+      "self_cover": true,
+      "pages": {
+        "zine": { "min": 8, "max": 8, "multiple": 4 }
+      }
+    },
+    "selphy": {
+      "name": "Canon SELPHY",
+      "note": "CP1300 and CP1500: dye-sublimation, 300 x 300 dpi, a borderless postcard print 100 x 148 mm. One-sided, so a book is a print per spread, folded and glued back to back. How much of the edge a borderless print loses is not stated.",
+      "source": "https://asia.canon/en/support/6200468100",
+      "checked": "2026-12-29",
+      "pages": {
+        "layflat": { "min": 2, "max": 400, "multiple": 2 }
+      }
+    },
+    "prodigi": {
+      "name": "Prodigi",
+      "note": "Hardcover 24-500, softcover 24-300, layflat 18-122, even. Whether the range counts the covers is not stated; the book's own pages are counted here.",
+      "source": "https://support.prodigi.com/hc/en-us/articles/31976963895708-Print-on-demand-photo-books-Overall-setup-guide",
+      "checked": "2026-12-28",
+      "pages": {
+        "hardcover": { "min": 24, "max": 500, "multiple": 2 },
+        "softcover": { "min": 24, "max": 300, "multiple": 2 },
+        "layflat": { "min": 18, "max": 122, "multiple": 2 }
+      }
+    }
+  },
+  "sizes": [
+    { "id": "any.8x10", "printer": "any", "width_mm": 203.2, "height_mm": 254, "bleed_mm": 3.175, "bindings": ["hardcover", "layflat", "softcover"] },
+    { "id": "any.10x8", "printer": "any", "width_mm": 254, "height_mm": 203.2, "bleed_mm": 3.175, "bindings": ["hardcover", "layflat", "softcover"] },
+    { "id": "any.8x8", "printer": "any", "width_mm": 203.2, "height_mm": 203.2, "bleed_mm": 3.175, "bindings": ["hardcover", "layflat", "softcover"] },
+    { "id": "any.a4-portrait", "printer": "any", "width_mm": 210, "height_mm": 297, "bleed_mm": 3, "bindings": ["hardcover", "layflat", "softcover"] },
+    { "id": "any.a4-landscape", "printer": "any", "width_mm": 297, "height_mm": 210, "bleed_mm": 3, "bindings": ["hardcover", "layflat", "softcover"] },
+    { "id": "any.210-square", "printer": "any", "width_mm": 210, "height_mm": 210, "bleed_mm": 3, "bindings": ["hardcover", "layflat", "softcover"] },
+    { "id": "any.a5-portrait", "printer": "any", "width_mm": 148, "height_mm": 210, "bleed_mm": 3, "bindings": ["softcover", "zine"] },
+    { "id": "any.5.5x8.5", "printer": "any", "width_mm": 139.7, "height_mm": 215.9, "bleed_mm": 3.175, "bindings": ["zine"] },
+    { "id": "selphy.half-postcard", "printer": "selphy", "width_mm": 74, "height_mm": 100, "bleed_mm": 0, "bindings": ["layflat"], "source": "https://asia.canon/en/support/6200468100", "checked": "2026-12-29" },
+    { "id": "dirtylittlezine.letter", "printer": "dirtylittlezine", "width_mm": 69.85, "height_mm": 107.95, "bleed_mm": 0, "bindings": ["zine"], "source": "https://dirtylittlezine.com/", "checked": "2026-12-29" },
+    { "id": "dirtylittlezine.a4", "printer": "dirtylittlezine", "width_mm": 74.25, "height_mm": 105, "bleed_mm": 0, "bindings": ["zine"], "source": "https://dirtylittlezine.com/", "checked": "2026-12-29" },
+    { "id": "dirtylittlezine.a3", "printer": "dirtylittlezine", "width_mm": 105, "height_mm": 148.5, "bleed_mm": 0, "bindings": ["zine"], "source": "https://dirtylittlezine.com/", "checked": "2026-12-29" },
+    { "id": "blurbweb.small-square", "printer": "blurbweb", "width_mm": 171.45, "height_mm": 168.275, "bleed_mm": 3.175, "bindings": ["softcover", "hardcover", "layflat"], "source": "https://www.blurb.com/make/pdf_to_book/booksize_calculator", "checked": "2026-12-28" },
+    { "id": "blurbweb.8x10", "printer": "blurbweb", "width_mm": 203.2, "height_mm": 254, "bleed_mm": 3.175, "bindings": ["softcover", "hardcover", "layflat"], "source": "https://www.blurb.com/make/pdf_to_book/booksize_calculator", "checked": "2026-12-28" },
+    { "id": "blurbweb.10x8", "printer": "blurbweb", "width_mm": 241.3, "height_mm": 203.2, "bleed_mm": 3.175, "bindings": ["softcover", "hardcover", "layflat"], "source": "https://www.blurb.com/make/pdf_to_book/booksize_calculator", "checked": "2026-12-28" },
+    { "id": "blurbweb.13x11", "printer": "blurbweb", "width_mm": 317.5, "height_mm": 269.875, "bleed_mm": 3.175, "bindings": ["hardcover", "layflat"], "source": "https://www.blurb.com/make/pdf_to_book/booksize_calculator", "checked": "2026-12-28" },
+    { "id": "blurbweb.12x12", "printer": "blurbweb", "width_mm": 298.45, "height_mm": 298.45, "bleed_mm": 3.175, "bindings": ["hardcover", "layflat"], "source": "https://www.blurb.com/make/pdf_to_book/booksize_calculator", "checked": "2026-12-28" },
+    { "id": "lulu.8.5x8.5", "printer": "lulu", "width_mm": 215.9, "height_mm": 215.9, "bleed_mm": 3.175, "bindings": ["hardcover", "softcover"], "source": "https://assets.lulu.com/media/guides/en/lulu-book-creation-guide.pdf", "checked": "2026-12-28" },
+    { "id": "lulu.11x8.5", "printer": "lulu", "width_mm": 279.4, "height_mm": 215.9, "bleed_mm": 3.175, "bindings": ["hardcover", "softcover"], "source": "https://assets.lulu.com/media/guides/en/lulu-book-creation-guide.pdf", "checked": "2026-12-28" },
+    { "id": "lulu.9x7", "printer": "lulu", "width_mm": 228.6, "height_mm": 177.8, "bleed_mm": 3.175, "bindings": ["hardcover", "softcover"], "source": "https://assets.lulu.com/media/guides/en/lulu-book-creation-guide.pdf", "checked": "2026-12-28" },
+    { "id": "prodigi.210-square", "printer": "prodigi", "width_mm": 210, "height_mm": 210, "bleed_mm": 0, "bindings": ["hardcover", "softcover", "layflat"], "source": "https://support.prodigi.com/hc/en-us/articles/17150417510940-Hardcover-photo-books-File-set-up-guidelines", "checked": "2026-12-28" },
+    { "id": "prodigi.294-square", "printer": "prodigi", "width_mm": 294, "height_mm": 294, "bleed_mm": 0, "bindings": ["hardcover"], "source": "https://support.prodigi.com/hc/en-us/articles/17150417510940-Hardcover-photo-books-File-set-up-guidelines", "checked": "2026-12-28" },
+    { "id": "prodigi.297-square", "printer": "prodigi", "width_mm": 297, "height_mm": 297, "bleed_mm": 0, "bindings": ["layflat"], "source": "https://support.prodigi.com/hc/en-us/articles/17150478672540-Layflat-photo-books-File-set-up-guidelines", "checked": "2026-12-28" },
+    { "id": "prodigi.a4-portrait", "printer": "prodigi", "width_mm": 210, "height_mm": 297, "bleed_mm": 0, "bindings": ["softcover"], "source": "https://support.prodigi.com/hc/en-us/articles/17150430223132-Softcover-photo-books-File-set-up-guidelines", "checked": "2026-12-28" },
+    { "id": "prodigi.a4-landscape", "printer": "prodigi", "width_mm": 297, "height_mm": 210, "bleed_mm": 0, "bindings": ["softcover"], "source": "https://support.prodigi.com/hc/en-us/articles/17150430223132-Softcover-photo-books-File-set-up-guidelines", "checked": "2026-12-28" }
+  ]
+}

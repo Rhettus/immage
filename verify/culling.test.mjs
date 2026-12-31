@@ -76,7 +76,7 @@ function marksOf(env, calls) {
 function fixture(overrides = {}) {
   const calls = [];
   const images = [{ imgid: 1, labels: 0 }, { imgid: 2, labels: 0 }, { imgid: 3, labels: 0 }];
-  const env = { reviewing: false, compareOn: false, cv: null, subject: null, video: false, remotePhoto: false, writing: false, targets: [], photo: null, current: null, images, allImages: images,
+  const env = { reviewing: false, compareOn: false, cv: null, subject: null, video: false, remotePhoto: false, writing: false, targets: [], photo: null, current: null, images, allImages: images, keywordScope: null,
     selection: new Set([1,2]), anchor: 2, keywordTargets, cullingKey, pickCullingTarget, autoAdvanceStep, autoAdvanceTarget, stepAllFrames, autoAdvance: false, letterOf, reviewKey: () => null, reviewDecision: () => undefined, reviewedNext: () => calls.push(['reviewedNext']), direction: {current:1},
     zoomRef: {current:null}, zoomAnchor: {current:null},
     document: { querySelector: selector => selector.includes(':hover') ? {getAttribute: () => '3'} : null },
@@ -94,6 +94,16 @@ test('actual K handler prefers selection; F starts under the pointer', () => {
   press('k'); press('f');
   assert.deepEqual(calls, [['keywords', [1,2]], ['photo', 3]]);
 });
+test('actual K handler uses the ordinary keyword scope but keeps an explicit lightbox photo', () => {
+  const scoped = fixture({ keywordScope: () => [{ imgid: 1, labels: 0 }], selection: new Set([1, 2]) });
+  scoped.press('k');
+  assert.deepEqual(scoped.calls, [['keywords', [1]]], 'the filter-hidden selected photo never reaches the dialog');
+
+  const lightbox = fixture({ current: { imgid: 2, labels: 0 }, keywordScope: () => [{ imgid: 1, labels: 0 }], selection: new Set([1, 2]) });
+  lightbox.press('k');
+  assert.deepEqual(lightbox.calls, [['keywords', [2]]], 'the displayed lightbox photo is an explicit target');
+});
+
 test('lightbox arrows and metadata operate on displayed photo only', () => {
   const f = fixture({ photo: 2, current: {imgid: 2, labels: 0} });
   f.env.current = f.env.images[1];

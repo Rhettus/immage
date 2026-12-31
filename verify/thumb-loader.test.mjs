@@ -266,6 +266,45 @@ test('trim() and release(): evict oldest off-screen bitmaps, never evict visible
   loader.clear();
 });
 
+test('retain(): grid and independent strip owners cannot evict each other\'s bitmaps', async () => {
+  const entries = new Map([1, 2, 3].map((id) => [id, entry(id)]));
+  globalThis.__invoke = async (cmd) => {
+    if (cmd === 'thumb_cached') return jpegThumb(100, 50);
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const loader = new ThumbLoader((id) => entries.get(id), () => 40_000);
+  loader.show([1], true);
+  const releaseStrip = loader.retain(1);
+  loader.show([1], false); // the grid goes away; the strip still owns the bitmap
+  loader.show([2], true); loader.show([2], false);
+  loader.show([3], true); loader.show([3], false);
+  loader.request([1, 2, 3]);
+  await flush(40);
+  loader.release();
+  assert.ok(loader.get(1), 'a retained strip bitmap survives grid hide and release()');
+  assert.equal(loader.get(2), undefined);
+  assert.equal(loader.get(3), undefined);
+
+  loader.show([1], true);
+  releaseStrip(); // the strip goes away; the grid still owns the same bitmap
+  loader.release();
+  assert.ok(loader.get(1), 'releasing the strip cannot hide the grid owner');
+  loader.show([1], false);
+  loader.release();
+  assert.equal(loader.get(1), undefined, 'the last owner releases the bitmap');
+
+  loader.request([2]);
+  await flush(30);
+  const releaseA = loader.retain(2), releaseB = loader.retain(2);
+  releaseA();
+  loader.release();
+  assert.ok(loader.get(2), 'one of two strip owners keeps the bitmap');
+  releaseB();
+  loader.release();
+  assert.equal(loader.get(2), undefined, 'the second strip owner is the last owner');
+  loader.clear();
+});
+
 test('requestDisplaySize(): upgrades visible thumbnail to next tier and skips upgrade when scrolled away or invalidated', async () => {
   const e = entry(9);
   const sizesAsked = [];

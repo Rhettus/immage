@@ -453,3 +453,36 @@ test('a photo already denoised keeps its own Color noise, and one without a plac
   batch.unmount();
   await flush();
 });
+
+test('compare bar shows visible hint, switches to split view with draggable divider, and persists choice', async () => {
+  calls.length = 0;
+  listeners.clear();
+  settings.set('immage.denoiseCompare', 'single');
+  invokeHandler = async (cmd) => cmd === 'ai_denoise_preview' ? fakePiece() : {};
+  const ui = mount({
+    imgid: 15, path: '/raws/c.cr2', center: { u: 0.5, v: 0.5 },
+    prepare: async () => {}, onRun: () => {}, onClose: () => {},
+  });
+  await flush();
+
+  const barText = () => textOf(ui.all().find((n) => n.props?.className === 'denoise-compare-bar'));
+  assert.match(barText(), /Hold to see it without AI Denoise/);
+  assert.equal(ui.all().some((n) => n.props?.className === 'split-bar'), false);
+
+  const seg = ui.all().find((n) => Array.isArray(n.props?.options) && n.props.options.some((o) => o.value === 'split'));
+  assert.ok(seg, 'expected Single / Split segmented control');
+  assert.equal(seg.props.value, 'single');
+
+  seg.props.onChange('split');
+  assert.equal(settings.get('immage.denoiseCompare'), 'split');
+  assert.match(barText(), /Drag the divider to compare/);
+  const divider = ui.all().find((n) => n.props?.className === 'split-bar');
+  assert.ok(divider, 'split divider rendered in split mode');
+  assert.equal(divider.props['aria-valuenow'], 50);
+
+  // Keyboard arrow moves divider
+  divider.props.onKeyDown({ code: 'ArrowRight', preventDefault() {} });
+  const moved = ui.all().find((n) => n.props?.className === 'split-bar');
+  assert.equal(moved.props['aria-valuenow'], 55);
+  ui.unmount();
+});

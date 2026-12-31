@@ -34,9 +34,9 @@ const { moduleSchema, setModule } = await import('../app/src/mcp/modules.ts');
 const state = (params, enabled = true) => ({ enabled, params, blend: null });
 const NONE = state('none', false), ONE = state('one'), TWO = state('two');
 
-test('only a raw in place mode removes in place', () => {
+test('supported photos (RAW and JPEG) in place mode remove in place', () => {
   assert.equal(removesInPlace('inplace', true), true);
-  assert.equal(removesInPlace('inplace', false), false, 'a JPEG keeps its preview and copy');
+  assert.equal(removesInPlace('inplace', false), false, 'an unsupported format keeps its preview and copy');
   assert.equal(removesInPlace('dng', true), false);
   assert.equal(removesInPlace('dng', false), false);
   // removals already there: the next ones join them, whatever the setting

@@ -14,12 +14,12 @@ export type ActionId =
   | "undo" | "redo" | "cut" | "copy" | "paste" | "select-all"
   | "copy-settings" | "paste-settings" | "paste-previous" | "preferences"
   | "virtual-copy" | "start-over" | "rotate-left" | "rotate-right" | "move-to-folder" | "copy-to-folder"
-  | "hdr-merge" | "pano-merge"
+  | "hdr-merge" | "pano-merge" | "new-book"
   | "crop" | "heal" | "wb-picker"
   | "rate-0" | "rate-1" | "rate-2" | "rate-3" | "rate-4" | "rate-5"
   | "label-red" | "label-yellow" | "label-green" | "label-blue" | "reject" | "auto-cull"
   | "zoom-in" | "zoom-out" | "zoom-toggle" | "fullscreen-preview" | "culling-preview" | "grid" | "people" | "faces" | "before-after" | "compare"
-  | "stats" | "hide-panels" | "clipping" | "raw-overexposed" | "next-scope" | "info-overlay" | "canvas" | "soft-proof" | "perf-overlay"
+  | "stats" | "books" | "hide-panels" | "clipping" | "raw-overexposed" | "next-scope" | "info-overlay" | "canvas" | "soft-proof" | "perf-overlay"
   | "shortcuts" | "user-guide" | "support-bundle" | "about";
 
 export type Platform = "mac" | "other";
@@ -37,12 +37,12 @@ export const ACTION_IDS: readonly ActionId[] = [
   "undo", "redo", "cut", "copy", "paste", "select-all",
   "copy-settings", "paste-settings", "paste-previous", "preferences",
   "virtual-copy", "start-over", "rotate-left", "rotate-right", "move-to-folder", "copy-to-folder",
-  "hdr-merge", "pano-merge",
+  "hdr-merge", "pano-merge", "new-book",
   "crop", "heal", "wb-picker",
   "rate-0", "rate-1", "rate-2", "rate-3", "rate-4", "rate-5",
   "label-red", "label-yellow", "label-green", "label-blue", "reject", "auto-cull",
   "zoom-in", "zoom-out", "zoom-toggle", "fullscreen-preview", "culling-preview", "grid", "people", "faces", "before-after", "compare",
-  "stats", "hide-panels", "clipping", "raw-overexposed", "next-scope", "info-overlay", "canvas", "soft-proof", "perf-overlay",
+  "stats", "books", "hide-panels", "clipping", "raw-overexposed", "next-scope", "info-overlay", "canvas", "soft-proof", "perf-overlay",
   "shortcuts", "user-guide", "support-bundle", "about",
 ];
 
@@ -95,6 +95,7 @@ export const MENUS: Menu[] = [
       item("copy-to-folder", t("menu.copy-to-folder")), sep(),
       item("hdr-merge", t("menu.hdr-merge"), "⌃H"),
       item("pano-merge", t("menu.pano-merge"), "⌃M"), sep(),
+      item("new-book", t("menu.new-book")), sep(),
       item("crop", t("menu.crop"), "R"),
       item("heal", t("menu.heal"), "Q"),
       item("wb-picker", t("menu.wb-picker"), "W"), sep(),
@@ -126,7 +127,8 @@ export const MENUS: Menu[] = [
       item("faces", t("menu.faces"), "⇧F"),
       item("before-after", t("menu.before-after"), "Y"),
       item("compare", t("menu.compare"), "C"), sep(),
-      item("stats", t("menu.stats")), sep(),
+      item("stats", t("menu.stats")),
+      item("books", t("menu.books")), sep(),
       item("hide-panels", t("menu.hide-panels"), "Tab"),
       item("clipping", t("menu.clipping"), "J"),
       item("raw-overexposed", t("menu.raw-overexposed"), "⇧O"),

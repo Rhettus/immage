@@ -754,3 +754,12 @@ fn the_next_client_is_served_while_the_last_connection_is_still_ending() {
     }
     r.finish();
 }
+
+#[test]
+fn a_replaced_program_is_found_at_its_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("immage");
+    std::fs::write(&exe, b"").unwrap();
+    assert_eq!(undeleted(PathBuf::from(format!("{} (deleted)", exe.display()))), exe);
+    assert_eq!(undeleted(exe.clone()), exe);
+}

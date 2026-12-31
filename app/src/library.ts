@@ -41,7 +41,7 @@ export type ImageEntry = {
   imgid: number;
   media_kind?: "photo" | "video" | null;
   video_fingerprint?: string | null;
-  location?: { latitude: number; longitude: number } | null;
+  location?: { latitude: number; longitude: number; elevation?: number | null } | null;
   path: string;
   filename: string;
   derived_from?: string | null;
@@ -492,6 +492,9 @@ export class ThumbLoader {
   private bytes = 0;
   // on screen now (show), and when each was last
   private visible = new Set<Id>();
+  // Independent owners such as the large-map target strip retain a bitmap
+  // without being able to hide the grid's own visibility (or vice versa).
+  private retained = new Map<Id, number>();
   private visibleSizes = new Map<number, { size: number; pixels: number }>();
   private attemptedSizes = new Map<number, number>();
   private seen = new Map<Id, number>();
@@ -591,6 +594,27 @@ export class ThumbLoader {
               private fetchKnown?: (key: string) => Promise<ImageBitmap | null>) {}
 
   get(imgid: Id) { return this.cache.get(imgid); }
+
+  private shown(id: Id): boolean { return this.visible.has(id) || this.retained.has(id); }
+  private shownIds(): Set<Id> {
+    return this.retained.size ? new Set([...this.visible, ...this.retained.keys()]) : this.visible;
+  }
+
+  /** Retain one independent owner until its returned release is called. */
+  retain(id: Id): () => void {
+    this.retained.set(id, (this.retained.get(id) ?? 0) + 1);
+    this.seen.set(id, ++this.clock);
+    this.checkSaved();
+    this.poke();
+    let mounted = true;
+    return () => {
+      if (!mounted) return;
+      mounted = false;
+      const count = this.retained.get(id) ?? 0;
+      if (count <= 1) this.retained.delete(id);
+      else this.retained.set(id, count - 1);
+    };
+  }
 
   // Reads only observed in-memory dimensions; this does not touch bitmap LRU.
   aspectRatio(id: Id, fallback = 1) {
@@ -714,6 +738,7 @@ export class ThumbLoader {
     const key = knownKey(entry);
     this.adopted.add(key);
     this.visible.delete(key);
+    this.retained.delete(key);
     const ratio = this.aspectRatios.get(key);
     if (ratio !== undefined) {
       this.aspectRatios.delete(key);
@@ -755,7 +780,7 @@ export class ThumbLoader {
 
   private checkSaved() {
     if (!this.unchecked.size && !this.unsure.size) return;
-    for (const id of this.visible) {
+    for (const id of this.shownIds()) {
       if (this.checking >= CHECKS) return;
       if (typeof id !== "number" || !this.cache.has(id)) continue;
       const size = this.unsure.get(id);
@@ -829,7 +854,7 @@ export class ThumbLoader {
     const ids: number[] = [], photos: { path: string; version: number; server: boolean }[] = [];
     for (const id of this.toDisk) {
       if (ids.length === SAVED_BATCH) break;
-      if (this.visible.has(id) || this.urgent.has(id)) continue;
+      if (this.shown(id) || this.urgent.has(id)) continue;
       // a known one is only a stand-in: it is asked for again on screen
       if (typeof id === "string") { this.toDisk.delete(id); continue; }
       const entry = id >= 0 ? this.entryOf(id) : undefined;
@@ -845,7 +870,7 @@ export class ThumbLoader {
       const shape = saved[k];
       if (!shape) { this.unsaved.add(id); return; }
       // it came on screen meanwhile
-      if (this.visible.has(id) || this.urgent.has(id)) return;
+      if (this.shown(id) || this.urgent.has(id)) return;
       this.toDisk.delete(id);
       if (this.asked.has(id)) this.done.add(id);
       this.aspectChanged(id, shape[0] / shape[1]);
@@ -922,6 +947,7 @@ export class ThumbLoader {
     this.aspectWatchers.forEach((on) => on(null));
     this.bytes = 0;
     this.visible.clear();
+    this.retained.clear();
     this.visibleSizes.clear();
     this.attemptedSizes.clear();
     this.seen.clear();
@@ -1009,7 +1035,7 @@ export class ThumbLoader {
   // sort the cache for every thumbnail; never one on screen
   private trim(limit = this.limit()) {
     if (this.bytes <= limit && limit > 0) return;
-    const gone = [...this.cache.keys()].filter((id) => !this.visible.has(id))
+    const gone = [...this.cache.keys()].filter((id) => !this.shown(id))
       .sort((a, b) => (this.seen.get(a) ?? 0) - (this.seen.get(b) ?? 0));
     for (const id of gone) {
       if (this.bytes <= limit * 0.9) break;
@@ -1038,8 +1064,9 @@ export class ThumbLoader {
         // before checking the rest of the folder's disk cache: on screen, the
         // disk then the engine; then the disk, then the engine, those asked
         // for first before the rest
-        let disk = this.nextOnDisk(this.visible);
-        let id = disk.length ? undefined : this.firstIn(this.visible, this.toEngine);
+        const shown = this.shownIds();
+        let disk = this.nextOnDisk(shown);
+        let id = disk.length ? undefined : this.firstIn(shown, this.toEngine);
         if (!disk.length && id === undefined) {
           disk = this.nextOnDisk(this.urgent);
           if (!disk.length && !this.held) {
@@ -1138,7 +1165,7 @@ export class ThumbLoader {
         this.rendering.add(id);
         const work = size && !making
           ? this.fetchUpgrade(id, size)
-          : this.fetch(id, !this.visible.has(id), size, refresh);
+          : this.fetch(id, !this.shown(id), size, refresh);
         void work.finally(() => {
           this.rendering.delete(id);
           const queued = !this.stale.has(id) && this.queueUpgrade(id);
@@ -1214,7 +1241,7 @@ export class ThumbLoader {
       if (generation !== this.generation) return;
       // refused as background work (its share is slow, engine.rs `busy`)
       // but on screen by now: asked again, as one the user waits on
-      if (background && this.visible.has(id)) {
+      if (background && this.shown(id)) {
         this.toEngineFirst(id);
         // once this fetch's own cleanup in run() has let it go
         window.setTimeout(() => void this.run(), 0);

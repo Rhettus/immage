@@ -36,8 +36,10 @@ const CULL_MEMORY_AHEAD = 3;
 const CULL_DISK_AHEAD = 12;
 const reviewShortcut = IS_MAC ? "Meta+Enter" : "Control+Enter";
 
-export function GridCulling({ images: gridImages, allImages, covers, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null, closeSignal = 0 }: {
+export function GridCulling({ images: gridImages, allImages, keywordScope, covers, selection, anchor, thumbnail, activeEditorId, revisionOf, refreshPending, prepare, onEdit, onMeta, onTogglePick, onKeywords, onCullChanges, onShortcuts, scope = null, closeSignal = 0 }: {
   images: ImageEntry[]; allImages: ImageEntry[];
+  // Only ordinary keyword targets use this scope; cull identity and stacks keep allImages.
+  keywordScope?: () => ImageEntry[];
   // the grid's collapsed stacks: cover -> the files behind it
   covers: ReadonlyMap<number, ImageEntry[]>; selection: Set<number>; anchor: number | null;
   thumbnail: (id: number) => ImageBitmap | undefined;
@@ -428,7 +430,8 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
       if (focused?.tagName === "SELECT") return;
       if (video && e.code === "Space" && focused?.closest(".culling-video")) return;
       const adjustSlider = !!focused?.closest('input[type="range"]') && (k === "arrowleft" || k === "arrowright");
-      const chosen = keywordTargets(allImages, selection);
+      const keywordImages = keywordScope?.() ?? allImages;
+      const chosen = keywordTargets(keywordImages, selection);
       const target = pickCullingTarget(images, undefined, document.querySelector(".filmstrip.grid .thumb:hover")?.getAttribute("data-imgid"), anchor, selection);
       const { kind, action } = cullingKey(k, {
         photo, keywordsOpen: targets.length > 0, writing,
@@ -465,7 +468,7 @@ export function GridCulling({ images: gridImages, allImages, covers, selection, 
         }
         case "closeLightbox": setPhoto(null); break;
         case "toggleLightbox": direction.current = 1; setPhoto(photo ? null : target?.imgid ?? null); break;
-        case "keywords": if (!remotePhoto) void keywords(current ? [current] : keywordTargets(allImages, selection, target?.imgid)); break;
+        case "keywords": if (!remotePhoto) void keywords(current ? [current] : keywordTargets(keywordImages, selection, target?.imgid)); break;
         case "toggleZoom": if (video || remotePhoto) break; zoomAnchor.current = null; setZoom(zoomRef.current === null ? 1 : null); break;
         case "step": {
           if (compareOn && cv && subject) {

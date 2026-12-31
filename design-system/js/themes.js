@@ -1,5 +1,5 @@
 /* Built-in themes, copied from app/src/themes.ts BUILTIN_THEMES and app/src/themes/*.json @ 30d9d123, in the app's order. */
-/* Graph background and grid follow the theme. The Tone equalizer histogram uses the theme text-2 color. The Color equalizer hue axis shows the same colors across themes and the picked hue marker uses the theme text color. The WB pipette/readout likewise follows each theme's accent, panel and text tokens. */
+/* Graph background and grid follow the theme. The Tone equalizer histogram uses the theme text-2 color. The Color equalizer hue axis shows the same colors across themes and the picked hue marker uses the theme text color. The WB pipette/readout likewise follows each theme's accent, panel and text tokens. Geotag adds no theme-color entries: its panel, draft sections, Review/Undo rows, saved-place pager, drop hint/outline and target strip reuse these tokens and the root's scheme-derived --warn. */
 window.IMMAGE_THEMES = [
  {
   "id": "dark",

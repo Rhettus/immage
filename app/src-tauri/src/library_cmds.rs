@@ -2,13 +2,14 @@
 // Copyright (C) 2026 the Immage authors
 
 use crate::cache::Caches;
+use crate::engine::{RequestError, RequestPhase};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use crate::typed_library::{CaptureTimeEntry, CaptureTimesReply, CopyReply, FilesReply, FolderReply, KeptFile, KeywordsReply, LibraryImage, SubFolder, ThumbReply, TrashReply};
+use crate::typed_library::{CaptureTimeEntry, CaptureTimesReply, CopyReply, EngineGeolocationValue, FilesReply, FolderReply, KeptFile, KeywordsReply, LibraryImage, LocationGetReply, LocationSetOutcome, LocationSetReply, SubFolder, ThumbReply, TrashReply};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use crate::AppState;
 use crate::typed_library::{video_candidate, MediaKind};
@@ -2167,6 +2168,239 @@ pub(crate) async fn meta_set(state: State<'_, AppState>, imgid: i64, fields: Map
     Ok(())
 }
 
+fn location_set_refusal(reason: impl Into<String>) -> LocationSetReply {
+    LocationSetReply {
+        outcome: LocationSetOutcome::NotAttempted,
+        before: None,
+        after: None,
+        current: None,
+        reason: Some(reason.into()),
+    }
+}
+
+fn location_set_unknown(reason: impl Into<String>) -> LocationSetReply {
+    LocationSetReply {
+        outcome: LocationSetOutcome::Unknown,
+        before: None,
+        after: None,
+        current: None,
+        reason: Some(reason.into()),
+    }
+}
+
+fn parse_location_set_reply(reply: Value) -> Result<LocationSetReply, String> {
+    serde_json::from_value(reply).map_err(|error| format!("unreadable location_set reply: {error}"))
+}
+
+fn location_set_reply_or_unknown(reply: Value) -> LocationSetReply {
+    parse_location_set_reply(reply).unwrap_or_else(|error| location_set_unknown(error))
+}
+
+fn location_set_request_error(error: RequestError) -> LocationSetReply {
+    // Resolve, identity, and epoch failures happen before location_set is
+    // sent. Write, reply, and protocol failures happen after bytes may have
+    // reached the engine. An explicit ok:false reply has no structured
+    // location outcome or rollback, so it is conservatively unknown too;
+    // structured engine `failed` replies are parsed separately below.
+    if matches!(
+        error.phase(),
+        RequestPhase::Resolve
+            | RequestPhase::ResolveRestart
+            | RequestPhase::Identity
+            | RequestPhase::Epoch
+            | RequestPhase::NeedsImport
+    ) {
+        location_set_refusal(error.message())
+    } else {
+        location_set_unknown(error.message())
+    }
+}
+
+fn location_photo(state: &AppState, path: &str, version: i64, epoch: u64)
+    -> Result<(i64, crate::library_ids::Photo), String>
+{
+    if path.is_empty() || version < 0 || epoch == 0 {
+        return Err("invalid photo identity".into());
+    }
+    let requested = crate::library_ids::Photo { path: path.into(), version };
+    // Do not use cached_photo here: its real-id fast path can outlive the
+    // identity that the page requested. The phased request resolves this
+    // stable handle again after checking the epoch.
+    let handle = state.tagged.location_handle(path, version)
+        .map_err(|error| crate::library_ids::location_id_message(error, &requested))?;
+    let photo = state.tagged.known_photo(handle).ok_or_else(|| {
+        crate::library_ids::location_id_message(crate::library_ids::LocationIdError::UnknownHandle, &requested)
+    })?;
+    if photo != requested {
+        return Err(crate::library_ids::location_id_message(
+            crate::library_ids::LocationIdError::Mismatch,
+            &requested,
+        ));
+    }
+    Ok((handle, photo))
+}
+
+fn validate_location(location: &Option<EngineGeolocationValue>, name: &str) -> Result<(), String> {
+    let Some(location) = location else { return Ok(()) };
+    let latitude = location.latitude.as_f64()
+        .ok_or_else(|| format!("{name} needs numeric latitude"))?;
+    let longitude = location.longitude.as_f64()
+        .ok_or_else(|| format!("{name} needs numeric longitude"))?;
+    if !latitude.is_finite() || latitude.abs() > 90.0 {
+        return Err(format!("{name} latitude must be between -90 and 90"));
+    }
+    if !longitude.is_finite() || longitude.abs() > 180.0 {
+        return Err(format!("{name} longitude must be between -180 and 180"));
+    }
+    if let Some(elevation) = &location.elevation {
+        let elevation = elevation.as_f64()
+            .ok_or_else(|| format!("{name} elevation must be numeric or null"))?;
+        if !elevation.is_finite() {
+            return Err(format!("{name} elevation must be finite or null"));
+        }
+    }
+    Ok(())
+}
+
+async fn location_drive(path: String) -> Result<(), String> {
+    match tauri::async_runtime::spawn_blocking(move || volumes::answering(Path::new(&path))).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("drive is not answering".into()),
+        Err(error) => Err(format!("drive check failed: {error}")),
+    }
+}
+
+// One exact path+version per call. location_photo supplies a stable handle;
+// Tagged::resolve imports it under its gate, and prepare_cached replaces it
+// with the current real engine id after the epoch check. Path+version+epoch,
+// never an old imgid, define the target.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn location_set(app: AppHandle, state: State<'_, AppState>, path: String, version: i64,
+                                 epoch: u64, expected: Option<EngineGeolocationValue>,
+                                 after: Option<EngineGeolocationValue>, restoring: bool,
+                                 force: bool) -> Result<LocationSetReply, String> {
+    let (handle, photo) = match location_photo(&state, &path, version, epoch) {
+        Ok(photo) => photo,
+        Err(error) => return Ok(location_set_refusal(error)),
+    };
+    if let Err(error) = location_drive(photo.path.clone()).await {
+        return Ok(location_set_refusal(error));
+    }
+    if let Err(error) = validate_location(&expected, "expected")
+        .and_then(|_| validate_location(&after, "after"))
+    {
+        return Ok(location_set_refusal(error));
+    }
+    let location = match serde_json::to_value(&after) {
+        Ok(location) => location,
+        Err(error) => return Ok(location_set_refusal(format!("invalid location: {error}"))),
+    };
+    let mut mirror_fields = Map::new();
+    mirror_fields.insert("location".into(), location);
+    let mirror_patch = crate::mirror_notes::meta_fields(&mirror_fields);
+    let req = json!({
+        "cmd": "location_set",
+        "imgid": handle,
+        "path": photo.path.clone(),
+        "version": photo.version,
+        "epoch": epoch,
+        "expected": expected,
+        "after": after,
+        "restoring": restoring,
+        "force": force,
+    });
+    let reply = match state.request_in_epoch_phased(
+        "location_set",
+        req,
+        Some(epoch),
+        Some(photo.clone()),
+        Ok,
+    ) {
+        Ok(reply) => reply,
+        Err(error) => return Ok(location_set_request_error(error)),
+    };
+    let result = location_set_reply_or_unknown(reply);
+    if result.outcome == LocationSetOutcome::Applied {
+        crate::mirror_notes::fields(&state, Some(photo.clone()), mirror_patch);
+        // Return the write result now. This blocking task takes the index
+        // snapshot before the existing bounded queue makes the second meta
+        // request; it holds no lock from the write.
+        tauri::async_runtime::spawn_blocking(move || {
+            queue_search_metadata_refresh(&app.state::<AppState>(), photo);
+        });
+    }
+    Ok(result)
+}
+
+fn parse_location_get_reply(
+    reply: Value,
+    requested: &crate::library_ids::Photo,
+    epoch: u64,
+    resolve_imgid: impl FnOnce(i64, &crate::library_ids::Photo)
+        -> Result<i64, crate::library_ids::LocationIdError>,
+) -> Result<LocationGetReply, String> {
+    let meta: bindings::MetaReply = serde_json::from_value(reply)
+        .map_err(|error| format!("location_get: unexpected reply: {error}"))?;
+    let bindings::MetaImage { imgid, path, version, location, .. } = meta.image;
+    let resolved = crate::library_ids::Photo {
+        path: path.clone(),
+        version: i64::from(version),
+    };
+    if &resolved != requested {
+        return Err(crate::library_ids::location_id_message(
+            crate::library_ids::LocationIdError::Mismatch,
+            requested,
+        ));
+    }
+    // read_stdout may already have translated the meta reply's real imgid to
+    // its stable handle. Resolve either representation back to the real id
+    // while the phased request still holds the engine lock.
+    let imgid = resolve_imgid(imgid, &resolved)
+        .map_err(|error| crate::library_ids::location_id_message(error, &resolved))?;
+    let current = location.map(|location| EngineGeolocationValue {
+        latitude: location.latitude,
+        longitude: location.longitude,
+        elevation: location.elevation,
+    });
+    Ok(LocationGetReply {
+        path,
+        version: resolved.version,
+        imgid,
+        epoch,
+        current,
+    })
+}
+
+// The authoritative full-location read for staging and post-restart re-reads.
+// It uses the same path+version+epoch resolution as location_set, then the
+// existing meta command; an old imgid is never accepted from the page.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn location_get(state: State<'_, AppState>, path: String, version: i64,
+                                 epoch: u64) -> Result<LocationGetReply, String> {
+    let (handle, photo) = location_photo(&state, &path, version, epoch)?;
+    location_drive(photo.path.clone()).await?;
+    let req = json!({
+        "cmd": "meta",
+        "imgid": handle,
+        "path": photo.path.clone(),
+        "version": photo.version,
+        "epoch": epoch,
+    });
+    let tagged = state.tagged.clone();
+    let requested = photo.clone();
+    state.request_in_epoch_phased(
+        "location_get",
+        req,
+        Some(epoch),
+        Some(photo),
+        move |reply| parse_location_get_reply(reply, &requested, epoch, |imgid, identity| {
+            tagged.resolve_location_reply(imgid, identity)
+        }),
+    ).map_err(|error| error.message().to_string())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn capture_times(state: State<'_, AppState>, entries: Vec<CaptureTimeEntry>) -> Result<CaptureTimesReply, String> {
@@ -2252,6 +2486,133 @@ fn paired_jpeg_size_at(raw: &Path) -> Option<[u32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_get_reply_returns_exact_real_identity_without_id_contamination() {
+        let fixtures: Value = serde_json::from_str(include_str!("../tests/engine-replies/meta.json")).unwrap();
+        let mut translated = fixtures[0]["reply"].clone();
+        translated["image"]["location"] = json!({
+            "latitude": 40.0,
+            "longitude": -70.0,
+            "elevation": 50.0,
+        });
+        let raw = translated.clone();
+        let image = &translated["image"];
+        let requested = crate::library_ids::Photo {
+            path: image["path"].as_str().unwrap().into(),
+            version: image["version"].as_i64().unwrap(),
+        };
+        let real = image["imgid"].as_i64().unwrap();
+        let mut ids = crate::library_ids::LibraryIds::default();
+        let handle = ids.location_handle(&requested.path, requested.version).unwrap();
+        ids.reply(&mut translated);
+        assert_eq!(translated["image"]["imgid"], json!(real));
+        let mut handled = raw.clone();
+        handled["image"]["imgid"] = json!(handle);
+
+        // A location-only handle never rewrites ordinary replies. The command
+        // still accepts either exact representation and returns the real id.
+        for reply in [raw, translated, handled] {
+            let parsed = parse_location_get_reply(reply, &requested, 23, |imgid, identity| {
+                ids.resolve_location_reply(imgid, identity)
+            }).unwrap();
+            assert_eq!(parsed.path, requested.path);
+            assert_eq!(parsed.version, requested.version);
+            assert_eq!(parsed.imgid, real);
+            assert_eq!(parsed.epoch, 23);
+            assert_eq!(serde_json::to_value(parsed.current).unwrap(), json!({
+                "latitude": 40.0,
+                "longitude": -70.0,
+                "elevation": 50.0,
+            }));
+        }
+
+        let wrong = crate::library_ids::Photo {
+            path: requested.path.clone(),
+            version: requested.version + 1,
+        };
+        let error = parse_location_get_reply(fixtures[0]["reply"].clone(), &wrong, 23, |imgid, identity| {
+            ids.resolve_location_reply(imgid, identity)
+        }).unwrap_err();
+        assert!(error.contains("identity mismatch"), "{error}");
+    }
+
+    #[test]
+    fn location_set_errors_use_phase_instead_of_error_strings() {
+        for (phase, outcome) in [
+            (RequestPhase::Resolve, LocationSetOutcome::NotAttempted),
+            (RequestPhase::ResolveRestart, LocationSetOutcome::NotAttempted),
+            (RequestPhase::Identity, LocationSetOutcome::NotAttempted),
+            (RequestPhase::Epoch, LocationSetOutcome::NotAttempted),
+            (RequestPhase::NeedsImport, LocationSetOutcome::NotAttempted),
+            (RequestPhase::Write, LocationSetOutcome::Unknown),
+            (RequestPhase::Reply, LocationSetOutcome::Unknown),
+            (RequestPhase::Protocol, LocationSetOutcome::Unknown),
+            (RequestPhase::Refused, LocationSetOutcome::Unknown),
+            (RequestPhase::Callback, LocationSetOutcome::Unknown),
+        ] {
+            // Deliberately use the same misleading text for every phase.
+            let error = RequestError::new(phase, "engine restarted");
+            assert_eq!(location_set_request_error(error).outcome, outcome, "{phase:?}");
+        }
+        let pre_send = RequestError::new(RequestPhase::Resolve, "engine write: broken pipe");
+        assert_eq!(location_set_request_error(pre_send).outcome, LocationSetOutcome::NotAttempted);
+        let post_send = RequestError::new(RequestPhase::Write, "validation refused");
+        assert_eq!(location_set_request_error(post_send).outcome, LocationSetOutcome::Unknown);
+    }
+
+    #[test]
+    fn location_set_reply_preserves_explicit_nulls_and_elevation() {
+        let reply = parse_location_set_reply(json!({
+            "outcome": "applied",
+            "before": null,
+            "after": { "latitude": 37.5, "longitude": -8.25, "elevation": null }
+        })).unwrap();
+        assert_eq!(reply.before, None);
+        assert_eq!(reply.after.as_ref().unwrap().elevation, None);
+        let encoded = serde_json::to_value(&reply).unwrap();
+        assert!(encoded["before"].is_null() && encoded["current"].is_null());
+        assert!(encoded["after"]["elevation"].is_null());
+
+        for outcome in ["applied", "unchanged", "failed"] {
+            let mut value = json!({
+                "outcome": outcome,
+                "before": null,
+                "after": null,
+            });
+            if outcome == "failed" { value["reason"] = json!("write failed"); }
+            let reply = parse_location_set_reply(value).unwrap();
+            assert_eq!(reply.before, None);
+            assert_eq!(reply.after, None);
+        }
+        let conflict = parse_location_set_reply(json!({"outcome": "conflict", "current": null})).unwrap();
+        assert_eq!(conflict.current, None);
+
+        assert_eq!(serde_json::to_value(LocationSetOutcome::NotAttempted).unwrap(), json!("not_attempted"));
+        let local = serde_json::to_value(location_set_refusal("drive is not answering")).unwrap();
+        assert_eq!(local["outcome"], json!("not_attempted"));
+        assert!(local["before"].is_null() && local["after"].is_null() && local["current"].is_null());
+        assert_eq!(local["reason"], json!("drive is not answering"));
+        assert!(parse_location_set_reply(local).is_ok());
+    }
+
+    #[test]
+    fn location_set_reply_rejects_missing_fields_instead_of_using_null() {
+        for (reply, field) in [
+            (json!({"outcome": "applied", "before": null}), "after"),
+            (json!({"outcome": "applied", "after": null}), "before"),
+            (json!({"outcome": "unchanged", "before": null}), "after"),
+            (json!({"outcome": "conflict"}), "current"),
+            (json!({"outcome": "failed", "reason": "write failed", "before": null}), "after"),
+            (json!({"outcome": "failed", "reason": "write failed", "after": null}), "before"),
+            (json!({"outcome": "failed", "before": null, "after": null}), "reason"),
+            (json!({"outcome": "failed", "reason": null, "before": null, "after": null}), "reason"),
+        ] {
+            let error = parse_location_set_reply(reply.clone()).unwrap_err();
+            assert!(error.contains(field), "{error}");
+            assert_eq!(location_set_reply_or_unknown(reply).outcome, LocationSetOutcome::Unknown);
+        }
+    }
 
     #[test]
     fn a_failed_mapped_listing_never_reads_the_share() {

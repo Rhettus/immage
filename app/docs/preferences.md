@@ -118,22 +118,38 @@ Turn on **Learn from my reviews** to let Auto Cull learn from reviewed sets (kee
 
 Turn on **Let an assistant edit the open photo** in the **AI assistant** card to
 let an assistant that supports MCP, such as Claude Code, change the photo open
-in the Immage window. The switch is off by default. Below it, the setup command
-adds Immage to Claude Code: select **Copy**, change the path to where Immage is
-on your computer, and run it in a terminal. For other assistants, see [Connect
-another assistant](ai-assistant.md#connect-another-assistant). While an
+in the Immage window. The switch is off by default. While an
 assistant is connected, the card shows its name. Another Immage window may
 already serve assistants. The card then says so, and you can turn the switch off
 there. See [Let the assistant edit the open
 photo](ai-assistant.md#let-the-assistant-edit-the-open-photo).
 
+Turn on **Let assistants see your library** to let an assistant look through
+one folder and make and change [books](books.md). Immage asks you to choose the
+folder, then asks whether to allow it; only **Allow** turns the switch on. The
+assistant sees that folder and its subfolders and nothing else; **Change…**
+below the switch shares another folder instead. It
+sees stars, picks, labels and the photos as edited, and changes none of them.
+The switch is off by default and works whether Immage is open or not. See
+[Make a photo book](ai-assistant.md#make-a-photo-book).
+
+**Connect AI apps** lists the AI apps found on this computer, such as Claude
+Desktop, Claude Code, ChatGPT Codex, Google Antigravity, Gemini CLI, Cursor,
+Windsurf, LM Studio and VS Code. Select **Connect** to add Immage to an app's
+settings, then restart the app; if **Let assistants see your library** is off,
+connecting asks you for its folder too. **Disconnect** takes Immage out again, and **Update** points an
+app at this copy of Immage after you moved it. Apps not on this computer are
+named in one line below. For any other app, **Show the command** has the
+terminal command. See [Connect your assistant to
+Immage](ai-assistant.md#connect-your-assistant-to-immage).
+
 ## Backup
 
 1. Open **General › Backup** and select **Back Up…**.
-2. Select components to include (preferences, library settings, Auto Cull learning, presets, looks, plugins, keywords/darktable data, People & face data). Every available part starts selected except **People & face data**.
+2. Select components to include (preferences, library settings, Auto Cull learning, presets, looks, plugins, keywords/darktable data, books, People & face data). Every available part starts selected except **People & face data**.
 3. Save the ZIP file.
 
-To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring.
+To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring. Books are merged: a restored book keeps the one it replaces as a version, and books made since the backup stay. A restore never turns on **Let assistants see your library** or changes its folder: those stay as they are on this computer.
 
 **People & face data** holds the names you gave people and the face data,
 which is biometric. Tick it only when you want it in the backup, and keep a

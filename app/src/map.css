@@ -41,3 +41,28 @@
 .map-place b { font-weight: 500; }
 .map-place small { color: var(--text-3); font-size: var(--fs-small); }
 .map-count { color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+.map-drop-ready { outline: 3px solid var(--accent); outline-offset: -3px; }
+.map-drag-hint {
+  position: absolute; z-index: 3; inset-block-start: 12px; inset-inline: 0;
+  inline-size: fit-content; max-inline-size: calc(100% - 24px); margin: 0; margin-inline: auto;
+  padding: 6px 10px; border-radius: var(--radius-ctl);
+  background: var(--accent); color: var(--panel); font-size: var(--fs-small); font-weight: 600;
+  pointer-events: none; white-space: normal; text-align: center;
+}
+
+/* Keyboard equivalents for canvas pins: saved choices stage their own stored
+   coordinates; draft choices open the same review as the draft row. */
+.geotag-map-choices { display: flex; flex-wrap: wrap; gap: var(--sp-2); max-block-size: 132px; overflow-y: auto; }
+.geotag-map-pages { display: flex; flex: 1 0 100%; align-items: center; justify-content: center; gap: var(--sp-3); }
+.geotag-map-pages > span { color: var(--text-2); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+.geotag-map-pages .btn { display: inline-flex; align-items: center; padding: 3px 6px; }
+[dir="rtl"] .geotag-map-page-icon { transform: scaleX(-1); }
+.geotag-map-choice {
+  padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius-ctl);
+  background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-small); cursor: pointer;
+}
+.geotag-map-choice:hover { background: var(--hover); }
+.geotag-map-choice:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.geotag-map-choice.draft { border-color: var(--accent); }
+.geotag-map-choice small { display: block; color: var(--text-2); font-size: var(--fs-micro); }

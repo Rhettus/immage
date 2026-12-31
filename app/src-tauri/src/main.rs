@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cache;
+mod handoff;
 mod stall_watch;
 mod catalog_index;
 mod search_analysis;
@@ -93,6 +94,21 @@ mod typed_catalog;
 mod scrub;
 mod support_bundle;
 mod backup;
+mod books;
+mod books_layout;
+mod books_cmds;
+mod books_mcp;
+mod books_pictures;
+mod books_media;
+mod books_insight;
+mod books_smart;
+mod books_analysis;
+mod books_render;
+mod books_proof;
+mod books_pdf;
+mod books_export;
+mod books_blurb;
+mod books_chat;
 mod film_packs;
 mod model_dirs;
 mod cli;
@@ -102,6 +118,7 @@ mod mcp;
 mod mcp_window;
 mod instance_lock;
 mod keyword_suggest;
+mod assistant_clients;
 mod assistant_link;
 mod assistant_window;
 mod bindings;
@@ -145,7 +162,7 @@ mod video_metadata;
 mod video_transport;
 
 use cache::Caches;
-use engine::{BaseCancel, Engine, Tagged, Timing};
+use engine::{BaseCancel, Engine, RequestError, RequestPhase, Tagged, Timing};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -251,28 +268,57 @@ impl AppState {
 
     fn request_in_epoch<T>(&self, operation: &'static str, req: Value, epoch: Option<u64>,
                            then: impl FnOnce(Value) -> Result<T, String>) -> Result<T, String> {
+        self.request_in_epoch_phased(operation, req, epoch, None, then)
+            .map_err(String::from)
+    }
+
+    // `identity` is the exact path+version for geotag requests. Resolve may
+    // import under the photo gate before taking the engine mutex; the phased
+    // request then resolves the stable handle again after the epoch check,
+    // while the engine mutex is held. No import gate is taken under that
+    // mutex, and index/mirror work still happens after it is released.
+    pub(crate) fn request_in_epoch_phased<T>(
+        &self,
+        operation: &'static str,
+        req: Value,
+        epoch: Option<u64>,
+        identity: Option<crate::library_ids::Photo>,
+        then: impl FnOnce(Value) -> Result<T, String>,
+    ) -> Result<T, RequestError> {
+        if identity.is_some() && epoch.is_none() {
+            return Err(RequestError::new(
+                RequestPhase::Identity,
+                "exact photo identity requires an engine epoch",
+            ));
+        }
         blocking(|| {
             let mut then = Some(then);
             for attempt in 0..3 {
-                match self.tagged.resolve(&req) {
-                    Err(e) if attempt < 2 && self.tagged.restarted(&e) => {
+                match self.tagged.resolve_phased(&req, identity.as_ref()) {
+                    Err(e) if attempt < 2 && identity.is_none() && matches!(
+                        e.phase(),
+                        RequestPhase::ResolveRestart | RequestPhase::Epoch
+                    ) => {
                         drop(self.engine.lock(operation, None));
                         continue;
                     }
-                    other => other?,
+                    Err(e) => return Err(e),
+                    Ok(()) => {}
                 }
                 let asked = Instant::now();
                 let mut engine = self.engine.lock(operation, None);
                 if epoch.is_some_and(|expected| expected != engine.epoch()) {
-                    return Err("engine restarted".into());
+                    return Err(RequestError::new(RequestPhase::Epoch, "engine restarted"));
                 }
                 engine.set_operation(operation);
                 let waited = asked.elapsed();
-                let result = engine.request_unsettled(req.clone());
+                let result = engine.request_unsettled_phased(req.clone(), identity.as_ref());
                 let link = engine.link();
                 let result = result.and_then(|(sent, reply)| {
                     let affected = link.note_ids(&sent, &reply);
-                    Ok((affected, then.take().expect("run once")(reply)?))
+                    let out = then.take().expect("run once")(reply)
+                        .map_err(|error| RequestError::new(RequestPhase::Callback, error))?;
+                    Ok((affected, out))
                 });
                 let log = engine.log_sink();
                 drop(engine);
@@ -286,11 +332,14 @@ impl AppState {
                         link.update_catalog_index(affected);
                         return Ok(out);
                     }
-                    Err(e) if e == engine::NEEDS_IMPORT => continue,
+                    Err(e) if e.phase() == RequestPhase::NeedsImport => continue,
                     Err(e) => return Err(e),
                 }
             }
-            Err("the photo is no longer available to the engine; open its folder again".into())
+            Err(RequestError::new(
+                RequestPhase::Resolve,
+                "the photo is no longer available to the engine; open its folder again",
+            ))
         })
     }
 }
@@ -412,6 +461,21 @@ fn main() {
                 .map(|res| places(&res, data)).map_err(|e| e.to_string())
         }));
     }
+    // the first argument naming a file or folder; macOS adds -psn_... to apps it starts
+    // the AppImage's AppRun moves to its own folder; a relative path is the caller's
+    let caller = PathBuf::from(std::env::var_os("IMMAGE_CWD").unwrap_or_default());
+    let arg = args.iter()
+        .filter(|a| !a.to_string_lossy().starts_with('-'))
+        .find_map(|a| launch_path(&caller.join(a)));
+    // on Linux, hand off to an already-running Immage before starting GTK,
+    // Tokio or any plugin. If none is listening yet (first start, relaunch, or
+    // a simultaneous start still binding), setup retries with app.lock below.
+    #[cfg(target_os = "linux")]
+    if let Some(rt) = runtime_dir(&context.config().identifier) {
+        if handoff::send(&rt, arg.as_deref()) {
+            std::process::exit(0);
+        }
+    }
     // before GTK and WebKit start, and before any other thread
     #[cfg(target_os = "linux")]
     raise_fd_limit();
@@ -430,12 +494,6 @@ fn main() {
             .expect("cannot start the async runtime"),
     ));
     tauri::async_runtime::set(runtime.handle().clone());
-    // the first argument naming a file or folder; macOS adds -psn_... to apps it starts
-    // the AppImage's AppRun moves to its own folder; a relative path is the caller's
-    let caller = PathBuf::from(std::env::var_os("IMMAGE_CWD").unwrap_or_default());
-    let arg = std::env::args_os().skip(1)
-        .filter(|a| !a.to_string_lossy().starts_with('-'))
-        .find_map(|a| launch_path(&caller.join(a)));
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -507,8 +565,50 @@ fn main() {
             om_capture::trace::init(&runtime);
             // a second Immage on the same data: its engine could not open the
             // database, and it would write the first one's settings over
-            match instance_lock::only_app(&runtime) {
-                Ok(lock) => { app.manage(lock); }
+            // on Linux a photo opened from the desktop starts another Immage:
+            // it goes to the one running (handoff.rs). a relaunch's old one
+            // refuses it, and this one waits for the lock as before; a
+            // simultaneous start retries handoff until the first binds app.sock
+            let only = instance_lock::try_only_app(&runtime).or_else(|()| {
+                let path = app.state::<Launch>().0.lock().unwrap().clone();
+                let deadline = Instant::now() + instance_lock::APP_WAIT;
+                loop {
+                    if handoff::send(&runtime, path.as_deref()) {
+                        std::process::exit(0);
+                    }
+                    if let Ok(lock) = instance_lock::try_only_app(&runtime) {
+                        return Ok(lock);
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(());
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+            match only {
+                // where locks do not work, the socket may be another app's
+                Ok(lock) if lock.dir().is_none() => { app.manage(lock); }
+                Ok(lock) => {
+                    app.manage(lock);
+                    let handle = app.handle().clone();
+                    let listened = handoff::listen(&runtime, move |path| {
+                        let handle = handle.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            if let Some(p) = path.as_deref().and_then(|p| volumes::answering(p).then(|| launch_path(p)).flatten()) {
+                                *handle.state::<Launch>().0.lock().unwrap() = Some(p);
+                                let _ = handle.emit("launch-file", ());
+                            }
+                            if let Some(window) = handle.get_webview_window("main") {
+                                let _ = window.unminimize();
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                        });
+                    });
+                    if let Err(e) = listened {
+                        eprintln!("handoff: {}: {e}", runtime.join(handoff::FILE).display());
+                    }
+                }
                 Err(()) => {
                     app.dialog().message(instance_lock::already_open_message(settings::read_key(&runtime, "immage.language")))
                         .title("Immage").kind(MessageDialogKind::Info).show(|_| std::process::exit(1));
@@ -560,6 +660,8 @@ fn main() {
             // after the spawn, which may start engine.log afresh
             stall_watch::start(app.handle().clone(), runtime.join("engine.log"));
             engine.set_catalog_index(catalog_index.clone());
+            // books deleted in an earlier run go now; their Undo lasted that run
+            books::Store::new(&runtime).empty_trash();
             let analysis_queue = Arc::new(analysis_queue::AnalysisQueue::new(engine::thumb_threads(&runtime) as usize, 256));
             analysis_queue.pause(settings::read_key(&runtime,search_cmds::PAUSED).as_deref()==Some("1"));
             if let Some(db) = catalog_db.clone() {
@@ -713,6 +815,7 @@ fn main() {
                 plugins::cleanup_stack_inputs(&handle);
             });
             app.manage(support_bundle::BundleState::default());
+            app.manage(books_chat::BooksChat::default());
             app.manage(caches);
             // Build the configured pages only after every command dependency
             // is managed, including on platforms where Tauri normally creates
@@ -745,7 +848,10 @@ fn main() {
         // held until everything is saved (quit.rs), which then asks to exit
         // itself. a relaunch cannot be held: its callers save first
         if let tauri::RunEvent::ExitRequested { code, api, .. } = &_event {
-            if *code != Some(tauri::RESTART_EXIT_CODE) && !_app.state::<quit::Quit>().leaving() {
+            if *code == Some(tauri::RESTART_EXIT_CODE) {
+                // the new Immage starts before this one has gone
+                handoff_stop(_app);
+            } else if !_app.state::<quit::Quit>().leaving() {
                 api.prevent_exit();
                 quit::ask(_app);
             }
@@ -762,10 +868,15 @@ fn main() {
             }
         }
         if matches!(_event, tauri::RunEvent::Exit) {
+            handoff_stop(_app);
             // first: window.json goes before anything slow, and an assistant
             // is told the window is closing (bounded, 500 ms)
             if let Some(assistant) = _app.try_state::<assistant_window::Assistant>() {
                 assistant.quit();
+            }
+            // Chat in Books' `immage mcp` child
+            if let Some(chat) = _app.try_state::<books_chat::BooksChat>() {
+                chat.quit();
             }
             // an edit the page could not save: macOS's Quit in the Dock and
             // logout come straight here, and a stuck page is not waited for.
@@ -798,6 +909,15 @@ fn main() {
             }
         }
     });
+}
+
+// the runtime folder is only known to setup; app.lock's path says it
+fn handoff_stop(app: &tauri::AppHandle) {
+    if let Some(lock) = app.try_state::<instance_lock::OnlyApp>() {
+        if let Some(dir) = lock.dir() {
+            handoff::stop(dir);
+        }
+    }
 }
 
 #[cfg(test)]

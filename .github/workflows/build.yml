@@ -131,8 +131,15 @@ jobs:
             verify/look-pad.test.mjs \
             verify/timeline.test.mjs \
             verify/trip-model.test.mjs \
+            verify/geotag-model.test.mjs \
+            verify/geotag-apply.test.mjs \
+            verify/geotag-wire.test.mjs \
+            verify/geotag-panel.test.mjs \
+            verify/geotag-dispatch.test.mjs \
+            verify/photo-drag-map.test.mjs \
             verify/look-pad-map.test.mjs \
             verify/mood-model.test.mjs \
+            verify/books-model.test.mjs \
             verify/snapshots-state.test.mjs \
             verify/pending-auto-mix.test.mjs \
             verify/engine-turn.test.mjs \

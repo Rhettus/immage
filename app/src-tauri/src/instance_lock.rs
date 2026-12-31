@@ -17,13 +17,13 @@
 //! one before the engine's, then a store's.
 
 use std::fs::{File, TryLockError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const FILE: &str = "instance.lock";
 const APP_FILE: &str = "app.lock";
 // a restore is seconds at most
-const APP_WAIT: Duration = Duration::from_secs(5);
+pub const APP_WAIT: Duration = Duration::from_secs(5);
 // the engine outlives the app by a moment (engine.rs, QUIT_WAIT)
 const ENGINE_WAIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(100);
@@ -136,22 +136,35 @@ fn for_app_within(runtime: &Path, wait: Duration) -> Result<InstanceLock, ()> {
 }
 
 /// The app's hold on being the only window app on this data, until it ends.
-pub struct OnlyApp(#[allow(dead_code)] InstanceLock);
+pub struct OnlyApp(#[allow(dead_code)] InstanceLock, PathBuf);
+
+impl OnlyApp {
+    /// The data folder held, none where locks do not work.
+    pub fn dir(&self) -> Option<&Path> {
+        self.0 .0.is_some().then_some(self.1.as_path())
+    }
+}
 
 /// Err when another Immage has it. It waits for one that is just closing, as after a
 /// relaunch. Where locks do not work, the app starts as it did before this one.
+#[cfg(test)]
 pub fn only_app(runtime: &Path) -> Result<OnlyApp, ()> {
     only_app_within(runtime, APP_WAIT)
+}
+
+/// `only_app` without the wait: Err at once when another Immage has it.
+pub fn try_only_app(runtime: &Path) -> Result<OnlyApp, ()> {
+    only_app_within(runtime, Duration::ZERO)
 }
 
 fn only_app_within(runtime: &Path, wait: Duration) -> Result<OnlyApp, ()> {
     let deadline = Instant::now() + wait;
     loop {
         match take_file(runtime, APP_FILE, true) {
-            Ok(lock) => return Ok(OnlyApp(lock)),
+            Ok(lock) => return Ok(OnlyApp(lock, runtime.to_path_buf())),
             Err(LockError::Unavailable(e)) => {
                 eprintln!("app lock: {e}");
-                return Ok(OnlyApp(InstanceLock(None)));
+                return Ok(OnlyApp(InstanceLock(None), runtime.to_path_buf()));
             }
             Err(LockError::Busy) if Instant::now() >= deadline => return Err(()),
             Err(LockError::Busy) => std::thread::sleep(POLL),
@@ -195,7 +208,6 @@ pub fn busy_message(language: Option<String>) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("immage-instance-{name}-{}", std::process::id()));
@@ -227,6 +239,8 @@ mod tests {
         let first = only_app(&d).unwrap();
         let data = for_app(&d).unwrap();
         assert!(only_app_within(&d, POLL).is_err());
+        assert!(try_only_app(&d).is_err());
+        assert_eq!(first.dir(), Some(d.as_path()));
         // a command beside the app is not a second app
         assert!(shared(&d).is_ok());
         // a relaunch: the first is still closing when the second starts
