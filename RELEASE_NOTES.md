@@ -56,19 +56,31 @@ Improvements
 
 Performance
 
-- **Editing:** The photo follows the sliders more quickly, especially on Linux and
-  with **Edit on the GPU** on. More modules in Advanced mode show your changes
-  while you drag. Thanks to @ssarangi (#202).
-- **Opening and switching photos:** Immage does less extra work when you open a new
-  RAW photo or move to another photo.
-- **Memory:** Immage keeps fewer thumbnails and recent views in memory, most
-  noticeably in large folders on computers with 16 GB or more. On a Mac that runs
-  low on memory, it now frees what it does not need. **AI Denoise**, AI upscaling
-  and **Smart search** also free their memory when you have not used them for a
-  few minutes. Exported photos and photos you have moved on from no longer stay
-  in memory, which matters most for large JPEG and TIFF files. An open photo also
-  uses much less memory after a minute without edits, or a few seconds after you
-  go back to the grid. The first change after that takes a little longer.
+- **Open photo:** An open photo uses much less memory after a minute without
+  edits, or a few seconds after you go back to the grid. Before, one photo could
+  hold several gigabytes. The first change after that takes a little longer.
+- **Slider drags:** The photo follows the sliders more quickly, especially on
+  Linux. Thanks to @ssarangi (#202).
+- **Edit on the GPU:** With this on, the photo appears faster, both while you
+  drag a slider and when the sharp view follows. The last step of drawing it now
+  also runs on your graphics card. Thanks to @ssarangi (#202).
+- **Thumbnails and recent views:** These now have a lower memory limit. With the
+  **Memory** preference at **Default** it is 768 MB, at **Small** 384 MB and at
+  **Large** 1.5 GB. Before, they could use over 2 GB on a computer with a lot of memory.
+- **AI Denoise and AI upscaling:** Both free their memory about 30 seconds after
+  you last use them, instead of when you quit. For **AI Denoise**, that is up to
+  about 1.4 GB.
+- **Smart search:** Its AI models, up to 640 MB, are freed after five minutes
+  without a search. The next search takes about a second longer.
+- **Exporting and browsing:** Exported photos and photos you have moved on from no
+  longer stay in memory. This matters most for large JPEG and TIFF files.
+- **When memory runs low:** Immage frees more of the memory it does not need. On
+  a Mac, it now also notices sooner that memory is short.
+- **Opening and switching photos:** Immage no longer draws a new RAW photo twice
+  when you open it, or redraws the photo you are leaving.
+- **Advanced mode:** More modules show your changes while you drag a slider.
+- **Look and Mood:** The finished photo appears as soon as it is ready when you
+  release the dot.
 
 Bug fixes
 
