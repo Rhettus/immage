@@ -2712,6 +2712,15 @@ gboolean engine_memory_pressure(void)
 #endif
 }
 
+// lets checkmem take the lines darktable marks important. it takes only those
+// aged past 1, and an important one counts up from -entries, so a pipe's 64
+// lines stayed whatever its limit. they keep their order: the newest go last
+static void _demote_lines(dt_dev_pixelpipe_cache_t *cache)
+{
+  for(int k = DT_PIPECACHE_MIN; k < cache->entries; k++)
+    if(cache->used[k] < 0) cache->used[k] += cache->entries + 2;
+}
+
 // idle: only what is invalid or over its limit goes, so a pause leaves the
 // lines the next edit reuses. pressure: darktable's own trim, which empties
 // every cache but the lines in use below 6 GB of available memory. halving
@@ -2719,6 +2728,7 @@ gboolean engine_memory_pressure(void)
 // computer, and the next render's 2 GB peak then left under 1 GB free
 static void _trim_pipe(dt_dev_pixelpipe_t *pipe, const gboolean pressure)
 {
+  if(pressure) _demote_lines(&pipe->cache);
   dt_dev_pixelpipe_cache_checkmem(pipe, pressure);
 }
 
