@@ -56,6 +56,30 @@ pub struct CullApplied {
     pub target: CullTarget,
     pub before: CullLibraryState,
     pub after: CullLibraryState,
+    /// the color label the photo's look-alike set gave it (0 none, or it had that color before)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub set_label: u32,
+    /// keywords this Apply added (not present before), so Undo removes only those
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_keywords: Vec<String>,
+    /// an earlier cull's set keywords this Apply took off, which Undo gives back
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_keywords: Vec<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+impl CullApplied {
+    /// Whether Apply gave the photo a highlight rating or color, its set's color aside.
+    pub fn highlighted(&self) -> bool {
+        !self.after.rejected && (self.after.rating != self.before.rating || self.after.labels & !self.set_label != self.before.labels)
+    }
+
+    pub fn has_keywords(&self) -> bool {
+        !(self.added_keywords.is_empty() && self.removed_keywords.is_empty())
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type)]
@@ -109,6 +133,9 @@ pub struct CullSession {
     pub reviewed_count: u32,
     #[serde(default)]
     pub edited_count: u32,
+    /// photos Apply gave a highlight rating or color (`highlight_count` is those it could)
+    #[serde(default)]
+    pub highlighted_count: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
@@ -358,6 +385,7 @@ impl Slot {
         s.edit_count = self.review.cursor;
         s.reviewed_count = reviewed;
         s.edited_count = edited;
+        s.highlighted_count = self.file.decisions.iter().filter(|r| r.applied_records.iter().any(CullApplied::highlighted)).count() as u32;
     }
 
     fn decisions(&mut self) -> &Vec<CullDecision> {
@@ -910,6 +938,7 @@ impl Store {
             edit_count: 0,
             reviewed_count: 0,
             edited_count: 0,
+            highlighted_count: 0,
         };
         // the same order the review reads: by path, then version
         let mut items = items;
@@ -1086,6 +1115,9 @@ impl Store {
         let slot = shared.slot(session)?;
         let record = &mut slot.file.decisions[index];
         record.decision.applied = !records.is_empty();
+        let count = &mut slot.file.session.highlighted_count;
+        *count -= u32::from(record.applied_records.iter().any(CullApplied::highlighted)).min(*count);
+        *count += u32::from(records.iter().any(CullApplied::highlighted));
         record.applied_records = records.to_vec();
         slot.eff = None;
         slot.dirty = true;
@@ -1290,6 +1322,9 @@ mod tests {
             target: CullTarget { path: "/p/a.jpg".into(), version: 0 },
             before: CullLibraryState { rating: 3, rejected: false, labels: 2 },
             after: CullLibraryState { rating: 0, rejected: true, labels: 2 },
+            set_label: 0,
+            added_keywords: Vec::new(),
+            removed_keywords: Vec::new(),
         };
         store.set_applied(id, std::slice::from_ref(&record)).unwrap();
         assert!(store.decision(id).unwrap().unwrap().applied);
@@ -1477,6 +1512,9 @@ mod tests {
             target: CullTarget { path: "/p/a.jpg".into(), version: 0 },
             before: CullLibraryState { rating: 3, rejected: false, labels: 0 },
             after: CullLibraryState { rating: 0, rejected: true, labels: 0 },
+            set_label: 0,
+            added_keywords: Vec::new(),
+            removed_keywords: Vec::new(),
         };
         store.set_applied(decisions[0].id, std::slice::from_ref(&record)).unwrap();
         drop(store);
@@ -1579,6 +1617,9 @@ mod tests {
             target: CullTarget { path: "/p/a.jpg".into(), version: 0 },
             before: CullLibraryState { rating: 3, rejected: false, labels: 0 },
             after: CullLibraryState { rating: 0, rejected: true, labels: 0 },
+            set_label: 0,
+            added_keywords: Vec::new(),
+            removed_keywords: Vec::new(),
         };
         store.set_applied(decisions[0].id, std::slice::from_ref(&record)).unwrap();
         assert_eq!(store.session(session.id).unwrap().unwrap().state, CullSessionState::Planned);

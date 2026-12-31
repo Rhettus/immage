@@ -205,6 +205,7 @@ static void _copy_out(const float *const in, float *const out,
 // difference, so the texture it gives back carries no color noise
 static void _process_rgb(const dt_iop_aidenoise_data_t *const d,
                          const dt_aidenoise_plane_t *const plane,
+                         const _skip_t *const skip,
                          const float *const in, float *const out,
                          const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out)
 {
@@ -231,7 +232,8 @@ static void _process_rgb(const dt_iop_aidenoise_data_t *const d,
     {
       const float *const ip = in + ((size_t)r * iw + c) * 4;
       float *const dp = den + ((size_t)r * iw + c) * 3;
-      const float w = _plane_weight(plane, (c + roi_in->x + 0.5f) / s, (r + roi_in->y + 0.5f) / s);
+      const float fx = (c + roi_in->x + 0.5f) / s, fy = (r + roi_in->y + 0.5f) / s;
+      const float w = _plane_weight(plane, fx, fy) * (skip->count ? _skip_weight(skip, (int)fx, (int)fy) : 1.0f);
       if(w <= 0.0f)
       {
         for(int k = 0; k < 3; k++) dp[k] = ip[k];
@@ -320,7 +322,9 @@ void process(dt_iop_module_t *self,
 
   if(rgb)
   {
-    _process_rgb(d, plane, in, out, roi_in, roi_out);
+    _skip_t skip = { .left = 0, .top = 0 };
+    if(dt_aidenoise_hooks.skip) skip.count = dt_aidenoise_hooks.skip(plane, piece->pipe, &skip.box);
+    _process_rgb(d, plane, &skip, in, out, roi_in, roi_out);
     dt_aidenoise_hooks.release(plane);
     return;
   }

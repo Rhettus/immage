@@ -18,12 +18,13 @@ const emit = () => listeners.forEach((l) => l());
 
 export const loadDenoiseMode = (): DenoiseMode => (settings.get(MODE_KEY) === "inplace" ? "inplace" : "dng");
 export const inPlaceAllowed = () => loadDenoiseMode() === "inplace";
-// Generative remove follows the same choice, but only on a raw: a JPEG or
-// another photo keeps its preview and saved copy (HealPanel.tsx). a raw that
-// already has removals in place gets the next ones there too, whatever the
-// choice: a removal saved in a file below them would be covered by them
-export const removesInPlace = (mode: DenoiseMode, raw: boolean, hasRemovals = false) =>
-  raw && (mode === "inplace" || hasRemovals);
+// Generative remove follows the same choice on photos that support it (RAW and
+// JPEG): other photos keep the preview and saved copy flow (HealPanel.tsx). A
+// photo that already has removals in place gets the next ones there too,
+// whatever the choice: a removal saved in a file below them would be covered by
+// them
+export const removesInPlace = (mode: DenoiseMode, supported: boolean, hasRemovals = false) =>
+  supported && (mode === "inplace" || hasRemovals);
 
 // the warning, while it is open. "paste" words it for settings that hold the
 // edit: refusing them there leaves the edit out

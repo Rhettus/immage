@@ -128,18 +128,24 @@ function LimitsDialog({ set }: { set: number | null }) {
 // what Apply is about to do: the flags it sets (rejects by reason, highlights with the rating and color they get, the photos left
 // alone), the user's changes (the history up to the cursor, newest last) and the sets still unchecked. Neither warning blocks;
 // Apply writes the effective decisions. The highlight rating and color are chosen here and remembered for the next Apply.
-export function ApplyDialog({ onConfirm, onClose }: { onConfirm: (rating: number, label: number) => void; onClose: () => void }) {
+export function ApplyDialog({ onConfirm, onClose }: { onConfirm: (rating: number, label: number, tagSets: boolean, colorSets: boolean) => void; onClose: () => void }) {
   const { plan, history } = useCull();
   const [rating, setRating] = useState(() => loadCullDefaults().highlightRating);
   const [label, setLabel] = useState(() => loadCullDefaults().highlightLabel);
+  const [tagSets, setTagSets] = useState(() => loadCullDefaults().tagSets);
+  const [colorSets, setColorSets] = useState(() => loadCullDefaults().colorSets);
   const id = useId();
   if (!plan) return null;
   const sum: EditSummary = editSummary(plan);
   const n = applyBreakdown(plan.decisions);
+  const hasSets = plan.sets.length > 0;
   const done = history.entries.slice(0, history.cursor);
   const parts = [sum.photos ? t("cull.apply.photosDiffer", { n: sum.photos }) : "", sum.merges ? t("cull.apply.mergedSets", { n: sum.merges }) : "",
     sum.splits ? t("cull.apply.splitSets", { n: sum.splits }) : ""].filter(Boolean);
   const row = (key: string, count: number, sub = false) => <div className={`cull-sum-row${sub ? " sub" : ""}`}><span>{t(key)}</span><span>{formatNumber(count)}</span></div>;
+  // a keep in a set is changed too when its set is tagged or colored
+  const kept = hasSets && (tagSets || colorSets) ? plan.decisions.filter((d) => d.status === "keep" && !d.highlight && d.group === null).length : n.kept;
+  const nothingSelected = n.reject === 0 && n.highlights === 0 && (!hasSets || (!tagSets && !colorSets));
   return <Modal title={t("cull.apply.dialogTitle")} onClose={onClose} wide>
     <div className="modal-body">
       <p>{t("cull.apply.intro", { name: plan.session.scopeLabel })}</p>
@@ -163,7 +169,18 @@ export function ApplyDialog({ onConfirm, onClose }: { onConfirm: (rating: number
             {LABEL_COLORS.map((c, k) => <option key={c} value={1 << k}>{t(LABEL_KEYS[k])}</option>)}
           </select>
         </div>
-        {row("cull.apply.kept", n.kept)}
+        {hasSets && <>
+          {row("cull.apply.lookAlikeSets", plan.sets.length)}
+          <label className="row check cull-check sub">
+            <input type="checkbox" checked={tagSets} onChange={(e) => setTagSets(e.target.checked)} />
+            <span>{t("cull.apply.tagSets")}</span>
+          </label>
+          <label className="row check cull-check sub">
+            <input type="checkbox" checked={colorSets} onChange={(e) => setColorSets(e.target.checked)} />
+            <span>{t("cull.apply.colorSets")}</span>
+          </label>
+        </>}
+        {row("cull.apply.kept", kept)}
       </div>
       {sum.unreviewed > 0 && <p className="cull-note warn">{t("cull.apply.unchecked", { n: sum.unreviewed, total: formatNumber(plan.sets.length) })}</p>}
       {done.length > 0 && <>
@@ -177,7 +194,7 @@ export function ApplyDialog({ onConfirm, onClose }: { onConfirm: (rating: number
     </div>
     <div className="modal-foot">
       <button className="btn" onClick={onClose}>{t("dialogs.common.cancel")}</button>
-      <button className="btn primary" onClick={() => onConfirm(rating, label)}>{t("cull.panel.apply")}</button>
+      <button className="btn primary" disabled={nothingSelected} onClick={() => onConfirm(rating, label, hasSets && tagSets, hasSets && colorSets)}>{t("cull.panel.apply")}</button>
     </div>
   </Modal>;
 }

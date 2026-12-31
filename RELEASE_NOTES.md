@@ -3,25 +3,123 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
-## Unreleased
+## 0.55.0
+
+Improvements
+
+- **Photo books:** Make a photo book from selected photos with **Photo › New
+  Book from Selection…**. Choose your printer and binding (hardcover, layflat,
+  softcover or stapled zine), arrange spreads with live layout previews and
+  print guides, and check each page in **Proof** at 300 ppi. **Pick the best
+  photos for me** builds a draft from your best shots, and **Send to printer**
+  writes print-ready files for Blurb, Lulu, Prodigi, Canon SELPHY, Dirty Little
+  Zine, or PDF/X-4 and JPEG pages for any printer. Books keep versions and are
+  included in **Backup**. See [Books](app/docs/books.md). Thanks to @ssarangi
+  (#191).
+- **Bulk geotagging:** Stage exact selected photo versions as draft places by
+  entering coordinates, clicking a saved pin or empty map, or dragging photos.
+  Review each target, then **Apply** writes in order with **Stop**, per-photo
+  outcomes, reviewed **Retry** and **Undo location changes** for metadata.
+  Selections hidden by filters or stacks stay selected and are counted as out
+  of view; other grid actions use only photos shown in the current view. Saved
+  and draft pins keep their original coordinates, and saved-place buttons use
+  their own coordinates and precise labels. Automatic recovery skips photos
+  that cannot be written and continues after an individual read failure.
+  Changed values still require **Review** before another write, even after
+  repeated restarts. **Apply** and **Retry** show independent replacement
+  counts, and known location-write failures appear in the interface language.
+  **Replace existing locations** is off by default. Moving a photo clears the
+  old position’s elevation; Undo restores the complete previous value. Immich
+  references and GPX tracks are not included. Thanks to Astra for the review.
+  See [Map](app/docs/map.md#add-locations-to-selected-photos).
+- **Bulk geotagging:** Large draft, Review and Undo lists load rows as you
+  scroll, while counts and actions cover every target. Reopening a list keeps
+  your place, including the Review header and tall wrapped rows. The large-map
+  target strip follows scrolling and keyboard focus in either interface
+  direction. When scrolling moves a focused row or cell out of view, focus moves
+  to the list’s scroll area. **Done** brings the first unresolved row into view
+  and keeps focus in the panel, skipping photos Immage cannot write and
+  unavailable actions.
+  Using **Re-read metadata** to resolve an Undo conflict also updates the
+  progress counts.
+- **Map and trip videos:** See where your photos were taken on a globe or flat
+  map in dark, light or satellite style from the **Map** button under
+  **People**, and select a place to filter the grid. Press **Play** to fly
+  along your route in time order, and export the trip as a wide, square or
+  vertical 1080p or 4K MP4 video. See [Map](app/docs/map.md).
+- **AI assistant for books and one-click setup:** Connect AI apps (Claude
+  Desktop, Claude Code, ChatGPT Codex, Google Antigravity, Gemini CLI, Cursor,
+  Windsurf, LM Studio and VS Code) with one click in **Preferences › General ›
+  AI assistant**, or use **Chat in Books** with a local model through Ollama,
+  llama.cpp or LM Studio. Turn on **Let assistants see your library** and
+  choose one folder to let an assistant select photos, lay out and edit books,
+  and export print files — it sees only that folder and books made from it, and
+  never orders or uploads. Thanks to @ssarangi (#191).
+- **Mood:** Set a photo's mood with one dot in **Color Grading**'s new
+  **Mood** tab (richer or muted, airy or deep). Adjust the photo's main colors,
+  highlight the subject with one click, or pick complementary, split or
+  analogous colors on the **Color harmony** wheel — keeping skin tones natural
+  and leaving your wheels, sliders and masks intact. Thanks to @ssarangi.
+- **Look pad:** The pad now shows one continuous photo whose look changes
+  smoothly from edge to edge instead of nine separate tiles. Thanks to
+  @ssarangi.
+- **AI Denoise:** The preview dialog now adds a **Split** view with a draggable
+  divider, shows a before/after compare hint, places **Detail** beside
+  **Amount** and **Color noise**, and renames **More controls** to
+  **Sharpening**. In-place mode keeps the **Enable** switch visible when turned
+  off, and shows **Denoise applied** when finished. Suggested by @cjoliprsf
+  (#195).
+- **Auto Cull:** **Apply** can now tag each look-alike set with its own keyword
+  and color label so you can find the sets afterwards. **Undo** takes both
+  back. Suggested by @fourdogslong (#181), thanks to @ssarangi.
+
+Performance
+
+- **Editing:** The finished photo appears as soon as it is ready when you
+  release the **Look** or **Mood** dot, and both pads reuse previews when they
+  can.
+- **Opening and switching photos:** Skips an extra preview when applying new
+  RAW defaults and avoids redrawing the photo you are leaving.
+- **Advanced:** Shows live changes during slider drags in Exposure and other
+  supported modules, and skips passed presets when moving across the list.
 
 Bug fixes
 
-- A photo with unreadable metadata no longer interrupts folder loading or
-  restarts the engine. Automatic Creator, Copyright, and keyword defaults leave
-  unreadable fields untouched. If a field prevents saving, the error names it:
-  type a new value in the Metadata panel and save again. A failed save leaves
-  the original photo and previous sidecar unchanged. Undo reports such a failure
-  without breaking the engine connection, History snapshot restore names the
-  same fields, and redo can recover. Smart search stops rereading metadata
-  already known to be unreadable without skipping the
-  photo's other analysis. Readable formats without metadata support no longer
-  produce false warnings. Reset checks every selected photo before removing any
-  history. The Library notice names affected photos and lists skipped files
-  separately. Reported by Michael.
-- Folder import names missing files as skipped instead of silently omitting
-  them. An unset camera clock uses the file's date without a metadata warning.
-- Library notice counts use the selected language's number formatting.
+- **Generative remove:** With **In place** selected in Preferences, removing
+  objects from a JPEG now edits the photo directly without saving a
+  `-removed.jpg` copy, matching the RAW flow. Reported by @cjoliprsf (#180).
+- **Masks:** On a turned or flipped photo, such as a portrait shot, a mask's
+  soft edge in the editor now matches the export instead of sitting slightly
+  off until you zoom or pan.
+- **Look and Mood:** Changing photos mid-drag now stops the drag instead of
+  editing the new photo, dragging after another panel's edit keeps that edit,
+  the pads refill after changing **Profile** or cropping, and the **Mood**
+  color balls and label follow the dot live.
+- **View menu:** While the side panels are hidden, the menu item now says
+  **Show Panels** instead of **Hide Panels**. Thanks to @ssarangi.
+- **Buttons:** Active buttons, such as **Pick subject** in **Mood**, stay
+  readable while the pointer is over them.
+- **Linux:** Opening a photo from your file manager while Immage is running
+  now opens it in the open window instead of a second copy that stopped with
+  "Immage is already open". See
+  [Open a photo or folder from another app](app/docs/library.md#opening-a-photo-or-folder-from-another-program).
+  Thanks to @ssarangi.
+- **Unreadable metadata:** A photo with unreadable metadata no longer
+  interrupts folder loading or restarts the engine. Automatic Creator,
+  Copyright, and keyword defaults leave unreadable fields untouched. If a field
+  prevents saving, the error names it: type a new value in the Metadata panel
+  and save again. A failed save leaves the original photo and previous sidecar
+  unchanged. Undo reports such a failure without breaking the engine
+  connection, History snapshot restore names the same fields, and redo can
+  recover. Smart search stops rereading metadata already known to be unreadable
+  without skipping the photo's other analysis. Readable formats without
+  metadata support no longer produce false warnings. Reset checks every
+  selected photo before removing any history. The Library notice names
+  affected photos and lists skipped files separately. Reported by Michael.
+- **Folder import:** Missing files are named as skipped instead of silently
+  omitted, and an unset camera clock uses the file's date without a metadata
+  warning.
+- **Library notice:** Counts use the selected language's number formatting.
 
 ## 0.54.0
 

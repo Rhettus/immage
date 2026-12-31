@@ -19,6 +19,7 @@ import { FRAME_HEAD, renderFrame } from "./sharedFrames";
 import { isDetailControl } from "./detailPreview";
 import { advancedCopies, basicCopies, pasteTarget, photoField, schemaPaths, type AdvancedCopy } from "./advancedEdits";
 import { filmPackValues, SF_PACK_FIELDS, sfId } from "./spektrafilm";
+import { MOOD_MASK, MOOD_SUBJECT } from "./moodModel";
 import type { Preview } from "./Preferences";
 import type { ColorBalanceMaskPreview, CustomHslColor, LiquifyNode, LiquifyState } from "./bindings";
 import { commands, type GetReply, type HistoryItem, type Instance, type InstanceReply, type ModuleState, type NoiseProfile, type OrderEntry, type OrderModule, type Value, type InPlaceRemoval, type RemoveInplaceReply } from "./commands";
@@ -213,6 +214,17 @@ export class Session {
   private draftKeep = new Set<string>();
   private needRender = false;
   private busy = false;
+  // A single notification shared by all current waiters. Recheck the
+  // condition after waking, since another edit may already have started.
+  private progressWait?: Promise<void>;
+  private progressWake?: () => void;
+  private waitForProgress() {
+    return this.progressWait ??= new Promise<void>((resolve) => { this.progressWake = resolve; });
+  }
+  private notifyProgress() {
+    this.progressWake?.();
+    this.progressWait = this.progressWake = undefined;
+  }
   private backgroundFailure: string | null = null;
   // what stopped the pump last, until it runs again
   private pumpFailure: string | null = null;
@@ -305,6 +317,9 @@ export class Session {
   // has yet to hear that it came
   private baseline = false;
   private baselineEnd = false;
+  // A fresh RAW's foreground render waits until the page has applied its
+  // synchronous new-photo defaults. The gate never covers metadata or files.
+  private openingRenderHeld = false;
   // its darktable history when opened: the defaults darktable applies, and
   // any edit kept from before
   history: HistoryItem[] = [];
@@ -511,7 +526,7 @@ export class Session {
   // the engine gives only to a photo already edited (`pipeless`)
   static async open(path: string, imgid: number | null, size: Session["size"], onFrame: Session["onFrame"],
                     onError: Session["onError"], background = false,
-                    editOnly: "decoded" | "any" | null = null): Promise<Session> {
+                    editOnly: "decoded" | "any" | null = null, deferFreshRawRender = false): Promise<Session> {
     const opened = await traced("open_image", () =>
       commands.openImage(path, imgid !== null && imgid > 0 ? imgid : null, background ? editOnly : null));
     const s = new Session(size, onFrame, onError, background);
@@ -519,6 +534,7 @@ export class Session {
     s.pipeless = opened.pipeless ?? false;
     s.wasEdited = !opened.fresh;
     s.baseline = opened.fresh;
+    s.openingRenderHeld = deferFreshRawRender && opened.fresh && opened.raw && !background;
     s.raw = opened.raw;
     s.ldr = opened.ldr ?? !opened.raw;
     s.look = opened.look;
@@ -560,7 +576,7 @@ export class Session {
       // Simple controls map to non-tone-mapper modules (TM_NONE).
       // a gated module (Negative's white balance) is off while its conversion
       // is, with its settings: read them all the same
-      const current = (info.enabled || m.gate) && !s.skipToneMapper(m.op)
+      const current = (info.enabled || m.gate || m.readOff) && !s.skipToneMapper(m.op)
         ? m.read(info.params, info.defaults, s.ctx, s.values) : {};
       for (const id of m.controls) {
         const c = controlById.get(id)!;
@@ -573,7 +589,15 @@ export class Session {
           s.values[id] = s.snap(id, current[id] ?? neutral, neutral);
       }
     }
-    if (!s.pipeless && rawMasks) s.applyMasks(rawMasks);
+    if (!s.pipeless && rawMasks) {
+      s.applyMasks(rawMasks);
+      // Mood's record can name a subject whose outline the photo no longer
+      // holds (an edit saved without it). Light on subject and the subject's
+      // own color then have nothing to act on: the subject reads as not
+      // picked, so the panel offers Pick subject again
+      if ((s.values[MOOD_SUBJECT] ?? 0) > 0 && !s.masks.some((m) => m.name === MOOD_MASK))
+        s.values[MOOD_SUBJECT] = s.neutral[MOOD_SUBJECT] ?? 0;
+    }
     s.chooseModules();
     if (!s.pipeless && rawSpots) s.readSpots(rawSpots);
     if (!s.pipeless && rawHsl) s.customHsl = rawHsl.colors;
@@ -680,9 +704,13 @@ export class Session {
     return c.readsPast || !c.kind || c.kind === "slider" ? snapped : Math.min(c.max, Math.max(c.min, snapped));
   }
 
+  // A Basic write sends all mapped siblings. During Advanced readback,
+  // keep only the controls explicitly set since this frame was sent.
+  private dragReadbackIds: Set<string> | null = null;
+
   set(id: string, v: number, coalesce = false) {
     if (this.closing) return;
-    if (!mapOf.has(id) || this.values[id] === v) return;
+    if (!mapOf.has(id) || (this.values[id] === v && !this.dragReadbackIds?.has(id))) return;
     if (id === "tm_mode" && !this.toneMappable && v !== TM_NONE) return;
     if (id in NO_TM_CHOICES && v === 0 && (!this.toneMappable || this.values.tm_mode === TM_NONE)) return;
     perf.input(id);
@@ -691,6 +719,7 @@ export class Session {
     const choice = MODULE_CHOICES.find((c) => c.control === id);
     const was = choice?.options.find((o) => o.value === this.values[id]);
     if (was && !was.controls.length) this.sharedHolder[id] = was.value;
+    this.dragReadbackIds?.delete(id);
     this.values[id] = v;
     if (id === "bw_mode" && this.customHsl.length > 0 && !this.customHslDirty.has("")) this.customHslBwDirty = v === 1;
     if (id === "tm_mode" && v === TM_NONE) this.syncNoTmChoices();
@@ -807,6 +836,12 @@ export class Session {
     void this.pump();
   }
 
+  releaseInitialRender() {
+    if (!this.openingRenderHeld) return;
+    this.openingRenderHeld = false;
+    void this.pump();
+  }
+
   // Persist one-time automatic baseline adjustments (e.g. a plugin return)
   // without marking the photo edited.
   commitBaseline() {
@@ -828,11 +863,14 @@ export class Session {
   // nothing queued or in flight. an error stops the pump with the rest still
   // queued, and only the next edit or render starts it again: that error ends
   // the wait
-  async settled() {
+  async settled(foregroundOnly = false) {
     while (!this.idle && !this.gone) {
+      // The pad blend can leave once the visible edit is drawn, even if
+      // the pump has already started on the loupe or a background copy.
+      if (foregroundOnly && (!this.busy || this.base) && !this.editPending && this.editFrame === null) break;
       if (this.backgroundFailure && !this.busy) throw Error(this.backgroundFailure);
       if (this.pumpFailure && !this.busy && this.editFrame === null && !this.baseInFlight) throw Error(this.pumpFailure);
-      await new Promise((r) => setTimeout(r, 20));
+      await this.waitForProgress();
     }
     if (this.backgroundFailure) throw Error(this.backgroundFailure);
   }
@@ -1367,7 +1405,7 @@ export class Session {
     if (this.closing) throw Error("the photo is being closed");
     this.directs++;
     if (edit) { this.editActivity++; this.stepActivity++; }
-    try { return await f(); } finally { this.directs--; }
+    try { return await f(); } finally { this.directs--; this.notifyProgress(); }
   }
 
   private get customHslPending() {
@@ -2104,7 +2142,7 @@ export class Session {
     if (this.closing) return;
     const nextTm = entries.find(([id]) => id === "tm_mode")?.[1] ?? this.values.tm_mode;
     entries = [...new Map(entries)].filter(([id, v]) => {
-      if (!mapOf.has(id) || this.values[id] === v) return false;
+      if (!mapOf.has(id) || (this.values[id] === v && !this.dragReadbackIds?.has(id))) return false;
       if (id === "tm_mode" && !this.toneMappable && v !== TM_NONE) return false;
       if (id in NO_TM_CHOICES && v === 0 && (!this.toneMappable || nextTm === TM_NONE)) return false;
       return true;
@@ -2119,6 +2157,7 @@ export class Session {
     this.onDetailControl?.(null);
     for (const [id, v] of entries) {
       if (!mapOf.has(id)) continue;
+      this.dragReadbackIds?.delete(id);
       this.values[id] = v;
       if (id === "bw_mode" && this.customHsl.length > 0 && !this.customHslDirty.has("")) this.customHslBwDirty = v === 1;
       if (id === "tm_mode" && v === TM_NONE) this.syncNoTmChoices();
@@ -2177,7 +2216,7 @@ export class Session {
   advanced = new Map<string, AdvancedState>();
   liquify = new Map<number, LiquifyState>();
   private advancedFields = new Map<string, string[]>();
-  private advancedDirty = new Map<string, { op: string; priority: number; params: Params; enabled: boolean; readSliders: boolean; fromBasic?: Set<string> }>();
+  private advancedDirty = new Map<string, { op: string; priority: number; params: Params; enabled: boolean; readSliders: boolean; fromBasic?: Set<string>; drag?: boolean }>();
   private liquifyDirty = new Map<number, { priority: number; paths: LiquifyNode[][]; enabled: boolean | null }>();
   // cards whose instance another edit changed (a Simple slider on the same
   // module, a reset): read back once the engine has it
@@ -2423,6 +2462,7 @@ export class Session {
 
   setFields(op: string, priority: number, params: Params, coalesce = false) {
     if (this.closing) return;
+    perf.input(Object.keys(params).map((path) => `${op}@${priority}.${path}`));
     this.setAdvanced(op, priority, params, true, coalesce);
   }
 
@@ -2563,7 +2603,8 @@ export class Session {
         if (scale === 0 && fromBasic.has(field)) delete pending[field];
       }
     }
-    this.advancedDirty.set(key, { op, priority, enabled, readSliders, params: pending, fromBasic });
+    const drag = coalesce && (!queued || queued.drag);
+    this.advancedDirty.set(key, { op, priority, enabled, readSliders, params: pending, fromBasic, drag });
     this.needRender = true;
     this.submitEdits(coalesce);
   }
@@ -2940,6 +2981,7 @@ export class Session {
       this.foreign.delete(m);
       const current = info.enabled || m.gate ? m.read(info.params, info.defaults, this.ctx, this.values) : {};
       for (const id of m.controls) {
+        if (this.dragReadbackIds && !this.dragReadbackIds.has(id)) continue;
         if (info.enabled && current[id] === undefined) this.foreign.add(m);
         this.values[id] = this.snap(id, current[id] ?? this.neutral[id], this.neutral[id]);
       }
@@ -3001,9 +3043,11 @@ export class Session {
     let on = false;
     let keepOn = false;
     let after: string | undefined, before: string | undefined;
+    let mask: ReturnType<NonNullable<ModuleMap["mask"]>> = null;
     for (const m of mapsFor(op)) {
       after ??= m.after;
       before ??= m.before;
+      mask ??= m.mask?.(values) ?? null;
       if (skip(m)) continue;
       // a module the tool does not run on (MODULE_CHOICES) gets its sliders
       // at neutral, so that it adds nothing to the module it shares
@@ -3023,8 +3067,13 @@ export class Session {
       for (const field of SF_PACK_FIELDS) delete params[field];
     // "op#name" is the instance of op so named, made on first use
     const [real, instance] = op.split("#");
-    return { op: real, params, enabled, ...(instance ? { instance } : {}), ...(after ? { after } : {}),
-             ...(before ? { before } : {}) };
+    // a map on a mask's area (Mood's light): the mask, and this instance's own refinement
+    const onMask = mask && this.masks.some((m) => m.name === mask!.name)
+      ? { mask: mask.name, invert: mask.invert, anchored: false,
+          refine: mask.refine ? { feather: mask.refine.feather, blur: mask.refine.blur, detail: 0, contrast: 0 } : null }
+      : {};
+    return { op: real, params, enabled: enabled && (!mask || "mask" in onMask), ...(instance ? { instance } : {}),
+             ...(after ? { after } : {}), ...(before ? { before } : {}), ...onMask };
   }
 
   private mappedEdit(op: string) {
@@ -3185,9 +3234,19 @@ export class Session {
   // one drag frame, thrown away, once the photo is up: the engine's drag
   // pipe starts empty, and filling it made a drag's first frame some 250 ms
   private warmedKey = "";
+  private warmTimer: ReturnType<typeof setTimeout> | undefined;
   warmDrafts() {
-    this.needWarm = true;
-    void this.pump();
+    clearTimeout(this.warmTimer);
+    if (this.closing || this.dead || this.background) return;
+    // A pan changes the draft ROI on every move. Only warm the final
+    // position, and let a real drag populate its own cache if it starts first.
+    const activity = this.pipeActivity;
+    this.warmTimer = setTimeout(() => {
+      if (this.closing || this.dead || this.viewing || this.pipeActivity !== activity
+          || !this.idle || this.editFrame !== null || this.size().draft) return;
+      this.needWarm = true;
+      void this.pump();
+    }, 200);
   }
   private needThumb = false;
   // a base is rendering, and nothing has asked it to stop yet: `stale` is
@@ -3219,7 +3278,7 @@ export class Session {
   // render again (a frame of no size, with its hash)
   private async renderView(view: View, kind: Trace["kind"],
                            cycle?: Pick<Trace, "inputAt" | "latestInputAt" | "edits" | "setStart" | "diagnostic">, every = false,
-                           have: Frame[] = [], edits: ReturnType<Session["moduleEdit"]>[] = []): Promise<Frame> {
+                           have: Frame[] = [], edits: ReturnType<Session["moduleEdit"]>[] = [], warmup = false): Promise<Frame> {
     perf.count("nativeFramesRequested");
     const t0 = performance.now();
     const measurement = perf.measurement;
@@ -3234,7 +3293,7 @@ export class Session {
     const requestId = perf.request({ kind, draft: !!view.draft, width, height, blockingPump:kind !== "base", detail: !!view.detail, loupe: !!view.loupe, ...cycle?.diagnostic });
     let buf: ArrayBuffer;
     try { buf = await renderFrame({ width, height, scale, x, y, skip, draft: !!view.draft,
-                                    base: kind === "base" && !view.draft,
+                                    base: kind === "base" && !view.draft, warmup: warmup || undefined,
                                     have: have.length ? have.map(hex) : null,
                                     edits: edits.length ? edits : null, diagnosticRequest: requestId });
       perf.finish(requestId);
@@ -3435,6 +3494,7 @@ export class Session {
     const woken = new Promise<void>((r) => { wake = r; });
     const run = { stale: false, wake, copy: every ? view.scale ?? null : null, loupe: !!view.loupe };
     this.base = run;
+    this.notifyProgress();
     const fillPreviewHidden = this.fillPreviewHidden;
     const done = this.renderView(view, "base", undefined, every, have)
       .then((f) => {
@@ -3442,7 +3502,10 @@ export class Session {
         else perf.discard(f.trace, run.stale ? "base-obsolete-after-cancel" : "base-obsolete-after-fill-comparison");
       })
       .catch((e) => { if (String(e) !== "canceled") this.onError(String(e)); })
-      .finally(() => { if (this.baseInFlight === done) this.baseInFlight = null; });
+      .finally(() => {
+        if (this.baseInFlight === done) this.baseInFlight = null;
+        this.notifyProgress();
+      });
     this.baseInFlight = done;
     const wait = perf.begin("base.wait", { copy: every });
     await Promise.race([done, woken]);
@@ -3458,7 +3521,9 @@ export class Session {
   private get imagePending() {
     return this.dirty.size > 0 || this.wantLook !== undefined || this.masksPending
       || this.wantLookAmount !== undefined || this.spotsPending || this.reshapeDue
-      || this.liquifyDirty.size > 0;
+      || this.liquifyDirty.size > 0 || this.advancedDirty.size > 0 || this.customHslPending
+      || this.modulePending.length > 0 || this.resetModulesPending || this.instancePending.length > 0
+      || this.maskStatesPending.size > 0 || this.maskResetPending.size > 0;
   }
   // a pan while the copy renders: the copy is let finish and the window cut
   // from it, since a stopped copy is never done while panning goes on. the
@@ -3470,8 +3535,14 @@ export class Session {
     return perf.traced<T>(command, call, { blockingPump:true });
   }
 
+  private get pumpPending() {
+    return this.editPending || this.needThumb || this.needCopy || this.needWarm || this.needLoupe
+      || this.fitView || this.spotsRefresh || this.baselineEnd || this.advancedStale.size
+      || this.liquifyStale.size || this.instancesStale || this.maskCardsStale;
+  }
+
   private async pump() {
-    if (this.backgroundFailure || this.gone) return;
+    if (this.openingRenderHeld || this.backgroundFailure || this.gone) return;
     this.pipeActivity++;
     if (this.busy) {
       perf.event("pump.busy", { base: !!this.base, editPending: this.editPending });
@@ -3498,14 +3569,16 @@ export class Session {
     // the viewer's busy indicator: from now until a frame is back
     let job = begin();
     try {
-      while (this.dirty.size || this.needRender || this.needThumb || this.needCopy || this.needWarm || this.needLoupe
-             || this.fitView || this.wantLook !== undefined
-             || this.masksPending || this.wantLookAmount !== undefined || this.spotsPending || this.spotsRefresh || this.customHslPending
-             || this.reshapeDue || this.baselineEnd || this.modulePending.length || this.resetModulesPending
-             || this.advancedDirty.size || this.advancedStale.size || this.liquifyDirty.size || this.liquifyStale.size
-             || this.instancesStale || this.maskCardsStale
-             || this.maskStatesPending.size || this.maskResetPending.size || this.instancePending.length) {
-        if (this.editFrame !== null || this.gone) break;
+      while (this.editFrame === null && !this.gone) {
+        if (!this.pumpPending) {
+          if (this.viewing || !this.engineBefore) break;
+          // Restore only after all edits have reached the engine. Recheck
+          // the queue for input received while this command was running.
+          await this.pumpTyped("before_view", () => commands.beforeView(false));
+          this.engineBefore = false;
+          this.changed();
+          continue;
+        }
         // before the change that ended it; a save it makes is the one due
         if (this.baselineEnd) {
           this.baselineEnd = false;
@@ -3813,7 +3886,17 @@ export class Session {
         }
         // Advanced cards' edits: after the sliders' and module states, so an
         // undo restores whole instances first and the cards' fields last
-        if (this.advancedDirty.size && !this.dirty.size) {
+        // A standalone primary slider can travel with its frame. Keep the
+        // ordered path for restores, geometry, masks and coupled readbacks.
+        const candidate = this.advancedDirty.size === 1 && !this.dirty.size
+          ? this.advancedDirty.values().next().value : undefined;
+        const drag = candidate?.drag && candidate.priority === 0 && candidate.enabled
+          && candidate.readSliders && !this.viewing && !this.background && !this.leaving
+          && !this.reshapeDue && !this.spotsRefresh && !this.liquifyDirty.size
+          && ["exposure", "vignette", "graduatednd", "sharpen", "hazeremoval", "contrastntexture", "denoiseprofile"].includes(candidate.op)
+          && !this.instances.some((i) => i.op === candidate.op && i.priority === 0 && i.owner === "mask")
+          ? candidate : undefined;
+        if (this.advancedDirty.size && !this.dirty.size && !drag) {
           const balance = this.advancedDirty.get("colorbalancergb#0");
           if (balance) this.rememberColorBalance(balance);
           const sent = [...this.advancedDirty.values()];
@@ -3970,7 +4053,7 @@ export class Session {
           // (1.1 s on an i7-9750H)
           const key = view && this.frameKey(view, false);
           if (view && key !== this.warmedKey) {
-            const warm = await this.renderView(view, "view");
+            const warm = await this.renderView(view, "view", undefined, false, [], [], true);
             this.warmedKey = key!;
             perf.event("frame.notPresented", { ...warm.trace?.diagnostic, reason:"warmup-only" });
           }
@@ -4026,13 +4109,15 @@ export class Session {
           job = begin();
           continue;
         }
-        const ops = [...this.dirty];
+        const ops = drag ? [drag.op] : [...this.dirty];
+        if (drag) this.advancedDirty.delete(instanceKey(drag));
         this.dirty.clear();
         const cycle = perf.cycle();
         // sent with the render rather than one call each: on Linux a call
         // took 20 ms or more while the page drew (FINDINGS, "KDE on AMD")
         const edits = ops.map((op) => {
           this.draftKeep.add(op.split("#")[0]);
+          if (drag) return { op, priority: drag.priority, params: drag.params, enabled: drag.enabled };
           this.staleAdvanced(op);
           return this.mappedEdit(op);
         });
@@ -4042,7 +4127,7 @@ export class Session {
         this.needRender = false;
         // Batch edits use the same module maps and mask transport, without
         // rendering previews for photos that are not on screen.
-        if (this.background) {
+        if (this.background || this.leaving) {
           for (const edit of edits) await this.pumpTyped("set_params", () => commands.setParams(edit));
           continue;
         }
@@ -4061,7 +4146,15 @@ export class Session {
           this.onFrame({ ...reused, before });
         } else {
           const have = view.draft ? [] : this.heldFor(key);
-          const f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, edits);
+          if (drag) this.dragReadbackIds = new Set(mapsFor(drag.op).flatMap(m => m.controls));
+          let f: Frame;
+          try {
+            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, edits);
+          } catch (error) {
+            // The engine may have committed the settings before the frame failed.
+            if (drag && !this.gone) await this.reread(drag.op).catch(() => {});
+            throw error;
+          }
           if (!view.draft) this.keepFrame(key, f);
           else this.draftTimed(f, edits.length);
           if (!before && !have.some((h) => h.hash === f.hash)) this.putAside = null;
@@ -4081,13 +4174,16 @@ export class Session {
           }
           if (!stale) this.onFrame({ ...f, before });
         }
+        if (drag) {
+          // The next drag reads back both edits unless a Basic write or
+          // Before needs the mapped siblings first.
+          if (!this.gone && (this.dirty.has(drag.op) || !this.advancedDirty.has(instanceKey(drag)))) {
+            await this.reread(drag.op);
+            this.onModules?.();
+          }
+          this.dragReadbackIds = null;
+        }
         progress(job);
-      }
-      // and that it is over only once the edit is back in it
-      if (!this.viewing && this.engineBefore) {
-        await this.pumpTyped("before_view", () => commands.beforeView(false));
-        this.engineBefore = false;
-        this.changed();
       }
     } catch (e) {
       if (this.background) this.backgroundFailure = String(e);
@@ -4095,7 +4191,9 @@ export class Session {
       this.sendError = { error: String(e) };
       this.onError(String(e));
     } finally {
+      this.dragReadbackIds = null;
       this.busy = false;
+      this.notifyProgress();
       end(job);
     }
   }
@@ -4144,7 +4242,7 @@ export class Session {
     for (;;) {
       await this.settled();
       if (this.saving) await this.saving.catch(() => {});
-      else if (this.directs && !this.gone) await new Promise((r) => setTimeout(r, 20));
+      else if (this.directs && !this.gone) await this.waitForProgress();
       else return;
     }
   }
@@ -4175,6 +4273,8 @@ export class Session {
   // what was not yet saved is lost
   abandon() {
     this.dead = true;
+    this.notifyProgress();
+    clearTimeout(this.warmTimer);
     window.clearTimeout(this.saveTimer);
     clearTimeout(this.wbTimer);
     this.unsaved = false;
@@ -4211,6 +4311,7 @@ export class Session {
   }
 
   private async closeNow(confirmSave: boolean) {
+    clearTimeout(this.warmTimer);
     clearTimeout(this.settleTimer);
     const epoch = this.readoutEpoch;
     this.leaving = true;
@@ -4218,6 +4319,7 @@ export class Session {
     // the save and the next photo's open, and one asked for and not yet
     // begun would start during the save
     this.stopBase();
+    this.needWarm = this.needLoupe = this.needThumb = false;
     this.needCopy = false;
     this.copyScale = null;
     this.fitView = null;
@@ -4228,6 +4330,7 @@ export class Session {
       // not saved: the photo stays open, and in use
       this.leaving = false;
       this.readoutEpoch = epoch;
+      if (!this.dead) this.requestRender();
       throw e;
     }
   }

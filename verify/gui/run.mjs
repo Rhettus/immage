@@ -54,7 +54,8 @@ const generativeRaw = selectedCases.includes('generative-remove-raw');
 const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
 const sharedEnhanceRawCase = selectedCases.includes('shared-enhance-raw');
 const removalInPlaceCase = selectedCases.includes('removal-inplace');
-const generativeOrt = generativeCase || sharedEnhanceRawCase || removalInPlaceCase
+const removalInPlaceJpegCase = selectedCases.includes('removal-inplace-jpeg');
+const generativeOrt = generativeCase || sharedEnhanceRawCase || removalInPlaceCase || removalInPlaceJpegCase
   ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
   : null;
 if (exportFallback && !selectedCases.includes('export-dng'))
@@ -584,6 +585,24 @@ try {
     await copyFile(copiedFixture, join(fixtures, `removal-second${ext}`));
     report.removalInPlaceFixture = { extension: ext, second: `removal-second${ext}`, models: Object.keys(models), onnxRuntime: generativeOrt };
   }
+  if (removalInPlaceJpegCase) {
+    const ext = extname(copiedFixture);
+    if (!/^\.jpe?g$/i.test(ext))
+      throw new Blocked('removal-inplace-jpeg needs a configured JPEG fixture');
+    const { cp } = await import('node:fs/promises');
+    const source = join(root, 'build/ai-models/lama');
+    try {
+      for (const file of ['config.json', 'model.onnx']) await access(join(source, file), constants.R_OK);
+      await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', 'lama'),
+        { recursive: true, dereference: true });
+    } catch (error) {
+      throw new Blocked(`removal-inplace-jpeg needs lama in build/ai-models (config.json, model.onnx): ${error.message}`);
+    }
+    try { await access(generativeOrt, constants.R_OK); }
+    catch (error) { throw new Blocked(`removal-inplace-jpeg needs ONNX Runtime at ${generativeOrt}: ${error.message}`); }
+    await copyFile(copiedFixture, join(fixtures, `removal-second${ext}`));
+    report.removalInPlaceFixture = { extension: ext, second: `removal-second${ext}`, models: ['lama'], onnxRuntime: generativeOrt };
+  }
   if (selectedCases.includes('shared-enhance-raw')) {
     const ext = extname(copiedFixture);
     if (!/\.(orf|arw|cr2|nef|rw2|raf|dng)$/i.test(ext))
@@ -640,6 +659,14 @@ try {
   if (selectedCases.includes('photo-switch') || selectedCases.includes('grid-hidden-photo')) {
     const { secondPhoto } = await import('./specs/photo-switch.mjs');
     await copyFile(copiedFixture, join(fixtures, secondPhoto(basename(copiedFixture))));
+  }
+  if (selectedCases.includes('look-pad-leave')) {
+    const { dragSecond } = await import('./specs/look-pad.mjs');
+    await copyFile(copiedFixture, join(fixtures, dragSecond(basename(copiedFixture))));
+  }
+  if (selectedCases.includes('panel-follows')) {
+    const { followsSecond } = await import('./specs/panel-follows.mjs');
+    await copyFile(copiedFixture, join(fixtures, followsSecond(basename(copiedFixture))));
   }
   if (selectedCases.includes('quit-saves')) {
     const { quitSecond } = await import('./specs/quit-saves.mjs');
@@ -701,6 +728,10 @@ try {
       await copyFile(copiedFixture, file);
       await utimes(file, timelineDate(i), timelineDate(i));
     }
+  }
+  if (selectedCases.includes('map-view')) {
+    const { mapFixtures } = await import('./specs/map-view.mjs');
+    report.mapFixtures = await mapFixtures(fixtures, copiedFixture);
   }
   if (selectedCases.includes('fit-preview')) {
     const { fitPreviewFixtures } = await import('./specs/fit-preview.mjs');
@@ -792,7 +823,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // auto-cull-sets: three sets of look-alikes (copies of the fixture, of one generated pattern and of another) and one
   // photo like none of them (the fixture flipped and inverted)
-  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-section-drag') || selectedCases.includes('auto-cull-resume') || selectedCases.includes('auto-cull-keywords')) {
+  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-section-drag') || selectedCases.includes('auto-cull-resume') || selectedCases.includes('auto-cull-keywords') || selectedCases.includes('auto-cull-set-marks')) {
     const { SET_PHOTOS, SET_PATTERNS, SET_SINGLE } = await import('./specs/auto-cull-sets.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SET_PHOTOS) await copyFile(copiedFixture, join(fixtures, name + ext));

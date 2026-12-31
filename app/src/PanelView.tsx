@@ -30,15 +30,17 @@ import { bandWeights, useProbe } from "./probe";
 import { channelCurve, isIdentity, curve as paramCurve } from "./tonecurve";
 import { detailRows, isAdvancedControl } from "./DetailControls";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { panelValues, peekIds } from "./panelValues";
+import { panelControlIds, panelValues, peekIds } from "./panelValues";
 import { loadClosedSections, toggleClosedSection } from "./layoutPrefs";
 import { settings } from "./settings";
 import type { ImageEntry } from "./library";
 import { t } from "./i18n";
 import { fieldText } from "./fieldText";
 import { SegmentedControl } from "./SegmentedControl";
-import { LookPad, lookMapKey, lookText, editKey } from "./LookPad";
+import { LookPad, type PadPaint, lookMapKey, lookText, editKey } from "./LookPad";
 import { lookLayer, LOOK_STRENGTH, LOOK_X, LOOK_Y } from "./lookPadModel";
+import { MoodPanel, moodText, type MoodSubject } from "./MoodPanel";
+import { MOOD_IDS, MOOD_X, MOOD_Y, moodOn } from "./moodModel";
 
 // Reset on the Look section: the pad back to its center at 100%, and the
 // Main colors squares' sliders back to where they were before the squares moved them
@@ -141,18 +143,30 @@ export type PanelProps = {
   instances?: Instance[];
   onJumpAdvanced?: (target: GlobalJumpTarget) => void;
   // Basic's Look pad and Colors (PanelView fills them in): the map's key,
-  // from every panel's values, only while the Look tab is shown, and the
-  // HSL sliders the squares show
+  // from every panel's values, only while the Look tab is shown (Color
+  // Grading's while it is open, for Mood), the HSL sliders the squares show,
+  // and every panel's values now, for a pad's drag
   lookKey?: string;
+  allValues?: () => Values;
   // Basic's tab (PanelView keeps it, so the key is made only on the Look tab)
   basicView?: BasicView;
   onBasicView?: (v: BasicView) => void;
   colorValues?: Values;
   // the Look pad's live drag over the photo (App): the long side the photo
   // is shown at, and the blend to show there (null: back to the render)
-  lookView?: { size: number; aspect: number; show: (frame: HTMLCanvasElement | null) => void; resumeBase: () => void };
+  lookView?: { size: number; aspect: number; show: (paint: PadPaint | null, dropped?: boolean) => void; resumeBase: () => void };
+  // Color Grading's Mood tab: the subject's buttons and the photo clicks they arm (App.tsx, useMoodSubject)
+  mood?: MoodSubject;
 };
 
+// Color Grading's tab, kept between sessions as Basic's is. 3-Way the first
+// time, so an update changes nobody's panel under them
+const GRADING_VIEW = "immage.colorgrading.view";
+const loadGradingView = (): WheelMode => {
+  const v = settings.get(GRADING_VIEW);
+  return v === "mood" || v === "global" || v === "sliders" ? v : "3way";
+};
+const isMood = (id: string) => id.startsWith("mood_");
 // the values Basic's Colors squares read: the HSL sliders, Profile and
 // Treatment. the same object while they are unchanged, so the panel's memo holds
 const colorIds = (id: string) => id.startsWith("hsl_") || id === "profile" || id === "bw_mode";
@@ -215,6 +229,24 @@ export function useLiveEvent<A extends unknown[], R>(callback: (...args: A) => R
   return useCallback((...args: A) => latest.current(...args), []);
 }
 
+// what a panel reads from the open photo beyond its values and its History
+// steps: defaults, the modules its switches mark, notes, and what a jump to
+// Advanced may land on. the session changes under the same object, so a change
+// here is what tells the panel's memo to draw again
+function sessionState(panel: Panel, session: Session | null, values: Values, colorValues?: Values): string {
+  if (!session) return "";
+  const own = panelControlIds(panel);
+  const ids = new Set([...own, ...Object.keys(values)]);
+  return JSON.stringify([
+    [...ids].map((id) => session.neutral[id]),
+    MODULE_CHOICES.filter((c) => choiceCovers(c).some((id) => own.has(id))).map((c) => session.adjustedModules(c.control)),
+    session.raw, session.toneMappable, session.wbInModule, session.context?.orientation,
+    panel.graph === "tonecurve" && [...session.foreign].some((m) => m.op === "tonecurve"),
+    [...session.cardsShown], [...loadPinnedModules()],
+    !!colorValues && colorsChanged(session.imgid, colorValues),
+  ]);
+}
+
 export function PanelView(props: PanelProps) {
   const advancedMode = props.editMode === "advanced";
   const selected = useRef<Values | undefined>(undefined);
@@ -228,13 +260,16 @@ export function PanelView(props: PanelProps) {
   // made on every change it would render Basic again on the Sliders tab too
   const [basicView, setBasicView] = useState<BasicView>(loadBasicView);
   const onBasicView = useCallback((v: BasicView) => { setBasicView(v); storeBasicView(v); }, []);
-  const lookKey = basic && basicView === "look" && props.open && props.session
+  const lookKey = (basic ? basicView === "look" : !!props.mood) && props.open && props.session
     ? lookMapKey(props.session, props.values) : undefined;
+  // the session's own: it has an edit at once, the page's values up to a
+  // frame later, and a drag begun between would blend the edit before
+  const allValues = useLiveEvent(() => props.session?.values ?? props.values);
   const onToggle = useLiveEvent(props.onToggle);
   const onChange = useLiveEvent(props.onChange);
   const onChangeMany = useLiveEvent(props.onChangeMany);
   const onPreview = useLiveEvent(props.onPreview);
-  const lookShow = useLiveEvent((frame: HTMLCanvasElement | null) => props.lookView?.show(frame));
+  const lookShow = useLiveEvent((paint: PadPaint | null, dropped?: boolean) => props.lookView?.show(paint, dropped));
   const lookSize = props.lookView?.size ?? 0;
   const lookAspect = props.lookView?.aspect ?? 0;
   const lookResume = useLiveEvent(() => props.lookView?.resumeBase());
@@ -244,20 +279,41 @@ export function PanelView(props: PanelProps) {
   const onTurn = useLiveEvent((how: Turn) => props.onTurn?.(how));
   const onPeek = useLiveEvent((ids: string[] | null) => props.onPeek?.(ids));
   const onJumpAdvanced = useLiveEvent((target: GlobalJumpTarget) => props.onJumpAdvanced?.(target));
+  const state = advancedMode ? "" : sessionState(props.panel, props.session, values, colorValues);
   if (advancedMode) return <AdvancedGroup id={props.panel.id} title={fieldText(props.panel.advancedTitle ?? props.panel.title)} open={props.open} onToggle={onToggle}
                                        session={props.session} revision={props.sessionRevision} record={props.onAdvancedEdit}
                                        onToneMapperGuard={props.onToneMapperGuard}
                                        onSimple={onChangeMany} onTurn={onTurn} pick={props.pick} onPicked={props.onPicked} photos={props.photos} />;
-  return <PanelWidget {...props} values={values} lookKey={lookKey} basicView={basic ? basicView : undefined}
+  // Advanced's own props stay here: App makes some anew at each render, and one
+  // of them would draw every panel again on each move of any slider
+  const { onTurn: _turn, onPicked: _picked, onAdvancedEdit: _record, onToneMapperGuard: _guard, pick: _pick, photos: _photos, ...shared } = props;
+  return <PanelWidget {...shared} sessionState={state} values={values} lookKey={lookKey} allValues={allValues} basicView={basic ? basicView : undefined}
     onBasicView={basic ? onBasicView : undefined} lookView={props.lookView ? lookView : undefined} colorValues={colorValues} onToggle={onToggle} onChange={onChange}
     onChangeMany={onChangeMany} onPreview={onPreview} onAuto={props.onAuto ? auto : undefined}
     onOptionPreview={props.onOptionPreview ? option : undefined} onPeek={props.onPeek ? onPeek : undefined}
     onJumpAdvanced={props.onJumpAdvanced ? onJumpAdvanced : undefined} />;
 }
 
+// a slider a converted negative or a film simulation turns off, with the reason
+// as its note; made once, so its slider's memo holds
+const greyedControls = { negative: new WeakMap<Control, Control>(), film: new WeakMap<Control, Control>() };
+function greyed(c: Control, negative: boolean): Control {
+  const kept = negative ? greyedControls.negative : greyedControls.film;
+  let made = kept.get(c);
+  if (!made) {
+    made = { ...c, note: negative ? "set in Negative: a converted negative turns this module off"
+      : "set in Film Simulation: a film simulation turns the tone mapper off" };
+    kept.set(c, made);
+  }
+  return made;
+}
+
+type AdvancedOnly = "onTurn" | "onPicked" | "onAdvancedEdit" | "onToneMapperGuard" | "pick" | "photos";
+
+// sessionState is not read: it is there for the memo to compare
 export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open, onToggle, values, session, disabled, onChange, onChangeMany, histograms,
                      onAuto, wbTools, toneTools, denoiseTools, denoiseHidden, colorNoise, detailLoupe, presenceLoupe, onPreview, onOptionPreview,
-                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced, lookKey, colorValues, lookView, basicView = "sliders", onBasicView }: PanelProps) {
+                     advancedEdits = 0, onAdvancedEdits, onPeek, customHsl, instances, onJumpAdvanced, lookKey, allValues = () => values, colorValues, lookView, basicView = "sliders", onBasicView, mood }: Omit<PanelProps, AdvancedOnly> & { sessionState?: string }) {
   // where a blended Look pad drag is: the sliders' markers follow it
   const [lookLive, setLookLive] = useState<{ x: number; y: number } | null>(null);
   const padX = lookLive?.x ?? values.look_x ?? 0, padY = lookLive?.y ?? values.look_y ?? 0;
@@ -296,7 +352,10 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
   const noToneMapper = !!session && (!session.toneMappable || values.tm_mode === TM_NONE);
   const advancedIds = p.sections.flatMap((sec) => sec.controls).filter((c) => isAdvancedControl(c.id) && shown(c)).map((c) => c.id);
   const [tab, setTab] = useState(0);
-  const [wheels, setWheels] = useState<WheelMode>("3way");
+  const [wheels, setWheelsState] = useState<WheelMode>(() => (p.graph === "colorwheels" ? loadGradingView() : "3way"));
+  const setWheels = (v: WheelMode) => { setWheelsState(v); if (p.graph === "colorwheels") settings.set(GRADING_VIEW, v); };
+  const moodTab = p.graph === "colorwheels" && !!mood && wheels === "mood";
+  const moodInUse = p.graph === "colorwheels" && moodOn(values);
   const customTab = p.id === "hsl" && tab === p.sections.length;
   const onCustomHslTab = useLiveEvent((active: boolean) => customHsl?.onTabActive?.(active));
   useEffect(() => { onCustomHslTab(open && customTab); }, [open, customTab, onCustomHslTab]);
@@ -306,7 +365,9 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
   const isBasic = p.id === "basic";
   const lookSection = (s: Section) => s.controls.some((c) => c.id === "look_x");
   const sections = p.tabs ? (customTab ? [] : [p.sections[tab]])
-    : isBasic && basicView === "sliders" ? p.sections.filter((s) => !lookSection(s)) : p.sections;
+    : isBasic && basicView === "sliders" ? p.sections.filter((s) => !lookSection(s))
+    // the Mood tab shows only Mood; the wheels' slider rows belong to the other tabs
+    : p.graph === "colorwheels" ? (moodTab ? [] : p.sections.filter((s) => !s.controls.some((c) => isMood(c.id)))) : p.sections;
   const lookOn = isBasic && ((values.look_x ?? 0) !== 0 || (values.look_y ?? 0) !== 0);
   // Basic's view switch, under Treatment: right above what it shows or hides
   const viewSwitch = isBasic && (
@@ -331,7 +392,9 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
       )}
     </>
   );
-  const showWheels = p.graph === "colorwheels" && wheels !== "sliders";
+  // Color Grading's eye compares what its tab shows: Mood, or the wheels
+  const panelPeek = p.graph === "colorwheels" ? peekIds(p).filter((id) => isMood(id) === moodTab) : peekIds(p);
+  const showWheels = p.graph === "colorwheels" && wheels !== "sliders" && wheels !== "mood";
   // a converted negative has these modules off (NEG_OFF), a film
   // simulation its tone mappers (SF_OFF)
   const negative = (c: Control) => (values.neg_on === 1 && NEG_GREYED.has(c.id))
@@ -391,9 +454,7 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
     // a converted negative's Temp, Tint and Whites are the negative's own
     const c = routedControl(c0, values);
     return {
-    control: negative(c) ? { ...c, note: values.neg_on === 1
-      ? "set in Negative: a converted negative turns this module off"
-      : "set in Film Simulation: a film simulation turns the tone mapper off" } : withOptions(c),
+    control: negative(c) ? greyed(c, values.neg_on === 1) : withOptions(c),
     value: values[c.id] ?? c.neutral ?? 0,
     neutral: session?.neutral[c.id] ?? c.neutral ?? 0,
     disabled: disabled || !controlUsable(c0, values, session?.raw), onChange: (v: number) => onChange(c, v),
@@ -432,8 +493,8 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                           edited={advancedEdited(advancedIds, values, session?.neutral ?? {})} />
         )}
         {onPeek && (
-          <PeekButton ids={p.id === "hsl" ? [...peekIds(p), "custom_hsl"] : peekIds(p)} onPeek={onPeek}
-                      disabled={disabled || (!advancedEdited(peekIds(p), values, session?.neutral ?? {})
+          <PeekButton ids={p.id === "hsl" ? [...peekIds(p), "custom_hsl"] : panelPeek} onPeek={onPeek}
+                      disabled={disabled || (!advancedEdited(panelPeek, values, session?.neutral ?? {})
                         && !(p.id === "hsl" && (customHsl?.colors.length ?? 0) > 0))} />
         )}
       </PanelHead>
@@ -479,8 +540,22 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
           {foreign && <div className="note">{t("fields.panel.foreignCurve")}</div>}
           {p.graph === "colorwheels" && (
             <GradingWheels prefix="cg" mode={wheels} onMode={setWheels} values={values} disabled={disabled}
+                           mood={mood ? { on: moodInUse } : undefined}
                            onChange={(entries, gesture) => onChangeMany(entries, undefined, gesture)}
                            lum={(id) => <Slider {...controlProps(controlById.get(id)!)} />} />
+          )}
+          {p.graph === "colorwheels" && mood && !moodTab && moodInUse && (
+            <div className="look-elsewhere note-plain">
+              <span>{t("fields.mood.active", { mood: moodText(values) })}</span>
+              <button type="button" className="btn small" onClick={() => setWheels("mood")}>{t("fields.mood.show")}</button>
+            </div>
+          )}
+          {moodTab && (
+            <MoodPanel values={values} session={session} disabled={disabled} visible={open}
+                       mapKey={lookKey ? `${lookKey}|${MOOD_IDS.filter((id) => id !== MOOD_X && id !== MOOD_Y).map((id) => values[id]).join(",")}` : ""}
+                       edit={() => editKey(allValues(), MOOD_X, MOOD_Y)} viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0}
+                       onShow={(f, dropped) => lookView?.show(f, dropped)} resumeBase={() => lookView?.resumeBase()}
+                       onChange={(entries, label, gesture) => onChangeMany(entries, label, gesture)} subject={mood!} />
           )}
           {p.tabs && (
             <SegmentedControl
@@ -558,9 +633,9 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
                     : null;
                   // the Look pad draws both of its controls
                   if (c.id === "look_x") return <LookPad key="look-pad" x={values.look_x ?? 0} y={values.look_y ?? 0}
-                    edit={editKey(values)}
+                    edit={() => editKey(allValues())}
                     session={session} mapKey={lookKey ?? ""} visible={open && !closed.has(`${p.id}/${s.title}`)}
-                    viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0} onShow={(f) => lookView?.show(f)} onLive={setLookLive}
+                    viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0} onShow={(f, dropped) => lookView?.show(f, dropped)} onLive={setLookLive}
                     resumeBase={() => lookView?.resumeBase()}
                     disabled={disabled || !controlUsable(c, values, session?.raw)}
                     onChange={(entries, gesture) => onChangeMany(entries, fieldText(s.title), gesture)} />;

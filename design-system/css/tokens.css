@@ -46,6 +46,10 @@
   --ch-r: #ff6b6b; --ch-g: #5fd068; --ch-b: #6b9bff; /* S: .curve .line.ch0-2 */
   --scrim: rgba(0, 0, 0, 0.55); /* S: .modal-backdrop, dialog::backdrop */
   /* The WB pipette/readout reuses --accent, --panel, --text and --fs-small; no picker-specific tokens (S: .wb-pointer). */
+  /* Geotag reuses --card/--panel/--inset surfaces, --text/--text-2/--text-3 copy, --accent for Apply/drop/selection,
+     --focus rings, --border separators, --error for invalid coordinates, --warn for replacement/outcomes and
+     --success for reviewed/results. Draft sections, Review/Undo rows, the saved-place pager and target strip add
+     no Geotag-specific color tokens (app/src/geotag.css, app/src/map.css). */
 
   /* ---- Type (S :root "the type scale: every text's size is one of these") */
   --font: "Poppins", -apple-system, "Helvetica Neue", sans-serif; /* S body */
@@ -59,19 +63,17 @@
   --fw-body: 500;     /* S body: the app's default weight is Medium, not Regular */
   --tracking-caps: 0.06em;
 
-  /* ---- Radius (S :root defines 3; 10 more literal values are in use, see cleanup #4) */
+  /* ---- Radius (S :root scale; feature stylesheets including Geotag reuse these tokens) */
   --radius-panel: 14px;
   --radius-card: 12px;
   --radius-ctl: 9px;
-  --radius-7: 7px;    /* literal: .segmented button, .tool, fields in dialogs, .btn.small (20 uses) */
-  --radius-6: 6px;    /* literal: most-used radius in S (38 uses) */
-  --radius-menu: 8px; /* literal: .context-menu, .menubar-menu */
-  --radius-item: 5px; /* literal: menu items, kbd */
+  --radius-7: 7px;    /* .segmented button, .tool, fields in dialogs, .btn.small */
+  --radius-6: 6px;    /* most-used literal radius in older S recipes */
+  --radius-menu: 8px; /* .context-menu, .menubar-menu */
+  --radius-item: 5px; /* menu items, kbd */
   --radius-pill: 999px;
 
-  /* ---- Spacing: S has no spacing tokens. Observed scale (gap counts in S):
-     6px x56, 8px x51, 4px x27, 2px x24, 10px x14, 5px x12, 3px x10, 12px x7, 16px x3.
-     Proposed 2/4/6/8/10/12/16/24 named below; odd values are listed in cleanup #5. */
+  /* ---- Spacing (S :root "spacing scale"; Geotag and other feature stylesheets use these tokens) */
   --sp-1: 2px; --sp-2: 4px; --sp-3: 6px; --sp-4: 8px; --sp-5: 10px; --sp-6: 12px; --sp-7: 16px; --sp-8: 24px;
 
   --pref-label-gap: 3px;

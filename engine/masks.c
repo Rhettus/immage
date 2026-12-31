@@ -217,9 +217,19 @@ dt_masks_form_t *masks_instance_group(const dt_iop_module_t *m)
 // which Immage tool owns instance `m`, so a client that lists instances can
 // leave it to that tool: "mask" for a mask's own instance, "shared" for one
 // several masks share, "look" for a look's, NULL for a user's
+// Mood's instances that run on its subject mask (app/src/manifest.ts, moodMaps): the
+// app's global maps write them, not the mask's own controls, so they are nobody's mask
+static gboolean _mood_masked(const dt_iop_module_t *m)
+{
+  return (!g_strcmp0(m->op, "exposure") && (!g_strcmp0(m->multi_name, "moodlight")
+                                             || !g_strcmp0(m->multi_name, "mooddark")))
+         || (!g_strcmp0(m->op, "colorequal") && !g_strcmp0(m->multi_name, "moodmute"));
+}
+
 const char *masks_instance_owner(const dt_iop_module_t *m)
 {
   if(looks_is_look(m)) return "look";
+  if(_mood_masked(m)) return NULL;
   if(m->multi_name_hand_edited && g_str_has_prefix(m->multi_name, _SHARED_PREFIX)) return "shared";
   if(_hsl_global_slot(m) > 0) return "hsl";
   return masks_instance_group(m) ? "mask" : NULL;
@@ -4218,6 +4228,7 @@ static gboolean _working_at_module(_working_t *w, const _stage_t stage, dt_iop_m
     }
     _s.ppipe.changed = DT_DEV_PIPE_UNCHANGED;
     if(reader) _s.dev.history_last_module = reader;
+    session_flip_current(&_s.ppipe, scale);
     const int failed = dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, 0, 0, MAX(1, floor(scale * pw)),
                                                 MAX(1, floor(scale * ph)), scale, DT_DEVICE_NONE);
     _s.dev.history_last_module = last;
@@ -6513,6 +6524,7 @@ gboolean masks_range_map(JsonArray *ranges, const int width, const int height, c
       {
         if(pass && mpiece) dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, mpiece->module->iop_order, "range mask ");
         _s.ppipe.changed = DT_DEV_PIPE_UNCHANGED;
+        session_flip_current(&_s.ppipe, scale);
         if(dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, 0, 0, rw, rh, scale, DT_DEVICE_NONE)) break;
         mpiece = NULL;
         for(GList *l = _s.ppipe.nodes; l && !mpiece; l = g_list_next(l))
@@ -6880,6 +6892,7 @@ gboolean masks_mask_map(const char *name, const char *op, const gboolean invert,
   {
     if(pass) dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, piece->module->iop_order, "mask map ");
     _s.ppipe.changed = DT_DEV_PIPE_UNCHANGED;
+    session_flip_current(&_s.ppipe, scale);
     if(dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, ox, oy, rw, rh, scale, DT_DEVICE_NONE))
     {
       *err = g_strdup("the mask render failed");

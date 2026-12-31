@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
+import { isMoodMask, MOOD_X } from "./moodModel";
+import { measureMood, pasteMoodValues } from "./moodMeasure";
+
 import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
 import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn, type Values } from "./manifest";
@@ -14,6 +17,9 @@ import type { ModulePresetRef } from "./Presets";
 import type { PresetMetadata } from "./presetMetadata";
 import { SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import { anchored, cameraUsedAutoWB, neutralize, neutralizeNegative, whitePatch, wbConverged, NEGATIVE_WB_REFINEMENTS, WB_REFINEMENTS } from "./wb";
+
+// a clip with Mood in it
+const hasMood = (c: Clip) => MOOD_X in c.values;
 
 export type PasteTarget = { imgid: number; path: string };
 export type PasteUpdate = NativePasteUpdate & { metadataImage?: MetaImage };
@@ -84,9 +90,11 @@ export function transformTargets<T extends PasteTarget>(
   return [...new Map(targets.filter(i => !remote(i) && !behindRaw.has(i.imgid)).map(i => [i.imgid, i])).values()];
 }
 
-export function replaceMasks(s: Session, target: Mask[]) {
+// `keep`: masks a paste leaves in place when the clip has none of that name
+// (Mood's subject, which belongs to its photo); undo passes none and restores all
+export function replaceMasks(s: Session, target: Mask[], keep: (name: string) => boolean = () => false) {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  for (const m of s.masks) if (!target.some(t => t.name === m.name)) s.deleteMask(m.name);
+  for (const m of s.masks) if (!target.some(t => t.name === m.name) && !keep(m.name)) s.deleteMask(m.name);
   for (const t of target) {
     const c = s.masks.find(m => m.name === t.name);
     if (!c) s.addMask(t.name, t.shapes);
@@ -145,7 +153,7 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   if (c.customHsl !== undefined && JSON.stringify(c.customHsl) !== JSON.stringify(s.customHsl)) {
     s.setCustomHsl(structuredClone(c.customHsl), null);
   }
-  if (c.masks) replaceMasks(s, c.masks);
+  if (c.masks) replaceMasks(s, c.masks, isMoodMask);
 }
 
 // Recipes are required: a mask name is user-editable and cannot identify its AI tool.
@@ -272,6 +280,8 @@ const hasCustomColors = (s: Session) => s.history.some((h) => (h.label ?? "").st
 export function editOnlyMode(c: Clip): "decoded" | "any" | null {
   // auto white balance measures each photo through a preview (estimatePasteWB)
   if (c.masks || c.customHsl?.length || c.advanced?.length || c.agx || c.autoWB) return null;
+  // Mood measures each photo it lands on (pasteMoodValues)
+  if (hasMood(c)) return null;
   if (CONVERSIONS.some(v => c.values[v.flag] === 1)) return null;
   const ids = Object.keys(c.values);
   return ids.every(id => !RAW_RECORD_CONTROLS.has(id) && !RAW_RECORD.has(mapOf.get(id)?.op ?? "")) ? "any" : "decoded";
@@ -356,8 +366,16 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
           else if (nwb) { s.setMany(Object.entries(nwb)); await s.settled(); }
           if (failure) throw Error(failure);
         }
+        // Mood: the photo measured under the rest of the paste, with Mood itself neutral
+        if (hasMood(c)) {
+          const m = await measureMood(s, false);
+          if (!m) throw Error(`${target.path}: could not measure the photo for Mood`);
+          s.setMany(pasteMoodValues(c.values, m));
+          await s.settled();
+          if (failure) throw Error(failure);
+        }
         const calculated = await recalculateAiMasks(c).catch(e => { throw Error(`${target.path}: ${e}`); });
-        if (calculated.masks) replaceMasks(s, calculated.masks);
+        if (calculated.masks) replaceMasks(s, calculated.masks, isMoodMask);
         if (c.advanced) {
           const filtered = s.toneMappable ? c.advanced : c.advanced.filter((a) => !TONE_MAPPER_ALL_OPS.has(a.op));
           const pastedTm = filtered.find((a) => TONE_MAPPER_ALL_OPS.has(a.op) && a.state.enabled);

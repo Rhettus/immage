@@ -2007,6 +2007,7 @@ pub(crate) fn apply_to_images(
                     Some(crate::bindings::Location {
                         latitude: serde_json::Number::from_f64(lat)?,
                         longitude: serde_json::Number::from_f64(lon)?,
+                        elevation: None,
                     })
                 });
             }

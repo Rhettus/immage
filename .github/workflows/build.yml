@@ -115,6 +115,11 @@ jobs:
         working-directory: app
       - name: no HTML or code injection sinks
         run: sh scripts/check_web_sinks.sh
+      # the panels and sliders in the runner's own Chrome
+      - name: what a slider's move draws
+        run: node verify/ui-rendering.mjs
+        env:
+          CHROMIUM: google-chrome
       # the other verify/*.test.mjs need a built engine; list new engine-free ones here
       - name: front-end checks that need no engine
         run: |
@@ -125,7 +130,16 @@ jobs:
             verify/filled-sliders.test.mjs \
             verify/look-pad.test.mjs \
             verify/timeline.test.mjs \
+            verify/trip-model.test.mjs \
+            verify/geotag-model.test.mjs \
+            verify/geotag-apply.test.mjs \
+            verify/geotag-wire.test.mjs \
+            verify/geotag-panel.test.mjs \
+            verify/geotag-dispatch.test.mjs \
+            verify/photo-drag-map.test.mjs \
             verify/look-pad-map.test.mjs \
+            verify/mood-model.test.mjs \
+            verify/books-model.test.mjs \
             verify/snapshots-state.test.mjs \
             verify/pending-auto-mix.test.mjs \
             verify/engine-turn.test.mjs \
@@ -357,7 +371,7 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test --locked
       # fails on a RustSec vulnerability in Cargo.lock; unmaintained and
-      # unsound crates (all from tauri and gtk-rs) are only reported
+      # unsound crates (all from tauri and gtk-rs) are only reported.
       - name: cargo audit
         working-directory: app/src-tauri
         # the release binary: `cargo install` compiles for 5 minutes, and the

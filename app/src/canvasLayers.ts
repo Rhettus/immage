@@ -31,6 +31,10 @@ export class CanvasFrames {
     return previous?.pixels === frame.pixels && previous.width === frame.width && previous.height === frame.height
       && canvas.width === frame.width && canvas.height === frame.height;
   }
+  retained(canvas: HTMLCanvasElement): Pixels | null {
+    const frame = this.frames.get(canvas);
+    return frame && canvas.width === frame.width && canvas.height === frame.height ? frame : null;
+  }
   draw(canvas: HTMLCanvasElement, frame: Pixels, source?: HTMLCanvasElement | null) {
     if (this.matches(canvas, frame)) return false;
     resizeCanvas(canvas, frame.width, frame.height);

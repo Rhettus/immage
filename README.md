@@ -32,6 +32,8 @@ and Linux. **All builds are alpha; bugs are expected.**
 
 - **Edit** with familiar tone, color, detail, and lens tools, or switch to
   [Advanced mode](app/docs/advanced-mode.md) for darktable's own modules.
+  Drag the [Look](app/docs/adjustments.md#give-a-photo-more-punch-with-the-look-pad)
+  or [Mood](app/docs/adjustments.md#set-the-mood-of-a-photo) dot to preview a change.
 - **Adjust locally** with brushes, gradients, range masks,
   [AI selections](app/docs/masks.md), and [Heal & generative removal](app/docs/heal.md).
 - **Go further** with [film simulation](app/docs/film-simulation.md),
@@ -45,10 +47,14 @@ and Linux. **All builds are alpha; bugs are expected.**
   [Statistics](app/docs/statistics.md). Photos with
   [unreadable metadata](app/docs/library.md#metadata-reads-and-library-workers)
   stay in the grid; a save error names any field you need to replace.
+- **See your trip on a [map](app/docs/map.md)**: find photos by place on a
+  globe, play the way between them, and export it as a video.
 - **Find the people in your photos** (Preview) with [People](app/docs/people.md):
   it finds and groups the faces on your computer, you name them, then find
   photos by who is in them. It is off until you turn it on, and the face data
   never leaves your computer.
+- **Make photo books** in four bindings, with spreads you arrange and checks
+  before you print: [Books](app/docs/books.md).
 - **Cull faster** with [Auto Cull](app/docs/library.md#auto-cull) to detect
   sharpness, group bursts, and review side by side.
 - **Work with your NAS and Immich** using

@@ -4,7 +4,8 @@ import { importBackup } from './specs/import-backup.mjs';
 import { importPrecull } from './specs/import-precull.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { beforeHold } from './specs/before-hold.mjs';
-import { lookPad, lookPadFilled } from './specs/look-pad.mjs';
+import { lookPad, lookPadDrag, lookPadFilled, lookPadLeave } from './specs/look-pad.mjs';
+import { panelFollows } from './specs/panel-follows.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
 import { straightenDrag, straightenRightClick } from './specs/straighten-drag.mjs';
 import { metadataLabels } from './specs/metadata-labels.mjs';
@@ -129,7 +130,7 @@ import { photoFilter } from './specs/photo-filter.mjs';
 import { startupRestore } from './specs/startup-restore.mjs';
 import { cameraBias } from './specs/camera-bias.mjs';
 import { aidenoiseMode } from './specs/aidenoise-mode.mjs';
-import { removalInPlace } from './specs/removal-inplace.mjs';
+import { removalInPlace, removalInPlaceJpeg } from './specs/removal-inplace.mjs';
 import { firstExportWalkthrough } from './specs/first-export-walkthrough.mjs';
 import { dngThumbnail } from './specs/dng-thumbnail.mjs';
 import { libraryWorkers } from './specs/library-workers.mjs';
@@ -156,6 +157,7 @@ import { autoCullLeave } from './specs/auto-cull-leave.mjs';
 import { autoCullSets } from './specs/auto-cull-sets.mjs';
 import { autoCullSections } from './specs/auto-cull-sections.mjs';
 import { autoCullSectionDrag } from './specs/auto-cull-section-drag.mjs';
+import { autoCullSetMarks } from './specs/auto-cull-set-marks.mjs';
 import { autoCullKeywords } from './specs/auto-cull-keywords.mjs';
 import { quitSaves } from './specs/quit-saves.mjs';
 import { photoSwitch, gridHiddenPhoto } from './specs/photo-switch.mjs';
@@ -166,6 +168,7 @@ import { snapshots } from './specs/snapshots.mjs';
 import { autoCullResume } from './specs/auto-cull-resume.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { gridTimeline } from './specs/grid-timeline.mjs';
+import { mapView } from './specs/map-view.mjs';
 import { statistics } from './specs/statistics.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
@@ -197,6 +200,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'camera-bias': cameraBias,
   'aidenoise-mode': aidenoiseMode,
   'removal-inplace': removalInPlace,
+  'removal-inplace-jpeg': removalInPlaceJpeg,
   'assistant-off': assistantOff,
   'assistant-live': assistantLive,
   'assistant-noop': assistantNoop,
@@ -243,6 +247,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'shooting-sessions': shootingSessions,
   'justified-layout': justifiedLayout,
   'grid-timeline': gridTimeline,
+  'map-view': mapView,
   statistics,
   'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,
@@ -263,6 +268,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-sets': autoCullSets,
   'auto-cull-sections': autoCullSections,
   'auto-cull-section-drag': autoCullSectionDrag,
+  'auto-cull-set-marks': autoCullSetMarks,
   'auto-cull-keywords': autoCullKeywords,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
@@ -352,6 +358,9 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'before-hold': beforeHold,
   'look-pad': lookPad,
   'look-pad-filled': lookPadFilled,
+  'look-pad-drag': lookPadDrag,
+  'look-pad-leave': lookPadLeave,
+  'panel-follows': panelFollows,
   'slider-right-click': sliderRightClick,
   'slider-right-drag': sliderRightDrag,
   'straighten-drag': straightenDrag,

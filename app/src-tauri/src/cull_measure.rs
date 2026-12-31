@@ -197,7 +197,6 @@ pub struct Fingerprint(pub [u8; FINGERPRINT_BYTES]);
 
 impl Fingerprint {
     /// the number of differing bits, 0..=`FINGERPRINT_BITS`
-    #[cfg(test)]
     pub fn distance(&self, other: &Fingerprint) -> u32 {
         self.0.iter().zip(other.0.iter()).map(|(a, b)| (a ^ b).count_ones()).sum()
     }

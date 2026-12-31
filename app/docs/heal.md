@@ -80,7 +80,7 @@ Choose the way with **AI Denoise and Generative remove** in
 3. Click the bright button below the tools. The button says what it will remove,
    such as **Remove 3 objects** or **Remove selection**. The photo shows a
    preview, marked **Preview, not saved**.
-With **In place**, a RAW photo changes at once. See
+With **In place**, a RAW or JPEG photo changes at once. See
 [Remove in place](#remove-in-place). With **DNG file**, continue:
 
 4. Click **Save enhanced copy** to save the full-resolution result in a new file.
@@ -99,7 +99,7 @@ photo's edit clears the preview.
 
 ### Remove in place
 
-Remove something from a RAW photo as an edit, with no new file.
+Remove something from a RAW or JPEG photo as an edit, with no new file.
 
 **darktable and other apps cannot show this edit.** They show the objects you
 removed. If you save the photo in darktable, the removals are dropped from its
@@ -108,7 +108,7 @@ edits. Use a DNG file for a photo you share with other apps.
 1. In **Preferences › General › Workspace**, find **AI Denoise and Generative
    remove** and select **In place**. Read the message, then select **Turn on in
    place**. This setting applies to AI Denoise too.
-2. Open a RAW photo. Open **Heal** and select what to remove, as above.
+2. Open a RAW or JPEG photo. Open **Heal** and select what to remove, as above.
 3. Click **Remove selection** or **Remove objects**. The photo changes when the
    fill is ready. There is no preview step. You can stop it while it runs.
 
@@ -122,14 +122,15 @@ one you undo, Immage fills the later one again, which needs the model.
   pixels are missing, and does not export the photo.
 - Removals belong to one photo. **Copy Settings**, paste, presets and sync do
   not carry them.
-- A RAW that already has removals in place gets the next ones in place too, even
-  after you select **DNG file**.
+- A photo that already has removals in place gets the next ones in place too,
+  even after you select **DNG file**.
 - An **AI Denoise** DNG made from a photo with removals in place keeps the
   original grain in the filled areas. Use
   [AI Denoise in place](adjustments.md#denoise-in-place) for such a photo.
 - A photo can have up to 64 removals in place.
-- In-place removal needs a Bayer or Fujifilm X-Trans RAW. For a JPEG
-  or another photo, **Remove** shows a preview, and **Save enhanced copy** saves a new file.
+- In-place removal works on Bayer RAW, Fujifilm X-Trans RAW, and RGB JPEG
+  photos. For other formats, **Remove** shows a preview, and **Save enhanced
+  copy** saves a new file.
 - If the photo's removals change, or you open another photo, while a removal
   runs, Immage drops the result and tells you.
 
@@ -137,7 +138,7 @@ one you undo, Immage fills the later one again, which needs the model.
 
 A removal made in place is part of the photo, so an export includes it.
 
-With **DNG file** or a JPEG, an export does not include a preview. Save the removal first.
+With **DNG file**, an export does not include a preview. Save the removal first.
 
 1. Click **Save enhanced copy** or **Update enhanced copy**.
 2. Open the enhanced copy, if Immage does not open it for you.

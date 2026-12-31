@@ -348,7 +348,7 @@ export class PreviewCache {
     this.running = true;
     try {
       while (this.queue.length) {
-        while (!this.isIdle()) await new Promise((r) => setTimeout(r, 80));
+        while (this.queue.length && !this.isIdle()) await new Promise((r) => setTimeout(r, 80));
         // invalidate() or clear() may have emptied the queue during the wait
         const job = this.queue.shift();
         if (!job) break;
@@ -356,6 +356,7 @@ export class PreviewCache {
         const version = this.version, generation = this.generation;
         try {
           const f = await job.run();
+          if (generation !== this.generation || version !== this.version) continue;
           const bitmap = await createImageBitmap(new ImageData(f.pixels, f.width, f.height));
           // cleared while it rendered: another photo's, never shown
           if (generation !== this.generation) { bitmap.close(); continue; }

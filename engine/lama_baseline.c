@@ -578,7 +578,7 @@ gboolean lama_baseline_working_info(const lama_baseline_t *b,
 
 gboolean lama_baseline_set_native(lama_baseline_t *b, const void *pixels)
 {
-  if(!b || !pixels || b->kind != LAMA_BASELINE_KIND_RAW_CFA_U16) return FALSE;
+  if(!b || !pixels) return FALSE;
   // the caller may hand back this baseline's own pixels
   if(pixels != b->native_pixels) memcpy(b->native_pixels, pixels, b->native_bytes);
   g_clear_pointer(&b->patched_pixels, g_free);

@@ -24,8 +24,8 @@ export function peekIds(panel: Panel): string[] {
   }
   return ids;
 }
-// Graph data includes point-curve coordinates that have no slider of their own.
-export function panelValues(panel: Panel, values: Values, previous?: Values): Values {
+// the values a panel follows: its controls, and the modes every panel reads
+export function panelControlIds(panel: Panel): ReadonlySet<string> {
   let ids = controls.get(panel);
   if (!ids) {
     const own = panel.sections.flatMap(s => s.controls.map(c => c.id));
@@ -33,6 +33,11 @@ export function panelValues(panel: Panel, values: Values, previous?: Values): Va
     const routed = own.flatMap(id => NEG_ROUTED[id] ? [NEG_ROUTED[id]] : []);
     ids = new Set([...modes, ...own, ...routed, ...peekIds(panel)]); controls.set(panel, ids);
   }
+  return ids;
+}
+// Graph data includes point-curve coordinates that have no slider of their own.
+export function panelValues(panel: Panel, values: Values, previous?: Values): Values {
+  const ids = panelControlIds(panel);
   const graphPrefix = panel.graph === "tonecurve" ? "tc_" : panel.graph === "colorwheels" ? "cg_" : null;
   const next: Values = {};
   for (const id of Object.keys(values)) if (ids.has(id) || (graphPrefix && id.startsWith(graphPrefix))) next[id] = values[id];

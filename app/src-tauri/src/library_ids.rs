@@ -13,13 +13,43 @@ pub struct Photo {
     pub path: String,
     pub version: i64,
 }
+
+// Errors from resolving a location request's stable handle to the real id in
+// the current engine epoch. Keep these structural: the command layer must not
+// infer whether a request was sent from an error string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocationIdError {
+    UnknownHandle,
+    NotImported,
+    Mismatch,
+    Retired,
+}
+
+pub(crate) fn location_id_message(error: LocationIdError, photo: &Photo) -> String {
+    match error {
+        LocationIdError::UnknownHandle => "unknown cached photo handle".into(),
+        LocationIdError::NotImported => "cached photo not imported yet".into(),
+        LocationIdError::Mismatch => format!(
+            "photo identity mismatch for {} version {}", photo.path, photo.version
+        ),
+        LocationIdError::Retired => format!(
+            "photo version {} is no longer available: {}", photo.version, photo.path
+        ),
+    }
+}
+
 #[derive(Default)]
 pub struct LibraryIds {
     next: i64,
     handles: HashMap<i64, Photo>,
     by_photo: HashMap<Photo, i64>,
     real: HashMap<Photo, i64>,
+    // Real-id bindings used for ordinary reply translation.
     reverse: HashMap<i64, i64>,
+    // Only handles returned by advertise() may replace real ids in ordinary
+    // library replies. Location handles share the handle space but not this
+    // advertisement state.
+    advertised: HashSet<i64>,
     gates: HashMap<String, Arc<Mutex<()>>>,
     active: Option<Photo>,
     retired_versions: HashSet<Photo>,
@@ -31,18 +61,105 @@ impl LibraryIds {
             version,
         };
         self.retired_versions.remove(&photo);
-        if let Some(id) = self.by_photo.get(&photo) {
-            return *id;
+        if let Some(id) = self.by_photo.get(&photo).copied() {
+            // An advertised handle keeps its handle-first identity. A handle
+            // created only for location resolution must not displace a real
+            // id that ordinary clients already use.
+            if self.advertised.contains(&id) || !self.real.contains_key(&photo) {
+                self.advertised.insert(id);
+                return id;
+            }
         }
         if let Some(id) = self.real.get(&photo) {
             return *id;
         }
-        self.next = self.next.max(FIRST_HANDLE) + 1;
-        let id = self.next;
-        self.handles.insert(id, photo.clone());
-        self.by_photo.insert(photo, id);
+        let id = self.insert_handle(photo);
+        self.advertised.insert(id);
         id
     }
+
+    // Location requests always start with a stable handle, even when a real
+    // id is already cached. The real id is looked up again after the epoch
+    // check, rather than accepted from the caller or from advertise's fast
+    // path. Reverse bindings are exposed by translate only for handles that
+    // advertise() explicitly marked as ordinary-client visible.
+    fn insert_handle(&mut self, photo: Photo) -> i64 {
+        if let Some(id) = self.by_photo.get(&photo).copied() {
+            if self.advertised.contains(&id) {
+                if let Some(real) = self.real.get(&photo).copied() {
+                    self.reverse.entry(real).or_insert(id);
+                }
+            }
+            return id;
+        }
+        self.next = self.next.max(FIRST_HANDLE) + 1;
+        let id = self.next;
+        let real = self.real.get(&photo).copied();
+        self.handles.insert(id, photo.clone());
+        self.by_photo.insert(photo, id);
+        if self.advertised.contains(&id) {
+            if let Some(real) = real {
+                self.reverse.entry(real).or_insert(id);
+            }
+        }
+        id
+    }
+
+    pub fn location_handle(&mut self, path: &str, version: i64) -> Result<i64, LocationIdError> {
+        let photo = Photo {
+            path: path.into(),
+            version,
+        };
+        if self.retired_versions.contains(&photo) {
+            return Err(LocationIdError::Retired);
+        }
+        let handle = self.insert_handle(photo.clone());
+        if self.handles.get(&handle) != Some(&photo) {
+            return Err(LocationIdError::Mismatch);
+        }
+        Ok(handle)
+    }
+
+    // Resolve only an exact handle+path+version tuple. In particular, a real
+    // id supplied by a caller is not a valid starting point: it may belong to
+    // a different photo after an engine restart or a stale cache entry. The
+    // real map is cleared by restart, and the caller must hold the engine lock
+    // and check the epoch before using the returned id. Location resolution
+    // deliberately does not use the ordinary reply translation map.
+    pub fn resolve_location(&self, handle: i64, expected: &Photo) -> Result<i64, LocationIdError> {
+        if self.retired_versions.contains(expected) {
+            return Err(LocationIdError::Retired);
+        }
+        let Some(actual) = self.handles.get(&handle) else {
+            return Err(LocationIdError::UnknownHandle);
+        };
+        if actual != expected {
+            return Err(LocationIdError::Mismatch);
+        }
+        let real = self.real.get(expected).copied().ok_or(LocationIdError::NotImported)?;
+        if self.lookup(real).as_ref() != Some(expected)
+            || self.real.iter().any(|(photo, id)| *id == real && photo != expected)
+        {
+            return Err(LocationIdError::Mismatch);
+        }
+        Ok(real)
+    }
+
+    // A reply has already learned its real engine id and may have translated
+    // that id to a stable handle. Accept either representation only when the
+    // exact path+version, handle, and real-id map all agree, then return the
+    // real id for an authoritative location_get identity. The handle comes
+    // from the exact photo mapping, not from reverse reply translation.
+    pub fn resolve_location_reply(&self, imgid: i64, expected: &Photo) -> Result<i64, LocationIdError> {
+        let real = self.real.get(expected).copied().ok_or(LocationIdError::NotImported)?;
+        let handle = self.by_photo.get(expected).copied().ok_or(LocationIdError::Mismatch)?;
+        if imgid != real && imgid != handle {
+            return Err(LocationIdError::Mismatch);
+        }
+        self.resolve_location(handle, expected)?;
+        Ok(real)
+    }
+
     pub fn photo(&self, id: i64) -> Result<Option<Photo>, String> {
         if crate::video::is_mounted_id(id) {
             return Err("This command requires a photo".into());
@@ -77,10 +194,14 @@ impl LibraryIds {
     }
 
     pub(crate) fn versions(&self, path: &str) -> Option<Vec<i64>> {
-        let versions: Vec<_> = self.by_photo.keys().chain(self.real.keys())
+        // A photo can have both a stable handle and a real id. In particular,
+        // location_handle adds the former to an already-imported row; do not
+        // count that implementation detail as a second version.
+        let versions: HashSet<_> = self.by_photo.keys().chain(self.real.keys())
             .filter(|photo| photo.path == path && !self.retired_versions.contains(*photo))
             .map(|photo| photo.version)
             .collect();
+        let versions: Vec<_> = versions.into_iter().collect();
         (!versions.is_empty()).then_some(versions)
     }
 
@@ -126,6 +247,9 @@ impl LibraryIds {
                 }
             }
         }
+        // location_set replies carry their own outcome: only a real write
+        // invalidates metadata, not an unchanged, conflict or failed target.
+        let location_applied = command == "location_set" && reply["outcome"].as_str() == Some("applied");
         if matches!(
             command,
             "meta_set"
@@ -135,7 +259,7 @@ impl LibraryIds {
                 | "paste_batch"
                 | "remove_copy"
                 | "forget"
-        ) {
+        ) || location_applied {
             let mut identity = req.clone();
             let _ = request_ids(&mut identity, &mut |id| {
                 if let Some(photo) = self.lookup(id) {
@@ -202,8 +326,10 @@ impl LibraryIds {
                         if let Some(old) = self.real.insert(photo.clone(), id) {
                             self.reverse.remove(&old);
                         }
-                        if let Some(handle) = self.by_photo.get(&photo) {
-                            self.reverse.insert(id, *handle);
+                        if let Some(handle) = self.by_photo.get(&photo).copied() {
+                            if self.advertised.contains(&handle) {
+                                self.reverse.insert(id, handle);
+                            }
                         }
                     }
                 }
@@ -219,19 +345,27 @@ impl LibraryIds {
             _ => {}
         }
     }
+    // Keep the advertisement check at the translation boundary too, so a
+    // stale binding can never expose a location-only handle to ordinary clients.
+    fn advertised_reverse(&self, real: i64) -> Option<i64> {
+        self.reverse
+            .get(&real)
+            .copied()
+            .filter(|handle| self.advertised.contains(handle))
+    }
     fn translate(&self, value: &mut Value) {
         match value {
             Value::Object(fields) => {
                 for (key, child) in fields {
                     if key == "imgid" {
-                        if let Some(handle) = child.as_i64().and_then(|id| self.reverse.get(&id)) {
+                        if let Some(handle) = child.as_i64().and_then(|id| self.advertised_reverse(id)) {
                             *child = json!(handle);
                         }
                     } else if key == "imgids" {
                         if let Some(ids) = child.as_array_mut() {
                             for id in ids {
                                 if let Some(handle) =
-                                    id.as_i64().and_then(|id| self.reverse.get(&id))
+                                    id.as_i64().and_then(|id| self.advertised_reverse(id))
                                 {
                                     *id = json!(handle);
                                 }
@@ -256,6 +390,15 @@ pub fn request_ids(
     value: &mut Value,
     resolve: &mut impl FnMut(i64) -> Result<i64, String>,
 ) -> Result<(), String> {
+    request_ids_with(value, resolve)
+}
+
+// The phased request path uses the same traversal with a structured error;
+// the original string-returning helper remains unchanged for other callers.
+pub fn request_ids_with<E>(
+    value: &mut Value,
+    resolve: &mut impl FnMut(i64) -> Result<i64, E>,
+) -> Result<(), E> {
     match value {
         Value::Object(fields) => {
             for (key, child) in fields {
@@ -272,13 +415,13 @@ pub fn request_ids(
                         }
                     }
                 } else {
-                    request_ids(child, resolve)?;
+                    request_ids_with(child, resolve)?;
                 }
             }
         }
         Value::Array(children) => {
             for child in children {
-                request_ids(child, resolve)?;
+                request_ids_with(child, resolve)?;
             }
         }
         _ => {}
@@ -401,6 +544,146 @@ mod tests {
         assert_eq!(req["job"], b);
         assert_eq!(req["rid"], a);
     }
+    #[test]
+    fn real_first_location_handle_preserves_ordinary_real_ids() {
+        let mut ids = LibraryIds::default();
+        let photo = Photo { path: "/a.raw".into(), version: 2 };
+        ids.reply(&mut json!({"image":{"path":"/a.raw","version":2,"imgid":7}}));
+        assert_eq!(ids.advertise(&photo.path, photo.version), 7);
+
+        let handle = ids.location_handle(&photo.path, photo.version).unwrap();
+        assert!(handle >= FIRST_HANDLE);
+        assert_eq!(ids.advertise(&photo.path, photo.version), 7);
+
+        // Neither the row that taught us the real id nor unrelated nested
+        // reply fields may be rewritten to the location-only handle.
+        let mut reply = json!({
+            "images": [{"path":"/a.raw","version":2,"imgid":7}],
+            "nested": {"imgid":7,"imgids":[7]},
+            "imgids": [7]
+        });
+        ids.reply(&mut reply);
+        assert_eq!(reply["images"][0]["imgid"], json!(7));
+        assert_eq!(reply["nested"]["imgid"], json!(7));
+        assert_eq!(reply["nested"]["imgids"], json!([7]));
+        assert_eq!(reply["imgids"], json!([7]));
+
+        // Location resolution is independent of ordinary reply bindings and
+        // still accepts exactly its handle or real id.
+        ids.reverse.clear();
+        assert_eq!(ids.resolve_location(handle, &photo), Ok(7));
+        assert_eq!(ids.resolve_location(7, &photo), Err(LocationIdError::UnknownHandle));
+        assert_eq!(ids.resolve_location_reply(handle, &photo), Ok(7));
+        assert_eq!(ids.resolve_location_reply(7, &photo), Ok(7));
+        assert_eq!(ids.resolve_location_reply(8, &photo), Err(LocationIdError::Mismatch));
+    }
+
+    #[test]
+    fn advertised_handle_first_still_translates_nested_replies() {
+        let mut ids = LibraryIds::default();
+        let photo = Photo { path: "/a.raw".into(), version: 2 };
+        let handle = ids.advertise(&photo.path, photo.version);
+        assert!(handle >= FIRST_HANDLE);
+        assert_eq!(ids.location_handle(&photo.path, photo.version), Ok(handle));
+
+        let mut reply = json!({
+            "outer": {
+                "images": [{"path":"/a.raw","version":2,"imgid":7}],
+                "imgids": [7]
+            }
+        });
+        ids.reply(&mut reply);
+        assert_eq!(reply["outer"]["images"][0]["imgid"], json!(handle));
+        assert_eq!(reply["outer"]["imgids"], json!([handle]));
+        assert_eq!(ids.advertise(&photo.path, photo.version), handle);
+        assert_eq!(ids.resolve_location_reply(handle, &photo), Ok(7));
+        assert_eq!(ids.resolve_location_reply(7, &photo), Ok(7));
+    }
+
+    #[test]
+    fn location_set_invalidates_only_an_applied_reply() {
+        let mut ids = LibraryIds::default();
+        ids.advertise("/a.raw", 2);
+        ids.reply(&mut json!({"image":{"path":"/a.raw","version":2,"imgid":7}}));
+        let req = json!({"cmd":"location_set","imgid":7});
+        let affected = ids.changed(&req, &json!({"outcome":"applied"}));
+        assert_eq!(affected, vec![(Photo { path: "/a.raw".into(), version: 2 }, false)]);
+        for outcome in ["unchanged", "conflict", "failed", "not_attempted", "unknown"] {
+            assert!(ids.changed(&req, &json!({"outcome":outcome})).is_empty(), "{outcome}");
+        }
+    }
+
+    #[test]
+    fn location_identity_rejects_stale_real_ids_and_path_version_mismatches() {
+        let mut ids = LibraryIds::default();
+        ids.reply(&mut json!({"images": [
+            {"path": "/a.raw", "version": 2, "imgid": 7},
+            {"path": "/a.raw", "version": 3, "imgid": 8},
+            {"path": "/b.raw", "version": 2, "imgid": 9}
+        ]}));
+        let photo = Photo { path: "/a.raw".into(), version: 2 };
+        assert_eq!(ids.advertise(&photo.path, photo.version), 7);
+        let handle = ids.location_handle(&photo.path, photo.version).unwrap();
+        assert!(handle >= FIRST_HANDLE, "location must not start with real id 7");
+        assert_eq!(ids.advertise(&photo.path, photo.version), 7);
+        assert_eq!(ids.versions(&photo.path).unwrap().iter().filter(|&&version| version == 2).count(), 1);
+        assert_eq!(ids.resolve_location(handle, &photo), Ok(7));
+        assert_eq!(ids.resolve_location(7, &photo), Err(LocationIdError::UnknownHandle));
+        assert_eq!(ids.resolve_location_reply(handle, &photo), Ok(7));
+        assert_eq!(ids.resolve_location_reply(7, &photo), Ok(7));
+        assert_eq!(ids.resolve_location_reply(8, &photo), Err(LocationIdError::Mismatch));
+        assert_eq!(
+            ids.resolve_location(handle, &Photo { path: "/a.raw".into(), version: 3 }),
+            Err(LocationIdError::Mismatch),
+        );
+        let other_photo = Photo { path: "/b.raw".into(), version: 2 };
+        let other = ids.location_handle(&other_photo.path, other_photo.version).unwrap();
+        assert_eq!(ids.resolve_location(other, &photo), Err(LocationIdError::Mismatch));
+        assert_eq!(ids.resolve_location_reply(other, &photo), Err(LocationIdError::Mismatch));
+        assert_eq!(ids.resolve_location_reply(handle, &other_photo), Err(LocationIdError::Mismatch));
+        assert_eq!(ids.resolve_location_reply(9, &photo), Err(LocationIdError::Mismatch));
+
+        // A stale/duplicate real-id association is refused rather than
+        // trusted, and a restart requires a fresh import before resolution.
+        ids.reply(&mut json!({"path": "/stale.raw", "version": 0, "imgid": 7}));
+        assert_eq!(ids.resolve_location(handle, &photo), Err(LocationIdError::Mismatch));
+        ids.restart();
+        assert_eq!(ids.resolve_location(handle, &photo), Err(LocationIdError::NotImported));
+        ids.reply(&mut json!({"path": "/a.raw", "version": 2, "imgid": 42}));
+        assert_eq!(ids.resolve_location(handle, &photo), Ok(42));
+    }
+
+    #[test]
+    fn location_reply_identity_uses_path_version_when_imgid_order_is_reversed() {
+        let mut ids = LibraryIds::default();
+        let original = Photo { path: "/a.raw".into(), version: 2 };
+        let copy = Photo { path: "/a.raw".into(), version: 3 };
+        let original_handle = ids.location_handle(&original.path, original.version).unwrap();
+        let copy_handle = ids.location_handle(&copy.path, copy.version).unwrap();
+        let mut imported = json!({"images": [
+            {"path": "/a.raw", "version": 3, "imgid": 7},
+            {"path": "/a.raw", "version": 2, "imgid": 42}
+        ]});
+        ids.reply(&mut imported);
+        // Location-only handles do not rewrite ordinary replies. Resolution
+        // accepts the raw real id or the exact handle without reverse.
+        assert_eq!(imported["images"][0]["imgid"], json!(7));
+        assert_eq!(imported["images"][1]["imgid"], json!(42));
+        assert_eq!(ids.resolve_location_reply(copy_handle, &copy), Ok(7));
+        assert_eq!(ids.resolve_location_reply(original_handle, &original), Ok(42));
+        assert_eq!(ids.resolve_location_reply(copy_handle, &original), Err(LocationIdError::Mismatch));
+
+        // A post-restart meta reply supplies the new real id; neither the old
+        // id nor the other version's lower id may be substituted for it.
+        ids.restart();
+        let mut meta = json!({"image": {"path": "/a.raw", "version": 2, "imgid": 9}});
+        ids.reply(&mut meta);
+        assert_eq!(meta["image"]["imgid"], json!(9));
+        assert_eq!(ids.resolve_location_reply(original_handle, &original), Ok(9));
+        assert_eq!(ids.resolve_location_reply(42, &original), Err(LocationIdError::Mismatch));
+        assert_eq!(ids.resolve_location_reply(copy_handle, &copy), Err(LocationIdError::NotImported));
+    }
+
     #[test]
     fn cold_ids_stay_unchanged_and_restart_keeps_handles_but_not_engine_ids() {
         let mut ids = LibraryIds::default();

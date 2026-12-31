@@ -380,6 +380,7 @@ void engine_trim_memory(void);
 // session.c
 void session_changed(const dt_dev_pixelpipe_change_t flags);
 void session_pipe_ready(void);
+void session_flip_current(dt_dev_pixelpipe_t *pipe, float scale);
 // points through the open photo's `pipe` at full size, `back` toward the input,
 // for positions an edit stores or the page shows. flip mirrors about the last
 // pixel at the scale its piece last ran at (flip.c, _mirror), so darktable's own
@@ -804,6 +805,7 @@ void library_metadata_threads(gint n);
 JsonObject *library_preset_metadata(const dt_imgid_t imgid);
 gboolean library_preset_metadata_restore(const dt_imgid_t imgid, JsonObject *req, char **err);
 gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err);
+gboolean library_location_set(const dt_imgid_t imgid, JsonObject *req, JsonBuilder *b, char **err);
 gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err);
 
 // roundtrip_test.c: the WP4 spike's no-op linear DNG round trip harness

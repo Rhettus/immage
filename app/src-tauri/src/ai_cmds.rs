@@ -72,6 +72,27 @@ pub(crate) async fn ai_object(state: State<'_, AppState>, points: Vec<Vec<Number
     ai_outline(&state, req, backdrop, pixels).await
 }
 
+// an object and the model's other candidates for the same clicks, for Mood's
+// Smaller and Bigger: { paths, pixels?, candidates: [{ paths, iou, area }],
+// chosen }, the candidates from the smallest to the largest and `chosen` the
+// best one's place among them (ai.c, _ai_candidates). `pixels` stores the best
+// one as ai_object does
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn ai_object_candidates(state: State<'_, AppState>, points: Vec<Vec<Number>>, r#box: Option<Vec<Number>>,
+                                         pixels: Option<bool>) -> Result<Value, String> {
+    let mut req = json!({ "cmd": "ai_object", "points": points, "candidates": true });
+    if let Some(b) = r#box {
+        req["box"] = json!(b);
+    }
+    if pixels.unwrap_or(false) {
+        req["pixels"] = json!(true);
+    }
+    let reply = on_engine_thread(&state, req).await?;
+    Ok(json!({ "paths": reply["paths"], "pixels": reply["pixels"], "candidates": reply["candidates"],
+               "chosen": reply["chosen"] }))
+}
+
 // an AI selection's reply as its command gives it: the paths, or with
 // `backdrop`, the paths and the backdrop (its hue range and edge outline),
 // and with `pixels` and a stored mask, `pixels` too. the engine stores

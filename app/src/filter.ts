@@ -128,7 +128,7 @@ function passesCapture(i: Known, f: Filter): boolean {
     && (!to || (timeOfBound(to) ? minute : date) <= to);
 }
 
-function hasGps({ location }: Known): boolean {
+export function hasLocation({ location }: Known): boolean {
   return location != null && Math.abs(location.latitude) <= 90 && Math.abs(location.longitude) <= 180;
 }
 
@@ -191,7 +191,7 @@ export const passes = (i: Known, f: Filter) =>
   && (!f.lenses.length || f.lenses.includes(i.exif.lens))
   && f.keywords.every((k) => hasKeyword(i, k))
   && passesCapture(i, f)
-  && (!f.gps || f.gps === "any" || (f.gps === "has") === hasGps(i))
+  && (!f.gps || f.gps === "any" || (f.gps === "has") === hasLocation(i))
   // Immich has matched its own results' people; the path sets know only this computer's photos
   && (!peopleOnFilter(f.people) || (i.remote ? immichAnswers(f.people) : faceAllows(i.path, f.people, faceSets())))
   && passesGeometry(i, f)

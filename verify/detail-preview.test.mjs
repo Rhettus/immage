@@ -219,3 +219,140 @@ test('idle edits batch on animation frames; in-flight edits resume with latest v
   assert.equal(edits[1][0].params.exposure,4);
   assert.equal(shown.length,2,'continuous dragging continues presenting frames');
 });
+
+const singlePixel = (view, hash=1n) => ({
+  width:1, height:1, fullWidth:1, fullHeight:1, x:0, y:0,
+  pixels:pixels(10,20,30,255), ms:1, view, hash,
+});
+
+test('Advanced primary drags deliver a frame before readback and keep the latest write', async () => {
+  const seen=[], writes=[], read=[], errors=[];
+  const first=Promise.withResolvers();
+  const s=new Session(()=>({...full,draft:true}),f=>seen.push(f.hash),e=>errors.push(e));
+  s.scheduleSave=()=>{};
+  s.reread=async op=>read.push([op,seen.length]);
+  s.renderView=async(view,kind,cycle,every,have,edits)=>{
+    assert.equal(kind,'edit');
+    assert.equal(edits.length,1);
+    const edit=edits[0];
+    assert.equal(edit.priority,0);
+    writes.push(edit.params.exposure);
+    if(writes.length===1)await first.promise;
+    return singlePixel(view,BigInt(writes.length));
+  };
+  s.setFields('exposure',0,{exposure:1},true);
+  s.flushEdits();
+  s.setFields('exposure',0,{exposure:2},true);
+  s.setFields('exposure',0,{exposure:3},true);
+  assert.deepEqual(writes,[1]);
+  first.resolve();
+  await s.settled();
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(writes,[1,3]);
+  assert.deepEqual(seen,[1n,2n]);
+  assert.deepEqual(read,[['exposure',2]]);
+  s.abandon();
+});
+
+for(const action of ['reset','advanced','pan'])test('a same-scale background copy during '+action,async()=>{
+  const gate=Promise.withResolvers(),errors=[];
+  const s=new Session(()=>full,()=>{},e=>errors.push(e));
+  s.onCpu=()=>false;
+  s.renderView=async v=>{await gate.promise;return singlePixel(v);};
+  s.requestCopy(1,{w:1,h:1});
+  assert.equal(s.baseRendering,true);
+  if(action==='reset')s.resetAdvanced('exposure',0);
+  if(action==='advanced')s.setFields('exposure',0,{exposure:1},true);
+  if(action==='pan')s.requestRender();
+  assert.equal(s.baseRendering,action==='pan');
+  s.abandon();
+  gate.resolve();
+  await new Promise(setImmediate);
+  assert.deepEqual(errors,[]);
+});
+
+test('pad release waits for visible pixels but not the following base render',async()=>{
+  const main=Promise.withResolvers(),base=Promise.withResolvers(),errors=[];
+  const s=new Session(()=>full,()=>s.requestThumb(),e=>errors.push(e));
+  s.renderView=async(v,kind)=>{
+    await (kind==='base'?base:main).promise;
+    return singlePixel(v);
+  };
+  s.requestRender();
+  let ready=false, idle=false;
+  const shown=s.settled(true).then(()=>{ready=true;});
+  const all=s.settled().then(()=>{idle=true;});
+  await new Promise(setImmediate);
+  assert.equal(ready,false);
+  main.resolve();
+  await shown;
+  assert.equal(s.baseRendering,true);
+  assert.equal(idle,false);
+  base.resolve();
+  await all;
+  assert.deepEqual(errors,[]);
+});
+
+test('close with no retained frame needs no view, and abandon wakes a waiter',async()=>{
+  const gate=Promise.withResolvers();
+  const s=new Session(()=>full,()=>{},assert.fail);
+  let runs=0;
+  s.renderView=async v=>{runs++;return singlePixel(v);};
+  await s.close();
+  assert.equal(runs,0);
+  const next=new Session(()=>full,()=>{},assert.fail);
+  next.renderView=async v=>{await gate.promise;return singlePixel(v);};
+  next.requestRender();
+  const waiting=next.settled();
+  next.abandon();
+  await waiting;
+  gate.resolve();
+});
+
+test('draft warm-up only runs for a quiet view and requests no pixel delivery',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const s=new Session(()=>full,()=>{},assert.fail);
+  const runs=[];
+  s.draftSize=()=>({...full,draft:true});
+  s.renderView=async(v,kind,cycle,every,have,edits,warmup)=>{
+    runs.push([v.draft,warmup]);return singlePixel(v);
+  };
+  s.warmDrafts();
+  s.requestRender();
+  await s.settled();
+  t.mock.timers.tick(500);
+  assert.deepEqual(runs,[[undefined,undefined]]);
+  s.warmDrafts();
+  s.warmDrafts();
+  t.mock.timers.tick(500);
+  await s.settled();
+  assert.deepEqual(runs,[[undefined,undefined],[true,true]]);
+  s.abandon();
+});
+
+test('an edit received while restoring Before runs before settlement', async () => {
+  const gate=Promise.withResolvers(), started=Promise.withResolvers(), writes=[];
+  const s=new Session(()=>full,()=>{},assert.fail);
+  s.scheduleSave=()=>{};
+  s.moduleEdit=op=>({op,params:{exposure:s.values.exposure}});
+  s.engineBefore=true;
+  s.pumpTyped=async name=>{
+    assert.equal(name,'before_view');
+    started.resolve();
+    await gate.promise;
+  };
+  s.renderView=async (v,_kind,_cycle,_base,_have,edits)=>{
+    writes.push(...edits);
+    return singlePixel(v);
+  };
+  s.requestRender();
+  await started.promise;
+  s.set('exposure',1.75);
+  const waiting=s.settled();
+  gate.resolve();
+  await waiting;
+  assert.equal(s.engineBefore,false);
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].params.exposure,1.75);
+  s.abandon();
+});

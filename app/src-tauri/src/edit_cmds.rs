@@ -317,15 +317,13 @@ pub(crate) async fn range_map(state: State<'_, AppState>, ranges: Vec<Value>, wi
     if let Some(m) = mask {
         req["mask"] = json!(m);
     }
-    let mut engine = state.engine("range_map");
-    engine.request(req)?;
-    // read while the engine is still ours, so no other request overwrites it
-    let map = frame_output::FrameOutput::read(&state.range_path).map_err(|e| format!("range map: {e}"))?;
-    drop(engine);
-    let mut out = Vec::with_capacity(8 + map.len());
-    out.extend_from_slice(&width.to_le_bytes());
-    out.extend_from_slice(&height.to_le_bytes());
-    out.extend_from_slice(&map);
+    let out = state.request_then("range_map", req, |_| {
+        let mut out = Vec::with_capacity(8);
+        out.extend_from_slice(&width.to_le_bytes());
+        out.extend_from_slice(&height.to_le_bytes());
+        frame_output::FrameOutput::append(&state.range_path, &mut out).map_err(|e| format!("range map: {e}"))?;
+        Ok(out)
+    })?;
     Ok(bindings::Frame(Response::new(out)))
 }
 
@@ -336,18 +334,18 @@ pub(crate) async fn range_map(state: State<'_, AppState>, ranges: Vec<Value>, wi
 #[specta::specta]
 pub(crate) async fn zones(state: State<'_, AppState>, width: u32, height: u32, transition: Number, stage: String)
     -> Result<bindings::Frame, String> {
-    let mut engine = state.engine("zones");
-    let reply = engine.request(json!({ "cmd": "zones", "width": width, "height": height, "transition": transition,
-                                       "stage": stage, "out": state.range_path }))?;
-    let map = frame_output::FrameOutput::read(&state.range_path).map_err(|e| format!("zones: {e}"))?;
-    drop(engine);
-    let stats = reply.to_string().into_bytes();
-    let mut out = Vec::with_capacity(12 + stats.len() + map.len());
-    out.extend_from_slice(&width.to_le_bytes());
-    out.extend_from_slice(&height.to_le_bytes());
-    out.extend_from_slice(&(stats.len() as u32).to_le_bytes());
-    out.extend_from_slice(&stats);
-    out.extend_from_slice(&map);
+    let req = json!({ "cmd": "zones", "width": width, "height": height, "transition": transition,
+                      "stage": stage, "out": state.range_path });
+    let out = state.request_then("zones", req, |reply| {
+        let stats = reply.to_string().into_bytes();
+        let mut out = Vec::with_capacity(12 + stats.len());
+        out.extend_from_slice(&width.to_le_bytes());
+        out.extend_from_slice(&height.to_le_bytes());
+        out.extend_from_slice(&(stats.len() as u32).to_le_bytes());
+        out.extend_from_slice(&stats);
+        frame_output::FrameOutput::append(&state.range_path, &mut out).map_err(|e| format!("zones: {e}"))?;
+        Ok(out)
+    })?;
     Ok(bindings::Frame(Response::new(out)))
 }
 
@@ -360,7 +358,6 @@ pub(crate) async fn zones(state: State<'_, AppState>, width: u32, height: u32, t
 #[specta::specta]
 pub(crate) async fn mask_map(state: State<'_, AppState>, name: Option<String>, op: Option<String>, width: u32, height: u32,
                   view: Option<MapView>, invert: Option<bool>) -> Result<bindings::Frame, String> {
-    let mut engine = state.engine("mask_map");
     let mut req = json!({ "cmd": "mask_map", "width": width, "height": height, "out": state.range_path });
     if let Some(n) = name {
         req["name"] = json!(n);
@@ -376,15 +373,15 @@ pub(crate) async fn mask_map(state: State<'_, AppState>, name: Option<String>, o
     if let Some(inv) = invert {
         req["invert"] = json!(inv);
     }
-    let reply = engine.request(req)?;
-    let width = reply["width"].as_u64().map_or(width, |w| w as u32);
-    let height = reply["height"].as_u64().map_or(height, |h| h as u32);
-    let map = frame_output::FrameOutput::read(&state.range_path).map_err(|e| format!("mask map: {e}"))?;
-    drop(engine);
-    let mut out = Vec::with_capacity(8 + map.len());
-    out.extend_from_slice(&width.to_le_bytes());
-    out.extend_from_slice(&height.to_le_bytes());
-    out.extend_from_slice(&map);
+    let out = state.request_then("mask_map", req, |reply| {
+        let width = reply["width"].as_u64().map_or(width, |w| w as u32);
+        let height = reply["height"].as_u64().map_or(height, |h| h as u32);
+        let mut out = Vec::with_capacity(8);
+        out.extend_from_slice(&width.to_le_bytes());
+        out.extend_from_slice(&height.to_le_bytes());
+        frame_output::FrameOutput::append(&state.range_path, &mut out).map_err(|e| format!("mask map: {e}"))?;
+        Ok(out)
+    })?;
     Ok(bindings::Frame(Response::new(out)))
 }
 

@@ -2,27 +2,18 @@
 // Copyright (C) 2026 the Immage authors
 
 // Preferences > General > AI assistant: the switch that lets an assistant
-// (`immage mcp`) edit the photo open in this window, its state, and the
-// command that adds Immage to the assistant
-import { useEffect, useRef, useState } from "react";
+// (`immage mcp`) edit the photo open in this window, its state, the library
+// switch, and the AI apps Immage can add itself to (AssistantApps.tsx)
+import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { AssistantInfo } from "./bindings";
+import type { AssistantInfo, AssistantLibrary } from "./bindings";
 import { commands } from "./commands";
 import { useAssistantInfo } from "./assistantInfo";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
-import { IS_MAC } from "./keys";
+import { AssistantApps } from "./AssistantApps";
 import { t } from "./i18n";
 
 const GUIDE = "https://github.com/Rhettus/immage/blob/main/app/docs/ai-assistant.md";
-
-// the command for Claude Code on this system. without Immage's own path
-// (`assistant_program`), an example the user has to change
-function setupCommand(own: string | null) {
-  const windows = /Windows/.test(navigator.userAgent);
-  const program = own ?? (IS_MAC ? "/Applications/Immage.app/Contents/MacOS/immage"
-    : windows ? "\"C:\\path\\to\\immage-cli.exe\"" : "/path/to/Immage.AppImage");
-  return `claude mcp add immage -- ${program} mcp`;
-}
 
 export function AssistantPrefs() {
   const { info, setInfo, refresh } = useAssistantInfo();
@@ -30,15 +21,14 @@ export function AssistantPrefs() {
   // a switch that failed, and the state it left: a later state replaces it
   const [failed, setFailed] = useState<{ error: string; info: AssistantInfo | null } | null>(null);
   const failure = failed && failed.info === info ? failed.error : null;
-  const [copied, setCopied] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const [program, setProgram] = useState<string | null>(null);
-  useEffect(() => {
-    let gone = false;
-    void commands.assistantProgram().then((p) => { if (!gone) setProgram(p); }).catch(() => {});
-    return () => { gone = true; };
-  }, []);
-  const command = setupCommand(program);
+  // Let assistants see your library: the book tools (books_mcp.rs) see one folder the user chose
+  // and allowed; turning it on asks both in native dialogs from Rust (assistant_library_set)
+  const [library, setLibrary] = useState<AssistantLibrary | null>(null);
+  useEffect(() => { void commands.assistantLibrary().then(setLibrary).catch(() => {}); }, []);
+  // connecting an app asks for the folder too: its tools need one
+  async function ensureLibrary() {
+    if (!library?.on) setLibrary(await commands.assistantLibrarySet(true));
+  }
 
   async function toggle(on: boolean) {
     setBusy(true);
@@ -53,20 +43,6 @@ export function AssistantPrefs() {
     } finally {
       setBusy(false);
     }
-  }
-
-  async function copy() {
-    const input = field.current;
-    try {
-      await navigator.clipboard.writeText(command);
-    } catch {
-      // no clipboard access: leave the command selected to copy by hand
-      input?.focus();
-      input?.select();
-      try { if (!document.execCommand("copy")) return; } catch { return; }
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   }
 
   const status = failure !== null ? t("prefs.row.assistant.error", { error: failure })
@@ -85,15 +61,17 @@ export function AssistantPrefs() {
       {info?.unsaved != null && <div className="pref-hint assistant-status warn" role="alert">
         {t(info.on ? "prefs.row.assistant.unsavedOn" : "prefs.row.assistant.unsavedOff", { error: info.unsaved })}
       </div>}
-      <PrefRow id="Assistant setup command" label={t("prefs.row.assistant.command")} hint={t(program === null ? "prefs.row.assistant.commandHintPath" : "prefs.row.assistant.commandHint")}>
-        <div className="copy-field">
-          <input ref={field} className="field" readOnly value={command} dir="ltr"
-                 aria-label={t("prefs.row.assistant.command")} onFocus={(e) => e.currentTarget.select()} />
-          <button type="button" className="btn small" onClick={() => void copy()}>
-            {t(copied ? "prefs.row.assistant.copied" : "prefs.row.assistant.copy")}
-          </button>
-        </div>
+      <PrefRow id="Let assistants see your library" label={t("prefs.row.assistantLibrary")} hint={t("prefs.row.assistantLibrary.hint")}>
+        <PrefSwitch checked={library?.on ?? false} disabled={library === null}
+                    onChange={(on) => void commands.assistantLibrarySet(on).then(setLibrary).catch(() => {})} />
       </PrefRow>
+      {library?.on && library.folder && <div className="pref-hint assistant-folder">
+        <span>{t("prefs.row.assistantLibrary.folder", { folder: library.folder })}</span>
+        <button type="button" className="btn small" onClick={() => void commands.assistantLibrarySet(true).then(setLibrary).catch(() => {})}>
+          {t("prefs.row.assistantLibrary.change")}
+        </button>
+      </div>}
+      <AssistantApps ensureLibrary={ensureLibrary} />
       <PrefRow id="Assistant guide" label={t("prefs.row.assistant.guideLabel")}>
         <button type="button" className="btn small" onClick={() => void openUrl(GUIDE)}>{t("prefs.row.assistant.guide")}</button>
       </PrefRow>

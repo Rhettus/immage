@@ -71,6 +71,11 @@ test('grid selection helpers keep browsing lightweight and open on leave', () =>
   assert.equal(grid.gridActivePhoto(photos, new Set([20, 30]), 30)?.imgid, 30, 'anchor wins when inside selection');
   assert.equal(grid.gridActivePhoto(photos, new Set([20, 30]), 10)?.imgid, 20, 'falls back to first selected when anchor is unselected');
 
+  const strip = [{ imgid: 99 }, { imgid: 10 }, { imgid: 80 }, { imgid: 20 }];
+  assert.deepEqual([...grid.gridSelectionRange(strip, 99, 20)], [99, 10, 80, 20], 'Shift uses the strip order, not grid or numeric order');
+  assert.deepEqual([...grid.gridSelectionRange(strip, 20, 99)], [99, 10, 80, 20], 'a reverse Shift range is the same');
+  assert.equal(grid.gridSelectionRange(strip, 999, 20), null, 'an anchor outside this view cannot select a grid range');
+
   assert.equal(grid.stepGridSelection(photos, new Set([10]), 10, 10, 1)?.imgid, 20);
   assert.equal(grid.stepGridSelection(photos, new Set([20]), 20, 10, 1)?.imgid, 30, 'steps from grid selection rather than hidden open photo');
   assert.equal(grid.stepGridSelection(photos, new Set([30]), 30, 10, 1)?.imgid, 30, 'clamps at end');

@@ -70,8 +70,8 @@ If you delete the preset that new raw photos use, new raw photos go back to **Ag
 Set the photo's overall look by moving one dot, instead of several sliders.
 
 1. Open **Adjustments**, expand **Basic**, and select the **Look** tab under **Treatment**. The **Look** pad opens below the tab.
-2. Look at the pad. It shows your photo divided into nine parts, and each part has the look that part of the pad gives. The top left part is the brightest and softest, and the bottom right part is the darkest and sharpest. The pad fills in soon after you open a photo, starting with the parts around the dot. While it fills in, **Preparing live preview** at the bottom of the pad counts the nine looks. Moving a slider does not fill the pad in again, so the pad's pictures can differ a little from the photo after you change other sliders. A new crop, rotation, **Treatment** or **Strength** fills it in again.
-3. Drag the dot toward the look you want. Up is **Bright**, down is **Dark**, right is **Sharp** and left is **Soft**. For a bright, clear landscape, drag up and to the right. A few seconds after the pad has filled in, the photo follows the dot smoothly while you drag. Before that, and after you move another slider, the photo updates at each move of the dot, which can be slower on a computer without a GPU. When you release the dot, Immage renders the photo with the exact look.
+2. Look at the pad. It shows your photo, and each place on the pad has the look you get when the dot is there. The looks change gradually across the pad: the top left is the brightest and softest, and the bottom right is the darkest and sharpest. The pad fills in soon after you open a photo, starting with the parts around the dot. While it fills in, **Preparing live preview** at the bottom of the pad counts the nine looks. Moving a slider does not fill the pad in again, so the pad's pictures can differ a little from the photo after you change other sliders. A new crop, rotation, **Treatment**, **Profile** or **Strength** fills it in again.
+3. Drag the dot toward the look you want. Up is **Bright**, down is **Dark**, right is **Sharp** and left is **Soft**. For a bright, clear landscape, drag up and to the right. A few seconds after the pad has filled in, the photo follows the dot smoothly as you drag. Before that, and after you move another slider, the photo updates at each move of the dot. This can be slower on a computer without a GPU. Release the dot to see the exact look. The preview stays in place until the finished photo is ready.
 4. Check the photo. A line from the center of the pad to the dot shows how far you pulled, and the dashed lines mark the center. The labels around the pad show the amount, for example **Bright 62** and **Sharp 30**.
 5. If the corners are too strong or not strong enough for this photo, drag **Strength** under the pad. At 100% the pad has its normal effect. Lower it toward 50% for a gentler look, or raise it up to 200% for a bolder one. The pad's surface fills in again at the new strength.
 
@@ -126,10 +126,72 @@ Appears when **Treatment** is **B&W**. Sets grayscale brightness per color band.
 
 ## Color Grading
 
-Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Shadows**, **Midtones**, **Highlights**, and **Global**. Switch between **3-Way**, **Global**, and **Sliders** views. Double-click wheels to reset saturation.
+Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Shadows**, **Midtones**, **Highlights**, and **Global**. Switch between the **Mood**, **3-Way**, **Global**, and **Sliders** views. Double-click wheels to reset saturation. Immage remembers the view you last used.
 
 ![Color Grading, 3-Way view, with the shadows toward teal and the highlights toward orange](images/color-grading.png)
 <!-- screenshot: Color Grading, 3-Way view, warm highlights and cool shadows set -->
+
+### Set the mood of a photo
+
+Make the colors of a photo richer or quieter, and its tones lighter or deeper, by moving one dot.
+
+1. Expand **Color Grading** and select the **Mood** tab.
+2. Look at the pad. Like the [Look pad](#give-a-photo-more-punch-with-the-look-pad), it shows your photo as each part of the pad would make it look. Left is **Rich**, right is **Muted**, up is **Airy** and down is **Deep**.
+3. Drag the dot toward the mood you want. For a quiet, film-like street photo, drag right and down. The dot snaps to the center lines, so you can move along one axis only.
+4. Release the dot. The finished photo replaces the live preview as soon as it is ready. The text under the pad shows the amounts as you drag, for example **Muted 40 · Deep 20**.
+
+The center of the pad changes nothing. **Rich** adds less color to skin tones, so faces stay natural. **Muted** never turns a color fully gray, but it mutes skin too. To keep a face's color while you mute, keep its color or pick the subject (see below). **Deep** darkens the shadows without crushing them to black. **Airy** lifts the shadows and softens the contrast.
+
+With the pad selected, the arrow keys move the dot by 1, and **Shift**+arrow keys by 10. Double-click the pad to go back to the center. **Start over** removes the whole mood: the pad, the colors, **Black**, **White**, the color harmony and the subject.
+
+The **3-Way**, **Global** and **Sliders** views show the wheels without the pad. The mood still applies there: a note names it, and **Show Mood** opens the **Mood** tab. A dot on the **Mood** tab shows that a mood is in use.
+
+### Keep or change one color in the mood
+
+Under the pad, the photo's main colors are shown as balls, with one small vivid color, the accent, after them. Each ball's size shows how strong that color is in the current mood.
+
+- **Change a color**: drag a ball up for a stronger color, or down for a weaker one. Drag it sideways to shift its tint.
+- **Keep a color while muting**: click a ball. A ring marks a kept color. When the dot is in the left part of the pad, Immage moves it to **Muted 70**, so that the rest of the photo is muted and the kept color stands out. Click the ball again to let the color go. You can keep up to two colors.
+- **Keep a color that has no ball**: click the target button at the end of the row, then click that color in the photo.
+- **Black** and **White**: drag up to make the black or white point deeper or brighter, and sideways to make it warmer or cooler.
+
+Double-click a ball to set it back. With a ball selected, the arrow keys change it, **Enter** keeps its color, and **Delete** sets it back.
+
+### Match colors with a harmony rule
+
+Choose one main color, and let Immage find the colors that go with it.
+
+1. In the **Mood** tab, find **Color harmony** under the color balls.
+2. Click **Match photo**. Immage chooses a rule and a primary color from the photo's own colors. To choose the primary color yourself, click the eyedropper, then click that color in the photo, for example a face or a red coat.
+3. Choose a rule:
+   - **Complementary**: the color opposite the primary color. Skin pairs with teal and blue, and red pairs with cyan.
+   - **Split**: two colors on either side of the opposite color. This is softer than **Complementary**.
+   - **Analogous**: the colors next to the primary color. The whole photo leans toward one warm or cool family.
+4. Look at the wheel. The large dot is the primary color, and the small dots are its partner colors. Drag the large dot to turn all the colors together. Drag a small dot to move a partner color: for **Complementary** it turns the partner, for example from blue toward teal, and for **Split** and **Analogous** it opens or closes the pair.
+5. Drag **Amount** to set how strong the harmony is. Drag **Balance** to the right to favor the primary color, or to the left to favor the partner colors. For example, in a desert photo with a blue sky, drag **Balance** to the left to make the orange earth quieter and keep the blue.
+
+The partner colors tint the shadows and midtones, and the primary color tints the highlights. Colors that are in neither family are muted, and shift a little toward the nearest harmony color. When a subject is picked, the tint applies only to the area around the subject, so faces keep their color. Select **Off** to remove the harmony. With a dot selected, the arrow keys turn it by 2 degrees, and **Shift**+arrow keys by 10.
+
+### Light the subject
+
+Make the subject stand out by giving it more light than the area around it.
+
+1. In the **Mood** tab, click **Pick subject**, then click the subject in the photo. An AI model finds the subject, and its outline shows for a moment. The first time, Immage asks to download the **Select Object** model.
+2. If the selection is too small or too large, click **−** or **+**. Each click selects a smaller part, such as a face, or a larger piece, such as the whole person. To add another object, click **Add**, then click it in the photo.
+3. Drag **Light on subject** to the right. The subject gets brighter, and the area around it gets a little darker.
+
+When a subject is picked, **Subject keeps its own color** is on: muting applies to the area around the subject, and the subject keeps its colors. Turn it off to mute the whole photo. To remove the subject, click **×**. Clicking **Pick again** replaces the subject.
+
+If a photo opens with **Pick subject** where you had picked one, its edit was saved without the subject: pick it again.
+
+The subject is not listed in the **Masks** panel. **Copy Settings** does not copy it: pick the subject again on each photo.
+
+### What to know about Mood
+
+- Mood works after the tone mapper, on top of the wheels, **HSL / Color** and the sliders. It never changes their values.
+- Mood measures the photo's colors and tones the first time you change it. If you later change the exposure or white balance a lot, click **Start over** to measure again.
+- **Copy Settings** copies Mood as **Mood**. On each photo you paste to, Immage measures that photo again and gives each ball the strength of the copied ball nearest its color. The subject is not pasted.
+- **Basic** › **Look** › **Main colors** is a separate tool. It changes the **HSL / Color** sliders, and Mood does not.
 
 ## Detail
 
@@ -144,10 +206,12 @@ Reduce noise in a RAW photo and save the result beside the original.
 
 1. Open the RAW and choose **Denoise…** in **Detail**.
 2. Drag on the small photo to preview a noisy area. Adjust **Amount**, then
-   hold the preview to compare it with the original.
+   hold the preview to compare it with the original, or choose **Split** below
+   the preview and drag the divider.
 3. If you see blotches of color, raise **Color noise** until they fade.
-4. To adjust texture and sharpening, select **More controls**. Immage
-   remembers if it is open. See [More controls](#more-controls).
+4. If fine texture looks too smooth, raise **Detail**. To adjust sharpening,
+   open **Sharpening**. Immage remembers if it is open. See
+   [Detail and Sharpening](#detail-and-sharpening).
 5. Click **Denoise**. Find the DNG beside the RAW or on top of its
    [stack](library.md#rawjpeg-pairs). Denoising may wait for exports to finish.
 
@@ -163,7 +227,9 @@ For a very noisy photo, such as ISO 12800 and up, start with **Amount** 100,
 **Color noise** 50 and **Detail** 0. Lower **Amount** only if you want to keep
 some grain.
 
-#### More controls
+<a id="more-controls"></a>
+
+#### Detail and Sharpening
 
 - **Detail** (0–100, default 0): gives back fine texture, such as fabric and
   hair. It also brings back noise, so keep it at or below 15 in very noisy
@@ -214,13 +280,13 @@ edits. Use a DNG file for a photo you share with other apps.
    remove** and select **In place**. Read the message, then select **Turn on in
    place**. This applies to all photos until you select **DNG file** again, and
    to [Generative remove](heal.md#remove-in-place) too.
-2. Open a photo and choose **Denoise…** in **Detail**. Set **Amount**,
-   **Color noise** and the other sliders in the preview, as for a
-   [DNG file](#ai-denoise), and click **Denoise**.
+2. Open a photo and turn on **Enable** under **AI Denoise** in **Detail**, or
+   choose **Denoise…** to set **Amount**, **Color noise** and the other sliders
+   in the preview first, as for a [DNG file](#ai-denoise), and click **Denoise**.
 3. Immage prepares the photo in the background, and you can keep editing. If you are
-   zoomed in, the part in view is denoised first. The line under the switch says **Ready** when the whole photo is done.
+   zoomed in, the part in view is denoised first. The line under the switch says **Denoise applied** when the whole photo is done.
 4. To change the result later, move **Amount**, **Detail** and **Color noise** in the panel. The
-   photo changes at once. To remove the denoise, turn off **Enable**.
+   photo changes at once. Turn **Enable** off and on again to compare or disable it.
 
 Preparing runs once for each photo. It can take several minutes on a computer
 without a fast graphics card. Select **Stop** to end it, and **Prepare** to start

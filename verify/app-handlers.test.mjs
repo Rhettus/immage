@@ -3,8 +3,8 @@
 // Engine-free tests of what App.tsx does with one gesture, its own source run
 // with stand-ins: removing the open virtual copy, a drag of the Graduated
 // density line and its undo step, a cull's photos in another folder, a new
-// raw's camera JPEG crop set up by a paste, a slider's value editor, and what
-// puts Heal's eyedropper away.
+// raw's camera JPEG crop set up by a paste, a slider's value editor, what
+// puts Heal's eyedropper away, and when a pad's blend leaves the photo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,6 +22,8 @@ registerHooks({
 });
 await import('./load-app-ts.mjs');
 const { controlById, editedValue } = await import('../app/src/manifest.ts');
+const { geotagTargetPhoto, geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey, geotagTargets, filterHiddenCount, countNotInView } = await import('../app/src/geotagModel.ts');
+const { markScope } = await import('../app/src/photoMarks.ts');
 const { runCovers } = await import('../app/src/cullModel.ts');
 const { preparePastePhoto } = await import('../app/src/pasteDefaults.ts');
 const require = createRequire(new URL('../app/package.json', import.meta.url));
@@ -148,4 +150,520 @@ test("Heal's eyedropper: a right-click or a press off the photo puts it away, a 
   assert.deepEqual(press({ x: 1.2 }), { cancelled: true, stopped: true }, 'a press beside the photo only cancels');
   assert.deepEqual(press({ inside: false }), { cancelled: true, stopped: false }, 'a press on a panel also does its action');
   assert.deepEqual(press({ inside: false, picker: true }), { cancelled: false, stopped: false }, "the eyedropper's own button toggles it");
+});
+
+test("a pad's blend stays until the edit it made is drawn, and goes at once when the drag was dropped", async () => {
+  const from = app.indexOf('  const lookShow = (');
+  const source = app.slice(from, app.indexOf('\n  };\n', from) + 5);
+  const tick = () => new Promise((r) => setTimeout(r));
+  const viewer = () => {
+    const v = { hidden: null, painted: 0, waits: [], timers: new Map(), next: 0 };
+    v.lookShow = run(source, 'lookShow', {
+      hoverCanvas: { current: {} }, hoverToken: { current: 0 }, presetHoverBusy: { current: false },
+      lookWait: { current: 0 }, hoverFrom: { current: null }, placeLayers() {},
+      setHoverShown: (from) => { v.hidden = !from; },
+      session: { current: { settled: (foreground) => {
+        assert.equal(foreground, true, 'not held up by background copies');
+        return new Promise((done, failed) => v.waits.push({ done, failed }));
+      } } },
+      window: { setTimeout: (f) => { v.timers.set(++v.next, f); return v.next; }, clearTimeout: (n) => v.timers.delete(n) },
+    });
+    v.paint = () => v.lookShow(() => v.painted++);
+    return v;
+  };
+  // drawn, failed, or never answered: gone then, and not before
+  for (const end of ['done', 'failed', 'timeout']) {
+    const v = viewer();
+    v.paint(); v.paint();
+    assert.deepEqual([v.painted, v.hidden], [2, false]);
+    v.lookShow(null);
+    await tick();
+    assert.equal(v.hidden, false, `${end}: the old frame is not shown first`);
+    if (end === 'timeout') [...v.timers.values()].forEach((f) => f()); else v.waits[0][end](Error('x'));
+    await tick();
+    assert.equal(v.hidden, true, end);
+    assert.equal(v.timers.size, 0, end);
+  }
+  // the next drag began meanwhile: the first one's end does not hide it
+  const again = viewer();
+  again.paint(); again.lookShow(null); again.paint();
+  again.waits[0].done();
+  await tick();
+  assert.equal(again.hidden, false);
+  assert.equal(again.timers.size, 0);
+  const dropped = viewer();
+  dropped.paint(); dropped.lookShow(null, true);
+  assert.equal(dropped.hidden, true);
+  assert.equal(dropped.waits.length, 0, 'the next photo is not waited for');
+  // a dot held still sends the pad nothing: opening a photo hides the blend
+  // before the next one's thumbnail is shown
+  assert.ok(/if \(!reload\) \{\s*lookShow\(null, true\);\s*showOpening\(/.test(app), 'opening a photo drops the blend');
+});
+
+const recoveryAt = app.indexOf('  const geotagRecoverySkip =');
+const recoverySource = app.slice(recoveryAt, app.indexOf('\n  const scheduleGeotagRecovery', recoveryAt));
+const recoveryTarget = (revision, path, outcome = { status: 'pending' }, epoch = 1, extra = {}) => ({
+  revision, path, version: 0, imgid: revision, epoch, outcome, ...extra,
+});
+
+test('Geotag recovery re-reads returning rows, skips current ineligible rows and continues after failures', async () => {
+  const photos = [
+    { imgid: 1, path: '/a', version: 0, filename: 'a.jpg' },
+    { imgid: 2, path: '/b', version: 0, filename: 'b.jpg' },
+    { imgid: 3, path: '/c', version: 0, filename: 'c.jpg' },
+    { imgid: 4, path: '/d', version: 0, filename: 'd.jpg' },
+    { imgid: -1, path: '/remote', version: 0, filename: 'remote.jpg' },
+    { imgid: -(2 ** 41) - 1, path: '/video', version: 0, filename: 'video.mov', media_kind: 'video' },
+    { imgid: 9, path: '/returning', version: 0, filename: 'returning.jpg' },
+    { imgid: 10, path: '/offline', version: 0, filename: 'offline.jpg' },
+  ];
+  const expected = { known: true, value: null };
+  const state = {
+    draft: { targets: [
+      recoveryTarget(1, '/recorded', { status: 'skipped', category: 'video' }, 1, { expected }),
+      recoveryTarget(2, '/remote', { status: 'pending' }, 1, { expected }),
+      recoveryTarget(3, '/video', { status: 'pending' }, 1, { expected }),
+      recoveryTarget(4, '/a', { status: 'pending' }, 1, { expected }),
+      recoveryTarget(5, '/b', { status: 'unknown' }, 9, { expected }),
+      recoveryTarget(6, '/missing', { status: 'pending' }, 1, { expected }),
+      recoveryTarget(9, '/returning', { status: 'skipped', category: 'index-only' }, 1, { expected }),
+      recoveryTarget(10, '/offline', { status: 'skipped', category: 'index-only' }, 1, { expected }),
+      recoveryTarget(11, '/offline-missing', { status: 'skipped', category: 'index-only' }, 1, { expected }),
+    ] },
+    undo: { targets: [
+      recoveryTarget(7, '/c', { status: 'pending' }),
+      recoveryTarget(8, '/d', { status: 'unknown' }, 9),
+    ] },
+  };
+  const calls = [], accepted = [], published = [], statuses = [];
+  let finished = 0;
+  const engine = { current: { epoch: 9 } };
+  const recover = run(recoverySource, 'recoverGeotagAfterRestore', {
+    imagesRef: { current: photos }, geotagTargetPhoto: () => { throw new Error('recovery used a linear folder scan'); },
+    geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey,
+    geotagRecoveryRef: { current: { epoch: 9 } },
+    isOffline: (path) => path.startsWith('/offline'), folderSourceRef: { current: null },
+    geotagState: () => state, engine,
+    readGeotagLocation: async (target) => {
+      calls.push(target.path);
+      if (target.path === '/a') throw new Error('read failed');
+      return { path: target.path, version: 0, imgid: 99, epoch: 9, current: null };
+    },
+    acceptGeotagRead: (target) => { accepted.push(target.path); return true; },
+    geotagPublication: () => ({
+      queue: (reply) => published.push(reply.path),
+      finish: () => { finished++; },
+    }),
+    setStatus: (status) => statuses.push(status), t: (key) => key,
+  });
+  await recover(9);
+  assert.deepEqual(calls, ['/a', '/b', '/missing', '/returning', '/c', '/d'],
+    'remote, mounted-video and currently offline rows skip; missing and newly writable index-only rows are read');
+  assert.deepEqual(accepted, ['/b', '/missing', '/returning', '/c', '/d'], 'one failure does not abort later draft or Undo rows');
+  assert.ok(!calls.includes('/offline') && !calls.includes('/offline-missing'),
+    'offline dominates both present and missing rows');
+  assert.ok(!calls.includes('/recorded') && !calls.includes('/remote') && !calls.includes('/video'));
+  assert.deepEqual(published, accepted);
+  assert.equal(statuses.length, 1, 'the per-photo failure is reported once');
+  assert.equal(finished, 1);
+});
+
+test('Geotag recovery still aborts immediately when the engine epoch changes', async () => {
+  const expected = { known: true, value: null };
+  const state = { draft: { targets: [
+    recoveryTarget(1, '/a', { status: 'pending' }, 1, { expected }),
+    recoveryTarget(2, '/b', { status: 'pending' }, 1, { expected }),
+  ] }, undo: { targets: [recoveryTarget(3, '/c', { status: 'pending' })] } };
+  const engine = { current: { epoch: 9 } }, calls = [], statuses = [];
+  let finished = 0;
+  const recover = run(recoverySource, 'recoverGeotagAfterRestore', {
+    imagesRef: { current: [] }, geotagTargetPhoto, geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey,
+    geotagRecoveryRef: { current: { epoch: 9 } },
+    isOffline: () => false, folderSourceRef: { current: null },
+    geotagState: () => state, engine,
+    readGeotagLocation: async (target) => {
+      calls.push(target.path); engine.current.epoch = 10;
+      return { path: target.path, version: 0, imgid: 1, epoch: 10, current: null };
+    },
+    acceptGeotagRead: () => { throw new Error('stale reply accepted'); },
+    geotagPublication: () => ({ queue: () => {}, finish: () => { finished++; } }),
+    setStatus: (status) => statuses.push(status), t: (key) => key,
+  });
+  await recover(9);
+  assert.deepEqual(calls, ['/a']);
+  assert.deepEqual(statuses, [], 'a stale generation is not reported as a current-drive failure');
+  assert.equal(finished, 1);
+});
+
+test('Geotag recovery stops when its ownership is revoked even if the epoch is unchanged', async () => {
+  const expected = { known: true, value: null };
+  const state = { draft: { targets: [
+    recoveryTarget(1, '/a', { status: 'pending' }, 1, { expected }),
+    recoveryTarget(2, '/b', { status: 'pending' }, 1, { expected }),
+    recoveryTarget(3, '/c', { status: 'pending' }, 1, { expected }),
+  ] }, undo: { targets: [] } };
+  const engine = { current: { epoch: 9 } };
+  const recoveryRef = { current: { epoch: 9 } };
+  const calls = [], statuses = [];
+  let finished = 0;
+  const recover = run(recoverySource, 'recoverGeotagAfterRestore', {
+    imagesRef: { current: [] }, geotagTargetPhoto, geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey,
+    geotagRecoveryRef: recoveryRef, isOffline: () => false, folderSourceRef: { current: null },
+    geotagState: () => state, engine,
+    readGeotagLocation: async (target) => {
+      calls.push(target.path);
+      recoveryRef.current = null; // engine down/failed revokes ownership without an epoch change
+      throw new Error('engine down');
+    },
+    acceptGeotagRead: () => { throw new Error('stale reply accepted'); },
+    geotagPublication: () => ({ queue: () => {}, finish: () => { finished++; } }),
+    setStatus: (status) => statuses.push(status), t: (key) => key,
+  });
+  await recover(9);
+  assert.deepEqual(calls, ['/a'], 'no later target is contacted after ownership is lost');
+  assert.deepEqual(statuses, [], 'a revoked recovery does not publish a current-drive failure');
+  assert.equal(finished, 1);
+});
+
+test('Geotag recovery rejects a late successful reply after ownership is revoked', async () => {
+  const expected = { known: true, value: null };
+  const state = { draft: { targets: [
+    recoveryTarget(1, '/a', { status: 'pending' }, 1, { expected }),
+    recoveryTarget(2, '/b', { status: 'pending' }, 1, { expected }),
+  ] }, undo: { targets: [] } };
+  const recoveryRef = { current: { epoch: 9 } }, calls = [], accepted = [], published = [], statuses = [];
+  let finished = 0;
+  const recover = run(recoverySource, 'recoverGeotagAfterRestore', {
+    imagesRef: { current: [] }, geotagTargetPhoto, geotagIntrinsicSkip, cachedGeotagPhotoIndex, geotagTargetKey,
+    geotagRecoveryRef: recoveryRef, isOffline: () => false, folderSourceRef: { current: null },
+    geotagState: () => state, engine: { current: { epoch: 9 } },
+    readGeotagLocation: async (target) => {
+      calls.push(target.path);
+      recoveryRef.current = null;
+      return { path: target.path, version: 0, imgid: 1, epoch: 9, current: null };
+    },
+    acceptGeotagRead: (target) => { accepted.push(target.path); return true; },
+    geotagPublication: () => ({ queue: (reply) => published.push(reply.path), finish: () => { finished++; } }),
+    setStatus: (status) => statuses.push(status), t: (key) => key,
+  });
+  await recover(9);
+  assert.deepEqual(calls, ['/a']);
+  assert.deepEqual(accepted, [], 'a late success is not accepted after engine down/failed');
+  assert.deepEqual(published, []);
+  assert.deepEqual(statuses, []);
+  assert.equal(finished, 1);
+});
+
+test('Geotag stack toggles preserve exact IDs while Places still retargets covers', () => {
+  const stackAt = app.indexOf('  const toggleStack =');
+  const stackSource = app.slice(stackAt, app.indexOf('\n  };', stackAt) + 5);
+  const gridAt = app.indexOf('  const toggleGridStacking =');
+  const gridSource = app.slice(gridAt, app.indexOf('\n  };', gridAt) + 5);
+  const badge = { expanded: true, memberIds: [1, 2], headId: 1, key: 'stack' };
+  const toggleStack = (mapMode) => {
+    const calls = [], selectionRef = { current: new Set([2]) }, pickAnchor = { current: 2 };
+    const toggle = run(stackSource, 'toggleStack', {
+      mapOpen: true, mapMode, selectionRef, pickAnchor,
+      selectionAfterCollapse: () => { calls.push('rewrite'); return { selection: new Set([1]), anchor: 1 }; },
+      setSelection: (selection) => calls.push(['selection', ...selection]),
+      overridingGridStacks: false, setGridExpandedStacks: () => {},
+      setExpandedStacks: (update) => calls.push(['view', ...update(new Set())]),
+      toggleStackKey: (previous, key) => new Set([...previous, key]),
+    });
+    toggle(badge);
+    return { calls, anchor: pickAnchor.current, selection: [...selectionRef.current] };
+  };
+  const geotagStack = toggleStack('geotag');
+  assert.deepEqual(geotagStack.calls.filter((call) => call === 'rewrite' || call[0] === 'selection'), [],
+    'Geotag never rewrites the selected JPEG to the RAW cover');
+  assert.equal(geotagStack.anchor, 2);
+  assert.ok(geotagStack.calls.some((call) => call[0] === 'view'), 'the stack view still toggles');
+  const placesStack = toggleStack('places');
+  assert.ok(placesStack.calls.includes('rewrite'));
+  assert.equal(placesStack.anchor, 1, 'ordinary Places keeps cover retargeting');
+
+  const toggleGrid = (mapMode) => {
+    const calls = [], selectionRef = { current: new Set([2]) }, pickAnchor = { current: 2 }, keyboardFocus = { current: 2 };
+    const toggle = run(gridSource, 'toggleGridStacking', {
+      stackViewEnabled: false, mapOpen: true, mapMode, passingAlone: [2], images: [{ imgid: 1 }, { imgid: 2 }],
+      stackGroups: () => [], coverPartners: () => { calls.push('partners'); return [[1, [{ imgid: 2 }]]]; },
+      selectionRef, pickAnchor, keyboardFocus,
+      setSelection: (selection) => calls.push(['selection', ...selection]),
+      setGridExpandedStacks: () => calls.push('collapse'), setGridStackOverride: (value) => calls.push(['override', value]),
+    });
+    toggle();
+    return { calls, anchor: pickAnchor.current, focus: keyboardFocus.current };
+  };
+  const geotagGrid = toggleGrid('geotag');
+  assert.equal(geotagGrid.calls.includes('partners'), false, 'Geotag does not even compute cover replacements');
+  assert.equal(geotagGrid.calls.some((call) => call[0] === 'selection'), false);
+  assert.equal(geotagGrid.anchor, 2);
+  assert.equal(geotagGrid.focus, 2);
+  assert.ok(geotagGrid.calls.includes('collapse'));
+  const placesGrid = toggleGrid('places');
+  assert.ok(placesGrid.calls.some((call) => call[0] === 'selection' && call[1] === 1));
+  assert.equal(placesGrid.anchor, 1);
+  assert.equal(placesGrid.focus, 1);
+});
+
+const ordinaryScopeAt = app.indexOf('  const ordinaryGeotagGrid =');
+const ordinaryScopeSource = app.slice(ordinaryScopeAt, app.indexOf('\n\n  const showFileMenu', ordinaryScopeAt));
+const ordinaryScope = (images, shown, { mapOpen = true, mapMode = 'geotag', grid = true } = {}) => {
+  const env = {
+    mapOpenRef: { current: mapOpen }, mapModeRef: { current: mapMode }, gridRef: { current: grid },
+    imagesRef: { current: images }, shownRef: { current: shown }, markScope,
+  };
+  const [ordinaryGeotagGrid, ordinaryPhotoScope, ordinarySelectedPhotos, ordinaryTargetIds] = run(
+    ordinaryScopeSource,
+    '[ordinaryGeotagGrid, ordinaryPhotoScope, ordinarySelectedPhotos, ordinaryTargetIds]', env);
+  return { env, ordinaryGeotagGrid, ordinaryPhotoScope, ordinarySelectedPhotos, ordinaryTargetIds };
+};
+const scopePhoto = (imgid, path = `/p/${imgid}.jpg`, extra = {}) =>
+  ({ imgid, path, filename: `${imgid}.jpg`, version: 0, labels: 0, ...extra });
+const photoIds = (photos) => photos.map((photo) => photo.imgid);
+
+test('ordinary Geotag grid scope excludes hidden IDs without changing staging or other modes', () => {
+  const a = scopePhoto(1), b = scopePhoto(2);
+  const images = [a, b], selection = new Set([1, 2]);
+  const scope = ordinaryScope(images, [a]);
+  assert.equal(scope.ordinaryGeotagGrid(), true);
+  assert.deepEqual(scope.ordinaryPhotoScope(), [a]);
+  assert.deepEqual(photoIds(scope.ordinarySelectedPhotos({ selection })), [1]);
+  assert.deepEqual(photoIds(scope.ordinarySelectedPhotos({ from: a, selection })), [1]);
+  assert.deepEqual(scope.ordinarySelectedPhotos({ from: b, selection }), [],
+    'a hidden open photo cannot retarget the command to another visible photo');
+  assert.deepEqual(scope.ordinarySelectedPhotos({ selection: new Set(), fallback: [b] }), []);
+  assert.deepEqual(photoIds(scope.ordinarySelectedPhotos({ selection: new Set(), fallback: [a] })), [1]);
+  assert.deepEqual(scope.ordinarySelectedPhotos({ selection: new Set() }), []);
+  assert.deepEqual(scope.ordinaryTargetIds([1, 2]), [1]);
+  assert.deepEqual(photoIds(geotagTargets(null, images, selection)), [1, 2],
+    'Geotag staging deliberately retains the full exact selection');
+
+  for (const options of [{ mapMode: 'places' }, { grid: false }, { mapOpen: false }]) {
+    const ordinary = ordinaryScope(images, [a], options);
+    assert.equal(ordinary.ordinaryGeotagGrid(), false);
+    assert.deepEqual(photoIds(ordinary.ordinarySelectedPhotos({ selection })), [1, 2]);
+    assert.deepEqual(photoIds(ordinary.ordinarySelectedPhotos({ selection: new Set(), fallback: [b] })), [2]);
+    assert.deepEqual(ordinary.ordinaryTargetIds([1, 2]), [1, 2]);
+  }
+});
+
+test('ordinary scope intersects exact imgids, not paths shared by virtual copies', () => {
+  const original = scopePhoto(1, '/p/same.ORF', { version: 0 });
+  const copy = scopePhoto(2, '/p/same.ORF', { version: 1, copy: true });
+  const scope = ordinaryScope([original, copy], [copy]);
+  const chosen = scope.ordinarySelectedPhotos({ selection: new Set([1, 2]) });
+  assert.deepEqual(chosen, [copy]);
+  assert.equal(chosen[0].version, 1);
+});
+
+test('Geotag out-of-view counts use the displayed rows after a stack collapses', () => {
+  assert.match(app, /geotag=\{<GeotagPanel photos=\{geotagImages\} view=\{shown\}/,
+    'the panel receives displayed rows, not the pre-stack filtered list');
+  const raw = scopePhoto(1, '/p/raw.ORF'), jpeg = scopePhoto(2, '/p/jpeg.jpg');
+  const target = { imgid: 2, path: jpeg.path, version: 0 };
+  assert.equal(filterHiddenCount(new Set([2]), [raw]), 1);
+  assert.equal(countNotInView([target], [raw]), 1);
+  assert.equal(filterHiddenCount(new Set([2]), [raw, jpeg]), 0);
+  assert.equal(countNotInView([target], [raw, jpeg]), 0);
+});
+
+test('rating and menus scope base targets before partners and preserve explicit snapshots', () => {
+  const a = scopePhoto(1), b = scopePhoto(2), partner = scopePhoto(3);
+  const images = [a, b, partner], selection = new Set([1, 2]);
+  const scope = ordinaryScope(images, [a]);
+  const rateAt = app.indexOf('  const rateTargets =');
+  const rateSource = app.slice(rateAt, app.indexOf('\n  const togglePickRef', rateAt));
+  const writes = [];
+  const rateSelection = run(rateSource, 'rateSelection', {
+    canMark: () => true, ordinarySelectedPhotos: scope.ordinarySelectedPhotos,
+    selectionRef: { current: selection }, withPartners: (list) => [...list, partner],
+    setMeta: (imgid) => writes.push(imgid),
+  });
+  rateSelection(a, { rating: 4 });
+  assert.deepEqual(writes, [1, 3], 'the hidden selected B is excluded before the intentional partner is added');
+
+  writes.length = 0;
+  scope.env.shownRef.current = [];
+  rateSelection(a, { rating: 5 }, [a, b]);
+  assert.deepEqual(writes, [1, 2], 'an explicit visible snapshot is not intersected again at write time');
+
+  const menuScope = ordinaryScope(images, [a]);
+  const menuAt = app.indexOf('  const showFileMenu =');
+  const menuSource = app.slice(menuAt, app.indexOf('\n  };', menuAt) + 5);
+  let captured = null;
+  const showFileMenu = run(menuSource, 'showFileMenu', {
+    imagesRef: menuScope.env.imagesRef, selectionRef: { current: selection },
+    ordinarySelectedPhotos: menuScope.ordinarySelectedPhotos, withPartners: (list) => list,
+    setFileMenu: (value) => { captured = value; },
+  });
+  showFileMenu({ preventDefault() {}, clientX: 10, clientY: 20 }, 1);
+  assert.deepEqual(photoIds(captured.selected), [1]);
+  assert.deepEqual(photoIds(captured.targets), [1]);
+  menuScope.env.shownRef.current = [];
+  assert.deepEqual(photoIds(captured.selected), [1], 'the menu keeps its captured target list');
+
+  for (const options of [{ mapMode: 'places' }, { grid: false }]) {
+    const ordinary = ordinaryScope(images, [a], options), ordinaryWrites = [];
+    const rate = run(rateSource, 'rateSelection', {
+      canMark: () => true, ordinarySelectedPhotos: ordinary.ordinarySelectedPhotos,
+      selectionRef: { current: selection }, withPartners: (list) => list,
+      setMeta: (imgid) => ordinaryWrites.push(imgid),
+    });
+    rate(a, { rating: 4 });
+    assert.deepEqual(ordinaryWrites, [1, 2], 'Places and the editor keep their prior scope');
+  }
+});
+
+test('drag and P targets use the same ordinary scope', () => {
+  const a = scopePhoto(1), b = scopePhoto(2), selection = new Set([1, 2]);
+  const scope = ordinaryScope([a, b], [a]);
+  const dragAt = app.indexOf('  const dragSet =');
+  const dragSource = app.slice(dragAt, app.indexOf('\n  };', dragAt) + 5);
+  const dragSet = run(dragSource, 'dragSet', {
+    ordinarySelectedPhotos: scope.ordinarySelectedPhotos, selectionRef: { current: selection },
+    withPartners: (list) => list,
+  });
+  assert.deepEqual(photoIds(dragSet(a)), [1]);
+  assert.deepEqual(dragSet(b), [], 'a hidden open/drag fallback produces no ordinary target');
+});
+
+test('hidden open fallbacks stay out of inspected panels and keyword writes', () => {
+  const a = scopePhoto(1), b = scopePhoto(2);
+  const scope = ordinaryScope([a, b], [a]);
+  const inspectedAt = app.indexOf('  const ordinaryCurrentEntry =');
+  const inspectedSource = app.slice(inspectedAt, app.indexOf('\n  // The photos the Metadata', inspectedAt));
+  const inspectedRef = { current: null };
+  const inspected = run(inspectedSource, 'inspectedEntry', {
+    ordinarySelectedPhotos: scope.ordinarySelectedPhotos, currentEntry: b,
+    grid: true, shown: [a], selection: new Set([1, 2]), pickAnchor: { current: null },
+    gridActivePhoto: () => null, inspectedRef,
+    useMemo: (fn) => fn(), mapOpen: true, mapMode: 'geotag',
+  });
+  assert.equal(inspected, null);
+  assert.equal(inspectedRef.current, null);
+
+  const ordinary = ordinaryScope([a, b], [a], { grid: false });
+  const editorInspected = run(inspectedSource, 'inspectedEntry', {
+    ordinarySelectedPhotos: ordinary.ordinarySelectedPhotos, currentEntry: b,
+    grid: false, shown: [a], selection: new Set(), pickAnchor: { current: null },
+    gridActivePhoto: () => null, inspectedRef: { current: null },
+    useMemo: (fn) => fn(), mapOpen: true, mapMode: 'places',
+  });
+  assert.equal(editorInspected, b, 'the editor keeps its hidden open-photo identity');
+
+  const keywordAt = app.indexOf('  const setPhotoKeywords =');
+  const keywordSource = app.slice(keywordAt, app.indexOf('\n  };', keywordAt) + 5);
+  const writes = [];
+  const setPhotoKeywords = run(keywordSource, 'setPhotoKeywords', {
+    inspectedId: 1, selectionRef: { current: new Set([1, 2]) },
+    ordinaryTargetIds: scope.ordinaryTargetIds,
+    entryOf: (id) => [a, b].find((photo) => photo.imgid === id), canMark: () => true,
+    writeKeywords: (targets, add, remove) => writes.push({ targets, add, remove }),
+  });
+  setPhotoKeywords([], ['tag']);
+  setPhotoKeywords(['tag'], []);
+  assert.deepEqual(writes.map((write) => write.targets), [[1], [1]],
+    'remove keeps its selection cardinality and add keeps its single-photo cardinality');
+});
+
+test('ordinary open fallback memoizes its visible intersection across progress-only renders', () => {
+  const a = scopePhoto(1), b = scopePhoto(2);
+  const scope = ordinaryScope([a, b], [a]);
+  let computations = 0;
+  const selected = scope.ordinarySelectedPhotos;
+  const counting = (args) => { computations++; return selected(args); };
+  const at = app.indexOf('  const ordinaryCurrentEntry =');
+  const source = app.slice(at, app.indexOf('\n  // The photos the Metadata', at));
+  let previous = null, value;
+  const useMemo = (fn, deps) => {
+    if (previous && previous.length === deps.length && previous.every((entry, index) => Object.is(entry, deps[index]))) {
+      return value;
+    }
+    previous = deps; value = fn(); return value;
+  };
+  const env = {
+    ordinarySelectedPhotos: counting, currentEntry: a, mapOpen: true, mapMode: 'geotag',
+    grid: true, shown: [a], selection: new Set([1, 2]), pickAnchor: { current: null },
+    gridActivePhoto: () => null, inspectedRef: { current: null }, useMemo,
+  };
+  const render = () => run(source, 'inspectedEntry', env);
+  assert.equal(render(), a);
+  assert.equal(render(), a);
+  assert.equal(computations, 1, 'unchanged mode, listing and open-photo inputs reuse the memo');
+  const nextShown = [a];
+  scope.env.shownRef.current = nextShown;
+  env.shown = nextShown;
+  assert.equal(render(), a);
+  assert.equal(computations, 2, 'a new displayed listing recomputes the intersection once');
+});
+
+test('ordinary action constructors share the scope while explicit paste and Export ordering stay intact', () => {
+  for (const source of [
+    'const base = list ?? ordinarySelectedPhotos(',
+    'gridTurnTargetsFromBase(ordinarySelectedPhotos({ from, selection: selectionRef.current })',
+    'const list = ordinarySelectedPhotos({',
+    'const list = hdrBrackets(ordinarySelectedPhotos({ selection: sel }).map(originalOf))',
+    'const list = panoFrames(ordinarySelectedPhotos({ selection: sel }))',
+    'const base = ordinarySelectedPhotos({ from: inspectedEntry, selection: selectionRef.current })',
+    'pasteTargets(ordinaryPhotoScope(), previousClip ? new Set<number>() : selectionRef.current, fallback,',
+    'fallback: inspectedRef.current ? [inspectedRef.current] : [],',
+    'current={inspectedEntry && localPhoto(inspectedEntry) ? inspectedEntry : ordinaryCurrentEntry}',
+    'shown={oldestFirst.filter(localPhoto)}',
+  ]) assert.ok(app.includes(source), source);
+  assert.ok(app.includes('editingPreset ? { targets: editingPreset.targets, skipped: 0 }'),
+    'editing-preset targets remain explicit snapshots');
+  assert.ok(app.includes(': chosen ? pasteTargets(chosen, new Set(chosen.map((i) => i.imgid)), null,'),
+    'chosen paste targets remain explicit snapshots');
+  assert.ok(app.includes('geotagTargets(photo, imagesRef.current, selectionRef.current)'));
+  assert.ok(app.includes('geotagTargets(null, imagesRef.current, selectionRef.current)'));
+});
+
+test('Geotag selection reconciles against all images and other modes keep the grid list', () => {
+  const at = app.indexOf('  useEffect(() => {\n    const reconciliation =');
+  const source = app.slice(at, app.indexOf('\n\n', at));
+  const images = [{ imgid: 1, path: '/a', version: 0 }, { imgid: 2, path: '/b', version: 0 }];
+  const shown = [images[0]];
+  const reconcile = (mapMode) => {
+    let listed = null;
+    run(source, 'undefined', {
+      mapOpen: true, mapMode, images, shown, selection: new Set(), selectionRef: { current: new Set() },
+      pickAnchor: { current: null }, followed: { current: null },
+      followSelection: (list) => { listed = list; return { changed: false, followed: null }; },
+      setSelection: () => { throw new Error('unexpected selection change'); },
+      useEffect: (effect) => effect(),
+    });
+    return listed;
+  };
+  assert.equal(reconcile('geotag'), images);
+  assert.equal(reconcile('places'), shown);
+});
+
+test('App captures map-click targets before asynchronous resolution', () => {
+  const at = app.indexOf('  const captureGeotagPoint =');
+  const source = app.slice(at, app.indexOf('\n\n  // Queue identity', at));
+  const first = [{ imgid: 1 }], second = [{ imgid: 2 }], calls = [];
+  let current = first;
+  const mapModeRef = { current: 'geotag' };
+  const capture = run(source, 'captureGeotagPoint', {
+    geotagTargets: () => current, imagesRef: { current: [] }, selectionRef: { current: new Set() }, mapModeRef,
+    stageGeotagTargets: (coordinates, targets) => calls.push({ coordinates, targets }),
+  });
+  const commit = capture();
+  current = second;
+  commit({ coordinates: { latitude: 1, longitude: 2 }, approximate: false });
+  assert.deepEqual(calls, [{ coordinates: { latitude: 1, longitude: 2 }, targets: first }]);
+  mapModeRef.current = 'places';
+  commit({ coordinates: { latitude: 3, longitude: 4 }, approximate: false });
+  assert.equal(calls.length, 1, 'leaving Geotag invalidates the captured commit');
+});
+
+test('Geotag keeps mounted-video classification local and does not strongly retain a listing index', () => {
+  const immich = readFileSync(new URL('../app/src/immich.ts', import.meta.url), 'utf8');
+  assert.ok(immich.includes('export const isRemote = (i: ImageEntry) => i.imgid < 0;'),
+    'the shared negative-ID predicate is unchanged for People, Cull and other consumers');
+  assert.ok(app.includes('cachedGeotagPhotoIndex(imagesRef.current)'));
+  assert.match(app, /if \(!mapOpen \|\| mapMode !== "geotag"\) clearCachedGeotagPhotoIndexes\(\);/,
+    'leaving Geotag clears even the current listing index');
+  assert.ok(!app.includes('geotagEligibilityIndex'), 'no strong source+index ref survives folder navigation');
 });

@@ -200,6 +200,23 @@ const pdfChoice = (name) => {
   pdfDir ??= mkdtempSync(join(tmpdir(), "immage-pdf-"));
   return join(pdfDir, name);
 };
+// the engine's `set` request for a ModuleEdit, as ModuleEdit::request builds it
+const setRequest = ({ op, params, enabled, after, before, instance, priority, mask, anchored, invert, opacity, refine }) => {
+  const req = { cmd: "set", op, params, enabled };
+  if (after != null) req.after = after;
+  if (before != null) req.before = before;
+  if (instance != null) req.instance = instance;
+  if (priority != null) req.priority = priority;
+  if (anchored != null) req.anchored = anchored;
+  if (mask != null) {
+    req.mask = mask;
+    req.invert = invert ?? false;
+    if (opacity != null) req.opacity = opacity;
+    if (refine != null) req.refine = refine;
+  }
+  return req;
+};
+
 const COMMANDS = {
   display_scale: () => (screen.scale === "error" ? Promise.reject(new Error("not on a screen yet")) : screen.scale),
   meta: ({ imgid }) => request({ cmd: "meta", imgid }),
@@ -247,34 +264,17 @@ const COMMANDS = {
     return r;
   },
   combine: ({ name, members, ranges }) => request({ cmd: "combine", name, members, ranges: ranges ?? null }),
-  set_params: ({ edit: { op, params, enabled, after, before, instance, priority, mask, anchored, invert, opacity, refine } }) => {
-    const req = { cmd: "set", op, params, enabled };
-    if (after != null) req.after = after;
-    if (before != null) req.before = before;
-    if (instance != null) req.instance = instance;
-    if (priority != null) req.priority = priority;
-    if (anchored != null) req.anchored = anchored;
-    if (mask != null) {
-      req.mask = mask;
-      req.invert = invert ?? false;
-      if (opacity != null) req.opacity = opacity;
-      if (refine != null) req.refine = refine;
-    }
-    return request(req);
-  },
-  // a move's module edits go first, as set_params would send them
-  render: async ({ request: { width, height, scale, x, y, skip, draft, have, edits } }) => {
-    for (const e of edits ?? []) {
-      const set = { cmd: "set" };
-      for (const k of ["op", "params", "enabled", "after", "before", "instance"]) if (e[k] != null) set[k] = e[k];
-      await request(set);
-    }
-    const req = { cmd: "render", width, height, rgba: frame };
+  set_params: ({ edit }) => request(setRequest(edit)),
+  // a move's module edits go first, as set_params sends them
+  render: async ({ request: { width, height, scale, x, y, skip, draft, warmup, have, edits } }) => {
+    for (const e of edits ?? []) await request(setRequest(e));
+    const req = { cmd: "render", width, height, ...(warmup ? { warmup } : { rgba: frame }) };
     if (skip) req.skip = skip;
     if (draft) req.draft = true;
     if (have) req.have = have;
     if (scale != null) Object.assign(req, { scale, x: x ?? 0, y: y ?? 0 });
-    return framed(await request(req));
+    const reply = await request(req);
+    return framed(warmup ? { ...reply, kept: true, width: 0, height: 0 } : reply);
   },
   // an 8-byte header, width and height, then RGBA
   preview: async ({ size, edits, withLook, look }) => {
@@ -333,6 +333,18 @@ const COMMANDS = {
   pano_merge: ({ imgids, projection, crop }) => requestTagged({ cmd: "pano_merge", imgids, projection, crop }),
   pano_can_merge: async () => (await request({ cmd: "version" })).pano ?? false,
   meta_set: ({ imgid, fields }) => request({ cmd: "meta_set", imgid, ...fields }),
+  // Engine-level checks supply the current imgid; the app's Rust commands
+  // resolve their cached path+version handle before sending these requests.
+  location_get: async ({ imgid }) => {
+    const location = (await request({ cmd: "meta", imgid })).image.location;
+    return { current: location ? {
+      latitude: location.latitude, longitude: location.longitude, elevation: location.elevation ?? null,
+    } : null };
+  },
+  location_set: ({ imgid, path, version, epoch, expected, after, restoring, force }) => request({
+    cmd: "location_set", imgid, path, version, epoch, expected, after,
+    restoring: restoring ?? false, force: force ?? false,
+  }),
   // the Print panel, as main.rs sends it (engine/print.c)
   rasterfile_info: ({ priority }) => request({ cmd: "rasterfile_info", priority }),
   rasterfile_import: ({ priority, path }) => request({ cmd: "rasterfile_import", priority, ...(path != null ? { path } : {}) }),

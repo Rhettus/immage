@@ -15,6 +15,123 @@ index 7ec40992ce..8d595f19f4 100644
  # have a command line utility to generate all the thumbnails
  add_subdirectory(generate-cache)
  
+diff --git a/src/common/ai/segmentation.c b/src/common/ai/segmentation.c
+index 421f46d65a..b7f8c6e600 100644
+--- a/src/common/ai/segmentation.c
++++ b/src/common/ai/segmentation.c
+@@ -878,11 +878,17 @@ dt_seg_encode_image(dt_seg_context_t *ctx,
+   return TRUE;
+ }
+ 
+-float *dt_seg_compute_mask(dt_seg_context_t *ctx,
+-                           const dt_seg_point_t *points,
+-                           const int n_points,
+-                           int *out_width,
+-                           int *out_height)
++// with `all`, every mask the decoder gave, one after another, their count
++// in *out_count and their predicted IoU in out_iou (MAX_NUM_MASKS long);
++// prev_mask is the best one's either way
++static float *_compute_masks(dt_seg_context_t *ctx,
++                             const dt_seg_point_t *points,
++                             const int n_points,
++                             const gboolean all,
++                             int *out_count,
++                             float *out_iou,
++                             int *out_width,
++                             int *out_height)
+ {
+   if(!ctx || !ctx->image_encoded || !points || n_points <= 0)
+     return NULL;
+@@ -1116,12 +1122,31 @@ float *dt_seg_compute_mask(dt_seg_context_t *ctx,
+   }
+ 
+   const float mask_scale = ctx->scale * (float)dec_h / (float)ctx->input_size;
+-  _crop_resize_mask(masks + (size_t)best * per_mask,
+-                    dec_w, dec_h,
+-                    result, final_w, final_h,
+-                    mask_scale, is_sam,
+-                    ctx->encoded_rgb, ctx->encoded_width, ctx->encoded_height,
+-                    0.1f);
++  const int count = all && is_sam ? nm : 1;
++  if(count > 1)
++  {
++    float *grown = g_try_realloc(result, (size_t)count * result_size * sizeof(float));
++    if(!grown)
++    {
++      g_free(result);
++      g_free(masks);
++      return NULL;
++    }
++    result = grown;
++  }
++  for(int k = 0; k < count; k++)
++  {
++    const int m = count > 1 ? k : best;
++    _crop_resize_mask(masks + (size_t)m * per_mask,
++                      dec_w, dec_h,
++                      result + (size_t)k * result_size, final_w, final_h,
++                      mask_scale, is_sam,
++                      ctx->encoded_rgb, ctx->encoded_width, ctx->encoded_height,
++                      0.1f);
++    if(out_iou) out_iou[k] = is_sam ? iou_pred[m] : 1.0f;
++  }
++  if(out_count)
++    *out_count = count;
+   // SegNext decoder already outputs sigmoid probabilities; SAM outputs logits
+   dt_print(DT_DEBUG_AI,
+            "[segmentation] resized mask (%dx%d -> %dx%d, scale=%.4f)",
+@@ -1137,6 +1162,26 @@ float *dt_seg_compute_mask(dt_seg_context_t *ctx,
+   return result;
+ }
+ 
++float *dt_seg_compute_mask(dt_seg_context_t *ctx,
++                           const dt_seg_point_t *points,
++                           const int n_points,
++                           int *out_width,
++                           int *out_height)
++{
++  return _compute_masks(ctx, points, n_points, FALSE, NULL, NULL, out_width, out_height);
++}
++
++float *dt_seg_compute_masks(dt_seg_context_t *ctx,
++                            const dt_seg_point_t *points,
++                            const int n_points,
++                            int *out_count,
++                            float *out_iou,
++                            int *out_width,
++                            int *out_height)
++{
++  return _compute_masks(ctx, points, n_points, TRUE, out_count, out_iou, out_width, out_height);
++}
++
+ gboolean dt_seg_is_encoded(dt_seg_context_t *ctx)
+ {
+   return ctx ? ctx->image_encoded : FALSE;
+diff --git a/src/common/ai/segmentation.h b/src/common/ai/segmentation.h
+index a8e40554a9..8a8e043f5c 100644
+--- a/src/common/ai/segmentation.h
++++ b/src/common/ai/segmentation.h
+@@ -107,6 +107,20 @@ float *dt_seg_compute_mask(dt_seg_context_t *ctx,
+  * @param ctx Segmentation context.
+  * @return TRUE if image embeddings are cached, FALSE otherwise.
+  */
++// every candidate mask of the prompt (SAM gives several, from a part to
++// the whole; other models one), each out_width x out_height, one after
++// another, *out_count of them, with each one's predicted IoU in out_iou,
++// which holds DT_SEG_MAX_CANDIDATES. prev_mask is set as by
++// dt_seg_compute_mask(). free with g_free()
++#define DT_SEG_MAX_CANDIDATES 8
++float *dt_seg_compute_masks(dt_seg_context_t *ctx,
++                            const dt_seg_point_t *points,
++                            const int n_points,
++                            int *out_count,
++                            float *out_iou,
++                            int *out_width,
++                            int *out_height);
++
+ gboolean dt_seg_is_encoded(dt_seg_context_t *ctx);
+ 
+ /**
 diff --git a/src/common/cache.c b/src/common/cache.c
 index d6196071c0..5d5b6ba4ea 100644
 --- a/src/common/cache.c

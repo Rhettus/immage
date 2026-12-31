@@ -1673,6 +1673,9 @@ static void _image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean f
     json_builder_begin_object(b);
     engine_add_double(b, "latitude", img->geoloc.latitude);
     engine_add_double(b, "longitude", img->geoloc.longitude);
+    // location_get uses this authoritative read for draft/Undo baselines;
+    // older cached ImageEntry rows may not carry the optional elevation.
+    if(isfinite(img->geoloc.elevation)) engine_add_double(b, "elevation", img->geoloc.elevation);
     json_builder_end_object(b);
   }
   else
@@ -3831,6 +3834,188 @@ gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err)
 gboolean library_preset_metadata_restore(const dt_imgid_t imgid, JsonObject *req, char **err)
 {
   return _metadata_set(imgid, req, TRUE, err);
+}
+
+#define LOCATION_COORDINATE_TOLERANCE 0.000001
+
+static gboolean _location_present(const dt_image_geoloc_t *geo)
+{
+  return isfinite(geo->latitude) && isfinite(geo->longitude);
+}
+
+static double _longitude_distance(const double a, const double b)
+{
+  double d = fmod(a - b, 360.0);
+  if(d > 180.0) d -= 360.0;
+  else if(d < -180.0) d += 360.0;
+  return fabs(d);
+}
+
+static gboolean _same_location_coordinates(const dt_image_geoloc_t *a, const gboolean a_present,
+                                           const dt_image_geoloc_t *b, const gboolean b_present)
+{
+  if(a_present != b_present) return FALSE;
+  if(!a_present) return TRUE;
+  return fabs(a->latitude - b->latitude) <= LOCATION_COORDINATE_TOLERANCE
+      && _longitude_distance(a->longitude, b->longitude) <= LOCATION_COORDINATE_TOLERANCE;
+}
+
+static gboolean _same_full_location(const dt_image_geoloc_t *a, const gboolean a_present,
+                                    const dt_image_geoloc_t *b, const gboolean b_present)
+{
+  if(!_same_location_coordinates(a, a_present, b, b_present)) return FALSE;
+  if(!a_present) return TRUE;
+  const gboolean a_elevation = isfinite(a->elevation);
+  const gboolean b_elevation = isfinite(b->elevation);
+  if(a_elevation != b_elevation) return FALSE;
+  return !a_elevation || a->elevation == b->elevation;
+}
+
+// Read a nullable engine geolocation. Elevation is optional on input and is
+// restored only for restoring writes; a moved pin otherwise loses the old elevation.
+static gboolean _location_argument(JsonObject *req, const char *name, dt_image_geoloc_t *geo,
+                                   gboolean *present, char **err)
+{
+  *geo = (dt_image_geoloc_t){ NAN, NAN, NAN };
+  JsonNode *node = json_object_get_member(req, name);
+  if(!node)
+  {
+    *err = g_strdup_printf("location_set needs %s", name);
+    return FALSE;
+  }
+  if(JSON_NODE_HOLDS_NULL(node))
+  {
+    *present = FALSE;
+    return TRUE;
+  }
+  JsonObject *location = JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : NULL;
+  JsonNode *lat = location ? json_object_get_member(location, "latitude") : NULL;
+  JsonNode *lon = location ? json_object_get_member(location, "longitude") : NULL;
+  if(!lat || !lon || !JSON_NODE_HOLDS_VALUE(lat) || !JSON_NODE_HOLDS_VALUE(lon)
+     || (json_node_get_value_type(lat) != G_TYPE_DOUBLE && json_node_get_value_type(lat) != G_TYPE_INT64)
+     || (json_node_get_value_type(lon) != G_TYPE_DOUBLE && json_node_get_value_type(lon) != G_TYPE_INT64))
+  {
+    *err = g_strdup_printf("%s needs numeric latitude and longitude", name);
+    return FALSE;
+  }
+  geo->latitude = json_node_get_double(lat);
+  geo->longitude = json_node_get_double(lon);
+  if(!isfinite(geo->latitude) || !isfinite(geo->longitude)
+     || fabs(geo->latitude) > 90 || fabs(geo->longitude) > 180)
+  {
+    *err = g_strdup("latitude must be between -90 and 90, longitude between -180 and 180");
+    return FALSE;
+  }
+  JsonNode *elevation = json_object_get_member(location, "elevation");
+  if(elevation && !JSON_NODE_HOLDS_NULL(elevation))
+  {
+    if(!JSON_NODE_HOLDS_VALUE(elevation)
+       || (json_node_get_value_type(elevation) != G_TYPE_DOUBLE && json_node_get_value_type(elevation) != G_TYPE_INT64))
+    {
+      *err = g_strdup_printf("%s elevation must be numeric or null", name);
+      return FALSE;
+    }
+    geo->elevation = json_node_get_double(elevation);
+    if(!isfinite(geo->elevation))
+    {
+      *err = g_strdup_printf("%s elevation must be finite or null", name);
+      return FALSE;
+    }
+  }
+  *present = TRUE;
+  return TRUE;
+}
+
+static void _location_reply_value(JsonBuilder *b, const char *name, const dt_image_geoloc_t *geo,
+                                  const gboolean present)
+{
+  json_builder_set_member_name(b, name);
+  if(!present)
+  {
+    json_builder_add_null_value(b);
+    return;
+  }
+  json_builder_begin_object(b);
+  engine_add_double(b, "latitude", geo->latitude);
+  engine_add_double(b, "longitude", geo->longitude);
+  json_builder_set_member_name(b, "elevation");
+  if(isfinite(geo->elevation)) json_builder_add_double_value(b, geo->elevation);
+  else json_builder_add_null_value(b);
+  json_builder_end_object(b);
+}
+
+// One photo, with the expected value checked before any mutation. The first
+// comparison makes repeating a successful write harmless; the second rejects
+// a target whose location changed after its draft was made.
+gboolean library_location_set(const dt_imgid_t imgid, JsonObject *req, JsonBuilder *b, char **err)
+{
+  if(!dt_is_valid_imgid(imgid))
+  {
+    *err = g_strdup("no such image");
+    return FALSE;
+  }
+  dt_image_geoloc_t expected, after;
+  gboolean expected_present, after_present;
+  if(!_location_argument(req, "expected", &expected, &expected_present, err)
+     || !_location_argument(req, "after", &after, &after_present, err)) return FALSE;
+  const gboolean restoring = json_object_get_boolean_member_with_default(req, "restoring", FALSE);
+  const gboolean force = json_object_get_boolean_member_with_default(req, "force", FALSE);
+  dt_image_geoloc_t previous = { NAN, NAN, NAN };
+  dt_image_get_location(imgid, &previous);
+  const gboolean previous_present = _location_present(&previous);
+  // Ordinary repeats compare coordinates only; Undo also needs the requested
+  // elevation (including null) to be present before it can be called unchanged.
+  const gboolean unchanged = restoring
+    ? _same_full_location(&previous, previous_present, &after, after_present)
+    : _same_location_coordinates(&previous, previous_present, &after, after_present);
+  if(unchanged)
+  {
+    engine_add_string(b, "outcome", "unchanged");
+    _location_reply_value(b, "before", &previous, previous_present);
+    _location_reply_value(b, "after", &previous, previous_present);
+    return TRUE;
+  }
+  if(!_same_location_coordinates(&previous, previous_present, &expected, expected_present))
+  {
+    engine_add_string(b, "outcome", "conflict");
+    _location_reply_value(b, "current", &previous, previous_present);
+    return TRUE;
+  }
+  if(library_no_sidecars && !force)
+  {
+    // Do not mutate the library and then claim a write which this engine
+    // intentionally skipped. The request reached the engine, but was not attempted.
+    engine_add_string(b, "outcome", "not_attempted");
+    engine_add_string(b, "reason", "sidecar writes are disabled by --no-sidecars");
+    _location_reply_value(b, "before", &previous, previous_present);
+    _location_reply_value(b, "after", &previous, previous_present);
+    return TRUE;
+  }
+  dt_image_geoloc_t next = { NAN, NAN, NAN };
+  if(after_present)
+  {
+    next.latitude = after.latitude;
+    next.longitude = after.longitude;
+    if(restoring) next.elevation = after.elevation;
+  }
+  dt_image_set_location(imgid, &next, FALSE, FALSE);
+  if(_s.open && _s.imgid == imgid)
+    memcpy(&_s.dev.image_storage.geoloc, &next, sizeof(next));
+  if(_write_sidecar_location(imgid, TRUE, force))
+  {
+    dt_image_set_location(imgid, &previous, FALSE, FALSE);
+    if(_s.open && _s.imgid == imgid)
+      memcpy(&_s.dev.image_storage.geoloc, &previous, sizeof(previous));
+    engine_add_string(b, "outcome", "failed");
+    engine_add_string(b, "reason", "could not write the XMP sidecar");
+    _location_reply_value(b, "before", &previous, previous_present);
+    _location_reply_value(b, "after", &previous, previous_present);
+    return TRUE;
+  }
+  engine_add_string(b, "outcome", "applied");
+  _location_reply_value(b, "before", &previous, previous_present);
+  _location_reply_value(b, "after", &next, after_present);
+  return TRUE;
 }
 
 // validate the whole batch before changing anything; stale times also protect undo

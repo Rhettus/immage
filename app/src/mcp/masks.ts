@@ -18,6 +18,7 @@
 // edit_mask works in this order: duplicate_as; replace_part and remove_parts
 // (indexes are those list_masks gave before the call), then add_parts;
 // invert, opacity, hidden, refine; reset_adjustments; values; rename.
+import { isMoodMask } from "../moodModel";
 import { AI_KINDS, aiShape, depthBandAt, depthShape, FACE_PARTS, faceFault, faceRecipe, modelOf, objectRecipe,
          outlineReply, takesBackdrop, type AiAsk } from "../aiSelect";
 import { commands } from "../commands";
@@ -53,9 +54,12 @@ const refused = (faults: string[]) => new Error(`nothing was changed; rejected: 
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) =>
   plain(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x);
 
+// the masks the user and the assistant work with: Mood's subject is Color
+// Grading's own (moodSubject.tsx), changed only by its Pick and Clear
+export const listedMasks = (s: Session) => s.masks.filter((m) => !isMoodMask(m.name));
 export function findMask(s: Session, name: unknown): Mask {
-  const m = typeof name === "string" ? s.masks.find((x) => x.name === name) : undefined;
-  if (!m) throw new Error(`no mask ${JSON.stringify(name)}; masks: ${quoted(s.masks)}`);
+  const m = typeof name === "string" ? listedMasks(s).find((x) => x.name === name) : undefined;
+  if (!m) throw new Error(`no mask ${JSON.stringify(name)}; masks: ${quoted(listedMasks(s))}`);
   return m;
 }
 
@@ -172,7 +176,7 @@ export async function listMasks(ctx: Ctx, request: Request) {
   if (faults.length) throw new Error(faults.join("; "));
   const one = request.mask === undefined ? null : findMask(s, request.mask);
   return {
-    masks: (one ? [one] : s.masks).map((m) => maskEntry(s, m)),
+    masks: (one ? [one] : listedMasks(s)).map((m) => maskEntry(s, m)),
     ...(s.values.bw_mode === 1 ? { black_and_white: true } : {}),
     ...(request.controls ? { controls: localControls(s, one ? one.values : freshValues()) } : {}),
   };
@@ -584,8 +588,8 @@ export async function editMask(ctx: Ctx, request: Request) {
   const KEYS = ["mask", "rename", "invert", "opacity", "hidden", "refine", "values", "add_parts", "replace_part",
                 "remove_parts", "reset_adjustments", "duplicate_as"];
   const faults = unknownKeys(request, KEYS);
-  const m = s.masks.find((x) => x.name === request.mask);
-  if (!m) throw refused([...faults, `no mask ${JSON.stringify(request.mask)}; masks: ${quoted(s.masks)}`]);
+  const m = listedMasks(s).find((x) => x.name === request.mask);
+  if (!m) throw refused([...faults, `no mask ${JSON.stringify(request.mask)}; masks: ${quoted(listedMasks(s))}`]);
   if (!Object.keys(request).some((k) => k !== "mask")) faults.push("give something to change");
   const snapped: Obj = {};
   const set = settings(s, request, snapped, faults);
@@ -721,7 +725,7 @@ export async function deleteMask(ctx: Ctx, request: Request) {
   await ctx.step();
   const { s } = ctx;
   const faults = unknownKeys(request, ["mask"]);
-  if (!s.masks.some((m) => m.name === request.mask)) faults.push(`no mask ${JSON.stringify(request.mask)}; masks: ${quoted(s.masks)}`);
+  if (!listedMasks(s).some((m) => m.name === request.mask)) faults.push(`no mask ${JSON.stringify(request.mask)}; masks: ${quoted(listedMasks(s))}`);
   if (faults.length) throw refused(faults);
   const name = request.mask as string;
   ctx.mutate(() => {
@@ -730,5 +734,5 @@ export async function deleteMask(ctx: Ctx, request: Request) {
   });
   ctx.touched();
   await ctx.step();
-  return { deleted: name, masks: s.masks.map((m) => m.name) };
+  return { deleted: name, masks: listedMasks(s).map((m) => m.name) };
 }
