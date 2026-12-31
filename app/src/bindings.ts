@@ -2570,6 +2570,7 @@ export type FolderMoveSummary = {
 export type FolderReply = {
 	images: LibraryImage[],
 	unanswered?: Value[],
+	skipped?: string[],
 };
 
 export type FontFace = {
@@ -2928,6 +2929,8 @@ export type LibraryImage = {
 	version: number,
 	copy: boolean,
 	morfphotoPreview?: boolean | null,
+	metadata_incomplete?: boolean | null,
+	metadata_incomplete_fields?: string[] | null,
 };
 
 export type Licenses = {
@@ -3177,6 +3180,8 @@ export type MetaImage = {
 	version: number,
 	copy: boolean,
 	metadata: MetaText,
+	metadata_incomplete?: boolean | null,
+	metadata_incomplete_fields?: string[] | null,
 };
 
 export type MetaProgress = {

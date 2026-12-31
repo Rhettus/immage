@@ -8,7 +8,8 @@ too. POSIX only: a sidecar that is a FIFO with no writer blocks every read
 of it, as such a mount does. Checks that the batch skips those files within
 the probe timeout and reports them as `unanswered`, imports the others, skips
 the rest of the stalled folder at once, leaves an open photo unblocked, and
-still imports a folder on a healthy path afterwards. No GUI is launched.
+still imports a folder on a healthy path afterwards. A symlink loop checks that
+other stat errors are `unanswered`, not missing files. No GUI is launched.
 
     python3 -I verify/import-stall.py [--engine build/bin/darktable-engine]"""
 import argparse
@@ -76,6 +77,16 @@ def main():
             # other folders are untouched
             ok = batch(engine, sorted(healthy.glob('*.tif')))
             assert len(ok['images']) == 4 and not ok['unanswered'], ok
+
+            # A symlink loop is a stat error, not a missing or non-regular file.
+            # It must remain visible as unanswered while a healthy file imports.
+            loop = work / 'loop'
+            loop.mkdir()
+            os.symlink('loop.tif', loop / 'loop.tif')
+            mixed = batch(engine, [loop / 'loop.tif', healthy / 'h0.tif'])
+            assert mixed['unanswered'] == [str(loop / 'loop.tif')], mixed
+            assert not mixed['skipped'] and mixed['done'] == 2, mixed
+            assert [i['filename'] for i in mixed['images']] == ['h0.tif'], mixed
         finally:
             # unblock the abandoned reads so the engine can quit
             for fifo in share.glob('*.xmp'):

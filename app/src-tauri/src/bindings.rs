@@ -551,6 +551,10 @@ pub struct MetaImage {
     pub copy: bool,
     // the text fields, which `meta` always sends
     pub metadata: MetaText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_incomplete: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_incomplete_fields: Option<Vec<String>>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Type)]

@@ -365,6 +365,179 @@ test('byCaptureTime and withKnown ordering', () => {
   assert.equal(L.takenAt({ exif: { datetime: '', file_datetime: 'f' } }), 'f');
 });
 
+test('unreadable metadata IDs guard only their own automatic writes', () => {
+  const offset = { metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'] };
+  assert.equal(L.metadataFieldIncomplete(offset, 'metadata.rights'), false);
+  assert.equal(L.metadataFieldIncomplete(offset, 'exif.capture_offset'), true);
+  assert.equal(L.metadataFieldIncomplete({ metadata_incomplete: true }, 'metadata.rights'), true);
+  assert.equal(L.metadataFieldIncomplete({ metadata_incomplete: true, metadata_incomplete_fields: [] }, 'metadata.rights'), true);
+
+  const state = { metadata_incomplete: true,
+    metadata_incomplete_fields: ['exif.capture_offset', 'metadata.rights'] };
+  assert.deepEqual(L.clearedMetadataFields(state, ['rights']), {
+    metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'],
+  });
+  assert.deepEqual(L.clearedMetadataFields({ metadata_incomplete: true,
+    metadata_incomplete_fields: ['exif.datetime'] }, ['captureTime']), {
+    metadata_incomplete: null, metadata_incomplete_fields: null,
+  });
+  assert.deepEqual(L.clearedMetadataFields({ metadata_incomplete: true }, ['rights']), {});
+  assert.equal(L.metadataFieldId('rejected'), 'rating');
+  assert.equal(L.metadataFieldId('lens_override'), 'metadata.lens_override');
+
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(!app.includes('const keywordsRef = useRef') && !app.includes('const metaTextRef = useRef'),
+    'automatic writes do not decide from render-time refs');
+
+  const start = app.indexOf('  const currentEntryOf =');
+  const end = app.indexOf('\n  };', start) + 5;
+  assert.ok(start >= 0 && end > 5);
+  const source = transformSync('app.ts', app.slice(start, end)).code;
+  const open = { imgid: 1 }, listed = { imgid: 2 };
+  const lookup = new Function('env', `with(env) { ${source}; return currentEntryOf; }`)({
+    openCellRef: { current: open }, entryOf: (id) => id === 2 ? listed : undefined,
+  });
+  assert.equal(lookup(1), open, 'the open cell survives its removal from the list');
+  assert.equal(lookup(2), listed);
+  assert.equal(lookup(3), null, 'another photo’s flags never authorize this write');
+  assert.ok(app.includes('void metadataReady.then((ready) => {'), 'automatic writes wait for fresh metadata');
+  const remote = app.slice(app.indexOf('const opened: Partial<ImageEntry> = m ?'));
+  assert.ok(remote.includes('metadata: m.metadata') && remote.includes('metadata_incomplete: m.metadata_incomplete')
+    && remote.includes('metadata_incomplete_fields: m.metadata_incomplete_fields'),
+  'resolving a remote photo keeps its fresh metadata flags in the open cell');
+  assert.ok(remote.includes(': { metadata_incomplete: true }'), 'a failed remote metadata read fails closed');
+});
+
+test('named metadata save errors use localized Metadata panel labels', () => {
+  const text = L.metadataErrorText('could not write; unreadable metadata fields: metadata.creator, metadata.rights\n');
+  assert.equal(text, 'Could not save because Creator, Copyright could not be read. Type a new value for each named field in the Metadata panel, then save again.');
+  const other = L.metadataErrorText('unreadable metadata fields: metadata.publisher, metadata.notes, key.99');
+  assert.ok(other.includes('Publisher, Notes, key.99'), other);
+  assert.equal(L.metadataErrorText('a different error'), 'a different error');
+  const encoding = 'Immage could not read the engine’s reply. Check the photo before trying the action again.';
+  assert.equal(L.metadataErrorText('engine reply was not valid UTF-8'), encoding);
+  assert.equal(L.metadataErrorText('engine reply was not valid UTF-8; batch rolled back'), encoding + '; batch rolled back');
+  const rolled = L.metadataErrorText('unreadable metadata fields: metadata.creator, metadata.rights; batch rolled back');
+  assert.equal(rolled, text + '; batch rolled back');
+  const recovery = L.metadataErrorText('unreadable metadata fields: metadata.rights ; recovery failed for 2 photo(s). Undo retries recovery.\n');
+  assert.ok(recovery.includes('Copyright') && recovery.endsWith('; recovery failed for 2 photo(s). Undo retries recovery.'), recovery);
+  assert.equal(L.metadataErrorText(new Error('unreadable metadata fields: metadata.rights; batch rolled back')),
+    L.metadataErrorText('unreadable metadata fields: metadata.rights') + '; batch rolled back');
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(app.includes('t("app.status.historyDiscardError", { error: metadataErrorText(e) })'));
+  assert.ok(app.includes('t("app.status.resetError", { error: metadataErrorText(e) })'));
+  assert.ok(app.includes('commands.pasteBatch("begin-reset"'));
+});
+
+test('Preferences metadata decides only from a fresh engine reply', async () => {
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  const start = app.indexOf('  const fillEditedMeta = async');
+  const end = app.indexOf('\n  };', start) + 5;
+  assert.ok(start >= 0 && end > 5);
+  const source = transformSync('app.ts', app.slice(start, end)).code;
+  const image = (fields = {}) => ({
+    metadata: { rights: '', creator: '' }, keywords: [],
+    exif: { datetime: '2026:01:02 03:04:05' }, ...fields,
+  });
+  const run = async (fresh, options = {}) => {
+    const writes = [], errors = [];
+    let reads = 0;
+    const env = {
+      loadEditedMeta: () => ({ rights: 'Default copyright', creator: 'Default creator' }),
+      imagesRef: { current: options.staleEntry ? [options.staleEntry] : [] },
+      currentEntryOf: () => { throw Error('a stale entry was used'); },
+      commands: {
+        meta: async () => {
+          reads++;
+          if (options.readFails) throw Error('read failed');
+          return { image: fresh };
+        },
+        metaSet: async (imgid, fields) => writes.push({ imgid, fields }),
+      },
+      editedMetaFor: (datetime) => {
+        assert.equal(datetime, fresh.exif.datetime, 'capture time comes from the same fresh reply');
+        return { rights: 'Default copyright', creator: 'Default creator' };
+      },
+      metadataFieldIncomplete: L.metadataFieldIncomplete,
+      metadataErrorText: L.metadataErrorText,
+      patchImage: () => {}, session: { current: null }, setMetaText: () => {},
+      setStatus: (message) => errors.push(message), t: (key) => key,
+    };
+    const fill = new Function('env', `with(env) { ${source}; return fillEditedMeta; }`)(env);
+    await fill(1);
+    assert.equal(reads, 1, 'exactly one fresh engine read authorizes the decision');
+    return { writes, errors };
+  };
+  const both = [{ imgid: 1, fields: { rights: 'Default copyright', creator: 'Default creator' } }];
+  const creator = [{ imgid: 1, fields: { creator: 'Default creator' } }];
+  const offset = { metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'] };
+  assert.deepEqual((await run(image(offset))).writes, both);
+  assert.deepEqual((await run(image({ metadata_incomplete: true,
+    metadata_incomplete_fields: ['metadata.rights'] }))).writes, creator);
+  assert.deepEqual((await run(image({ metadata_incomplete: true }))).writes, []);
+  assert.deepEqual((await run(image({ metadata: { rights: '© Jane', creator: '' } }), {
+    staleEntry: { metadata: { rights: '' }, metadata_incomplete: false },
+  })).writes, creator, 'a stale empty server value cannot overwrite the engine’s real copyright');
+  assert.deepEqual((await run(image({ metadata_incomplete: true,
+    metadata_incomplete_fields: ['metadata.rights'] }), {
+    staleEntry: { metadata: { rights: '' }, metadata_incomplete: false },
+  })).writes, creator, 'a stale flagless server row cannot authorize an unreadable field');
+  const failed = await run(image(), { readFails: true });
+  assert.deepEqual(failed.writes, []);
+  assert.deepEqual(failed.errors, ['app.status.error'], 'a failed fresh read fails closed');
+});
+
+test('Preferences keywords decide only from a fresh engine reply', async () => {
+  const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+  const start = app.indexOf('  const syncEditedKeywords = async');
+  const end = app.indexOf('\n  };', start) + 5;
+  assert.ok(start >= 0 && end > 5);
+  const source = transformSync('app.ts', app.slice(start, end)).code;
+  const run = async (fresh, options = {}) => {
+    const writes = [], errors = [];
+    let reads = 0;
+    const env = {
+      loadEditedKeywords: () => ['Pick'],
+      imagesRef: { current: options.staleEntry ? [options.staleEntry] : [] },
+      currentEntryOf: () => { throw Error('a stale entry was used'); },
+      commands: {
+        meta: async () => {
+          reads++;
+          if (options.readFails) throw Error('read failed');
+          return { image: fresh };
+        },
+        keywordsSet: async (imgid, add, remove) => { writes.push({ imgid, add, remove }); return ['Pick']; },
+      },
+      metadataFieldIncomplete: L.metadataFieldIncomplete,
+      metadataErrorText: L.metadataErrorText,
+      patchImage: () => {}, session: { current: null }, setKeywords: () => {},
+      setKnownKeywords: () => {}, setStatus: (message) => errors.push(message), t: (key) => key,
+    };
+    const sync = new Function('env', `with(env) { ${source}; return syncEditedKeywords; }`)(env);
+    await sync(1, options.edited ?? true);
+    assert.equal(reads, 1, 'exactly one fresh engine read authorizes the decision');
+    return { writes, errors };
+  };
+  const added = [{ imgid: 1, add: ['Pick'], remove: [] }];
+  const offset = { metadata_incomplete: true, metadata_incomplete_fields: ['exif.capture_offset'] };
+  assert.deepEqual((await run({ keywords: [], ...offset })).writes, added);
+  assert.deepEqual((await run({ keywords: [], metadata_incomplete: true,
+    metadata_incomplete_fields: ['keywords'] })).writes, []);
+  assert.deepEqual((await run({ keywords: [], metadata_incomplete: true })).writes, []);
+  assert.deepEqual((await run({ keywords: ['Pick'] }, {
+    staleEntry: { keywords: [] }, edited: true,
+  })).writes, [], 'a stale empty server list cannot duplicate a fresh keyword');
+  assert.deepEqual((await run({ keywords: ['Pick'] }, {
+    staleEntry: { keywords: [] }, edited: false,
+  })).writes, [{ imgid: 1, add: [], remove: ['Pick'] }], 'a fresh keyword is removed when edited turns off');
+  assert.deepEqual((await run({ keywords: [] }, {
+    staleEntry: { keywords: ['Pick'] }, edited: true,
+  })).writes, added, 'a stale server list cannot suppress a fresh addition');
+  const failed = await run({ keywords: [] }, { readFails: true });
+  assert.deepEqual(failed.writes, []);
+  assert.deepEqual(failed.errors, ['app.status.error'], 'a failed fresh read fails closed');
+});
+
 test('Edit In results and RAW copies follow their original in default folder order', () => {
   const photo = (imgid, name, year, fields = {}) => img({
     imgid, filename: name, path: '/p/' + name, exif: { datetime: year + ':01:01 00:00:00' }, ...fields,

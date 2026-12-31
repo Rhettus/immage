@@ -13,6 +13,7 @@ last time this was run.
 
 ```bash
 cmake --build build                      # the engine under test
+cmake --build build --target immage-thumbnail-check  # its excluded test helper
 python3 -I verify/run.py                 # about 20 minutes; exits 1 on a failure
 python3 -I verify/run.py --accept        # after publishing a release: its edit becomes the reference
 python3 -I verify/run.py --cpu           # the checks with edits on the CPU
@@ -21,9 +22,10 @@ python3 -I verify/run.py --skip-engine-scripts   # leave out the headless engine
 ```
 
 Between the harness and the timing check, `run.py` runs the headless engine
-scripts below: `export-output.py`, `paths.py`, `hostile-inputs.py --count 5`,
-`memory.py --compare`, `base-memory.py`, `export-metadata.py`, `sidecar-safety.py` and
-`reject-stars.py`, and `new-photo-reopen.test.mjs`, `camera-bias.test.mjs`,
+scripts below: `export-output.py`, `paths.py`, `capture-metadata.py`,
+`hostile-inputs.py --count 5`, `memory.py --compare`, `base-memory.py`,
+`export-metadata.py`, `sidecar-safety.py` and `reject-stars.py`, and
+`new-photo-reopen.test.mjs`, `camera-bias.test.mjs`,
 `curved-gradient.test.mjs`, `turned-positions.test.mjs` and
 `negative-export.test.mjs` under Node, and `aidenoise-inplace.py` (AI Denoise,
 which the sliders check cannot move without a prepared result; about 4 minutes
@@ -564,8 +566,19 @@ cmake --build build --target immage-thumbnail-check
 build/bin/immage-thumbnail-check /tmp/immage-thumbnail-check /path/to/camera.CR2 /path/to/camera.NEF
 ```
 
-The check generates TIFFs with two embedded JPEG sizes, rotated orientation,
-metadata both near the header and beyond the prefix limit, and truncated data.
+Run the actual-engine metadata regression check against the same build with:
+
+```bash
+python3 -I verify/capture-metadata.py --engine build/bin/darktable-engine
+```
+
+The script locates `immage-thumbnail-check` beside the selected engine. It
+checks precise and incomplete metadata, named save/reset failures, undo/redo,
+missing and non-regular paths, and unset camera clocks without a GUI.
+
+The thumbnail helper generates TIFFs with two embedded JPEG sizes, rotated
+orientation, metadata both near the header and beyond the prefix limit, and
+truncated data.
 It generates ORF fixtures with IIRO, IIRS, MMOR and MMSR signatures, in both
 byte orders, and checks early and distant metadata. Extracted JPEG bytes are compared
 with Exiv2's full-file previews, then decoded at four thumbnail sizes. It also

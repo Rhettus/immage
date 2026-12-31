@@ -241,7 +241,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                 tauri::async_runtime::spawn_blocking(move || write.persist());
             }
             announce_source(&app, token, &config, note).await;
-            return Ok(FolderReply { images, unanswered: Vec::new() });
+            return Ok(FolderReply { images, unanswered: Vec::new(), skipped: Vec::new() });
         }
         for mut image in images {
             identify_library_image(&state.tagged, &mut image);
@@ -343,6 +343,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     }
     let mut images = supplied_images;
     let mut unanswered: Vec<Value> = Vec::new();
+    let mut skipped = Vec::new();
     let mut done = 0;
     let mut size = IMPORT_BATCH.0;
     let mut progress = Progress::default();
@@ -447,18 +448,20 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             unanswered.extend(silent.iter().cloned());
             if reply["held"].as_array().is_none_or(|h| h.is_empty()) { size = IMPORT_BATCH.1; }
         }
+        if let Some(names) = reply["skipped"].as_array() { skipped.extend(names.iter().cloned()); }
         images.extend(got.iter().cloned());
         if let Some(got) = progress.add(got, Instant::now(), done == total) {
             emit_progress(&app, &json!({ "token": token, "done": done + supplied_count, "total": total + supplied_count, "images": got }));
         }
     }
-    // Keep the last filesystem snapshot for fallback. A mixed listing can
-    // omit local files from a whole mapped subtree.
-    if local_listing {
+    // Keep the last fully answering filesystem snapshot for fallback. A mixed
+    // listing can omit local files from a whole mapped subtree. Incomplete rows
+    // keep their warning flag, and skipped files do not block a new snapshot.
+    if answered_listing(local_listing, &unanswered) {
         let kept = images.clone();
         tauri::async_runtime::spawn_blocking(move || write_snapshot(&snapshot, &kept));
     }
-    serde_json::from_value(json!({ "images": images, "unanswered": unanswered }))
+    serde_json::from_value(json!({ "images": images, "unanswered": unanswered, "skipped": skipped }))
         .map_err(|e| format!("open_folder: unexpected reply: {e}"))
 }
 
@@ -715,9 +718,24 @@ fn cached_folder_metadata(
     validate_cached_folder_metadata(listed, path, &rows)
 }
 
-// Keep the already-extracted EXIF/library metadata in the disposable local
-// index. The engine's imgid is deliberately omitted: it exists only for this
-// process and must never become the persistent search identity.
+// A partial UI reply must never replace metadata on disk. The field list also
+// quarantines a reply if a newer engine omits the boolean; an older boolean
+// without the list remains incomplete rather than becoming authoritative.
+pub(crate) fn complete_metadata(image: &Value) -> bool {
+    if image.get("metadata_incomplete").and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
+    match image.get("metadata_incomplete_fields") {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(fields)) => fields.is_empty(),
+        Some(_) => false,
+    }
+}
+
+// Register folder photos and keep complete EXIF/library metadata in the
+// disposable local index. Incomplete replies contribute only their real
+// fingerprints. The engine's imgid is deliberately omitted: it exists only for
+// this process and must never become the persistent search identity.
 pub(crate) fn index_imported_metadata(
     index: Option<&crate::catalog_index::CatalogIndex>,
     listed: &std::sync::Mutex<cache::Listed>,
@@ -731,18 +749,25 @@ pub(crate) fn index_imported_metadata(
         ns: Option<i64>, raw: Option<String>, offset: Option<i32>, json: Option<String> }
     let mut rows = Vec::new();
     for image in images {
+        let complete = complete_metadata(image);
         let Some(path) = image.get("path").and_then(Value::as_str) else { continue };
         let version = image.get("version").and_then(Value::as_i64).unwrap_or(0);
         let Some((original, edited)) =
             cache::listed_metadata_fingerprints(listed, Path::new(path), version)
         else { continue };
-        let (ns, raw, offset) = precise_capture(image);
+        // Register incomplete photos for CLIP, but never publish their partial
+        // JSON or capture values. A later complete reply can fill the row.
+        let (ns, raw, offset) = if complete { precise_capture(image) } else { (None, None, None) };
         let key = if version == 0 { String::new() } else { format!("version:{version}") };
-        let mut metadata = image.clone();
-        if let Some(fields) = metadata.as_object_mut() { fields.remove("imgid"); }
-        let json = match serde_json::to_string(&metadata) {
-            Ok(json) => Some(json),
-            Err(e) => { eprintln!("search metadata serialization: {e}"); None }
+        let json = if complete {
+            let mut metadata = image.clone();
+            if let Some(fields) = metadata.as_object_mut() { fields.remove("imgid"); }
+            match serde_json::to_string(&metadata) {
+                Ok(json) => Some(json),
+                Err(e) => { eprintln!("search metadata serialization: {e}"); None }
+            }
+        } else {
+            None
         };
         rows.push(Row { path: path.into(), key, original, edited, ns, raw, offset, json });
     }
@@ -785,7 +810,7 @@ fn metadata_refresh_key(row: &crate::catalog_index::PendingAnalysis) -> String {
 
 struct PreparedMetadata {
     edited: String,
-    metadata: String,
+    metadata: Option<String>,
     capture: (Option<i64>, Option<String>, Option<i32>),
 }
 
@@ -804,11 +829,16 @@ fn prepare_mutation_metadata(
         &Mutex::new(cache::Listed::default()), Path::new(path), version,
     ) else { return Ok(None) };
     if original != row.original { return Ok(None) }
+    if !complete_metadata(image) {
+        // Restore the real fingerprint so CLIP can run, but publish none of
+        // the incomplete reply's JSON or capture values.
+        return Ok(Some(PreparedMetadata { edited, metadata: None, capture: (None, None, None) }));
+    }
     let capture = precise_capture(image);
     let mut stored = image.clone();
     if let Some(fields) = stored.as_object_mut() { fields.remove("imgid"); }
     let metadata = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
-    Ok(Some(PreparedMetadata { edited, metadata, capture }))
+    Ok(Some(PreparedMetadata { edited, metadata: Some(metadata), capture }))
 }
 
 fn publish_mutation_metadata(
@@ -816,12 +846,16 @@ fn publish_mutation_metadata(
     row: &crate::catalog_index::PendingAnalysis,
     prepared: PreparedMetadata,
 ) -> Result<bool, String> {
-    index.finish_analysis_metadata(
-        row,
-        &prepared.edited,
-        &prepared.metadata,
-        (prepared.capture.0, prepared.capture.1.as_deref(), prepared.capture.2),
-    )
+    if let Some(metadata) = prepared.metadata {
+        index.finish_analysis_metadata(
+            row,
+            &prepared.edited,
+            &metadata,
+            (prepared.capture.0, prepared.capture.1.as_deref(), prepared.capture.2),
+        )
+    } else {
+        index.finish_incomplete_metadata(row, &prepared.edited)
+    }
 }
 
 fn cache_mutation_metadata(
@@ -955,8 +989,13 @@ fn read_snapshot(path: &Path) -> Option<Value> {
     list.is_array().then_some(list)
 }
 
-// without imgids, which are the engine's for this session only. written
-// beside and renamed, so a read never finds half a file
+fn answered_listing(local_listing: bool, unanswered: &[Value]) -> bool {
+    local_listing && unanswered.is_empty()
+}
+
+// without imgids, which are the engine's for this session only. Incomplete
+// flags stay, so the fallback never makes partial metadata authoritative.
+// Written beside and renamed, so a read never finds half a file
 fn write_snapshot(path: &Path, images: &[Value]) {
     let list: Vec<Value> = images.iter().map(|i| {
         let mut i = i.clone();
@@ -1076,7 +1115,7 @@ pub(crate) async fn register_capture(
                 Err(e) => return Err(e.to_string()),
             };
             if !ready {
-                return Ok(FolderReply { images: Vec::new(), unanswered: Vec::new() });
+                return Ok(FolderReply { images: Vec::new(), unanswered: Vec::new(), skipped: Vec::new() });
             }
         }
         let reply = engine.request_until(
@@ -1258,7 +1297,13 @@ fn walk_folder(dir: &Path, real: PathBuf, recursive: bool, skip: &HashSet<PathBu
     // derivative names or touch regular export temps.
     crate::export_cmds::lama_remove_sweep_listing(dir, &entries);
     for e in entries {
-        let name = e.name.to_string_lossy().to_lowercase();
+        // The engine protocol needs a UTF-8 identity. A lossy conversion
+        // could target a different file containing a literal replacement character.
+        let Some(name) = e.name.to_str() else {
+            eprintln!("unrepresentable photo path: {:?}", dir.join(&e.name));
+            continue;
+        };
+        let name = name.to_lowercase();
         if name.starts_with('.') {
             continue;
         }
@@ -2859,6 +2904,17 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_metadata_fails_closed_with_or_without_field_ids() {
+        assert!(complete_metadata(&json!({})));
+        assert!(complete_metadata(&json!({"metadata_incomplete": false})));
+        assert!(complete_metadata(&json!({"metadata_incomplete_fields": []})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete": true})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete": true, "metadata_incomplete_fields": []})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete_fields": ["metadata.rights"]})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete_fields": "metadata.rights"})));
+    }
+
+    #[test]
     fn imported_metadata_is_cached_without_engine_ids_and_tracks_sidecar_stamp() {
         let dir = std::env::temp_dir().join(format!("immage-index-metadata-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2880,6 +2936,19 @@ mod tests {
         assert_eq!(saved["exif"]["datetime"], "2025:02:03 04:05:06");
         assert_eq!(original.capture_time_raw.as_deref(), Some("2025:02:03 04:05:06"));
 
+        let mut partial = image.clone();
+        partial["metadata_incomplete"] = json!(true);
+        partial["exif"]["datetime"] = json!("");
+        index_imported_metadata(Some(&index), &listed, std::slice::from_ref(&partial));
+        assert_eq!(index.metadata(original.id).unwrap().unwrap(), saved.to_string());
+        let snapshot = dir.join("snapshot.json");
+        write_snapshot(&snapshot, &[partial, image.clone()]);
+        let got = read_snapshot(&snapshot).unwrap();
+        let rows = got.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["metadata_incomplete"], json!(true));
+        assert!(rows.iter().all(|row| row.get("imgid").is_none()));
+
         std::fs::write(photo.with_file_name("a.jpg.xmp"), b"edit sidecar").unwrap();
         let mut listed2 = cache::Listed::default();
         let mut files2 = Vec::new();
@@ -2890,6 +2959,47 @@ mod tests {
         assert_ne!(updated.edited_fingerprint, original.edited_fingerprint);
         drop(index);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn incomplete_metadata_registers_without_publishing_partial_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("incomplete.jpg");
+        std::fs::write(&photo, b"photo").unwrap();
+        let path = photo.to_string_lossy().into_owned();
+        let listed = std::sync::Mutex::new(cache::Listed::default());
+        let (_, edited) = cache::listed_metadata_fingerprints(&listed, &photo, 0).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
+        let incomplete = json!({"imgid":41,"path":&photo,"version":0,
+                                "metadata_incomplete":true,
+                                "metadata_incomplete_fields":["exif.capture_offset"],
+                                "exif":{"datetime":""}});
+        index_imported_metadata(Some(&index), &listed, std::slice::from_ref(&incomplete));
+        let variant = index.variant(&path, "").unwrap().expect("incomplete photo gets a CLIP row");
+        assert!(index.metadata(variant.id).unwrap().is_none());
+        assert_eq!(variant.capture_time_raw, None);
+        assert_eq!(variant.capture_time_ns, None);
+        let pending = index.pending_analyses(0, 8).unwrap().remove(0);
+        assert!(pending.needs_metadata && pending.needs_edited);
+
+        index.store_metadata(variant.id, "{}").unwrap();
+        let current = mutation_metadata_snapshot(&index, &path, "").unwrap().unwrap();
+        assert!(cache_mutation_metadata(&index, &current, &incomplete).unwrap());
+        assert_eq!(index.metadata(variant.id).unwrap().as_deref(), Some("{}"),
+                   "an incomplete refresh preserves last-good JSON but marks it for refresh");
+
+        // Mirror the immediate post-edit refresh after apply_updates chose a
+        // random invalidation generation. Only the current CAS may restore it.
+        let before = mutation_metadata_snapshot(&index, &path, "").unwrap().unwrap();
+        index.invalidate_edited(&path, "").unwrap();
+        assert!(!cache_mutation_metadata(&index, &before, &incomplete).unwrap());
+        let invalid = mutation_metadata_snapshot(&index, &path, "").unwrap().unwrap();
+        assert!(invalid.edited.starts_with("invalid:"));
+        assert!(cache_mutation_metadata(&index, &invalid, &incomplete).unwrap());
+        let restored = index.variant(&path, "").unwrap().unwrap();
+        assert_eq!(restored.edited_fingerprint, edited);
+        assert!(index.metadata(restored.id).unwrap().is_none(),
+                "the incomplete reply still publishes no JSON");
     }
 
     #[test]
@@ -2952,6 +3062,13 @@ mod tests {
     }
 
     #[test]
+    fn unanswered_listing_preserves_the_last_snapshot() {
+        assert!(!answered_listing(true, &[json!("/photos/stalled.jpg")]));
+        assert!(answered_listing(true, &[]));
+        assert!(!answered_listing(false, &[]));
+    }
+
+    #[test]
     fn snapshot_without_imgids() {
         let runtime = repo_root().join(format!("build/scratch/snapshot-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&runtime);
@@ -2960,10 +3077,18 @@ mod tests {
         assert_eq!(path, snapshot_path(&runtime, "/photos", false, &["/photos/a".into(), "/photos/b".into()]));
         assert_ne!(path, snapshot_path(&runtime, "/photos", true, &["/photos/a".into(), "/photos/b".into()]));
         assert_eq!(read_snapshot(&path), None);
-        write_snapshot(&path, &[json!({ "imgid": 7, "path": "/photos/x.jpg", "rating": 3 })]);
+        write_snapshot(&path, &[
+            json!({ "imgid": 7, "path": "/photos/x.jpg", "rating": 3 }),
+            json!({ "imgid": 8, "path": "/photos/y.jpg", "metadata_incomplete": true,
+                    "metadata_incomplete_fields": ["metadata.rights"] }),
+        ]);
         let got = read_snapshot(&path);
         let _ = std::fs::remove_dir_all(&runtime);
-        assert_eq!(got, Some(json!([{ "path": "/photos/x.jpg", "rating": 3 }])));
+        assert_eq!(got, Some(json!([
+            { "path": "/photos/x.jpg", "rating": 3 },
+            { "path": "/photos/y.jpg", "metadata_incomplete": true,
+              "metadata_incomplete_fields": ["metadata.rights"] },
+        ])));
     }
 
     // the files a deletion names can already be gone, or be named twice (an

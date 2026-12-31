@@ -107,6 +107,22 @@ Bug fixes
   "Immage is already open". See
   [Open a photo or folder from another app](app/docs/library.md#opening-a-photo-or-folder-from-another-program).
   Thanks to @ssarangi.
+- **Unreadable metadata:** A photo with unreadable metadata no longer
+  interrupts folder loading or restarts the engine. Automatic Creator,
+  Copyright, and keyword defaults leave unreadable fields untouched. If a field
+  prevents saving, the error names it: type a new value in the Metadata panel
+  and save again. A failed save leaves the original photo and previous sidecar
+  unchanged. Undo reports such a failure without breaking the engine
+  connection, History snapshot restore names the same fields, and redo can
+  recover. Smart search stops rereading metadata already known to be unreadable
+  without skipping the photo's other analysis. Readable formats without
+  metadata support no longer produce false warnings. Reset checks every
+  selected photo before removing any history. The Library notice names
+  affected photos and lists skipped files separately. Reported by Michael.
+- **Folder import:** Missing files are named as skipped instead of silently
+  omitted, and an unset camera clock uses the file's date without a metadata
+  warning.
+- **Library notice:** Counts use the selected language's number formatting.
 
 ## 0.54.0
 
