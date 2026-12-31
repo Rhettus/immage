@@ -47,6 +47,7 @@ export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
 import { LOCALES, SYSTEM, startupLanguage, loadLanguage, storeLanguage, t } from "./i18n";
 import { AiDenoiseModeSwitch } from "./AiDenoiseMode";
 import { loadKeywordLanguage, SAME, storeKeywordLanguage } from "./keywordLanguage";
+import { gpuName } from "./gpuCheck";
 import { commands, type AccelProvider, type GpuEditState, type Licenses, type OpenclStatus, type ResourceLevels, type WebviewRenderer } from "./commands";
 export { loadNewPhotosProfile, loadNewPhotosLensMethod } from "./profileDefault";
 export { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompNew, loadNewPhotosNonRaw, loadUndoCameraBias, storeUndoCameraBias } from "./profileDefault";
@@ -747,7 +748,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   // false when it could not
   const [opencl, setOpencl] = useState<OpenclStatus | null | false>(null);
   useEffect(() => { commands.openclStatus().then(setOpencl).catch(() => setOpencl(false)); }, []);
-  const gpuNames = opencl ? opencl.devices.filter((d) => !d.disabled).map((d) => d.name).join(", ") : "";
+  const gpuNames = opencl ? opencl.devices.filter((d) => !d.disabled).map((d) => gpuName(d.name)).join(", ") : "";
   const gpuStatus = opencl === null ? t("prefs.row.gpuedit.status.looking")
     : opencl === false ? t("prefs.row.gpuedit.summary")
     : gpuEdits?.cpu_fallback ? t("prefs.row.gpuedit.status.crashed")

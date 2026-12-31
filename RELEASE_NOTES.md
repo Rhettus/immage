@@ -78,6 +78,9 @@ Improvements
 - **Library:** Edited photos are easier to spot in the grid and filmstrip. Their
   file type tag is now solid and carries a bolder sliders icon. Thanks to
   @ssarangi (#199).
+- **Preferences:** **Edit on the GPU** now says that it uses your graphics card
+  through OpenCL, such as "Using Apple M4 (OpenCL).", and no longer shows
+  "Apple" twice on a Mac.
 
 Performance
 

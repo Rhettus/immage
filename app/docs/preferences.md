@@ -164,6 +164,8 @@ To save or restore backups in a script, see [Use Immage from the command line](c
 ### GPU
 
 - **Edit on the GPU**: Uses supported graphics card for editing (restart required).
+  The row names the card and how Immage uses it, such as **Using Apple M4 (OpenCL).**
+  Some editing steps still run on the CPU.
   If the graphics driver stops Immage's engine, Immage edits on the CPU until you
   quit and reopen Immage, and this row says why. See
   [The engine keeps restarting](troubleshooting.md#the-engine-keeps-restarting).

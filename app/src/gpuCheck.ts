@@ -8,6 +8,10 @@
 
 import type { ParityReply } from "./commands";
 
+// a device's name for people. darktable names it platform, then device, so a
+// device whose own name starts with its platform reads "Apple Apple M4"
+export const gpuName = (fullname: string) => fullname.replace(/^(.+?) (?=\1(?: |$))/, "");
+
 // `to` sets a value; `by` moves a slider by that share of its range
 export type CaseStep = { id: string; to?: number; by?: number };
 export type GpuCase = { id: string; label: string; op: string; steps: CaseStep[] };
