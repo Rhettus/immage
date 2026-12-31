@@ -39,7 +39,7 @@ See [Tethering](tethering.md) for camera pairing, live view, capture review, sho
 <a id="thumbnail-previews"></a>
 ### View photo previews
 
-Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back to smaller embedded previews (softer, uneditable). Edited photos require rendered thumbnails. Immage saves each one and shows it at once the next time. If the photo has changed, the old thumbnail stays until the new one is ready.
+Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back to smaller embedded previews (softer, uneditable). Edited photos require rendered thumbnails. Immage saves each one and shows it at once the next time. If the photo has changed, the old thumbnail stays until the new one is ready. An orange sliders mark beside a photo's name shows that the photo has edits.
 
 <a id="metadata-reads-and-library-workers"></a>
 ### Metadata and worker settings

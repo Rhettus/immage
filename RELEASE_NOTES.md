@@ -72,6 +72,8 @@ Improvements
 - **Auto Cull:** **Apply** can now tag each look-alike set with its own keyword
   and color label so you can find the sets afterwards. **Undo** takes both
   back. Suggested by @fourdogslong (#181), thanks to @ssarangi.
+- **Library:** The mark on an edited photo's thumbnail is now orange, the
+  same color as a changed slider, so edited photos are easier to spot.
 
 Performance
 
