@@ -66,7 +66,9 @@ Performance
   low on memory, it now frees what it does not need. **AI Denoise**, AI upscaling
   and **Smart search** also free their memory when you have not used them for a
   few minutes. Exported photos and photos you have moved on from no longer stay
-  in memory, which matters most for large JPEG and TIFF files.
+  in memory, which matters most for large JPEG and TIFF files. An open photo also
+  uses much less memory after a minute without edits; the first change after that
+  takes a little longer.
 
 Bug fixes
 

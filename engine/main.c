@@ -2651,6 +2651,11 @@ static char _end_of_input[] = "";
 // lines the next edit reuses stay. under memory pressure the caches are
 // emptied before a request, at most once a while (_trim)
 #define _IDLE_TRIM_US (20 * G_USEC_PER_SEC)
+// after this long, each pipe is cut to a small share of darktable's memory, as
+// its cache can hold 1/8 of it for as long as the photo stays open. the steps
+// used last stay, and the next edit reruns the modules whose steps went
+#define _REST_US (60 * G_USEC_PER_SEC)
+#define _REST_FRACTION 64
 #define _PRESSURE_POLL_US (2 * G_USEC_PER_SEC)
 #define _PRESSURE_TRIM_US (5 * G_USEC_PER_SEC)
 
@@ -2743,6 +2748,41 @@ void engine_trim_memory(void)
 #elif defined(_WIN32)
   _heapmin();
 #endif
+}
+
+// test only (IMMAGE_TEST_REST_MS): a shorter _REST_US
+static gint64 _rest_us(void)
+{
+  const char *ms = g_getenv("IMMAGE_TEST_REST_MS");
+  return ms ? g_ascii_strtoll(ms, NULL, 10) * 1000 : _REST_US;
+}
+
+// how many bytes the pipe's cache gave back
+static size_t _rest_pipe(dt_dev_pixelpipe_t *pipe)
+{
+  dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
+  const size_t before = cache->allmem;
+  // 0 has no limit to cut (dt_dev_pixelpipe_cache_checkmem)
+  const int32_t fraction = cache->mem_fraction;
+  if(fraction) cache->mem_fraction = MAX(fraction, _REST_FRACTION);
+  if(fraction && before > dt_get_available_mem() / cache->mem_fraction) _demote_lines(cache);
+  dt_dev_pixelpipe_cache_checkmem(pipe, FALSE);
+  cache->mem_fraction = fraction;
+  return before - MIN(before, cache->allmem);
+}
+
+// a long pause: called on the main loop, so no pipe of the session runs
+static void _rest(void)
+{
+  if(!_s.open || _s.pipeless) return;
+  size_t freed = _rest_pipe(&_s.pipe);
+  if(_s.ppipe_ok) freed += _rest_pipe(&_s.ppipe);
+  if(_s.drag.ok) freed += _rest_pipe(&_s.drag.pipe);
+  if(_s.base.ok) freed += _rest_pipe(&_s.base.pipe);
+  if(_s.check.ok) freed += _rest_pipe(&_s.check.pipe);
+  if(!freed) return;
+  engine_trim_memory();
+  fprintf(stderr, "[engine] idle: freed %zu MB of the open photo's render caches\n", freed >> 20);
 }
 
 static void _trim(const gboolean pressure)
@@ -3016,7 +3056,8 @@ int main(int argc, char **argv)
   _reply_out = out;
   g_thread_unref(g_thread_new("requests", _read_requests, requests));
   _pressure_watch();
-  gboolean quit = FALSE, trimmed = TRUE;
+  gboolean quit = FALSE, trimmed = TRUE, rested = TRUE;
+  const gint64 rest_us = _rest_us();
   gint64 last_request = g_get_monotonic_time(), last_trim = 0;
   char *line;
   while(!quit)
@@ -3034,6 +3075,11 @@ int main(int argc, char **argv)
         last_trim = now;
       }
       if(now - last_request >= _IDLE_TRIM_US) library_pixels_release(FALSE);
+      if(!rested && now - last_request >= rest_us)
+      {
+        _rest();
+        rested = TRUE;
+      }
 #ifdef HAVE_AI
       ai_denoise_idle_release();
       export_upscale_idle_release();
@@ -3047,7 +3093,7 @@ int main(int argc, char **argv)
       _trim(TRUE);
       last_trim = now;
     }
-    trimmed = FALSE;
+    trimmed = rested = FALSE;
     // each request's start, which a crash's backtrace then follows; shapes
     // can run to megabytes
     fprintf(stderr, "[engine] > %.*s\n", (int)MIN(300, strcspn(line, "\r\n")), line);
