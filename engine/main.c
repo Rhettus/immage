@@ -1189,7 +1189,12 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 // the idle whole-image render, on the base pipe and a GPU if one is free
   dt_engine_follower_t *f = diagnostic || json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
     : json_object_get_boolean_member_with_default(req, "base", FALSE) ? &_s.base : NULL;
-  if(f && !session_follower_ready(f, err)) return FALSE;
+  if(f == &_s.drag
+     && !session_drag_ready(diagnostic, json_object_has_member(req, "scale"),
+                            json_object_get_int_member_with_default(req, "width", 2048),
+                            json_object_get_int_member_with_default(req, "height", 2048), err))
+    return FALSE;
+  if(f && f != &_s.drag && !session_follower_ready(f, err)) return FALSE;
   if(!f) session_pipe_ready();
   dt_dev_pixelpipe_t *pipe = f ? &f->pipe : &_s.pipe;
   dt_dev_pixelpipe_iop_t *wavelet_piece = NULL;
@@ -1529,10 +1534,13 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 // a pipe that failed on its device and was rerun on the CPU
 // (pixelpipe_hb.c, dt_dev_pixelpipe_process); the GPU check reads it
   engine_add_int(b, "cl_errors", darktable.opencl->error_count - cl_errors);
+  // the drag pipe on the reduced raw measures the reduced image; the page
+  // places every frame by the full raw's size (session_drag_ready)
+  const float full = f == &_s.drag && _s.drag.small ? _s.small_iscale : 1.0f;
   json_builder_set_member_name(b, "full_width");
-  json_builder_add_int_value(b, pipe->processed_width);
+  json_builder_add_int_value(b, lroundf(pipe->processed_width * full));
   json_builder_set_member_name(b, "full_height");
-  json_builder_add_int_value(b, pipe->processed_height);
+  json_builder_add_int_value(b, lroundf(pipe->processed_height * full));
   json_builder_set_member_name(b, "x");
   json_builder_add_int_value(b, ox);
   json_builder_set_member_name(b, "y");

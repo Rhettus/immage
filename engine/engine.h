@@ -128,6 +128,8 @@ typedef struct dt_engine_follower_t
   int gen;
   // the main pipe's changes since this pipe's last frame
   dt_dev_pixelpipe_change_t pending;
+  // the drag pipe runs on the reduced raw (session_drag_ready())
+  gboolean small;
 } dt_engine_follower_t;
 
 typedef struct dt_engine_session_t
@@ -144,6 +146,12 @@ typedef struct dt_engine_session_t
   // once, not once each. every other command applies it first (_handle())
   gboolean in_set;
   dt_mipmap_buffer_t buf;
+  // a reduced copy of a mosaic raw for the drag pipe (session_drag_ready()),
+  // made at the first drag that can use it; `small_tried` once it was decided
+  void *small_buf;
+  int small_width, small_height;
+  float small_iscale;
+  gboolean small_tried;
   // a second, small pipe on the same develop for previews (`preview`), so
   // trying a setting never touches the edit or the main pipe's cache
   dt_dev_pixelpipe_t ppipe;
@@ -597,6 +605,8 @@ gboolean session_color_profiles(JsonBuilder *b, char **err);
 dt_dev_pixelpipe_iop_t *session_piece(dt_dev_pixelpipe_t *pipe, const dt_iop_module_t *m);
 gboolean session_ppipe_ready(char **err);
 gboolean session_follower_ready(dt_engine_follower_t *f, char **err);
+gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, const int width, const int height,
+                            char **err);
 void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_params_t *blend,
                             const gboolean enabled);
 gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);

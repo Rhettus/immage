@@ -22,6 +22,7 @@
 #include "engine.h"
 #include "strip.h"
 #include "common/noiseprofiles.h"
+#include "develop/imageop_math.h"
 
 // the edit changed: the main pipe follows now, the others before their next
 // frame. synch_top takes only the latest history item, so a second change
@@ -133,6 +134,9 @@ void session_close_session(void)
   session_follower_cleanup(&_s.drag);
   session_follower_cleanup(&_s.base);
   session_follower_cleanup(&_s.check);
+  dt_free_align(_s.small_buf);
+  _s.small_buf = NULL;
+  _s.small_tried = FALSE;
   if(!_s.pipeless)
   {
     dt_dev_pixelpipe_cleanup(&_s.pipe);
@@ -3682,8 +3686,12 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
   if(f != &_s.drag) f->pipe.cache.mem_fraction = _WHOLE_PIPE_FRACTION;
   _pipe_use_display(&f->pipe);
   dt_dev_pixelpipe_set_icc(&f->pipe, DT_COLORSPACE_SRGB, NULL, DT_INTENT_LAST);
-  dt_dev_pixelpipe_set_input(&f->pipe, &_s.dev, (float *)_s.buf.buf,
-                             _s.buf.width, _s.buf.height, _s.buf.iscale);
+  if(f->small)
+    dt_dev_pixelpipe_set_input(&f->pipe, &_s.dev, (float *)_s.small_buf,
+                               _s.small_width, _s.small_height, _s.small_iscale);
+  else
+    dt_dev_pixelpipe_set_input(&f->pipe, &_s.dev, (float *)_s.buf.buf,
+                               _s.buf.width, _s.buf.height, _s.buf.iscale);
   if(f != &_s.drag) _limit_lines(&f->pipe);
   dt_dev_pixelpipe_create_nodes(&f->pipe, &_s.dev);
   dt_dev_pixelpipe_synch_all(&f->pipe, &_s.dev);
@@ -3693,6 +3701,85 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
   f->pending = DT_DEV_PIPE_UNCHANGED;
   f->ok = TRUE;
   return TRUE;
+}
+
+// the long edge of the drag pipe's reduced raw
+#define _SMALL_EDGE 3072
+
+// the reduced raw's scale for a W x H sensor, 0 when there is to be none
+static float _small_scale(const int W, const int H)
+{
+  return MAX(W, H) >= 2 * _SMALL_EDGE ? (float)_SMALL_EDGE / MAX(W, H) : 0.0f;
+}
+
+// the reduced copy of the raw, made as darktable makes the preview pipe's
+// input (mipmap_cache.c, _init_f): the mosaic kept, so every module from
+// rawprepare on runs as it does on the full raw, at a reduced scale. NULL
+// for an image that is not a mosaic, or is small already
+static gboolean _small_input(void)
+{
+  if(_s.small_buf || _s.small_tried) return _s.small_buf != NULL;
+  _s.small_tried = TRUE;
+  const dt_iop_buffer_dsc_t *dsc = &_s.dev.image_storage.buf_dsc;
+  const int W = _s.buf.width, H = _s.buf.height;
+  const float scale = _small_scale(W, H);
+  const gboolean is_float = dsc->datatype == TYPE_FLOAT;
+  if(!dsc->filters || _s.buf.iscale != 1.0f || scale <= 0.0f || !_s.buf.buf
+     || (!is_float && dsc->datatype != TYPE_UINT16))
+    return FALSE;
+  const dt_iop_roi_t in = { 0, 0, W, H, 1.0f };
+  const dt_iop_roi_t out = { 0, 0, (int)(scale * W), (int)(scale * H), scale };
+  void *buf = dt_alloc_aligned((size_t)out.width * out.height * (is_float ? sizeof(float) : sizeof(uint16_t)));
+  if(!buf) return FALSE;
+  if(dsc->filters == 9u && is_float)
+    dt_iop_clip_and_zoom_mosaic_third_size_xtrans_f(buf, (const float *)_s.buf.buf, &out, &in, out.width, in.width,
+                                                    dsc->xtrans);
+  else if(dsc->filters == 9u)
+    dt_iop_clip_and_zoom_mosaic_third_size_xtrans(buf, (const uint16_t *)_s.buf.buf, &out, &in, out.width,
+                                                  in.width, dsc->xtrans);
+  else if(is_float)
+    dt_iop_clip_and_zoom_mosaic_half_size_f(buf, (const float *)_s.buf.buf, &out, &in, out.width, in.width, dsc->filters);
+  else
+    dt_iop_clip_and_zoom_mosaic_half_size(buf, (const uint16_t *)_s.buf.buf, &out, &in, out.width, in.width,
+                                          dsc->filters);
+  _s.small_buf = buf;
+  _s.small_width = out.width;
+  _s.small_height = out.height;
+  _s.small_iscale = (float)W / out.width;
+  return TRUE;
+}
+
+// the drag pipe, on the reduced raw when the frame is a fitted one well
+// inside it: on the full raw, each move of a module before demosaic or one
+// that moves pixels (Transform, lens) demosaics all of it again, however
+// small the frame (470 to 570 ms a move for 105 MP on an i7-9750H). darktable
+// gives its own preview pipe the same kind of input (develop.c, DT_MIPMAP_F).
+// a zoomed frame (`scaled`), a diagnostic, AI denoise or in-place removals,
+// whose data is the full sensor's (ai.c, _plane_acquire), and the raw
+// overexposure marks, which map the frame through the pipe onto the full raw
+// (rawoverexposed.c, with no darkroom full pipe), keep the full raw. changing
+// input rebuilds the drag pipe and empties its cache
+gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, const int width, const int height,
+                            char **err)
+{
+  gboolean want = !diagnostic && !scaled && width > 0 && height > 0 && !_s.pipeless
+                  && !_s.dev.rawoverexposed.enabled;
+  for(const GList *l = want ? _s.dev.iop : NULL; l && want; l = g_list_next(l))
+  {
+    const dt_iop_module_t *m = l->data;
+    if(m->enabled && (dt_iop_module_is(m, "aidenoise") || dt_iop_module_is(m, "airemove"))) want = FALSE;
+  }
+  if(want)
+  {
+    // the frame's scale of the whole image, against the reduced raw's
+    const float scale = _small_scale(_s.buf.width, _s.buf.height);
+    const double fit = fmin((double)width / MAX(1, _s.pipe.processed_width),
+                            (double)height / MAX(1, _s.pipe.processed_height));
+    want = scale > 0.0f && fit <= 0.9 * scale && _small_input();
+  }
+  if(_s.drag.ok && _s.drag.small != want) session_follower_cleanup(&_s.drag);
+  _s.drag.small = want;
+  return session_follower_ready(&_s.drag, err);
 }
 
 // give a preview piece these settings, for this render only

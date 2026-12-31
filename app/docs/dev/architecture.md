@@ -1499,11 +1499,27 @@ holds one session, `_s` (`dt_engine_session_t`): the open image, its develop
 |---|---|---|---|
 | `pipe` | `session_open_image` | the full raw (`DT_MIPMAP_FULL`) | every frame (`render`); `full_width` / `full_height`. `render`'s `skip` leaves ops out of one frame (drag drafts skip grain and diffuse) |
 | `ppipe` | `session_ppipe_ready` | the full raw | `preview`, AI input, sampling, mask maps |
-| `drag` | `session_follower_ready` | the full raw | `render` with `draft`: a drag's frames, kept off the main pipe's cache so the release finds its earlier modules there |
+| `drag` | `session_drag_ready` | a reduced copy of a mosaic raw (`_small_input`, 3072 px on the long edge) for a fitted frame well inside it; else the full raw | `render` with `draft`: a drag's frames, kept off the main pipe's cache so the release finds its earlier modules there |
 | `base` | `session_follower_ready` | the full raw | `render` with `base`: the idle whole-image render, on the GPU when there is one. `cancel_base` stops it (`_cancel_base`, from the stdin reader thread `_read_requests`) |
 
 The preview pipe exists so trying a setting never touches the edit or the
 main pipe's cache.
+
+The drag pipe's reduced raw is made as darktable makes its own preview pipe's
+input (`mipmap_cache.c`, `_init_f`): the mosaic is kept and shrunk, so every
+module from rawprepare on runs as on the full raw, at a reduced scale. On the
+full raw each move of a module before demosaic, or one that moves pixels
+(Transform, lens), demosaicked the whole sensor again however small the frame:
+470 to 570 ms a Rotate move for a 105 MP raw on an i7-9750H, 100 to 165 ms
+with the reduced raw. It is made at the first drag that can use it and freed
+with the photo. A frame at a set scale (zoomed in, a loupe), a diagnostic, an
+edit with AI denoise or in-place removals, whose data is the full sensor's
+(`_plane_acquire`), and the raw overexposure marks, which `rawoverexposed.c`
+maps onto the full raw through the frame's own pipe, keep the full raw.
+Changing input rebuilds the drag pipe and empties its cache. A frame from the
+reduced raw reports the full raw's size (`full_width`, scaled by
+`small_iscale`, within a few pixels), as the page places every frame by it. A
+drag's frames are slightly softer than the release's; their colors match.
 
 An edit does not bring the main pipe up to date at once: `session_changed`
 adds it to `pipe_pending`, and `session_pipe_ready` applies it when the pipe

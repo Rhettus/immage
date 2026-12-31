@@ -84,6 +84,10 @@ Performance
 - **Edit on the GPU:** With this on, the photo appears faster, both while you
   drag a slider and when the sharp view follows. The last step of drawing it now
   also runs on your graphics card. Thanks to @ssarangi (#202).
+- **Transform and other early-stage sliders on large RAW photos:** Dragging
+  **Rotate**, **Vertical**, **Horizontal** and other sliders that change the
+  RAW's early processing follows the mouse several times faster. The photo is
+  slightly softer while you drag and sharp again when you let go.
 - **Thumbnails and recent views:** These now have a lower memory limit. With the
   **Memory** preference at **Default** it is 768 MB, at **Small** 384 MB and at
   **Large** 1.5 GB. Before, they could use over 2 GB on a computer with a lot of memory.
