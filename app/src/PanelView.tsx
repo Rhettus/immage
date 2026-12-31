@@ -552,7 +552,8 @@ export const PanelWidget = memo(function PanelWidget({ editMode, panel: p, open,
           )}
           {moodTab && (
             <MoodPanel values={values} session={session} disabled={disabled} visible={open}
-                       mapKey={lookKey ? `${lookKey}|${MOOD_IDS.filter((id) => id !== MOOD_X && id !== MOOD_Y).map((id) => values[id]).join(",")}` : ""}
+                       mapKey={lookKey ?? ""}
+                       dragKey={MOOD_IDS.filter((id) => id !== MOOD_X && id !== MOOD_Y).map((id) => values[id]).join(",")}
                        edit={() => editKey(allValues(), MOOD_X, MOOD_Y)} viewSize={lookView?.size ?? 0} aspect={lookView?.aspect ?? 0}
                        onShow={(f, dropped) => lookView?.show(f, dropped)} resumeBase={() => lookView?.resumeBase()}
                        onChange={(entries, label, gesture) => onChangeMany(entries, label, gesture)} subject={mood!} />

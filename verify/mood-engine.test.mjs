@@ -10,13 +10,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, copyFileSync, readdirSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, copyFileSync, readdirSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, extname, basename } from 'node:path';
 import { Session, runPaste, startEngine, stopEngine, request, root, commands } from './paste-fixture.mjs';
 
 const { measureMood, measuredValues, forgetMood } = await import('../app/src/moodMeasure.ts');
 const M = await import('../app/src/moodModel.ts');
+const { aiShape, objectRecipe, outlineReply } = await import('../app/src/aiSelect.ts');
 
 const SIZE = 480;
 const view = () => ({ width: SIZE, height: SIZE });
@@ -208,6 +209,106 @@ test('Mood on the real engine: center, wheels and HSL, subject, reopen, export a
     }
     const failed = report.filter((r) => r.failed);
     assert.deepEqual(failed.map((r) => `${r.photo}: ${r.failed}`), []);
+  } finally {
+    await stopEngine();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// the subject as the window picks it (moodSubject.tsx: the Select Object
+// model's candidates, the best one stored as pixels): Light on subject lights
+// what was picked and darkens the rest, Bigger is a larger candidate, and the
+// pick and the look survive a reopen. needs the model in build/ai-models
+// (IMMAGE_TEST_MODELS for another folder)
+const MODELS = process.env.IMMAGE_TEST_MODELS || join(root, 'build/ai-models');
+// mean luma inside the picked outline (its paths, holes left out) and outside it
+const inOutline = (paths) => (x, y) => {
+  let inside = false;
+  for (const p of paths) {
+    let hit = false;
+    for (let a = 0, b = p.points.length - 1; a < p.points.length; b = a++) {
+      const [xa, ya] = p.points[a], [xb, yb] = p.points[b];
+      if ((ya > y) !== (yb > y) && x < ((xb - xa) * (y - ya)) / (yb - ya) + xa) hit = !hit;
+    }
+    if (hit) inside = !p.hole;
+  }
+  return inside;
+};
+const lumaIn = (f, inside) => {
+  let si = 0, ni = 0, so = 0, no = 0;
+  for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) {
+    const o = (y * f.width + x) * 4, l = 0.2126 * f.pixels[o] + 0.7152 * f.pixels[o + 1] + 0.0722 * f.pixels[o + 2];
+    if (inside((x + 0.5) / f.width, (y + 0.5) / f.height)) { si += l; ni++; } else { so += l; no++; }
+  }
+  return { inside: si / ni, outside: so / no, share: ni / (ni + no) };
+};
+const area = (paths) => paths.reduce((sum, p) => {
+  let a = 0;
+  for (let i = 0, j = p.points.length - 1; i < p.points.length; j = i++) a += (p.points[j][0] + p.points[i][0]) * (p.points[j][1] - p.points[i][1]);
+  return sum + (p.hole ? -1 : 1) * Math.abs(a / 2);
+}, 0);
+
+test('Mood: a subject picked by the AI is lit, a bigger candidate is larger, and both survive a reopen',
+  { timeout: 900_000, skip: !existsSync(join(MODELS, 'mask-object-sam21-small/config.json')) }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'immage-mood-ai-'));
+  const errors = [];
+  startEngine(process.env.IMMAGE_TEST_ENGINE || join(root, 'build/bin/darktable-engine'), join(dir, 'runtime'), MODELS);
+  try {
+    const path = join(dir, 'heather.jpg');
+    copyFileSync(join(root, 'app/sample/stairs-to-mountain.jpg'), path);
+    const { imgid } = await request({ cmd: 'open', path });
+    const open = async () => {
+      const s = await Session.open(path, imgid, view, () => {}, (e) => errors.push(String(e)), false);
+      await s.settled(); await s.loadInstances(); return s;
+    };
+    const s = await open();
+    s.endBaseline();
+    const m = await measureMood(s, false);
+    s.setMany(measuredValues(m)); await s.settled();
+    const unlit = await s.preview(SIZE, {});
+
+    // a click on the heather, bottom left, as moodSubject.tsx's select does
+    const prompt = { points: [[0.15, 0.8, 1]] };
+    const r = await commands.aiObjectCandidates(prompt.points, null, true);
+    assert.ok(r.paths?.length, 'the pick has an outline');
+    assert.ok(r.candidates?.length >= 1 && r.chosen >= 0 && r.chosen < r.candidates.length, `candidates ${r.candidates?.length}, chosen ${r.chosen}`);
+    const areas = r.candidates.map((c) => area(c.paths));
+    assert.deepEqual([...areas].sort((a, b) => a - b), areas, 'the candidates go from the smallest to the largest');
+    s.addMask(M.MOOD_MASK, [aiShape(outlineReply({ paths: r.paths, pixels: r.pixels ?? null }), objectRecipe(prompt, true, false))]);
+    s.setMany([[M.MOOD_SUBJECT, 1], [M.MOOD_LIGHT, 60]]);
+    await s.settled();
+    assert.deepEqual(errors, []);
+
+    // the light rises on what was picked and the rest goes down: a pick
+    // that lit nothing would darken the whole photo, the subject too
+    const lit = await s.preview(SIZE, {});
+    const inside = inOutline(r.paths);
+    const a = lumaIn(unlit, inside), b = lumaIn(lit, inside);
+    assert.ok(a.share > 0.02 && a.share < 0.9, `the pick covers part of the photo (${a.share.toFixed(3)})`);
+    assert.ok(b.inside - a.inside > 2, `the subject is lit (${a.inside.toFixed(1)} -> ${b.inside.toFixed(1)})`);
+    assert.ok(b.outside < a.outside - 2, `the rest is darker (${a.outside.toFixed(1)} -> ${b.outside.toFixed(1)})`);
+
+    // Bigger: the next candidate, its outline only, is larger than the pick
+    if (r.chosen < r.candidates.length - 1) {
+      const next = r.candidates[r.chosen + 1];
+      assert.ok(area(next.paths) > area(r.paths) * 0.99, 'Bigger is larger');
+    }
+
+    // reopen: the AI recipe and the same picture
+    const look = await s.preview(SIZE, {});
+    await s.close();
+    const again = await open();
+    const mask = again.masks.find((k) => k.name === M.MOOD_MASK);
+    assert.equal(mask?.shapes[0]?.ai?.kind, 'object', 'the subject is still the AI pick');
+    // with its click, as the mask stores it (single precision)
+    const click = mask.shapes[0].ai.points;
+    assert.ok(click.length === 1 && click[0].every((v, k) => Math.abs(v - prompt.points[0][k]) < 1e-6), `with its click ${JSON.stringify(click)}`);
+    assert.ok(M.hasSubject(again.values) && again.values[M.MOOD_LIGHT] === 60, 'and its light');
+    const back = await again.preview(SIZE, {});
+    const d = apart(look.pixels, back.pixels);
+    assert.ok(d.most <= 1, `reopened renders the same ${JSON.stringify(d)}`);
+    await again.close();
+    assert.deepEqual(errors, []);
   } finally {
     await stopEngine();
     rmSync(dir, { recursive: true, force: true });

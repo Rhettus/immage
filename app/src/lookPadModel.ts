@@ -131,10 +131,10 @@ export function lookParts(x: number, y: number): { side: "bright" | "dark" | "cr
 export const MAP_GRID = 3;
 export const gridLook = (i: number, j: number) => ({ x: -100 + 100 * i, y: 100 - 100 * j });
 // the long side of a surface frame: enough for a photo of this aspect (width
-// over height) to cover a pad of w x h screen pixels, in steps of 50
+// over height) shown whole inside a pad of w x h screen pixels, in steps of 50
 export function surfaceSize(w: number, h: number, aspect: number): number {
   const a = aspect > 0 && Number.isFinite(aspect) ? aspect : 1.5;
-  const across = Math.max(w, h * a);
+  const across = Math.min(w, h * a);
   return Math.max(200, Math.ceil(Math.max(across, across / a) / 50) * 50);
 }
 export const gridKey = (i: number, j: number) => `${i},${j}`;

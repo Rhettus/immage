@@ -14,7 +14,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { LookPad, type PadPaint, type PadAxes } from "./LookPad";
 import { Slider, Toggle } from "./Controls";
 import { controlById, type Values } from "./manifest";
-import { ACCENT, ballName, BALLS, ballsOf, hueId, KEEPS, keepId, keptOf, measured, MOOD_BLACK,
+import { ballName, BALLS, ballsOf, hueId, KEEPS, keepId, keptOf, measured, MOOD_BLACK,
          MOOD_BLACK_WARM, MOOD_IDS, MOOD_LIGHT, MOOD_OWN, MOOD_SUBJECT, MOOD_WHITE,
          MOOD_WHITE_WARM, MOOD_X, MOOD_Y, moodNeutral, moodOn, moodParts, measureOf, oklchHex, padStrength,
          strId, tintId, HARM_AMT, HARM_BAL, HARM_HUE, HARM_RULE, HARM_SHIFT, HARM_SPREAD, harmonyGeometry,
@@ -295,10 +295,10 @@ export type MoodSubject = {
   onClear: () => void;
 };
 
-export function MoodPanel({ values, session, disabled, visible, mapKey, edit, viewSize, aspect, onShow, resumeBase,
+export function MoodPanel({ values, session, disabled, visible, mapKey, dragKey, edit, viewSize, aspect, onShow, resumeBase,
                             onChange, subject }: {
   values: Values; session: Session | null; disabled: boolean; visible: boolean;
-  mapKey: string; edit: () => string; viewSize: number; aspect: number;
+  mapKey: string; dragKey: string; edit: () => string; viewSize: number; aspect: number;
   onShow: (paint: PadPaint | null, dropped?: boolean) => void;
   resumeBase: () => void;
   onChange: (entries: [string, number][], label?: string, gesture?: number) => void;
@@ -352,7 +352,7 @@ export function MoodPanel({ values, session, disabled, visible, mapKey, edit, vi
     <div className={`mood${disabled ? " disabled" : ""}`} data-mood>
       <div className={`mood-pad${flash ? " flash" : ""}`} key={`pad${flash}`}>
         <LookPad x={values[MOOD_X] ?? 0} y={-(values[MOOD_Y] ?? 0)} axes={axes} edit={edit} session={session}
-                 mapKey={mapKey} visible={visible} viewSize={viewSize} aspect={aspect} onShow={onShow} onLive={setAt}
+                 mapKey={mapKey} dragKey={dragKey} visible={visible} viewSize={viewSize} aspect={aspect} onShow={onShow} onLive={setAt}
                  resumeBase={resumeBase} disabled={disabled}
                  onChange={(entries, gesture) => change(entries, gesture)} />
       </div>
@@ -370,7 +370,7 @@ export function MoodPanel({ values, session, disabled, visible, mapKey, edit, vi
           const b = balls.find((q) => Math.abs(q.hue - hue) < 0.05) ?? { hue, str: 0, tint: 0 };
           const info = ballInfo(hue);
           const strength = padStrength(hue, x, kept, meas.c985) * (1 + b.str);
-          const name = t(`fields.mood.ball.${ballName(info)}`) + (k === ACCENT ? ` (${t("fields.mood.accent")})` : "");
+          const name = t(`fields.mood.ball.${ballName(info)}`);
           const value = `${Math.round(100 * (1 + b.str))}%${b.tint ? ` · ${b.tint > 0 ? "+" : ""}${Math.round(b.tint)}°` : ""}`;
           return <BallButton key={k} kind={{ k }} values={values} disabled={disabled} label={name}
                              face={oklchHex(Math.min(0.85, info.lightness), Math.min(0.2, info.chroma * strength), hue + b.tint)}

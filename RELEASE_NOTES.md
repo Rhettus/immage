@@ -110,6 +110,8 @@ Bug fixes
   "Immage is already open". See
   [Open a photo or folder from another app](app/docs/library.md#opening-a-photo-or-folder-from-another-program).
   Thanks to @ssarangi.
+- **Look pad:** The pad now shows the whole photo. A portrait or a panorama
+  showed only its middle.
 - **Unreadable metadata:** A photo with unreadable metadata no longer
   interrupts folder loading or restarts the engine. Automatic Creator,
   Copyright, and keyword defaults leave unreadable fields untouched. If a field

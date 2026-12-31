@@ -1358,8 +1358,10 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 .mood-harmony-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mood-harmony-head .btn { display: inline-flex; align-items: center; gap: 5px; }
 .mood-harmony-title { font-size: var(--fs-small); color: var(--text-2); }
-.mood-harmony-body { display: flex; align-items: center; gap: 12px; }
-.mood-harmony-side { display: grid; justify-items: start; gap: 8px; }
+/* the wheel in the middle of the panel, its swatches and picker beside it */
+.mood-harmony-body { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+.mood-harmony-body > .harmony-wheel { grid-column: 2; }
+.mood-harmony-side { grid-column: 3; display: grid; justify-items: start; gap: 8px; }
 .mood-harmony-side .btn.on { background: var(--accent); color: var(--on-accent); }
 .mood-harmony-swatches { display: flex; align-items: center; gap: 4px; min-height: 26px; }
 .mood-harmony-swatch { width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 1px var(--text-3); }

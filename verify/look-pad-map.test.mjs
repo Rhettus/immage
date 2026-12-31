@@ -121,6 +121,42 @@ test('one set serves both pad and drag when the requested resolutions match', as
   } finally { unmount(); }
 });
 
+test('a new dragKey renders the large frames again, not the pad\'s picture, and a drag blends them', async () => {
+  const was = { style: globalThis.getComputedStyle, raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame,
+    element: document.createElement };
+  document.createElement = flat;
+  globalThis.getComputedStyle = () => ({ direction: 'ltr' });
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+  const el = { setPointerCapture() {}, focus() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 200 }) };
+  const event = (x, y) => ({ button: 0, pointerId: 1, currentTarget: el, clientX: x + 100, clientY: 100 - y });
+  // 1600: the drag has frames of its own; 200: it shares the surface's
+  for (const viewSize of [1600, 200]) {
+    const s = photo(), first = viewSize === 200 ? 9 : 18;
+    mount(pad(s, { viewSize, dragKey: 'm1' }));
+    try {
+      await until(() => s.sizes.length >= first, 'filled');
+      await sleep(700);
+      assert.equal(s.sizes.length, first);
+      s.sizes.length = 0;
+      props = { ...props, dragKey: 'm2', edit: () => 'b' }; render();
+      await until(() => s.sizes.length >= 9, `${viewSize}: the large set again`);
+      await sleep(700);
+      assert.deepEqual(s.sizes, Array(9).fill(viewSize));
+      const changes = [];
+      props = { ...props, onChange: (v) => changes.push(v) }; render();
+      __pad.ref.current = el;
+      __pad.onPointerDown(event(40, 30));
+      __pad.onPointerMove(event(50, 30));
+      assert.equal(changes.length, 0, `${viewSize}: blended, nothing sent to the engine`);
+      __pad.onPointerUp(event(50, 30));
+      assert.equal(changes.length, 1);
+    } finally { unmount(); }
+  }
+  globalThis.getComputedStyle = was.style; globalThis.requestAnimationFrame = was.raf; globalThis.cancelAnimationFrame = was.caf;
+  document.createElement = was.element;
+});
+
 test('a base render gives way to the small frames once, and is asked for again after them', async () => {
   let stops = 0, resumed = null;
   const s = photo({ idle: false, baseCanWait: true });
@@ -347,6 +383,14 @@ test('each pad knows the edits of every panel, though its panel is given only it
     assert.equal(pad.edit(), key, id);
     for (const pos of own) { edit({ [pos]: 50 }); publish(); assert.equal(pad.edit(), key, `${id}: ${pos}, the dot's own place`); }
     assert.equal(pad.mapKey, map, `${id}: no slider renders the map again`);
+    // a ball, and the measurements the first Mood edit saves: the pad's
+    // picture stays, a drag's frames render again
+    if (id === 'colorgrading') for (const change of [{ mood_l22: 0.3, mood_hue0: 120 }, { mood_str0: 30 }]) {
+      const drag = pad.dragKey;
+      edit(change); publish();
+      assert.equal(pad.mapKey, map, `${Object.keys(change)}: the picture stays`);
+      assert.notEqual(pad.dragKey, drag, `${Object.keys(change)}: a drag's frames do not`);
+    }
     for (const shape of [{ crop_l: 0.1 }, { profile: 3 }]) {
       edit(shape); publish();
       assert.notEqual(pad.mapKey, map, `${id}: ${Object.keys(shape)} does`);

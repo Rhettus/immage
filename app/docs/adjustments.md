@@ -70,7 +70,7 @@ If you delete the preset that new raw photos use, new raw photos go back to **Ag
 Set the photo's overall look by moving one dot, instead of several sliders.
 
 1. Open **Adjustments**, expand **Basic**, and select the **Look** tab under **Treatment**. The **Look** pad opens below the tab.
-2. Look at the pad. It shows your photo, and each place on the pad has the look you get when the dot is there. The looks change gradually across the pad: the top left is the brightest and softest, and the bottom right is the darkest and sharpest. The pad fills in soon after you open a photo, starting with the parts around the dot. While it fills in, **Preparing live preview** at the bottom of the pad counts the nine looks. Moving a slider does not fill the pad in again, so the pad's pictures can differ a little from the photo after you change other sliders. A new crop, rotation, **Treatment**, **Profile** or **Strength** fills it in again.
+2. Look at the pad. It shows your whole photo, and each place on the pad has the look you get when the dot is there. A photo of another shape than the pad leaves empty bars, and you can drag the dot there too. The looks change gradually across the pad: the top left is the brightest and softest, and the bottom right is the darkest and sharpest. The pad fills in soon after you open a photo, starting with the parts around the dot. While it fills in, **Preparing live preview** at the bottom of the pad counts the nine looks. Moving a slider does not fill the pad in again, so the pad's pictures can differ a little from the photo after you change other sliders. A new crop, rotation, **Treatment**, **Profile** or **Strength** fills it in again.
 3. Drag the dot toward the look you want. Up is **Bright**, down is **Dark**, right is **Sharp** and left is **Soft**. For a bright, clear landscape, drag up and to the right. A few seconds after the pad has filled in, the photo follows the dot smoothly as you drag. Before that, and after you move another slider, the photo updates at each move of the dot. This can be slower on a computer without a GPU. Release the dot to see the exact look. The preview stays in place until the finished photo is ready.
 4. Check the photo. A line from the center of the pad to the dot shows how far you pulled, and the dashed lines mark the center. The labels around the pad show the amount, for example **Bright 62** and **Sharp 30**.
 5. If the corners are too strong or not strong enough for this photo, drag **Strength** under the pad. At 100% the pad has its normal effect. Lower it toward 50% for a gentler look, or raise it up to 200% for a bolder one. The pad's surface fills in again at the new strength.
@@ -126,7 +126,7 @@ Appears when **Treatment** is **B&W**. Sets grayscale brightness per color band.
 
 ## Color Grading
 
-Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Shadows**, **Midtones**, **Highlights**, and **Global**. Switch between the **Mood**, **3-Way**, **Global**, and **Sliders** views. Double-click wheels to reset saturation. Immage remembers the view you last used.
+Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Shadows**, **Midtones**, **Highlights**, and **Global**. Switch between the **3-Way**, **Global**, **Sliders**, and **Mood** views. Double-click wheels to reset saturation. Immage remembers the view you last used.
 
 ![Color Grading, 3-Way view, with the shadows toward teal and the highlights toward orange](images/color-grading.png)
 <!-- screenshot: Color Grading, 3-Way view, warm highlights and cool shadows set -->
@@ -136,7 +136,7 @@ Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Sh
 Make the colors of a photo richer or quieter, and its tones lighter or deeper, by moving one dot.
 
 1. Expand **Color Grading** and select the **Mood** tab.
-2. Look at the pad. Like the [Look pad](#give-a-photo-more-punch-with-the-look-pad), it shows your photo as each part of the pad would make it look. Left is **Rich**, right is **Muted**, up is **Airy** and down is **Deep**.
+2. Look at the pad. Like the [Look pad](#give-a-photo-more-punch-with-the-look-pad), it shows your photo as each part of the pad would make it look. Left is **Rich**, right is **Muted**, up is **Airy** and down is **Deep**. The pad is square and shows the whole photo, so a tall or wide photo leaves empty bars. The bars are part of the pad, and you can drag the dot there too. The pad's picture stays still while you use the balls, the light and Color harmony. Watch the photo to see those changes.
 3. Drag the dot toward the mood you want. For a quiet, film-like street photo, drag right and down. The dot snaps to the center lines, so you can move along one axis only.
 4. Release the dot. The finished photo replaces the live preview as soon as it is ready. The text under the pad shows the amounts as you drag, for example **Muted 40 · Deep 20**.
 
@@ -148,7 +148,7 @@ The **3-Way**, **Global** and **Sliders** views show the wheels without the pad.
 
 ### Keep or change one color in the mood
 
-Under the pad, the photo's main colors are shown as balls, with one small vivid color, the accent, after them. Each ball's size shows how strong that color is in the current mood.
+Under the pad, the photo's five largest colors are shown as balls. Area counts most, and a saturated color counts a little more than a pale one of the same size. A color that covers less than about 2% of the photo gets no ball. Each ball's size shows how strong that color is in the current mood.
 
 - **Change a color**: drag a ball up for a stronger color, or down for a weaker one. Drag it sideways to shift its tint.
 - **Keep a color while muting**: click a ball. A ring marks a kept color. When the dot is in the left part of the pad, Immage moves it to **Muted 70**, so that the rest of the photo is muted and the kept color stands out. Click the ball again to let the color go. You can keep up to two colors.
