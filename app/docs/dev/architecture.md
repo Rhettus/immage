@@ -2814,16 +2814,17 @@ Smart search records the original and edited fingerprints of a metadata reply
 that remains incomplete. Incomplete photos are registered with their real
 fingerprints but no partial JSON or capture values. After fingerprint
 invalidation, `finish_incomplete_metadata` uses a compare-and-swap to restore
-the real edited fingerprint, rejects stale replies, preserves last-good JSON
-with a refresh mark, and removes the old edited analysis when the fingerprint
-changes. The refresh early return also restores an invalidated row's real
-fingerprint through the existing publication job, allowing CLIP and the backlog
-to make progress without rereading metadata. Scan, backlog counts and
-availability probes suppress only the metadata need for the same fingerprints;
-CLIP work remains eligible, and changed fingerprints are retried. The map holds
-at most one entry per variant seen. Its mutex is a leaf lock over memory only:
-it is never held while taking a cache, availability or engine lock, or during
-filesystem, SQLite or engine work.
+the real edited fingerprint, rejects stale replies, and removes the old edited
+analysis when the fingerprint changes. Last-good JSON and capture values survive
+only when the fingerprint is unchanged; a changed fingerprint clears them so a
+folder read cannot accept them as current. The refresh early return also
+restores an invalidated row's real fingerprint through the existing publication
+job, allowing CLIP and the backlog to make progress without rereading metadata.
+Scan, backlog counts and availability probes suppress only the metadata need for
+the same fingerprints; CLIP work remains eligible, and changed fingerprints are
+retried. The map holds at most one entry per variant seen. Its mutex is a leaf
+lock over memory only: it is never held while taking a cache, availability or
+engine lock, or during filesystem, SQLite or engine work.
 
 `MetaImage` and `LibraryImage` preserve both markers. Preferences metadata and
 keyword writes and preset writes check the field IDs, so an unrelated bad EXIF
