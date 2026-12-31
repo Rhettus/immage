@@ -76,9 +76,6 @@ test('Preferences defaults cannot overwrite actual unreadable IPTC metadata', { 
     const writes = [], errors = [], defaults = { rights: 'DEFAULT-COPYRIGHT', creator: 'DEFAULT-CREATOR' };
     const env = {
       loadEditedMeta: () => defaults,
-      metaTextRef: { current: null },
-      imagesRef: { current: [{ imgid: opened.imgid, exif: image.exif, metadata: image.metadata }] },
-      currentEntryOf: (id) => id === opened.imgid ? image : null,
       commands: {
         meta: (id) => commands.meta(id),
         metaSet: async (id, fields) => { writes.push({ id, fields }); return commands.metaSet(id, fields); },

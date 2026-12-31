@@ -85,7 +85,7 @@ import { editedPreviews, PREVIEW_SIZE_KEY } from "./editedPreviews";
 import { loadNewPhotosJpegCrop } from "./profileDefault";
 import { CandPane, type CandGeom } from "./CandPane";
 import { clampCenter, followB, mapAnchor, NO_OFFSET, panCenters, type Pt } from "./compareAlign";
-import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, newestFirst, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, metadataFieldIncomplete, clearedMetadataFields, metadataErrorText, type MetadataIncomplete, type ImageEntry, type Known } from "./library";
+import { PICK_KEYWORD, isPicked, isVideo, fetchCachedThumb, fetchKnownThumb, fetchThumb, fileKind, kindsInclude, isCompanion, loadIncludeSubfolders, newestFirst, openFolder, pairKey, behindCover, coverPartners, originalPartners, stackGroups, groupFiles, cullStackPartners, storeIncludeSubfolders, ThumbLoader, byCaptureTime, withKnown, knownKey, metadataFieldIncomplete, clearedMetadataFields, metadataErrorText, type ImageEntry, type Known } from "./library";
 import { Collapse } from "./Collapse";
 import { SegmentedControl } from "./SegmentedControl";
 import { PanelAction, PanelHead } from "./PanelCard";
@@ -12529,14 +12529,6 @@ export default function App() {
       }).catch(() => {});
     commands.keywords().then(setKnownKeywords).catch(() => {});
   };
-  // the inspected photo's keywords and their unreadable IDs, for a save made
-  // after the render they came from (Session.onSaved)
-  const keywordsRef = useRef<{ imgid: number; list: string[]; incomplete: MetadataIncomplete } | null>(null);
-  keywordsRef.current = keywords && inspectedId !== undefined ? {
-    imgid: inspectedId,
-    list: keywords,
-    incomplete: inspectedEntry ?? { metadata_incomplete: true },
-  } : null;
   // into the filmstrip's entry too, which the Filters popup reads
   useEffect(() => {
     if (!keywords || inspectedId === undefined) return;
@@ -12549,30 +12541,17 @@ export default function App() {
     const wanted = loadEditedKeywords();
     if (!wanted.length) return;
     try {
-      // the photo may be closed already, its last save made on leaving it.
-      // A patch can be newer than either ref before React renders again.
-      const current = keywordsRef.current?.imgid === imgid ? keywordsRef.current : null;
-      const entry = currentEntryOf(imgid);
-      let known: string[], incomplete: MetadataIncomplete;
-      if (entry && (entry.keywords !== undefined || current)) {
-        known = entry.keywords ?? current!.list;
-        incomplete = entry;
-      } else if (current) {
-        known = current.list;
-        incomplete = current.incomplete;
-      } else {
-        const image = (await commands.meta(imgid)).image;
-        known = image.keywords;
-        incomplete = image;
-        patchImage(imgid, {
-          keywords: image.keywords,
-          metadata_incomplete: image.metadata_incomplete,
-          metadata_incomplete_fields: image.metadata_incomplete_fields,
-        });
-      }
-      if (metadataFieldIncomplete(incomplete, "keywords")) return;
-      const add = edited ? wanted.filter((k) => !known.includes(k)) : [];
-      const remove = edited ? [] : wanted.filter((k) => known.includes(k));
+      // Folder and server rows can be stale or omit unreadable markers. Only a
+      // fresh engine reply can authorize an automatic keyword change.
+      const image = (await commands.meta(imgid)).image;
+      patchImage(imgid, {
+        keywords: image.keywords,
+        metadata_incomplete: image.metadata_incomplete,
+        metadata_incomplete_fields: image.metadata_incomplete_fields,
+      });
+      if (metadataFieldIncomplete(image, "keywords")) return;
+      const add = edited ? wanted.filter((k) => !image.keywords.includes(k)) : [];
+      const remove = edited ? [] : wanted.filter((k) => image.keywords.includes(k));
       if (!add.length && !remove.length) return;
       const now = await commands.keywordsSet(imgid, add, remove);
       if (session.current?.imgid === imgid) setKeywords(now);
@@ -12582,13 +12561,6 @@ export default function App() {
       setStatus(t("app.status.error", { error: metadataErrorText(e) }));
     }
   };
-  // the inspected photo's text fields and their unreadable IDs, as keywordsRef
-  const metaTextRef = useRef<{ imgid: number; text: TextFields; incomplete: MetadataIncomplete } | null>(null);
-  metaTextRef.current = metaText && inspectedId !== undefined ? {
-    imgid: inspectedId,
-    text: metaText,
-    incomplete: inspectedEntry ?? { metadata_incomplete: true },
-  } : null;
   // Preferences' copyright and creator, into an edited photo's empty fields
   // only, so the camera's own copyright stays; a reset takes them away again when
   // the sidecar holds nothing else (resetOptions)
@@ -12596,33 +12568,25 @@ export default function App() {
     const wanted = loadEditedMeta();
     if (!wanted.rights.trim() && !wanted.creator.trim()) return;
     try {
-      const current = metaTextRef.current?.imgid === imgid ? metaTextRef.current : null;
-      const entry = currentEntryOf(imgid);
-      let text = current?.text ?? null;
-      // The entry can hold a newer partial patch than the render-time ref.
-      if (text && entry?.metadata) text = { ...text, ...entry.metadata };
-      let incomplete: MetadataIncomplete = entry ?? current?.incomplete ?? { metadata_incomplete: true };
-      let datetime = entry?.exif?.datetime;
-      if (!text) {
-        const r = await commands.meta(imgid);
-        text = r.image.metadata;
-        incomplete = r.image;
-        datetime ??= r.image.exif?.datetime;
-        patchImage(imgid, {
-          metadata_incomplete: r.image.metadata_incomplete,
-          metadata_incomplete_fields: r.image.metadata_incomplete_fields,
-        });
-      }
+      // Text and markers from a folder or server row can be stale. Decide from
+      // one fresh engine reply, as explicit metadata presets already do.
+      const image = (await commands.meta(imgid)).image;
+      const text = image.metadata;
+      patchImage(imgid, {
+        metadata: text,
+        keywords: image.keywords,
+        metadata_incomplete: image.metadata_incomplete,
+        metadata_incomplete_fields: image.metadata_incomplete_fields,
+      });
       if (!text) return;
-      const filled = editedMetaFor(datetime);
+      const filled = editedMetaFor(image.exif?.datetime);
       const fields: Partial<TextFields> = {};
       for (const k of ["rights", "creator"] as const)
-        if (filled[k] && !text[k].trim() && !metadataFieldIncomplete(incomplete, `metadata.${k}`))
+        if (filled[k] && !text[k].trim() && !metadataFieldIncomplete(image, `metadata.${k}`))
           fields[k] = filled[k];
       if (!Object.keys(fields).length) return;
       await commands.metaSet(imgid, fields);
-      const metadata = currentEntryOf(imgid)?.metadata ?? text;
-      patchImage(imgid, { metadata: { ...metadata, ...fields } });
+      patchImage(imgid, { metadata: { ...text, ...fields } });
       if (session.current?.imgid === imgid) setMetaText((t) => (t ? { ...t, ...fields } : t));
     } catch (e) {
       setStatus(t("app.status.error", { error: metadataErrorText(e) }));
