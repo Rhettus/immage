@@ -407,7 +407,9 @@ export function meaningOf(plan: NonNullable<MaskPlan>, covs: Float32Array[], sce
     if (d.kind === "area") parts.push({ shape: objectOf(d.area, scene, subtract[k]), kind: "read" });
     else range = d.lo !== null ? rangeOf(null, d.lo - d.feather, d.feather) : rangeOf(d.hi! + d.feather, null, d.feather);
   });
-  if (!read.length) return { none: "nothing", unsure };
+  // strokes that match no area are still offered to leave out, even when
+  // nothing else was read
+  if (!read.length && !parts.some((p) => p.kind === "fix")) return { none: "nothing", unsure };
   if (range) parts.push({ shape: range, kind: "read" });
   return { parts, read, ai: true, opacity: 1, unsure };
 }
@@ -415,7 +417,7 @@ export function meaningOf(plan: NonNullable<MaskPlan>, covs: Float32Array[], sce
 function drawnMeaning(plan: { shapes: Drawn[]; density: number }, raw: Float32Array[], subtract: boolean[],
                       scene: Scene): MaskResult {
   // read at full strength: the density goes across as the opacity
-  const covs = raw.map((c) => (plan.density < 1 ? c.map((v) => Math.min(1, v / plan.density)) : c));
+  const covs = raw.map((c, k) => (plan.density < 1 && !subtract[k] ? c.map((v) => Math.min(1, v / plan.density)) : c));
   const whole = combine(covs, subtract);
   if (share(whole) >= WHOLE) return { none: "whole", unsure: false };
   const r = readDrawn(whole, scene);
@@ -439,10 +441,19 @@ function drawnMeaning(plan: { shapes: Drawn[]; density: number }, raw: Float32Ar
   const read: Shape[] = d.kind === "tone" ? [rangeOf(d.lo, d.hi, d.feather)]
     : d.kind === "area" ? [objectOf(d.area, scene, false)] : [objectOf(d.area, scene, false), rangeOf(d.lo, d.hi, d.feather)];
   const parts: Part[] = read.map((shape) => ({ shape, kind: "read" }));
-  // the strokes kept, and what takes away from them, in their order
+  // the strokes kept, in their order: those away from the reading, and every
+  // subtract that takes something away. a hole inside the area is kept as it
+  // is; one trimming the brush past the area's edge may only have suited this
+  // photo, as the area brings its own edge, so it is a fix the copy may leave
+  // out. the opacity carries the density, so kept brushes go at full strength
+  const strength = (s: Drawn): Drawn => (s.type === "brush" && s.mode !== "subtract" && plan.density < 1 ? { ...s, density: 1 } : s);
   plan.shapes.forEach((s, k) => {
-    if (away.has(k) || (subtract[k] && [...away].some((a) => overlap(covs[k], covs[a]) >= 1)))
-      parts.push({ shape: s, kind: "kept" });
+    if (away.has(k)) { parts.push({ shape: strength(s), kind: "kept" }); return; }
+    if (!subtract[k]) return;
+    const n = sum(covs[k]);
+    if (n < 1 || overlap(covs[k], combine(covs, subtract, k)) < 1) return;
+    const inside = overlap(covs[k], r.cand!.map) / n >= INSIDE;
+    parts.push({ shape: s, kind: inside || [...away].some((a) => a < k && overlap(covs[k], covs[a]) >= 1) ? "kept" : "fix" });
   });
   return { parts, read: [{ desc: d, subtract: false }], ai: false, opacity: plan.density, unsure };
 }

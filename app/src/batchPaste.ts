@@ -8,7 +8,7 @@ import { Session, instanceKey, mapOpOf } from "./session";
 import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn, type Values } from "./manifest";
 import { filterValuesForPhoto, withModuleChoices } from "./pasteDefaults";
 import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from "./aiModel";
-import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
+import { NO_REFINE, isPixel, isRange, type ObjectShape, type Backdrop, type PixelRef, type Mask, type Shape } from "./masks";
 import { AREA_KINDS } from "./maskReading";
 import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type ResetOptions, type Value } from "./commands";
 import { t } from "./i18n";
@@ -167,14 +167,43 @@ export function validateAiPaste(c: Clip) {
 // the clip without the shapes of areas a photo lacks. a mask that added one
 // goes unless another area still adds to it: brush strokes left alone were
 // drawn beside that area, and mean little without it
+// a whole-frame shape, for a mask that covers the whole photo once its
+// missing area is gone: radii are shares of the width, so 2 reaches every
+// corner of photos up to nearly 4:1
+const WHOLE_FRAME: Shape = { type: "ellipse", x: 0.5, y: 0.5, rx: 2, ry: 2, angle: 0, feather: 0 };
+
+// the clip without the shapes of the areas each photo lacks, as if they
+// covered nothing there (maskAt's sums): a mask is the same mask without
+// them, except that a missing first subtract made the mask start whole.
+// a mask whose area was the point, an added area with no other area added,
+// is left out; so is one that would cover nothing, or that only an engine
+// mask of nothing could keep (inverted, with ranges)
 export function withoutAbsent(c: Clip, absent: Map<Mask, Set<number>>): Clip {
-  const masks = (c.masks ?? []).flatMap((m) => {
+  const masks = (c.masks ?? []).flatMap((m): Mask[] => {
     const gone = absent.get(m);
     if (!gone) return [m];
-    const shapes = m.shapes.filter((_, i) => !gone.has(i));
-    const adds = shapes.some((s) => s.type === "object" && s.mode !== "subtract");
-    const addedGone = m.shapes.some((s, i) => gone.has(i) && s.mode !== "subtract");
-    return addedGone && !adds ? [] : [{ ...m, shapes }];
+    const drawn = (s: Shape) => !isRange(s) && !isPixel(s);
+    // what the mask is at each step: nothing, everything, or shaped
+    let at: "none" | "whole" | "shaped" = m.shapes.find(drawn)?.mode === "subtract" ? "whole" : "none";
+    let areaGone = false;
+    const keep = new Set<number>();
+    for (const [i, s] of m.shapes.entries()) {
+      if (!drawn(s)) { keep.add(i); continue; }
+      const sub = s.mode === "subtract";
+      if (gone.has(i)) { if (!sub && at !== "whole") areaGone = true; continue; }
+      // an add over everything, or a subtract from nothing, does nothing
+      if (sub ? at === "none" : at === "whole") continue;
+      keep.add(i);
+      at = "shaped";
+    }
+    const shapes = m.shapes.filter((_, i) => keep.has(i));
+    const areas = shapes.some((s) => s.type === "object" && s.mode !== "subtract");
+    if (!m.invert && areaGone && !areas) return [];
+    if (at === "shaped") return [{ ...m, shapes }];
+    // nothing drawn is left: the mask is everything or nothing
+    const ranged = shapes.some(isRange);
+    if (at === "whole") return ranged ? [{ ...m, shapes }] : m.invert ? [] : [{ ...m, shapes: [WHOLE_FRAME] }];
+    return m.invert && !ranged ? [{ ...m, invert: false, shapes: [...shapes, WHOLE_FRAME] }] : [];
   });
   return { ...c, masks };
 }

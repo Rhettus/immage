@@ -166,3 +166,34 @@ test('the paste names the masks left out and the first photos',()=>{
   const many=masksSkippedText(Array.from({length:7},(_,i)=>({path:`/p/${i}.jpg`,masks:['Sky','Water']})));
   assert.match(many,/7 photos/); assert.match(many,/Sky and Water/); assert.match(many,/4\.jpg…$/); assert.doesNotMatch(many,/5\.jpg/);
 });
+
+// the second review of #184: a missing area counts as covering nothing, so a
+// mask is what it was there. checked against maskAt at points over the photo
+test('a mask that excludes a missing area covers what it covered, the whole photo where nothing is left', async () => {
+  const { maskAt } = await import('../app/src/masks.ts');
+  globalThis.aiInvoke = async (cmd, args) => cmd === 'ai_mask' ? (args.kind === 'subject' ? paths : []) : undefined;
+  const area = (kind, mode) => ({ type: 'object', paths: [], ai: { kind, inset: false, backdrop: false }, ...(mode && { mode }) });
+  const dab = (mode) => ({ type: 'brush', points: [[0.3, 0.7]], size: 0.1, hardness: 1, density: 1, ...(mode && { mode }) });
+  const disc = { type: 'ellipse', x: 0.7, y: 0.4, rx: 0.15, ry: 0.15, angle: 0, feather: 0 };
+  const mask = (name, shapes, invert = false) => ({ name, invert, values: {}, shapes });
+  const clip = { values: {}, masks: [
+    mask('all but sky, plus a disc', [area('sky', 'subtract'), disc]),
+    mask('all but sky, less a dab', [area('sky', 'subtract'), dab('subtract')]),
+    mask('inverted sky', [area('sky')], true),
+    mask('inverted sky and a dab', [area('sky'), dab()], true),
+    mask('subject less sky', [area('subject'), area('sky', 'subtract')]),
+    mask('inverted sky, dark tones', [area('sky'), { type: 'luminance', lo: null, hi: -3, feather: 1 }], true),
+  ] };
+  const skipped = [];
+  const result = await recalculateAiMasks(clip, skipped);
+  assert.deepEqual(skipped, ['inverted sky, dark tones'], 'only the one an engine mask cannot keep');
+  // the source's masks as this photo has them: no sky, the subject found
+  const before = structuredClone(clip.masks).map((m) => ({ ...m, shapes: m.shapes.map((s) => s.type === 'object' && s.ai.kind === 'subject' ? { ...s, paths } : s) }));
+  for (const m of result.masks) {
+    const was = before.find((b) => b.name === m.name);
+    for (let j = 0.05; j < 1; j += 0.1) for (let i = 0.05; i < 1; i += 0.1)
+      assert.ok(Math.abs(maskAt(m, i, j, 300, 200, null) - maskAt(was, i, j, 300, 200, null)) < 1e-6, `${m.name} at ${i.toFixed(2)},${j.toFixed(2)}`);
+  }
+  assert.equal(result.masks.find((m) => m.name === 'all but sky, plus a disc').shapes.length, 1, 'the whole photo, not the disc alone');
+  assert.equal(result.masks.find((m) => m.name === 'inverted sky').invert, false);
+});

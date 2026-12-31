@@ -511,9 +511,12 @@ Copy Settings dialog lists the masks `planOf` can read (`matchable` in
 already opens) with a **match on each photo** box each. Nothing else runs
 until one is checked: then `CopyDialog` calls App's `readCopyMasks` once, in
 an engine turn, on the open photo or on a grid photo opened in the
-background, for all the listed masks. Unchecking every mask or closing the
-dialog stops it before its next step (a model already running finishes);
-Copy waits only while a checked mask is being read.
+background, for the checked masks not read yet (`masksToRead`), one read at a
+time. Unchecking every mask or closing the dialog stops it before its next
+step (a model already running finishes); Copy waits only while a checked mask
+is being read. A read that fails, or gives nothing while still wanted, marks
+its masks as unreadable: they are copied in place, said so, and not read
+again.
 
 `maskScene.ts` gathers the source's maps on a grid of 256 pixels on the long
 side: the landscape model's areas (`ai_mask` with no stored pixels, so nothing
@@ -546,18 +549,23 @@ slower than the landscape model, runs only when a reading is `unsure` (under
   `THRESHOLD` (0.65) or more stands for the mask.
 - An add stroke with less than half its coverage where the reading reaches
   (`reach`: the description loosened as it was matched) is away from it. With
-  an area reading, such strokes stay in place after the area, with the
-  subtracts that cut them, as long as the rest still reads the same; with a
-  tone, the mask stays in place (`strays`), since the range would narrow
-  them.
+  an area reading, such strokes stay in place after the area as long as the
+  rest still reads the same; with a tone, the mask stays in place (`strays`),
+  since the range would narrow them. Kept brushes go at full density, since
+  the opacity carries it.
+- Every subtract that takes something away stays, in order: `kept` when half
+  of it is inside the read area (a hole) or it cuts a kept stroke, `fix`
+  otherwise (a trim of the brush's spill, which the area's own edge replaces;
+  the dialog may leave it out).
 - An AI mask's strokes are read in order, each by what it changed in the mask
   so far, against what each description would change from the same mask. The
   mask's own areas are not offered. An add can only be an area (a range only
   narrows a mask); a subtract can be an area or a tone, which becomes the
   mask's one luminance range. Soft and partial strokes stay in place. A stroke
   under the threshold is a `fix`: kept in place unless the dialog's **Leave
-  out** box is checked (`shapesOf`). With no areas at all (models missing or
-  failed) the mask stays in place (`noAreas`).
+  out** box is checked (`shapesOf`); a mask whose strokes are all fixes is
+  still a reading, so the box is offered. With no areas at all (models
+  missing or failed) the mask stays in place (`noAreas`).
 
 `meaningOf` returns the parts in order (`read`, `kept` or `fix`), what was
 read, and the opacity share, or why the mask stays in place (`NoMeaning`).
@@ -566,9 +574,14 @@ The dialog shows a line for each (`meaningLine`); `matchedShapes` gives
 
 On paste `recalculateAiMasks` finds each area on the target as for any AI
 mask. A one-click area (Subject, Background or a landscape kind, with no
-clicked points) that finds nothing is removed (`withoutAbsent`), and its mask
-with it unless another area still adds to it; the names go to the paste's
-result as `maskSkips`, and `masksSkippedText` (`pasteMessages.ts`) adds them
+clicked points) that finds nothing counts as covering nothing
+(`withoutAbsent`): the shapes that then change nothing go (an add over a
+whole mask, a subtract from an empty one), and a mask left with no drawn
+shape is the whole photo (`WHOLE_FRAME`, an ellipse past every corner) or
+nothing. A non-inverted mask whose added area went, with no other area
+added, is left out, as is one covering nothing, or an inverted one with a
+range that would need an empty shape; the names go to the paste's result as
+`maskSkips`, and `masksSkippedText` (`pasteMessages.ts`) adds them
 to the status line. Select Object, a face or a depth range finding nothing
 still fails the paste.
 

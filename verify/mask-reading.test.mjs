@@ -194,3 +194,49 @@ test('on a photo whose tones span little, a brushed shadow band still reads as t
   assert.ok(r.desc.feather < R.TONE_FEATHER, JSON.stringify(r.desc));
   assert.ok(R.toneFeather(flat) <= 0.3);
 });
+
+// the second review of #184
+test('a hole taken out of a brushed sky stays in place, and the dialog counts it', () => {
+  for (const r of [0.05, 0.1, 0.15]) {
+    const hole = grid((x, y) => (Math.hypot(x - 0.5, (y - 0.2) * h / w) < r ? 1 : 0));
+    const plan = R.planOf({ shapes: [stroke(), stroke({ mode: 'subtract', points: [[0.5, 0.2]], size: r })] });
+    const meaning = R.meaningOf(plan, [brush(sky), brush(hole, 1)], scene);
+    assert.deepEqual(meaning.read.map((x) => x.desc), [{ kind: 'area', area: 'sky' }], `radius ${r}`);
+    assert.equal(R.keptOf(meaning), 1, `radius ${r}`);
+    assert.deepEqual(R.shapesOf(meaning, false).map((s) => [s.type, s.mode ?? 'add']), [['object', 'add'], ['brush', 'subtract']]);
+  }
+});
+
+test('a subtract trimming a loose brush past the sky\'s edge is a fix the copy may leave out', () => {
+  // a loose sky brush, spilling onto the ground, trimmed back below the horizon
+  const loose = brush(grid((x, y) => (y < 0.5 ? 1 : 0)), 1);
+  const trim = grid((x, y) => (y >= 0.4 && y < 0.55 ? 1 : 0));
+  const plan = R.planOf({ shapes: [stroke(), stroke({ mode: 'subtract' })] });
+  const meaning = R.meaningOf(plan, [loose, trim], scene);
+  assert.deepEqual(meaning.read.map((x) => x.desc), [{ kind: 'area', area: 'sky' }]);
+  assert.equal(R.fixesOf(meaning), 1);
+  assert.equal(R.keptOf(meaning), 0);
+  assert.equal(R.shapesOf(meaning, false).length, 1, 'left out');
+  assert.equal(R.shapesOf(meaning, true).length, 2, 'kept by default');
+});
+
+test('an AI mask whose only stroke matches nothing still offers to leave it out', () => {
+  const piece = grid((x, y) => ((x - 0.85) ** 2 + (y - 0.2) ** 2 < 0.012 ? 1 : 0));
+  const base = { type: 'object', paths: [], ai: { kind: 'sky', inset: false, backdrop: false } };
+  const plan = R.planOf({ shapes: [base, stroke()] });
+  const meaning = R.meaningOf(plan, [sky.map((v, i) => v * (1 - piece[i])), brush(piece, 2)], scene);
+  assert.ok(R.isMeaning(meaning), JSON.stringify(meaning));
+  assert.equal(meaning.read.length, 0);
+  assert.equal(R.fixesOf(meaning), 1);
+  assert.deepEqual(R.shapesOf(meaning, true).map((s) => s.type), ['object', 'brush']);
+  assert.deepEqual(R.shapesOf(meaning, false).map((s) => s.type), ['object']);
+});
+
+test('the density goes across once: a kept dab is at full strength under the halved opacity', () => {
+  const dab = grid((x, y) => ((x - 0.2) ** 2 + (y - 0.8) ** 2 < 0.003 ? 1 : 0));
+  const plan = R.planOf({ shapes: [stroke({ density: 0.5 }), stroke({ points: [[0.2, 0.8]], size: 0.08, density: 0.5 })] });
+  const meaning = R.meaningOf(plan, [brush(sky).map((v) => v * 0.5), brush(dab, 1).map((v) => v * 0.5)], scene);
+  assert.equal(meaning.opacity, 0.5);
+  assert.equal(R.keptOf(meaning), 1);
+  assert.equal(R.shapesOf(meaning, true)[1].density, 1);
+});

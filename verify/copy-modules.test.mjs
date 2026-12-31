@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './load-app-ts.mjs';
 const { copyModules } = await import('../app/src/advancedEdits.ts');
-const { copiesModule, copiesModules, makeClip, readCopyGroups, toggleCopyModule, writeCopyGroups } = await import('../app/src/CopySettings.tsx');
+const { copiesModule, copiesModules, makeClip, masksToRead, readCopyGroups, toggleCopyModule, writeCopyGroups } = await import('../app/src/CopySettings.tsx');
 
 const inst = (op, more = {}) => ({ op, priority: 0, name: '', hand_edited: false, label: '', enabled: true, default_enabled: false,
   changed: true, copyable: true, masked: false, switchable: true, in_history: true, iop_order: 1, owner: null, ...more });
@@ -57,4 +57,12 @@ test('a shared module switched off is copied so only with every one of its group
   assert.deepEqual(clip('basic:Presence', 'basic:Tone', 'colorgrading')[0].fields, off.fields);
   off.state.enabled = true;
   assert.deepEqual(clip('basic:Presence')[0].fields, { white_fulcrum: 1 }, "Color Grading's own setting stays");
+});
+
+test('the copy reads only the masks set to match, once each, and never again after a failed read', () => {
+  const all = ['Brush 1', 'Brush 2', 'Brush 3'];
+  assert.deepEqual(masksToRead(all, new Set(['Brush 2']), {}, new Set(), false), ['Brush 2'], 'not the unchecked ones');
+  assert.deepEqual(masksToRead(all, new Set(['Brush 2', 'Brush 3']), { 'Brush 2': {} }, new Set(), false), ['Brush 3'], 'not one already read');
+  assert.deepEqual(masksToRead(all, new Set(['Brush 3']), {}, new Set(), true), [], 'not while a read runs');
+  assert.deepEqual(masksToRead(all, new Set(['Brush 1']), {}, new Set(['Brush 1']), false), [], 'a failed read is not retried');
 });

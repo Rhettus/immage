@@ -35,15 +35,16 @@ Improvements
   can be set to **match on each photo** instead of copying to the same place.
   Immage reads what the mask covers, and a brushed sky is pasted as the sky of
   each photo, the shadows as its shadows, and the dark parts of a subject as
-  that photo's subject. A stroke away from the sky stays in its place beside
-  it, and an AI mask you corrected with the brush can leave out fixes that
-  only suited the first photo. Masks with gradients, soft radial edges, or a
+  that photo's subject. A stroke away from the sky, or a hole taken out of
+  it, stays in its place, and an AI mask you corrected with the brush can
+  leave out fixes that only suited the first photo. Masks with gradients, soft radial edges, or a
   whole-photo brush are copied in place. Masks are still copied in place
   unless you choose this, and the AI models run only then. Thanks to
   @ssarangi (#184).
 - **Pasting AI area masks:** A Sky or other area mask pasted on a photo
   without that area is left out of that photo, and the status line names the
-  masks and photos, instead of the whole paste stopping.
+  masks and photos, instead of the whole paste stopping. A mask that excludes
+  the area, such as an inverted Sky mask, covers the whole photo there.
 - **AI assistants:** Connect apps such as Claude, ChatGPT Codex, Gemini CLI and
   LM Studio with one click in **Preferences › General › AI assistant**. If you
   allow it, an assistant can choose photos from one folder and make books with

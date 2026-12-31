@@ -247,6 +247,7 @@ export function meaningLine(name: string, r: MaskResult): string {
     return kept ? t("fields.copy.keptInPlace", { name, what, n: kept, count: formatNumber(kept) })
       : t("fields.copy.byMeaning", { name, what });
   }
+  if (!r.read.length) return t("fields.copy.strokesNoArea", { name });
   const parts = r.read.map((x) => t(x.subtract ? "fields.copy.meaning.removes" : "fields.copy.meaning.adds",
                                     { what: describeMeaning(x.desc) }));
   return t("fields.copy.strokesByMeaning", { name, what: formatList(parts) });
@@ -256,6 +257,14 @@ export function meaningLine(name: string, r: MaskResult): string {
 export function matchedShapes(results: Record<string, MaskResult>, match: Set<string>, leaveOut: Set<string>): ByMeaning {
   return Object.fromEntries(Object.entries(results).flatMap(([name, r]) => match.has(name) && isMeaning(r)
     ? [[name, { shapes: shapesOf(r, !leaveOut.has(name)), opacity: r.opacity }]] : []));
+}
+
+// the masks the dialog reads next: those set to match that were neither read
+// nor failed, and none while a read is running. a read that failed is not
+// asked again, so it cannot loop
+export function masksToRead(matchable: string[], match: Set<string>, read: Record<string, unknown>,
+                            failed: Set<string>, running: boolean): string[] {
+  return running ? [] : matchable.filter((n) => match.has(n) && !(n in read) && !failed.has(n));
 }
 
 // `readModules` also names the masks a copy can match on each photo
@@ -273,8 +282,12 @@ export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }:
   const [match, setMatch] = useState<Set<string>>(new Set());
   // the AI masks whose strokes that match nothing are left out
   const [leaveOut, setLeaveOut] = useState<Set<string>>(new Set());
-  // undefined until a mask is set to match, null while they are read
-  const [readings, setReadings] = useState<MaskReadings | null | undefined>(undefined);
+  // what each mask set to match was read as, gathered as masks are checked:
+  // only the checked ones are read, as an unclear one runs the Subject model
+  const [readings, setReadings] = useState<MaskReadings>({ results: {}, models: { subject: true, scene: true } });
+  // the masks being read, and those that could not be: copied in place
+  const [reading, setReading] = useState<string[]>([]);
+  const [failed, setFailed] = useState<Set<string>>(new Set());
   const opened = useRef(true);
   const matching = useRef(false);
   useEffect(() => {
@@ -287,13 +300,21 @@ export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }:
   const masksOn = on.has("masks");
   matching.current = masksOn && match.size > 0;
   useEffect(() => {
-    if (!matching.current || readings !== undefined || !readMasks) return;
-    setReadings(null);
+    if (!matching.current || !readMasks) return;
+    const names = masksToRead(matchable, match, readings.results, failed, reading.length > 0);
+    if (!names.length) return;
+    setReading(names);
     const wanted = () => opened.current && matching.current;
-    readMasks(matchable, wanted).catch(() => ({ results: {}, models: { subject: true, scene: true } }))
-      // stopped part way: asked again when a mask is set to match again
-      .then((r) => { if (opened.current) setReadings(r && wanted() ? r : undefined); });
-  }, [masksOn, match, readings]);
+    const fail = () => setFailed((old) => new Set([...old, ...names]));
+    readMasks(names, wanted).then((r) => {
+      if (!opened.current) return;
+      setReading([]);
+      if (r) setReadings((old) => ({ results: { ...old.results, ...r.results }, models: r.models }));
+      // stopped part way is asked again when a mask is set to match again; a
+      // read that gave nothing while still wanted would only fail again
+      else if (wanted()) fail();
+    }, () => { if (opened.current) { setReading([]); fail(); } });
+  }, [masksOn, match, readings, reading, failed]);
   const flip = (set: (f: (old: Set<string>) => Set<string>) => void, name: string) => set((old) => {
     const next = new Set(old);
     if (!next.delete(name)) next.add(name);
@@ -313,12 +334,12 @@ export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }:
     if (on.has(AUTO_WB_ON_PASTE)) next.add(AUTO_WB_ON_PASTE);
     setOn(next);
   };
-  const readingMasks = masksOn && match.size > 0 && readings === null;
+  const readingMasks = masksOn && reading.some((n) => match.has(n));
   const canCopy = [...on].some((id) => !isSkip(id)) && !readingMasks;
   const copy = () => {
     if (!canCopy) return;
     saveCopyGroups(on);
-    onCopy(on, masksOn && readings ? matchedShapes(readings.results, match, leaveOut) : undefined);
+    onCopy(on, masksOn ? matchedShapes(readings.results, match, leaveOut) : undefined);
     onClose();
   };
   const dialogRef = useDialogFocus();
@@ -364,18 +385,20 @@ export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }:
                 </label>
               )}
               {g.id === "masks" && masksOn && matchable.map((name) => {
-                const r = match.has(name) ? readings?.results[name] : undefined;
+                const r = match.has(name) ? readings.results[name] : undefined;
                 const fixes = r && isMeaning(r) ? fixesOf(r) : 0;
+                const line = r ? meaningLine(name, r) : match.has(name) && failed.has(name)
+                  ? t("fields.copy.readFailed", { name }) : t("fields.copy.matchMask", { name });
                 return (
                   <div key={name}>
                     <label className="row check copy-module" title={t("fields.copy.matchTip")}>
                       <input type="checkbox" data-copy-mask={name} checked={match.has(name)} onChange={() => flip(setMatch, name)} />
-                      {r ? meaningLine(name, r) : t("fields.copy.matchMask", { name })}
+                      {line}
                     </label>
                     {fixes > 0 && (
                       <label className="row check copy-module copy-mask-fixes">
                         <input type="checkbox" data-copy-fixes={name} checked={leaveOut.has(name)} onChange={() => flip(setLeaveOut, name)} />
-                        {t("fields.copy.leaveOutFixes", { n: fixes, count: formatNumber(fixes) })}
+                        {t(r && isMeaning(r) && !r.ai ? "fields.copy.leaveOutTrims" : "fields.copy.leaveOutFixes", { n: fixes, count: formatNumber(fixes) })}
                       </label>
                     )}
                   </div>
@@ -384,7 +407,7 @@ export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }:
               {g.id === "masks" && masksOn && readingMasks && (
                 <div className="row copy-module" role="status">{t("fields.copy.readingMasks")}</div>
               )}
-              {g.id === "masks" && masksOn && match.size > 0 && readings && !(readings.models.subject && readings.models.scene) && (
+              {g.id === "masks" && masksOn && match.size > 0 && !(readings.models.subject && readings.models.scene) && (
                 <div className="row copy-module" role="note">{t("fields.copy.modelsMissing")}</div>
               )}
               {g.id === "advanced" && (modules
