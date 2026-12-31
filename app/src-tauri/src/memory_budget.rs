@@ -55,28 +55,57 @@ pub fn memory_budget(state: State<'_, AppState>) -> MemoryBudget {
 const CHECK_EVERY: Duration = Duration::from_secs(5);
 const REPEAT_AFTER: Duration = Duration::from_secs(30);
 
-/// whether to tell the page the computer is short of memory: less than a
-/// tenth available (the engine's Linux rule), and not within 30 s of the
-/// last notice, so a lasting shortage trims again but not in a loop
-pub fn should_emit(available: u64, total: u64, last_emit: Option<Instant>, now: Instant) -> bool {
-    total > 0
-        && available < total / 10
+/// less than a tenth of memory available (the engine's Linux rule)
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn low(available: u64, total: u64) -> bool {
+    total > 0 && available < total / 10
+}
+
+/// the kernel's memory pressure level: 1 normal, 2 warning, 4 critical, the
+/// levels the engine hears of (main.c, _pressure_watch). sysinfo's available
+/// memory counts the pages other apps are using on macOS, so it hardly ever
+/// falls under a tenth
+#[cfg(target_os = "macos")]
+fn short_of_memory() -> bool {
+    let mut level: libc::c_int = 0;
+    let mut size = std::mem::size_of::<libc::c_int>();
+    // SAFETY: the name is NUL-terminated, and `size` is that of `level`
+    let read = unsafe {
+        libc::sysctlbyname(
+            c"kern.memorystatus_vm_pressure_level".as_ptr(),
+            (&raw mut level).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    read == 0 && level >= 2
+}
+
+#[cfg(not(target_os = "macos"))]
+fn short_of_memory() -> bool {
+    use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+    let sys = System::new_with_specifics(RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()));
+    low(sys.available_memory(), sys.total_memory())
+}
+
+/// whether to tell the page the computer is short of memory: not within 30 s
+/// of the last notice, so a lasting shortage trims again but not in a loop
+pub fn should_emit(short: bool, last_emit: Option<Instant>, now: Instant) -> bool {
+    short
         && last_emit.is_none_or(|t| now.saturating_duration_since(t) >= REPEAT_AFTER)
 }
 
-/// polls available memory and emits `memory-pressure` for the page to let go
+/// polls for a shortage of memory and emits `memory-pressure` for the page to let go
 /// of what it keeps (shown views, off-screen thumbnails); nothing is
 /// trimmed while memory is plentiful
 pub fn watch(app: AppHandle) {
-    use sysinfo::{MemoryRefreshKind, RefreshKind, System};
     std::thread::spawn(move || {
-        let mut sys = System::new_with_specifics(RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()));
         let mut last = None;
         loop {
             std::thread::sleep(CHECK_EVERY);
-            sys.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
             let now = Instant::now();
-            if should_emit(sys.available_memory(), sys.total_memory(), last, now) {
+            if should_emit(short_of_memory(), last, now) {
                 last = Some(now);
                 let _ = app.emit("memory-pressure", ());
             }
@@ -125,10 +154,12 @@ mod tests {
     fn pressure_notice_rules() {
         let t0 = Instant::now();
         let later = t0 + Duration::from_secs(31);
-        assert!(!should_emit(2000, 10000, None, t0));
-        assert!(should_emit(999, 10000, None, t0));
-        assert!(!should_emit(999, 10000, Some(t0), t0 + Duration::from_secs(10)));
-        assert!(should_emit(999, 10000, Some(t0), later));
-        assert!(!should_emit(0, 0, None, t0));
+        assert!(!low(2000, 10000));
+        assert!(low(999, 10000));
+        assert!(!low(0, 0));
+        assert!(!should_emit(false, None, t0));
+        assert!(should_emit(true, None, t0));
+        assert!(!should_emit(true, Some(t0), t0 + Duration::from_secs(10)));
+        assert!(should_emit(true, Some(t0), later));
     }
 }
