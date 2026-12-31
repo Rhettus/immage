@@ -633,7 +633,10 @@ renders. `FrameUpdates` in App.tsx now writes each frame's values to
 `useSyncExternalStore`: during a panel slider's drag only the panel renders,
 and the editor's own `values` catch up every `CATCH_UP_MS` (250 ms) and on
 release. Sliders that move something drawn over the photo (`DRAWN_OVER`:
-vignette, transform, crop) keep updating the editor every frame. A drag that
+vignette, transform, crop) and ⌥-drag previews keep updating the editor every
+frame. Undo, a preset or another photo (`setValues`) reaches it at once. A
+custom color range's preview waits for the release, as a pause between
+catch-ups is not the end of the edit. A drag that
 ends without the release handler, as in the GUI benchmark, stops deferring at
 its next update.
 

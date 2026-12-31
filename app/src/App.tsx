@@ -516,8 +516,11 @@ export default function App() {
     editorBehind.current = false;
     publishValues(next);
   });
-  const setValues = (update: React.SetStateAction<Record<string, number>>) =>
+  // undo, a preset or another photo reaches the whole editor at once, even during a drag
+  const setValues = (update: React.SetStateAction<Record<string, number>>) => {
+    panelDrag.current = false;
     valueUpdates.current!.immediate(old => typeof update === "function" ? update(old) : update);
+  };
   useEffect(() => () => { valueUpdates.current?.dispose(); window.clearTimeout(catchUpTimer.current); }, []);
   const [status, setStatusRaw] = useState(t("app.status.openFolder"));
   // changes with every status set, so the same words set again are shown again
@@ -10082,7 +10085,9 @@ export default function App() {
     let stale = false;
     let timer = window.setTimeout(async function readRange() {
       if (stale || session.current !== s) return;
-      if (!s.idle) {
+      // `values` pause between catch-ups in a panel slider's drag: that is not
+      // the end of the edit, and the engine is the drag's until then
+      if (!s.idle || (panelDrag.current && dragging.current)) {
         timer = window.setTimeout(readRange, 50);
         return;
       }
@@ -10916,9 +10921,10 @@ export default function App() {
     valueUpdates.current!.enqueue(old => old[c.id] === v ? old : ({ ...old, [c.id]: v }));
     perf.time("slider.sessionSet", () => session.current?.set(c.id, v, dragging.current));
   });
-  // a panel's slider: while it is dragged, only the panels redraw each frame
+  // a panel's slider: while it is dragged, only the panels redraw each frame.
+  // an ⌥-drag's preview over the photo is made from `values`, so it is not held back
   const panelChange = (c: Control, v: number, gesture?: number) => {
-    panelDrag.current = dragging.current && !DRAWN_OVER.test(c.id);
+    panelDrag.current = dragging.current && !optPreview && !DRAWN_OVER.test(c.id);
     change(c, v, gesture);
   };
 

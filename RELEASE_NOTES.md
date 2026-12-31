@@ -90,11 +90,12 @@ Performance
   supported modules, and skips passed presets when moving across the list.
 - **Slider drags:** Only the adjustment panel redraws while you drag one of
   its sliders, which leaves more time for showing the photo, especially on
-  Linux.
+  Linux. Thanks to @ssarangi (#202).
 - **Linux:** The photo follows slider drags more quickly, because the engine
-  asks Linux for larger memory pages for its working images.
-- **Editing with a GPU:** Slider drags show the photo sooner, because the last
-  step of each frame now runs on the GPU too.
+  uses memory more efficiently. Thanks to @ssarangi (#202).
+- **Editing with a GPU:** Slider drags can show the photo sooner with **Edit on
+  the GPU** on, measured with an NVIDIA graphics card. Thanks to @ssarangi
+  (#202).
 
 Bug fixes
 
