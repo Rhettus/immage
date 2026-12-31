@@ -3022,6 +3022,9 @@ int main(int argc, char **argv)
         trimmed = TRUE;
         last_trim = now;
       }
+#ifdef HAVE_AI
+      ai_denoise_idle_release();
+#endif
       continue;
     }
     if(line == _end_of_input) break;

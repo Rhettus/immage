@@ -909,6 +909,10 @@ void ai_sweep(const dt_imgid_t imgid);
 void ai_outline_json(JsonBuilder *b, const char *member, const float *mask, const int w, const int h,
                      void (*xf)(float, float, float *, float *));
 void ai_denoise_forget(void);
+// main loop, between requests: the denoise models go once idle
+void ai_denoise_idle_release(void);
+// how long an AI model may go unused before it is let go
+gint64 ai_idle_us(void);
 // the denoise model's claim for an enhance_apply `job` (ai.c, _dn_busy):
 // taken on the main loop only, dropped by the export thread. FALSE while a
 // denoise holds it

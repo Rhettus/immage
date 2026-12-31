@@ -63,7 +63,8 @@ Performance
   RAW photo or move to another photo.
 - **Memory:** Immage keeps fewer thumbnails and recent views in memory, most
   noticeably in large folders on computers with 16 GB or more. On a Mac that runs
-  low on memory, it now frees what it does not need.
+  low on memory, it now frees what it does not need. **AI Denoise** also
+  frees its memory when you have not used it for a while.
 
 Bug fixes
 

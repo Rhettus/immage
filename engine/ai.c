@@ -1345,7 +1345,7 @@ static GMutex _ai_pool_lock;
 // stay, so the same photo needs no model at all
 #define _AI_IDLE_US (30 * G_USEC_PER_SEC)
 // test only (IMMAGE_TEST_AI_IDLE_MS): a shorter _AI_IDLE_US
-static gint64 _ai_idle_us(void)
+gint64 ai_idle_us(void)
 {
   static gsize once = 0;
   static gint64 us = _AI_IDLE_US;
@@ -1365,7 +1365,7 @@ static gint _ai_release_queued = 0;
 static void _ai_release(void)
 {
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  const gboolean idle = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= _ai_idle_us();
+  const gboolean idle = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= ai_idle_us();
   if(idle)
   {
     _ai_released = _ai_used;
@@ -1397,7 +1397,7 @@ gpointer ai_idle_watch(gpointer data)
   {
     g_usleep(5 * G_USEC_PER_SEC);
     eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-    const gboolean due = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= _ai_idle_us();
+    const gboolean due = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= ai_idle_us();
     eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
     eng_lock(&_ai_pool_lock, ENG_LOCK_POOL);
     const gboolean running = ai_pool != NULL;
@@ -1580,6 +1580,9 @@ static struct
 // context without a lock. NULL is free; it names the holder, so that one
 // job's cleanup cannot drop another's claim
 static gpointer _dn_busy = NULL;
+// set as each use of a denoise model starts and, before _dn_busy is dropped,
+// as it ends, for ai_denoise_idle_release
+static gint _dn_fresh = 0;
 #define _DN_THREAD GSIZE_TO_POINTER(1)
 #define _DN_JOB(job) GSIZE_TO_POINTER((gsize)(job) + 2)
 
@@ -1595,6 +1598,8 @@ gboolean ai_denoise_held(const gint64 job)
 
 void ai_denoise_release(const gint64 job)
 {
+  if(!ai_denoise_held(job)) return;
+  g_atomic_int_set(&_dn_fresh, 1);
   g_atomic_pointer_compare_and_exchange(&_dn_busy, _DN_JOB(job), NULL);
 }
 
@@ -1630,17 +1635,24 @@ void ai_forget_image(const dt_imgid_t imgid)
   _planes_forget(imgid);
 }
 
-void ai_denoise_forget(void)
+// the open raw kept for previews
+static void _full_forget(void)
 {
   if(_dn.linear) dt_free_align(_dn.full);
   else g_free(_dn.full);
   _dn.full = NULL;
   _dn.imgid = NO_IMGID;
+}
+
+void ai_denoise_forget(void)
+{
+  _full_forget();
   _preview_forget();
 }
 
-// the model for this sensor, kept between photos, on the CPU (see
-// _ai_env_new). X-Trans and the rest run through the linear variant
+
+// the model for this sensor, kept between photos until it has been idle
+// (ai_denoise_idle_release), on the CPU (see _ai_env_new). X-Trans and the rest run through the linear variant
 static dt_restore_context_t *_denoise_ctx(const dt_restore_sensor_class_t cls, char **err)
 {
   if(!ai_models_dir)
@@ -1648,6 +1660,7 @@ static dt_restore_context_t *_denoise_ctx(const dt_restore_sensor_class_t cls, c
     *err = g_strdup("no models folder given (--models)");
     return NULL;
   }
+  g_atomic_int_set(&_dn_fresh, 1);
   if(_dn.ctx && _dn.cls == cls) return _dn.ctx;
   if(_dn.ctx) dt_restore_unref(_dn.ctx);
   _dn.ctx = NULL;
@@ -2264,6 +2277,7 @@ void ai_denoise_run(gpointer data, gpointer user_data)
   json_builder_end_object(b);
   if(job->plane) _plane_finished();
   _denoise_job_free(job);
+  g_atomic_int_set(&_dn_fresh, 1);
   g_atomic_pointer_compare_and_exchange(&_dn_busy, _DN_THREAD, NULL);
   engine_reply(out, b);
   g_object_unref(b);
@@ -2400,9 +2414,11 @@ static gboolean _plane_rgb(const dt_image_t *img)
 
 static dt_restore_context_t *_rgb_ctx = NULL;
 
-// the RGB model, kept between photos; on the denoise thread only
+// the RGB model, kept as _denoise_ctx's is, by the holder of _dn_busy or,
+// while it is free, the main loop
 static dt_restore_context_t *_denoise_rgb_ctx(char **err)
 {
+  g_atomic_int_set(&_dn_fresh, 1);
   if(_rgb_ctx) return _rgb_ctx;
   if(!ai_models_dir)
   {
@@ -2430,6 +2446,33 @@ static dt_restore_context_t *_denoise_rgb_ctx(char **err)
   dt_restore_set_profile(_rgb_ctx, NULL);
   dt_restore_set_preserve_wide_gamut(_rgb_ctx, FALSE);
   return _rgb_ctx;
+}
+
+// lets the denoise models go once none has run in ai_idle_us, with the open
+// raw kept for previews; the preview's last result stays, so showing it again
+// loads the model but does not run it. called on the main loop between requests:
+// every claim on the models (_dn_busy) is made there, so while it is free no
+// thread has them, and none can get them before this returns. it takes no
+// lock: export_ai_load_lock is held for seconds while a model loads
+void ai_denoise_idle_release(void)
+{
+  static gint64 used = 0;
+  const gint64 now = g_get_monotonic_time();
+  // in this order: a job ending in between has set _dn_fresh by then
+  if(g_atomic_pointer_get(&_dn_busy) || g_atomic_int_compare_and_exchange(&_dn_fresh, 1, 0))
+  {
+    used = now;
+    return;
+  }
+  if(!_dn.ctx && !_rgb_ctx && !_dn.full) return;
+  if(now - used < ai_idle_us()) return;
+  if(_dn.ctx) dt_restore_unref(_dn.ctx);
+  _dn.ctx = NULL;
+  if(_rgb_ctx) dt_restore_unref(_rgb_ctx);
+  _rgb_ctx = NULL;
+  _full_forget();
+  engine_trim_memory();
+  fprintf(stderr, "[engine] denoise idle release %.1f ms\n", (g_get_monotonic_time() - now) / 1000.0);
 }
 
 // `entry` names the removals in place that the plane holds (removals.c), ""
