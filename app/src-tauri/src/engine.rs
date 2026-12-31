@@ -1254,6 +1254,26 @@ fn rocm_installed(root: &Path) -> bool {
     libs.iter().any(|l| l.contains("amdocl"))
 }
 
+// glibc backs each of the pipe cache's large buffers with a fresh mapping,
+// and darktable frees and reallocates them as a drag runs (an OpenCL
+// module's host input is released after each frame), so every frame faulted
+// in its buffers 4 KB at a time: the GPU's copy back of a 3072 px frame took
+// 46 ms where touched memory took 11. transparent huge pages fault 2 MB at a
+// time: a 3072 px drag frame went from 96 to 67 ms, a window-sized draft
+// from 18 to 14, with the same peak memory (GTX 1080, glibc 2.39, THP in
+// its default madvise mode). older glibc ignores the tunable. a hugetlb
+// setting of the user's own is left as it is
+#[cfg(any(target_os = "linux", test))]
+fn with_huge_pages(tunables: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
+    const HUGE: &str = "glibc.malloc.hugetlb=1";
+    let Some(tunables) = tunables.filter(|t| !t.is_empty()) else { return Some(HUGE.into()) };
+    if tunables.to_string_lossy().contains("glibc.malloc.hugetlb") { return None; }
+    let mut all = tunables.to_os_string();
+    all.push(":");
+    all.push(HUGE);
+    Some(all)
+}
+
 const STARTUP_PROBE_LIMIT: Duration = Duration::from_millis(400);
 
 impl Engine {
@@ -1409,6 +1429,10 @@ impl Engine {
         #[cfg(target_os = "linux")]
         if std::env::var_os("OMP_WAIT_POLICY").is_none() {
             cmd.env("OMP_WAIT_POLICY", "passive");
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(tunables) = with_huge_pages(std::env::var_os("GLIBC_TUNABLES").as_deref()) {
+            cmd.env("GLIBC_TUNABLES", tunables);
         }
         // the web view's EGL selection is not the engine's
         #[cfg(target_os = "linux")]
@@ -1730,7 +1754,7 @@ impl Drop for Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::{gpu_edits, thumb_threads, parse_timing, resource_level, set_resource_level, reap, rocm_installed, set_gpu_edits, CacheLog, CACHE_RECORD_LIMIT, covering, Holds, HOLD_HINT, outcome_phased, check_request_identity, RequestPhase};
+    use super::{gpu_edits, thumb_threads, parse_timing, resource_level, set_resource_level, reap, rocm_installed, with_huge_pages, set_gpu_edits, CacheLog, CACHE_RECORD_LIMIT, covering, Holds, HOLD_HINT, outcome_phased, check_request_identity, RequestPhase};
     use serde_json::json;
     use crate::settings::Settings;
     use std::time::{Duration, Instant};
@@ -2373,6 +2397,16 @@ done
         reap(&child, Duration::from_millis(300));
         assert!(t.elapsed() < Duration::from_secs(5));
         assert!(child.lock().unwrap().try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn huge_pages_join_the_users_tunables() {
+        use std::ffi::OsStr;
+        assert_eq!(with_huge_pages(None).unwrap(), "glibc.malloc.hugetlb=1");
+        assert_eq!(with_huge_pages(Some(OsStr::new(""))).unwrap(), "glibc.malloc.hugetlb=1");
+        assert_eq!(with_huge_pages(Some(OsStr::new("glibc.malloc.arena_max=2"))).unwrap(),
+                   "glibc.malloc.arena_max=2:glibc.malloc.hugetlb=1");
+        assert!(with_huge_pages(Some(OsStr::new("glibc.malloc.hugetlb=0"))).is_none());
     }
 
     #[test]

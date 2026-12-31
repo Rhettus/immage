@@ -88,6 +88,14 @@ Performance
   RAW defaults and avoids redrawing the photo you are leaving.
 - **Advanced:** Shows live changes during slider drags in Exposure and other
   supported modules, and skips passed presets when moving across the list.
+- **Slider drags:** Only the adjustment panel redraws while you drag one of
+  its sliders, which leaves more time for showing the photo, especially on
+  Linux. Thanks to @ssarangi (#202).
+- **Linux:** The photo follows slider drags more quickly, because the engine
+  uses memory more efficiently. Thanks to @ssarangi (#202).
+- **Editing with a GPU:** Slider drags can show the photo sooner with **Edit on
+  the GPU** on, measured with an NVIDIA graphics card. Thanks to @ssarangi
+  (#202).
 
 Bug fixes
 

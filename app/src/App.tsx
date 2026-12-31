@@ -345,6 +345,11 @@ const NO_TEXT_INPUTS = new Set(["range", "checkbox", "radio", "button", "submit"
 const BATCH_COLOR: DenoiseColor = { value: -1, edits: (v) => [colorNoiseEdit(v)] };
 // the Sharpening sliders AI Denoise's dialog shows too
 const SHARPENING = panels.find((p) => p.id === "detail")!.sections.find((s) => s.title === "Sharpening")!.controls;
+// how often the editor around the panels catches up during a panel slider's drag
+const CATCH_UP_MS = 250;
+// sliders whose drag moves something drawn over the photo (VignetteOverlay,
+// the crop and straighten guides): the editor follows them every frame
+const DRAWN_OVER = /^(vig_|tf_|crop_)/;
 
 export default function App() {
   const agxRevision = useAgxProfiles();
@@ -478,11 +483,45 @@ export default function App() {
     return open?.imgid === imgid ? open : entryOf(imgid) ?? null;
   };
   const [values, publishValues] = useState<Record<string, number>>({});
+  // the values as they are this frame. the adjustment panels read these
+  // (PanelView), so a panel slider's drag redraws that panel alone; the
+  // editor's own `values` follow every CATCH_UP_MS and on release. a render
+  // of the whole editor per input filled WebKitGTK's page thread, where the
+  // engine's replies wait too (notes in app/docs/dev/performance-tracing.md)
+  const [liveValues] = useState(() => new Snapshot<Record<string, number>>({}));
+  const panelDrag = useRef(false);
+  const editorBehind = useRef(false);
+  const catchUpTimer = useRef(0);
+  const catchUp = useRef(() => {
+    window.clearTimeout(catchUpTimer.current);
+    catchUpTimer.current = 0;
+    if (!editorBehind.current) return;
+    editorBehind.current = false;
+    publishValues(liveValues.get());
+  });
   const valueUpdates = useRef<FrameUpdates<Record<string, number>> | null>(null);
-  valueUpdates.current ??= new FrameUpdates(publishValues);
-  const setValues = (update: React.SetStateAction<Record<string, number>>) =>
+  valueUpdates.current ??= new FrameUpdates((update) => {
+    const next = update(liveValues.get());
+    liveValues.set(next);
+    // a drag that ended without the release handler (the GUI benchmark's)
+    // stops deferring too
+    if (panelDrag.current && dragging.current) {
+      editorBehind.current = true;
+      catchUpTimer.current ||= window.setTimeout(catchUp.current, CATCH_UP_MS);
+      return;
+    }
+    panelDrag.current = false;
+    window.clearTimeout(catchUpTimer.current);
+    catchUpTimer.current = 0;
+    editorBehind.current = false;
+    publishValues(next);
+  });
+  // undo, a preset or another photo reaches the whole editor at once, even during a drag
+  const setValues = (update: React.SetStateAction<Record<string, number>>) => {
+    panelDrag.current = false;
     valueUpdates.current!.immediate(old => typeof update === "function" ? update(old) : update);
-  useEffect(() => () => valueUpdates.current?.dispose(), []);
+  };
+  useEffect(() => () => { valueUpdates.current?.dispose(); window.clearTimeout(catchUpTimer.current); }, []);
   const [status, setStatusRaw] = useState(t("app.status.openFolder"));
   // changes with every status set, so the same words set again are shown again
   const [statusStamp, setStatusStamp] = useState(0);
@@ -1476,7 +1515,8 @@ export default function App() {
     setGenerativeApply(null);
   }, [spots, removeShapes, values]);
   // a photo edit may move the image under the selection; a spot edit does not
-  useEffect(() => setRemoveSteps([]), [values]);
+  // (the same empty list kept: a new one would render the editor again after every edit)
+  useEffect(() => setRemoveSteps((steps) => steps.length ? [] : steps), [values]);
   // bumped when the whole-image base is redrawn, for Visualize Spots
   const [baseTick, setBaseTick] = useState(0);
   const [biasPhoto, setBiasPhoto] = useState<number | null>(null);
@@ -3829,6 +3869,8 @@ export default function App() {
       if (!dragging.current) return;
       valueUpdates.current?.flush();
       dragging.current = false;
+      panelDrag.current = false;
+      catchUp.current();
       histogramUpdates.flush();
       if (draftShown.current || session.current?.pending) session.current?.requestRender();
       else session.current?.flushEdits();
@@ -10043,7 +10085,9 @@ export default function App() {
     let stale = false;
     let timer = window.setTimeout(async function readRange() {
       if (stale || session.current !== s) return;
-      if (!s.idle) {
+      // `values` pause between catch-ups in a panel slider's drag: that is not
+      // the end of the edit, and the engine is the drag's until then
+      if (!s.idle || (panelDrag.current && dragging.current)) {
         timer = window.setTimeout(readRange, 50);
         return;
       }
@@ -10877,6 +10921,12 @@ export default function App() {
     valueUpdates.current!.enqueue(old => old[c.id] === v ? old : ({ ...old, [c.id]: v }));
     perf.time("slider.sessionSet", () => session.current?.set(c.id, v, dragging.current));
   });
+  // a panel's slider: while it is dragged, only the panels redraw each frame.
+  // an ⌥-drag's preview over the photo is made from `values`, so it is not held back
+  const panelChange = (c: Control, v: number, gesture?: number) => {
+    panelDrag.current = dragging.current && !optPreview && !DRAWN_OVER.test(c.id);
+    change(c, v, gesture);
+  };
 
   // adjust mode (adjustMode.ts): letters pick a Simple slider, the wheel and
   // arrows step it through `change`
@@ -10977,7 +11027,7 @@ export default function App() {
 
   const benchRunning = useRef(false);
   const benchCtx = (): BenchContext => ({ session, benchRunning, zoomRef, currentRef, dragging, draftShown,
-    viewport, setPerfHud, setZoom, setStatus, change, changeMany });
+    viewport, setPerfHud, setZoom, setStatus, change: panelChange, changeMany });
   const runGuiBenchmark = (): Promise<TunerRun> => runGuiBenchmarkDriver(benchCtx());
   const runGpuCheck = () => runGpuCheckDriver(benchCtx());
 
@@ -15061,7 +15111,7 @@ export default function App() {
           {rightMode === "adjust" && !cropping && panels.filter((p) => !p.hidden && (p.id !== "transform" || editMode === "advanced")
             && (!p.showIf || editMode === "advanced" || p.showIf(values))).map((p) => (
             <Profiler key={p.id} id={`panel.${p.id}`} onRender={perf.reactCommit}><PanelView editMode={editMode} sessionRevision={historyRev} onPeek={peekPanel} advancedEdits={photoAdvancedEdits?.counts.get(p.id) ?? 0} onAdvancedEdits={openEditingMode} pick={pick?.group === p.id ? pick : null} onPicked={searchPicked} photos={shown} instances={photoInstances} onJumpAdvanced={jumpToAdvanced} onAdvancedEdit={record} onToneMapperGuard={setTmWarning} onTurn={(how) => void turn(how)} panel={p} open={openPanels.has(p.id)} onToggle={(solo) => togglePanel(p.id, solo)}
-                       values={values} session={session.current} disabled={!current} onChange={change}
+                       values={values} liveValues={liveValues} session={session.current} disabled={!current} onChange={panelChange}
                        detailLoupe={p.id === "detail" ? detailLoupeEl : undefined}
                        presenceLoupe={p.id === "basic" ? presenceLoupeEl : undefined}
                        onChangeMany={changeMany} histograms={histograms} onPreview={hoverValues}

@@ -2981,3 +2981,86 @@ index e241b2985b..12d1ce310f 100644
  
    if(image->buf_dsc.datatype != TYPE_UINT16 || !image->buf_dsc.filters) piece->enabled = FALSE;
  }
+diff --git a/src/iop/gamma.c b/src/iop/gamma.c
+index 18f7bb2..3763b18 100644
+--- a/src/iop/gamma.c
++++ b/src/iop/gamma.c
+@@ -37,6 +37,11 @@ typedef struct dt_iop_gamma_params_t
+   float gamma, linear;
+ } dt_iop_gamma_params_t;
+ 
++typedef struct dt_iop_gamma_global_data_t
++{
++  int kernel_gamma_copy_alpha;
++} dt_iop_gamma_global_data_t;
++
+ const char *name()
+ {
+   return C_("modulename", "display encoding");
+@@ -330,6 +335,43 @@ void process(dt_iop_module_t *self,
+     dt_dev_pixelpipe_invalidate_cacheline(piece->pipe, i, "gamma mask display");
+ }
+ 
++#ifdef HAVE_OPENCL
++int process_cl(dt_iop_module_t *self,
++               dt_dev_pixelpipe_iop_t *piece,
++               cl_mem dev_in,
++               cl_mem dev_out,
++               const dt_iop_roi_t *const roi_in,
++               const dt_iop_roi_t *const roi_out)
++{
++  // the mask and channel views draw their UI tones on the CPU
++  if(piece->pipe->mask_display != DT_DEV_PIXELPIPE_DISPLAY_NONE
++     || roi_in->width != roi_out->width || roi_in->height != roi_out->height)
++    return DT_OPENCL_PROCESS_CL;
++
++  const dt_iop_gamma_global_data_t *gd = self->global_data;
++  return dt_opencl_enqueue_kernel_2d_args(piece->pipe->devid, gd->kernel_gamma_copy_alpha,
++                                          roi_out->width, roi_out->height,
++                                          CLARG(dev_in), CLARG(dev_out),
++                                          CLARG(roi_out->width), CLARG(roi_out->height));
++}
++#endif
++
++void init_global(dt_iop_module_so_t *self)
++{
++  const int program = 2; // basic.cl, from programs.conf
++  dt_iop_gamma_global_data_t *gd = malloc(sizeof(dt_iop_gamma_global_data_t));
++  self->data = gd;
++  gd->kernel_gamma_copy_alpha = dt_opencl_create_kernel(program, "gamma_copy_alpha");
++}
++
++void cleanup_global(dt_iop_module_so_t *self)
++{
++  dt_iop_gamma_global_data_t *gd = self->data;
++  dt_opencl_free_kernel(gd->kernel_gamma_copy_alpha);
++  free(self->data);
++  self->data = NULL;
++}
++
+ void init(dt_iop_module_t *self)
+ {
+   self->params = calloc(1, sizeof(dt_iop_gamma_params_t));
+diff --git a/data/kernels/basic.cl b/data/kernels/basic.cl
+index 3c4df4d..0ae7c6f 100644
+--- a/data/kernels/basic.cl
++++ b/data/kernels/basic.cl
+@@ -229,6 +229,18 @@ invert_4f(read_only image2d_t in, write_only image2d_t out, const int width, con
+   write_imagef (out, (int2)(x, y), pixel);
+ }
+ 
++// gamma.c: the display copy, with channel 3 (mask data in the pipe) made opaque
++kernel void
++gamma_copy_alpha(read_only image2d_t in, write_only image2d_t out, const int width, const int height)
++{
++  const int x = get_global_id(0);
++  const int y = get_global_id(1);
++  if(x >= width || y >= height) return;
++  float4 pixel = Areadpixel(in, x, y);
++  pixel.w = 1.0f;
++  write_imagef(out, (int2)(x, y), pixel);
++}
++
+ kernel void
+ whitebalance_1f(read_only image2d_t in, write_only image2d_t out, const int width, const int height, global float *coeffs,
+     const unsigned int filters, global const unsigned char (*const xtrans)[6])

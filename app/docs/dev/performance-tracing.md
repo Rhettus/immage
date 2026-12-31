@@ -620,3 +620,61 @@ compatibility. Keep the sink independent of architecture intrinsics
 and platform transport details; additional native coverage is still needed
 before claiming validation of those targets. GUI execution remains a separate
 operator-approved step from these headless checks.
+
+## Linux slider drags
+
+### Panel-only renders during a drag
+
+On Linux the WebView's page thread runs React, paints, and receives the
+engine's replies. A render of the whole `App` for every slider input (about 35
+a second) kept that thread 67% busy during a drag, so replies queued behind
+renders. `FrameUpdates` in App.tsx now writes each frame's values to
+`liveValues`, a `Snapshot` that `PanelView` reads with
+`useSyncExternalStore`: during a panel slider's drag only the panel renders,
+and the editor's own `values` catch up every `CATCH_UP_MS` (250 ms) and on
+release. Sliders that move something drawn over the photo (`DRAWN_OVER`:
+vignette, transform, crop) and ⌥-drag previews keep updating the editor every
+frame. Undo, a preset or another photo (`setValues`) reaches it at once. A
+custom color range's preview waits for the release, as a pause between
+catch-ups is not the end of the edit. A drag that
+ends without the release handler, as in the GUI benchmark, stops deferring at
+its next update.
+
+Measured with the GUI benchmark on X11 (i7-7700K, GTX 1080, WebKitGTK 2.52):
+page-thread time during drags went from 67% to 49%, and the frame transport
+from 14 to 8 ms. The simple drags' frame time did not change in that run,
+because the engine sets their pace.
+
+### Huge pages for the engine
+
+darktable's pipe cache lines are large `posix_memalign` blocks, which glibc
+maps fresh, and during a drag they are allocated anew for most frames. The
+first write to each 4 KB page faults: reading a 3072x2048 float frame from the
+GPU took 46 ms into fresh memory and 11 ms into memory already touched.
+`with_huge_pages` in engine.rs starts the engine with
+`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, which has glibc ask for transparent
+huge pages on those mappings (THP in `madvise` mode, the usual default, is
+enough). It is added to a user's own `GLIBC_TUNABLES`, and a user's own
+`glibc.malloc.hugetlb` setting is kept. glibc older than 2.35 ignores the
+tunable.
+
+Headless drags: 3072 px frames 87-92 -> 64-71 ms, window-sized drafts
+18 -> 14 ms, at the same peak memory. GUI benchmark: simple drag frames
+58 -> 53 ms (median of two runs), heavy sliders' engine time ~190 -> ~155 ms.
+
+### Display gamma on the GPU
+
+darktable's last module, `gamma`, had no OpenCL path. On a GPU pipe the
+frame was read back to the host after colorout, into a fresh cache line,
+before gamma copied it on the CPU: 7 of a draft frame's 20 ms, and about
+35 ms at 3072 px. The darktable patch adds `process_cl` to gamma.c (kernel
+`gamma_copy_alpha` in basic.cl), which does the same copy with channel 3 made
+opaque on the GPU; the final read-back is then the only one. Mask and channel
+views, which draw their tones on the CPU, still return
+`DT_OPENCL_PROCESS_CL` and fall back.
+
+Frames are byte-identical to the CPU path for drafts, full renders, 100%
+zoom and the mask views. Headless, with huge pages: drafts 20 -> 14-17 ms,
+3072 px 74-81 -> 58-62 ms. GUI benchmark: simple drag frames 56 -> 49 ms,
+heavy sliders' engine time 151 -> 138 ms (medians of two runs), release
+frames unchanged. Measured on NVIDIA only.

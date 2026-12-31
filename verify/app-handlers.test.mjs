@@ -4,7 +4,8 @@
 // with stand-ins: removing the open virtual copy, a drag of the Graduated
 // density line and its undo step, a cull's photos in another folder, a new
 // raw's camera JPEG crop set up by a paste, a slider's value editor, what
-// puts Heal's eyedropper away, and when a pad's blend leaves the photo.
+// puts Heal's eyedropper away, when a pad's blend leaves the photo, and when
+// the editor around the panels follows a slider's drag.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -666,4 +667,59 @@ test('Geotag keeps mounted-video classification local and does not strongly reta
   assert.match(app, /if \(!mapOpen \|\| mapMode !== "geotag"\) clearCachedGeotagPhotoIndexes\(\);/,
     'leaving Geotag clears even the current listing index');
   assert.ok(!app.includes('geotagEligibilityIndex'), 'no strong source+index ref survives folder navigation');
+});
+
+// the values a drag shows: App's own `values` (published) and the panels' (live)
+const { FrameUpdates, Snapshot } = await import('../app/src/uiUpdates.ts');
+function sliderDrag() {
+  const between = (from, to) => { const at = app.indexOf(from); assert.ok(at >= 0, from); return app.slice(at, app.indexOf(to, at)); };
+  const published = [], timers = new Map(), env = {
+    Snapshot, optPreview: null, dragging: { current: true }, DRAWN_OVER: /^(vig_|tf_|crop_)/, CATCH_UP_MS: 250,
+    FrameUpdates: class extends FrameUpdates { constructor(publish) { super(publish, () => 1, () => {}); } },
+    useState: (make) => [make()], useRef: (current) => ({ current }), publishValues: (v) => published.push(v),
+    window: { setTimeout: (f) => { timers.set(timers.size + 1, f); return timers.size; }, clearTimeout: (id) => timers.delete(id) },
+    change: (c, v) => env.api.valueUpdates.current.enqueue((old) => ({ ...old, [c.id]: v })),
+  };
+  env.api = run(between('  const [liveValues] = useState', '  useEffect(() => () => { valueUpdates.current?.dispose()')
+    + between('  const panelChange = ', '\n\n'), '{ liveValues, panelDrag, catchUp, valueUpdates, setValues, panelChange }', env);
+  const move = (id, v) => { env.api.panelChange({ id }, v); env.api.valueUpdates.current.flush(); };
+  return { env, published, timers, move, ...env.api };
+}
+
+test("a panel slider's drag reaches the panels each frame and the editor on a catch-up and on release", () => {
+  const d = sliderDrag();
+  d.move('exposure', 1); d.move('exposure', 2);
+  assert.deepEqual(d.liveValues.get(), { exposure: 2 });
+  assert.deepEqual(d.published, []);
+  assert.equal(d.timers.size, 1, 'one catch-up at a time');
+  [...d.timers.values()][0]();
+  assert.deepEqual(d.published, [{ exposure: 2 }]);
+  d.move('exposure', 3);
+  d.env.dragging.current = false; d.panelDrag.current = false; d.catchUp.current();
+  assert.deepEqual(d.published.at(-1), { exposure: 3 });
+  assert.equal(d.timers.size, 0);
+});
+
+test('sliders drawn over the photo and option-drag previews reach the editor every frame', () => {
+  const d = sliderDrag();
+  d.move('vig_amount', 5);
+  assert.deepEqual(d.published, [{ vig_amount: 5 }]);
+  d.env.optPreview = { kind: 'mask', op: 'sharpen' };
+  d.move('sharp_masking', 7);
+  assert.deepEqual(d.published.at(-1), { vig_amount: 5, sharp_masking: 7 });
+});
+
+test('another photo or an undo during a drag reaches the editor at once, with no late catch-up', () => {
+  const d = sliderDrag();
+  d.move('exposure', 1);
+  d.panelChange({ id: 'exposure' }, 2);
+  d.setValues({ contrast: 9 });
+  assert.deepEqual(d.published.at(-1), { contrast: 9 });
+  assert.deepEqual(d.liveValues.get(), { contrast: 9 });
+  assert.equal(d.timers.size, 0);
+});
+
+test("a color range's preview waits for a panel slider's release", () => {
+  const at = app.indexOf('async function readRange()', app.indexOf('const hslRangeSize ='));
+  assert.match(app.slice(at, at + 500), /!s\.idle \|\| \(panelDrag\.current && dragging\.current\)/);
 });
