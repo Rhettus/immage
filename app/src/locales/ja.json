@@ -9554,5 +9554,10 @@
   "geotag.undo_one": "{count} 枚の写真の位置情報の変更を取り消す",
   "geotag.undo_other": "{count} 枚の写真の位置情報の変更を取り消す",
   "geotag.undoing": "取り消し中: {done} / {total} 件…",
-  "geotag.valueUnknown": "不明"
+  "geotag.valueUnknown": "不明",
+  "app.pageError.title": "問題が発生しました",
+  "app.pageError.body": "このウィンドウが動作しなくなりました。再読み込みしても編集内容は失われません。Immage は作業中に編集を保存しています。",
+  "app.pageError.reload": "再読み込み",
+  "app.pageError.copy": "詳細をコピー",
+  "app.pageError.copied": "コピーしました"
 }

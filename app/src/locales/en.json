@@ -9554,5 +9554,10 @@
   "geotag.undo_one": "Undo location changes for {count} photo",
   "geotag.undo_other": "Undo location changes for {count} photos",
   "geotag.undoing": "Undoing {done} of {total}…",
-  "geotag.valueUnknown": "Unknown"
+  "geotag.valueUnknown": "Unknown",
+  "app.pageError.title": "Something went wrong",
+  "app.pageError.body": "This window stopped working. Reloading keeps your edits: Immage saves them as you work.",
+  "app.pageError.reload": "Reload",
+  "app.pageError.copy": "Copy details",
+  "app.pageError.copied": "Copied"
 }

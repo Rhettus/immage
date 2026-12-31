@@ -505,6 +505,7 @@ export const commands = {
 	quitStep: (step: QuitStep) => __TAURI_INVOKE<void>("quit_step", { step }),
 	menuSet: (menus: NativeMenu[]) => __TAURI_INVOKE<null>("menu_set", { menus }),
 	cspViolation: (directive: string, blocked: string, source: string, line: number, sample: string) => __TAURI_INVOKE<void>("csp_violation", { directive, blocked, source, line, sample }),
+	pageError: (kind: string, message: string, stack: string, component: string) => __TAURI_INVOKE<null>("page_error", { kind, message, stack, component }),
 	stallBeat: (beat: Beat) => __TAURI_INVOKE<void>("stall_beat", { beat }),
 	previewFullscreen: (on: boolean) => __TAURI_INVOKE<null>("preview_fullscreen", { on }),
 	perfSet: (on: boolean) => __TAURI_INVOKE<null>("perf_set", { on }),

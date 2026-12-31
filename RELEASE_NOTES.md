@@ -72,6 +72,9 @@ Improvements
 - **Auto Cull:** **Apply** can now tag each look-alike set with its own keyword
   and color label so you can find the sets afterwards. **Undo** takes both
   back. Suggested by @fourdogslong (#181), thanks to @ssarangi.
+- **When something goes wrong:** If part of the window fails, Immage now shows
+  **Something went wrong** with **Reload** and **Copy details**, instead of a
+  blank window. Reloading keeps your edits.
 
 Performance
 
