@@ -1074,6 +1074,19 @@ static int _up_row(const float *scanline, const int out_w, const int y, void *us
   return 0;
 }
 
+typedef struct
+{
+  const float *in;
+  int w, h, res;
+  _up_rows_t *rows;
+} _up_own_t;
+
+static void _up_own(gpointer data)
+{
+  _up_own_t *own = data;
+  own->res = dt_restore_process_tiled(_up.ctx, own->in, own->w, own->h, _up.scale, _up_row, own->rows, NULL);
+}
+
 static int _up_write_image(dt_imageio_module_data_t *data, const char *filename, const void *in,
                            dt_colorspaces_color_profile_type_t over_type, const char *over_filename,
                            void *exif, int exif_len, dt_imgid_t imgid, int num, int total,
@@ -1097,7 +1110,9 @@ static int _up_write_image(dt_imageio_module_data_t *data, const char *filename,
   if(lin && dst && lin->profile != dst->profile)
     r.xform = cmsCreateTransform(lin->profile, TYPE_RGB_FLT, dst->profile, TYPE_RGB_FLT, INTENT_PERCEPTUAL, 0);
 
-  int res = dt_restore_process_tiled(_up.ctx, in, w, h, S, _up_row, &r, NULL);
+  _up_own_t own = { .in = in, .w = w, .h = h, .rows = &r };
+  engine_on_own_thread(_up_own, &own);
+  int res = own.res;
   g_atomic_int_set(&_up_fresh, 1);
   if(r.xform) cmsDeleteTransform(r.xform);
   g_free(r.row);

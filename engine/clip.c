@@ -124,7 +124,7 @@ static gboolean _clip_do(JsonObject *req, JsonBuilder *reply, char **err)
   }
   if(projection < 0) ok = FALSE;
   if(!ok) *err = g_strdup("Unsupported CLIP graph inputs, outputs, types or shapes");
-  else if(dt_ai_run(ctx, inputs, ni, outputs, no) < 0)
+  else if(engine_ai_run(ctx, inputs, ni, outputs, no) < 0)
   { ok = FALSE; *err = g_strdup("CPU CLIP inference failed"); }
   else if(!clip_normalize(outputs[projection].data))
   { ok = FALSE; *err = g_strdup("CLIP produced an invalid embedding"); }

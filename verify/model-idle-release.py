@@ -9,9 +9,15 @@ engine tries to release its models at every quiet moment (Linux). Groups:
   clip      Smart search's two CLIP models
   upscale   an upscaled export, on the export thread and on the main loop
             (a stand-in model that repeats each pixel; needs ImageMagick)
+  others    on Linux: the threads of the other ways to a model: a denoised DNG,
+            Generative remove, Select Object and Faces (a stand-in model)
 
 Each checks that the model stays while it runs, goes afterwards, and gives the
 same result once loaded again. A group without its model says SKIP. No GUI.
+
+On Linux it also checks that no thread that ran a model is left: on an Apple M4
+ONNX Runtime keeps gigabytes for such a thread until it ends
+(model-thread-tables.c stands in for that; needs a C compiler).
 
     python3 -I verify/model-idle-release.py [GROUP...] --raw A_SMALL_BAYER_RAW --clip DIR"""
 import argparse
@@ -42,7 +48,7 @@ def pixels(path):
 
 class Run:
     def __init__(self, args, work, report, line, models):
-        self.work, self.report, self.line = work, report, line
+        self.work, self.report, self.line, self.said = work, report, line, 0
         self.eng = es.Eng(args.engine, work / 'eng', models=models)
 
     def log(self):
@@ -96,6 +102,14 @@ class Run:
                 time.sleep(0.2)
             self.check(self.count() > before, f'{what}: it goes once idle ({held} MB -> {self.rss()} MB)')
         self.check(got[0] == got[1], f'{what}: the same result once loaded again')
+        self.threads(what)
+
+    def threads(self, what):
+        if 'LD_PRELOAD' in os.environ:
+            said = [l for l in self.log().splitlines() if '[tables]' in l]
+            new, self.said = said[self.said:], len(said)
+            self.check(any('a model on' in l for l in new) and new[-1].endswith('left 0'),
+                       f'{what}: every thread that ran the model has ended ({new[-1] if new else "no model ran"})')
 
 
 def denoise(args, work, report, photo):
@@ -118,6 +132,17 @@ def denoise(args, work, report, photo):
         run.turn(f'{photo.suffix} preview', preview, quiet=False)
     finally:
         run.eng.shutdown()
+
+
+def tables(tmp):
+    """model-thread-tables.c built and loaded into every engine from here on."""
+    include, cc = es.ROOT / 'build/_deps/onnxruntime/include', shutil.which('cc')
+    if sys.platform != 'linux' or not cc or not include.is_dir():
+        return print('SKIP the threads a model ran on: Linux with a C compiler and ONNX Runtime\'s headers')
+    lib = Path(tmp) / 'tables.so'
+    subprocess.run([cc, '-shared', '-fPIC', '-O1', '-Wall', f'-I{include}', '-o', str(lib),
+                    str(Path(__file__).with_name('model-thread-tables.c')), '-ldl'], check=True)
+    os.environ['LD_PRELOAD'] = str(lib)
 
 
 def raw(args, work, report):
@@ -203,7 +228,48 @@ def upscale(args, work, report):
         run.eng.shutdown()
 
 
-GROUPS = {'raw': raw, 'rgb': rgb, 'clip': clip, 'upscale': upscale}
+def others(args, work, report):
+    if 'LD_PRELOAD' not in os.environ or not args.raw:
+        return print('SKIP others: no --raw photo or no stand-in for the tables')
+    depth = __import__('upscale-depth')
+    photo = work / args.raw.name
+    shutil.copyfile(args.raw, photo)
+    pack = work / 'faces'
+    (pack / 'models').mkdir(parents=True)
+    (pack / 'engine/repeat').mkdir(parents=True)
+    (pack / 'engine/repeat/config.json').write_text(json.dumps(
+        {'id': 'repeat', 'name': 'repeats each pixel', 'task': 'faces', 'backend': 'onnx', 'version': '1.0'}))
+    (pack / 'models/repeat.onnx').write_bytes(depth.model(1))
+    shape = [1, 3, depth.TILE, depth.TILE]
+    (work / 'face').write_bytes(bytes(4 * 3 * depth.TILE ** 2))
+    run = Run(args, work, report, 'idle release', args.models)
+    has = lambda model: (args.models / model).is_dir() or print(f'SKIP others: no {model}')
+    try:
+        imgid = run.eng.ok({'cmd': 'open', 'path': str(photo)}, 60)['imgid']
+        if has('rawdenoise-nind'):
+            run.eng.ok({'cmd': 'ai_denoise', 'imgid': imgid, 'strength': 1}, 300)
+            run.threads('a denoised DNG')
+        if has('mask-object-sam21-small'):
+            run.eng.ok({'cmd': 'ai_object', 'points': [[0.5, 0.5, 1]]}, 120)
+            run.threads('Select Object')
+        if has('lama'):
+            run.eng.ok({'cmd': 'export_hold', 'job': 1, 'imgids': [imgid]})
+            run.quiet({'cmd': 'remove_inplace', 'job': 1, 'imgid': imgid, 'rects': [[.45, .45, .08, .08]]})
+            run.quiet({'cmd': 'export_release', 'job': 1})
+            run.threads('Generative remove')
+        before = run.log().count('a model on a thread')
+        for _ in range(20):
+            run.quiet({'cmd': 'faces_infer', 'model_root': str(pack), 'model_id': 'repeat', 'model_file': 'repeat.onnx',
+                       'input': str(work / 'face'), 'shape': shape, 'output': str(work / 'faces.out')})
+        time.sleep(3)  # the thread waits 2 s for another face
+        threads = run.log().count('a model on a thread') - before
+        run.check(threads == 3, f'Faces: 20 runs, 8 to a thread ({threads} threads)')
+        run.threads('Faces')
+    finally:
+        run.eng.shutdown()
+
+
+GROUPS = {'raw': raw, 'rgb': rgb, 'clip': clip, 'upscale': upscale, 'others': others}
 
 
 def main():
@@ -218,9 +284,11 @@ def main():
     print(es.require_memory('measuring'))
     os.environ['IMMAGE_TEST_AI_IDLE_MS'] = '1'
     report = es.Report()
-    for name in args.groups or GROUPS:
-        with tempfile.TemporaryDirectory(prefix='model-idle-', dir=es.ROOT / 'build') as tmp:
-            GROUPS[name](args, Path(tmp), report)
+    with tempfile.TemporaryDirectory(prefix='model-idle-', dir=es.ROOT / 'build') as lib:
+        tables(lib)
+        for name in args.groups or GROUPS:
+            with tempfile.TemporaryDirectory(prefix='model-idle-', dir=es.ROOT / 'build') as tmp:
+                GROUPS[name](args, Path(tmp), report)
     return 1 if report.failures else 0
 
 

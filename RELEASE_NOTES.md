@@ -69,7 +69,8 @@ Performance
   **Large** 1.5 GB. Before, they could use over 2 GB on a computer with a lot of memory.
 - **AI Denoise and AI upscaling:** Both free their memory about 30 seconds after
   you last use them, instead of when you quit. For **AI Denoise**, that is up to
-  about 1.4 GB.
+  about 1.4 GB. On a Mac with an M4 chip or newer, **AI Denoise** also no longer
+  leaves several gigabytes in use after it finishes.
 - **Smart search:** Its AI models, up to 640 MB, no longer stay in memory. The
   model for your photos goes about 30 seconds after Immage has analyzed them, and
   the one for searches after five minutes without a search. The next search takes

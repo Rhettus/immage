@@ -87,7 +87,7 @@ static gboolean _subject_do(JsonObject *req, JsonBuilder *reply, char **err)
   int64_t ishape[4] = { 1, 3, S, S }, oshape[4] = { 1, 1, S, S };
   dt_ai_tensor_t ti = { tin, DT_AI_FLOAT, ishape, 4 };
   dt_ai_tensor_t to = { tout, DT_AI_FLOAT, oshape, 4 };
-  const int rc = dt_ai_run(ctx, &ti, 1, &to, 1);
+  const int rc = engine_ai_run(ctx, &ti, 1, &to, 1);
   g_free(tin);
   // ONNX Runtime keeps a run's peak in its arena until the session goes (about 6.5 GB after BiRefNet, see
   // ai.c _mask_run): the model goes as soon as it has run, and loading it again costs little beside a run

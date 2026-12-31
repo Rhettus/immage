@@ -69,6 +69,11 @@ void removals_hide(const gboolean hide)
   g_private_set(&_off, GINT_TO_POINTER(hide));
 }
 
+gboolean removals_hidden(void)
+{
+  return GPOINTER_TO_INT(g_private_get(&_off));
+}
+
 // under _lock
 static void _entries_trim(void)
 {

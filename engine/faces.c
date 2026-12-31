@@ -13,6 +13,7 @@
 #define FACES_MAX_LOADED 4
 #define FACES_MAX_OUT 16
 #define FACES_MAX_BYTES (64u << 20)
+#define _FACES_SMALL (1u << 20)
 
 static GMutex _faces_lock;
 static GThreadPool *_faces_pool = NULL;
@@ -28,6 +29,7 @@ typedef struct
   dt_ai_context_t *ctx;
 } _faces_model_t;
 static _faces_model_t _faces_models[FACES_MAX_LOADED];
+static engine_ai_kept_t _faces_thread;   // for the small inputs; used on the pool's one thread
 
 static void _faces_unload_all(void)
 {
@@ -157,7 +159,10 @@ static gboolean _faces_do(JsonObject *req, JsonBuilder *reply, char **err)
     outputs[i] = (dt_ai_tensor_t){ g_malloc0(n * sizeof(float)), DT_AI_FLOAT, shapes[i], rank };
   }
   if(!ok) *err = g_strdup("Unsupported face model inputs, outputs, types or shapes");
-  else if(dt_ai_run(ctx, &input_t, 1, outputs, no) < 0)
+  // a face is small and comes with others; what the detector's input of up to
+  // 2048 px leaves on its thread is not
+  else if((expected > _FACES_SMALL ? engine_ai_run(ctx, &input_t, 1, outputs, no)
+                                   : engine_ai_run_kept(&_faces_thread, ctx, &input_t, 1, outputs, no)) < 0)
   { ok = FALSE; *err = g_strdup("CPU face inference failed"); }
   if(ok)
   {

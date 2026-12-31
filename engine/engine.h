@@ -860,6 +860,7 @@ gchar *enhance_mask_png(const uint8_t *mask, const int stride, const int x, cons
 void removals_init(void);
 // this thread's pipes see the photo with nothing removed
 void removals_hide(const gboolean hide);
+gboolean removals_hidden(void);
 const dt_airemove_patch_t *removals_acquire(const dt_imgid_t imgid, const dt_airemove_params_t *p);
 void removals_release(const dt_airemove_patch_t *patch);
 const dt_airemove_params_t *removals_of_pipe(const dt_dev_pixelpipe_t *pipe);
@@ -919,6 +920,24 @@ void ai_denoise_forget(void);
 void ai_denoise_idle_release(void);
 // how long an AI model may go unused before it is let go
 gint64 ai_idle_us(void);
+// run(data) on a thread that then ends, and with it what ONNX Runtime keeps
+// for each thread that runs a model. the caller waits, and holds no lock
+// that `run` takes
+void engine_on_own_thread(void (*run)(gpointer), gpointer data);
+// dt_ai_run() on such a thread
+int engine_ai_run(dt_ai_context_t *ctx, dt_ai_tensor_t *in, const int nin, dt_ai_tensor_t *out, const int nout);
+// the same for a model run many times in a row on small inputs: the thread
+// takes a few runs before it ends. one caller at a time for each `kept`,
+// which is static and starts as zeros; its lock is held for no other
+typedef struct
+{
+  GMutex lock;
+  GCond asked, answered;
+  gpointer ask;
+  gboolean done, alive;
+} engine_ai_kept_t;
+int engine_ai_run_kept(engine_ai_kept_t *kept, dt_ai_context_t *ctx, dt_ai_tensor_t *in, const int nin,
+                       dt_ai_tensor_t *out, const int nout);
 // main loop, between requests: the upscale and CLIP models go once idle
 void export_upscale_idle_release(void);
 void clip_idle_release(void);
