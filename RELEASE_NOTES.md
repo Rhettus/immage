@@ -72,6 +72,9 @@ Improvements
 - **Auto Cull:** **Apply** can now tag each look-alike set with its own keyword
   and color label so you can find the sets afterwards. **Undo** takes both
   back. Suggested by @fourdogslong (#181), thanks to @ssarangi.
+- **When something goes wrong:** If part of the window fails, Immage now shows
+  **Something went wrong** with **Reload** and **Copy details**, instead of a
+  blank window. Reloading keeps your edits. Thanks to @ssarangi.
 
 Performance
 
@@ -106,6 +109,22 @@ Bug fixes
   Thanks to @ssarangi.
 - **Look pad:** The pad now shows the whole photo. A portrait or a panorama
   showed only its middle.
+- **Unreadable metadata:** A photo with unreadable metadata no longer
+  interrupts folder loading or restarts the engine. Automatic Creator,
+  Copyright, and keyword defaults leave unreadable fields untouched. If a field
+  prevents saving, the error names it: type a new value in the Metadata panel
+  and save again. A failed save leaves the original photo and previous sidecar
+  unchanged. Undo reports such a failure without breaking the engine
+  connection, History snapshot restore names the same fields, and redo can
+  recover. Smart search stops rereading metadata already known to be unreadable
+  without skipping the photo's other analysis. Readable formats without
+  metadata support no longer produce false warnings. Reset checks every
+  selected photo before removing any history. The Library notice names
+  affected photos and lists skipped files separately. Reported by Michael.
+- **Folder import:** Missing files are named as skipped instead of silently
+  omitted, and an unset camera clock uses the file's date without a metadata
+  warning.
+- **Library notice:** Counts use the selected language's number formatting.
 
 ## 0.54.0
 

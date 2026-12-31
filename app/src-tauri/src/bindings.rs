@@ -368,6 +368,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::quit::quit_step,
         crate::app_cmds::menu_set,
         crate::app_cmds::csp_violation,
+        crate::app_cmds::page_error,
         crate::stall_watch::stall_beat,
         crate::app_cmds::preview_fullscreen,
         crate::app_cmds::perf_set,
@@ -550,6 +551,10 @@ pub struct MetaImage {
     pub copy: bool,
     // the text fields, which `meta` always sends
     pub metadata: MetaText,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_incomplete: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_incomplete_fields: Option<Vec<String>>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Type)]

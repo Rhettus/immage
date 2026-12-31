@@ -173,6 +173,18 @@ For installed builds:
 Development builds keep the log at `build/app-runtime/engine.log` and GUI
 benchmark reports in `benchmarking/results/gui`, relative to the checkout.
 
+## Something went wrong
+
+If part of Immage fails, the window shows **Something went wrong** instead of
+going blank.
+
+1. Select **Copy details** and paste the text into your bug report.
+2. Select **Reload** to keep working. Your edits are kept, because Immage saves
+   them as you work.
+
+Immage also writes the error to **webview.log**, in the same folder as
+**engine.log** (see [Crashes](#crashes)).
+
 ## The engine stops or does not answer
 
 Immage restarts the photo engine if it stops and tries to reopen the folder,

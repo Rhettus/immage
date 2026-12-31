@@ -1469,6 +1469,11 @@ dialog.modal:not([open]) { display: none; }
 dialog.modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .modal-head h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; }
 .modal-body { padding: 0 18px 8px; overflow-y: auto; }
+/* the screen a window shows when a component fails to draw (ErrorBoundary.tsx) */
+.page-error { background: var(--window); }
+.page-error-message { margin: 10px 0 4px; padding: 8px 10px; max-height: 120px; overflow: auto; border-radius: var(--radius-6);
+                      background: var(--card); color: var(--text-2); font-size: var(--fs-micro); white-space: pre-wrap; overflow-wrap: anywhere;
+                      user-select: text; }
 .modal-body h3 { margin: 14px 0 8px; font-size: var(--fs-body); font-weight: 600; }
 .modal-body .row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .modal-body .row.copy-auto-wb, .modal-body .row.copy-module { margin-inline-start: 20px; }
@@ -2747,6 +2752,11 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
   padding: 1px 8px; background: var(--hover, #2a2a2a); border: none; border-radius: 5px; color: var(--text); font: inherit; cursor: pointer;
 }
 .activity.waiting button:hover:not(:disabled) { background: var(--ui-inset-353535, #353535); }
+.activity.metadata-notice { max-width: min(440px, 85vw); color: var(--text); background: var(--card); }
+.metadata-notice > div { min-width: 0; overflow-wrap: anywhere; }
+.metadata-notice summary { cursor: pointer; line-height: 24px; }
+.metadata-notice ul { max-height: 24vh; overflow: auto; margin: 0; padding-inline-start: 16px; }
+.metadata-notice button { min-height: 24px; }
 .activity.waiting button:disabled { opacity: 0.5; cursor: default; }
 
 /* the value lists of Find's editors */

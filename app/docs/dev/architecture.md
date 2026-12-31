@@ -151,6 +151,7 @@ identifiers.
 | File | Responsibility |
 |---|---|
 | [main.tsx](../../src/main.tsx), [boot.tsx](../../src/boot.tsx) | `main.tsx` only waits for the settings to load (`ready` from [settings.ts](../../src/settings.ts)), then imports `boot.tsx`, which holds the start-up code `main.tsx` had before. The splash waits for `ready` before it renders. |
+| [ErrorBoundary.tsx](../../src/ErrorBoundary.tsx), [pageErrors.ts](../../src/pageErrors.ts) | A component that throws while drawing makes React remove the whole window. `ErrorBoundary`, around `App` in boot.tsx, shows **Something went wrong** instead: the message, **Copy details** (`pageErrorDetails`: the build, message, stack and component stack) and **Reload**. The session's save timer keeps running behind it, so a reload keeps the edits. `reportPageError` sends that error, and `logPageErrors`' uncaught errors and rejections, to `page_error` in app_cmds.rs, which appends one clipped line to `webview.log` off the event loop (capped at 1 MB, like `csp_violation`); the page drops repeats and stops after 20. |
 | [App.tsx](../../src/App.tsx) | Library, viewer, panels, tools, undo, before/after, compare, keyboard, plugins. Its top-level components live in the files below. Hover previews (`showHover`) render on the preview pipe: Presets tiles and the Editing Presets card's rows (`onHover`, user and Immage presets without lens or module presets, open photo only) at up to 1600 pixels, a panel's swatches (`hoverValues`; grain, B&W filters) at the displayed size up to 3200, so grain is not stretched. |
 | [layoutPrefs.ts](../../src/layoutPrefs.ts) | `loadLibrary`/`saveLibrary` (the library panel's folders and last photo), `loadGridPosition`/`saveGridPosition` (the last folder grid's first photo and scroll position), and `loadLayout`/`saveLayout` (which panels show, and their sizes), in the settings store; tested with `memoryBudget.ts` and `lutFolder.ts` by `verify/prefs-helpers.test.mjs`. |
 | [zoom.ts](../../src/zoom.ts) | The `Zoom` levels and the `Placement` type that App.tsx, Toolbar and Navigator share. |
@@ -1777,7 +1778,7 @@ match it (`verify/batch-paste.test.mjs`, "a fresh photo renders the same").
 | Spots (masks.c) | `masks_spots_set`, `masks_spots_json`, `masks_spot_source` (the retouch module) |
 | Ranges and zones (masks.c) | `masks_sample` (at the mask anchor, or with `stage` "negadoctor" at negadoctor's input), `masks_range_map`, `masks_zones`, `masks_mask_map`, `masks_tone_key`, `masks_agx_auto` |
 | Looks (looks.c) | `looks_look`, `looks_look_amount` (a darktable style, its instances scaled) |
-| Save (session.c, library.c) | `session_save` (history to the database, compressed, history hash and `darktable\|changed`, XMP sidecar written). Every engine sidecar write goes through `_write_xmp_whole`: darktable's `dt_exif_xmp_write` empties the file and leaves its writes unchecked, so it writes into a copy (`<name>.xmp.immage-tmp`, seeded with the old sidecar so unknown keys survive), checks the packet's end, fsyncs, and renames it over the old one. The error names the file and the reason (`library_sidecar_error`). `verify/sidecar-safety.py` tests this |
+| Save (session.c, library.c) | `session_save` (history to the database, compressed, history hash and `darktable\|changed`, XMP sidecar written). Every engine sidecar write goes through `_write_xmp_whole`: darktable's `dt_exif_xmp_write` empties the file and leaves its writes unchecked, so it writes into a copy (`<name>.xmp.immage-tmp`, seeded with the old sidecar so unknown keys survive), checks the packet's end, fsyncs, and renames it over the old one. The error names the file and the reason. `library_sidecar_error()` returns a borrowed string from `GPrivate` storage owned by the calling thread, so main-loop and export/denoise writers cannot free one another's errors; readers copy it immediately on the same thread. Each attempt clears its thread's slot, including the outer reset wrapper's early returns. `verify/sidecar-safety.py` and the reset early-failure case in `verify/capture-metadata.py` test this |
 
 The commands in the `_commands[]` table, each a `_cmd_<name>` handler in main.c that calls the feature code in its file:
 
@@ -3027,15 +3028,18 @@ included) and `restoreSnapshot` is a `paste_batch` step. The lists are cleared
 when the engine dies, and checked against `list` when a photo is opened.
 
 The History card's start over (`startOver` in App.tsx) uses the same tokens
-on the open photo alone: `pauseForPaste`, `begin-metadata`, then the engine's
+on the open photo alone: `pauseForPaste`, `begin-reset`, then the engine's
 `history_discard` (`session_history_discard`: darktable's
 `dt_history_delete_on_image_ext` with the auto-applied presets cleared, the
 edited tag off, the sidecar written and then removed if redundant, below;
 refused while the photo is open), then
 `preparePastePhoto` in a background Session for the new-photo defaults, and
-`commit`. Its undo entry carries the token, so `stepHistory` undoes and redoes
-it as a paste. Ctrl+click on compress (`truncateHistory`) only drops the
-client's redo steps; it needs no engine call.
+`commit`. Grid resets use the same `begin-reset` action. It validates every
+target's real metadata row before allocating a token or snapshots, so a named
+preflight failure needs no abort write; `history_discard` repeats the check
+before deleting each photo's history. Its undo entry carries the token, so
+`stepHistory` undoes and redoes it as a paste. Ctrl+click on compress
+(`truncateHistory`) only drops the client's redo steps; it needs no engine call.
 
 `library_write_reset_sidecar` writes the sidecar of a discarded history, then
 removes it if importing the file without it would give the same photo.
@@ -3224,6 +3228,87 @@ Verify by browsing grid selections with the loupe enabled: no new loupe
 renders should start, and leaving the grid should refresh the selected area.
 Native rendering uses the full-resolution buffer loaded when opening the
 session; loupe updates add processing but do not independently reopen the file.
+
+### Unreadable photo metadata
+
+`camera_source_metadata` validates length-bearing Exiv2 values before returning C
+strings. Its control-byte scan never reads past an explicit length; `-1` keeps
+stop-at-NUL C-string behavior. The library JSON writer checks darktable's text,
+numbers and keywords.
+`Exiv2::ErrorCode::kerFileContainsUnknownImageType` from `ImageFactory::open`
+does not mark damage: Immage can read a format whose metadata Exiv2 does not
+support. The exemption applies only to that factory-open error; read and parse
+failures, including a truncated JPEG, still mark `exif`.
+An unreadable field uses the existing unknown value in the reply. The image
+keeps its identity and carries `metadata_incomplete` plus sorted field IDs in
+`metadata_incomplete_fields`. The engine reports the path and a field once per
+photo per process. The folder view counts unique paths and shows filenames after
+loading. Failed imports return basenames in `skipped` separately from unanswered
+drives and editable images. The log deduplication mutex covers only the set of
+paths and is released before writing. Folder snapshots keep incomplete rows and
+their markers; an unanswered file preserves the last fully answering snapshot,
+while a skipped file does not block a new one. Search metadata writes still
+reject incomplete rows. Display substitutions are never written back; sidecar
+writes use the engine image.
+
+Exactly `0000:00:00 00:00:00` or `    :  :     :  :  ` is an unset camera
+clock, not damage: the raw capture value stays empty and the existing file-mtime
+fallback supplies the date. Other malformed dates remain incomplete.
+
+After the held-drive check, import uses `g_stat`, which follows symlinks.
+Missing and non-regular files return their basenames in `skipped`; permission,
+symlink-loop and other stat errors return the exact path in `unanswered`. A
+drive held while `g_stat` waited is also reported in `held`. No path conversion
+is introduced.
+
+Smart search records the original and edited fingerprints of a metadata reply
+that remains incomplete. Incomplete photos are registered with their real
+fingerprints but no partial JSON or capture values. After fingerprint
+invalidation, `finish_incomplete_metadata` uses a compare-and-swap to restore
+the real edited fingerprint, rejects stale replies, and removes the old edited
+analysis when the fingerprint changes. Last-good JSON and capture values survive
+only when the fingerprint is unchanged; a changed fingerprint clears them so a
+folder read cannot accept them as current. The refresh early return also
+restores an invalidated row's real fingerprint through the existing publication
+job, allowing CLIP and the backlog to make progress without rereading metadata.
+Scan, backlog counts and availability probes suppress only the metadata need for
+the same fingerprints; CLIP work remains eligible, and changed fingerprints are
+retried. The map holds at most one entry per variant seen. Its mutex is a leaf
+lock over memory only: it is never held while taking a cache, availability or
+engine lock, or during filesystem, SQLite or engine work.
+
+`MetaImage` and `LibraryImage` preserve both markers. Preferences metadata and
+keyword writes and preset writes check the field IDs, so an unrelated bad EXIF
+value does not suppress a valid default. A successful explicit edit clears only
+its own ID. An older reply with only the boolean fails closed for automatic
+writes. Preferences metadata and keyword writes always await a fresh engine
+`meta` reply and decide only from that reply's values and markers; folder rows,
+server rows and render-time refs cannot authorize a write with stale data.
+`pasteSaved` waits for a fresh `meta` reply when metadata changed, and
+`currentEntryOf` reads the synchronously patched open cell before the listed
+entry for its follow-up patches. A missing or failed fresh read fails closed.
+Remote resolution carries the fresh markers into the open cell, or marks them
+incomplete when that read fails.
+
+After a writer failure, `library_invalid_metadata_error` reads the real
+`main.meta_data` row with `sqlite3_column_blob`, `sqlite3_column_bytes` and UTF-8
+validation. It returns stable field IDs without changing the row or taking
+another lock. Metadata, keyword, capture-time and session saves propagate that
+named error, as do ordinary paste undo/redo and History snapshot restore.
+`begin-reset` checks every selected row before creating a token, and
+`history_discard` repeats the check before deleting history, so a preflight
+failure cannot leave a half-done reset or trigger an unnecessary abort write.
+`metadataErrorText` turns only the marked IDs into localized Metadata panel
+labels, preserves rollback/recovery suffixes, and leaves unrelated errors
+unchanged.
+
+Paste and reset replies build a new metadata object from valid string members;
+the raw patch remains unchanged for stale checks and restore. `metadata_changed`
+comes from that raw patch, so it stays true even when every reply member was
+omitted and the page rereads `meta`. Finally, `engine_reply` validates the
+generated bytes with their explicit length before writing. An invalid reply is
+replaced by a fresh error preserving `rid` and `tag`, rather than leaving the
+caller with undecodable JSON or no answer.
 
 ### Camera body filtering
 

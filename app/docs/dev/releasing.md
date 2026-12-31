@@ -85,7 +85,9 @@ uninstaller. Verify that transition separately from updates between new builds.
    engine built from it:
 
    ```bash
-   cmake --build build && python3 -I verify/run.py
+   cmake --build build
+   cmake --build build --target immage-thumbnail-check
+   python3 -I verify/run.py
    ```
 
    About 10 minutes; every slider, global and on a mask, a saved edit
@@ -232,7 +234,8 @@ The engine CodeQL job in `.github/workflows/codeql.yml` uses the shared Ubuntu
 package list and the Linux build's GCC 14 toolchain repository and libunwind
 package selection. Keep these aligned when changing Linux build dependencies.
 Dependencies and darktable build before tracing; ccache is disabled for the
-traced engine build so CodeQL sees compilation. A successful scan on `main`
+traced engine and test-helper build so CodeQL sees compilation. The actual-engine
+metadata regression check runs before analysis. A successful scan on `main`
 updates existing alerts; a failed setup leaves older findings visible.
 
 Validate workflow edits with actionlint and zizmor, then check the CodeQL run's

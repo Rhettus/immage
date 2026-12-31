@@ -3924,7 +3924,7 @@ gboolean session_save_ex(char **err, const gboolean force_sidecar)
   // background job this process may outlive. TRUE means it failed
   if(library_write_sidecar_forced(_s.imgid, force_sidecar))
   {
-    *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   // A thumbnail already rendering may have read the old history. The
@@ -4029,6 +4029,32 @@ static JsonObject *_paste_metadata_patch(JsonObject *before, JsonObject *after, 
   return patch;
 }
 
+// Replies carry a new object made only from valid members. The raw patch stays
+// untouched for stale checks and restore: undo may need those exact old bytes
+// again, and redo must still be able to replace them with the repaired value.
+// Location is numeric by construction; the text members are the raw byte risk.
+static void _metadata_reply(JsonBuilder *b, JsonObject *patch)
+{
+  JsonObject *out = json_object_new();
+  GList *keys = json_object_get_members(patch);
+  for(const GList *key = keys; key; key = key->next)
+  {
+    JsonNode *node = json_object_get_member(patch, key->data);
+    if(JSON_NODE_HOLDS_VALUE(node) && json_node_get_value_type(node) == G_TYPE_STRING)
+    {
+      const char *text = json_node_get_string(node);
+      if(!text || !g_utf8_validate(text, -1, NULL)) continue;
+    }
+    json_object_set_member(out, key->data, json_node_copy(node));
+  }
+  g_list_free(keys);
+  json_builder_set_member_name(b, "metadata");
+  JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+  json_node_set_object(node, out);
+  json_object_unref(out);
+  json_builder_add_value(b, node);
+}
+
 static gboolean _paste_metadata_matches(const paste_image_t *image)
 {
   JsonObject *current = library_preset_metadata(image->imgid);
@@ -4094,12 +4120,17 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
   if(!session_paste_batches) session_paste_batches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, _paste_free);
   paste_batch_t *batch = g_hash_table_lookup(session_paste_batches, GUINT_TO_POINTER(token));
   const gboolean metadata_only = !g_strcmp0(action, "begin-metadata-only") || !g_strcmp0(action, "begin-lens-only");
-  const gboolean track_metadata = metadata_only || !g_strcmp0(action, "begin-metadata") || !g_strcmp0(action, "begin-lens");
+  const gboolean reset_batch = !g_strcmp0(action, "begin-reset");
+  const gboolean track_metadata = metadata_only || reset_batch
+    || !g_strcmp0(action, "begin-metadata") || !g_strcmp0(action, "begin-lens");
   if(track_metadata || !g_strcmp0(action, "begin"))
   {
     JsonArray *ids = json_object_get_array_member(req, "imgids");
     if(!ids || !json_array_get_length(ids)) { *err = g_strdup("no paste targets"); return FALSE; }
     // Validate the whole list before allocating snapshots or writing anything.
+    // A reset also checks every row before a token exists: refusing its
+    // preflight then needs no abort, which could otherwise fail writing a
+    // photo whose history was never changed and look like a recovery loss.
     for(guint k = 0; k < json_array_get_length(ids); k++)
     {
       const dt_imgid_t id = json_array_get_int_element(ids, k);
@@ -4110,6 +4141,11 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       { *err = g_strdup_printf("paste target %d is missing", id); return FALSE; }
       for(guint j = 0; j < k; j++) if(json_array_get_int_element(ids, j) == id)
       { *err = g_strdup("duplicate paste target"); return FALSE; }
+      if(reset_batch)
+      {
+        gchar *invalid = library_invalid_metadata_error(id);
+        if(invalid) { *err = invalid; return FALSE; }
+      }
     }
     if(_s.open && _s.unsaved && !_s.before && !_s.baseline && !session_save(err)) return FALSE;
     batch = g_new0(paste_batch_t, 1);
@@ -4254,16 +4290,13 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     json_builder_set_member_name(b, "edited"); json_builder_add_boolean_value(b, edited);
     json_builder_set_member_name(b, "error");
     if(failed) json_builder_add_string_value(b, metadata_error
-      ? metadata_error : copied ? "could not write the XMP sidecar" : "could not restore history");
+      ? metadata_error : copied ? library_sidecar_error() : "could not restore history");
     else json_builder_add_null_value(b);
     if(metadata_changed)
     {
       json_builder_set_member_name(b, "metadata_changed");
       json_builder_add_boolean_value(b, TRUE);
-      json_builder_set_member_name(b, "metadata");
-      JsonNode *node = json_node_new(JSON_NODE_OBJECT);
-      json_node_set_object(node, patch);
-      json_builder_add_value(b, node);
+      _metadata_reply(b, patch);
     }
     if(i->reset) library_keywords_json(b, i->imgid);
     g_clear_pointer(&patch, json_object_unref);
@@ -4296,6 +4329,14 @@ gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
   // undo restores the metadata only from a batch that recorded it
   if(token && (!image || batch->committed || !batch->track_metadata || batch->metadata_only))
   { *err = g_strdup_printf("photo %d is not in this reset", imgid); return FALSE; }
+  // A failed write here must not leave the history already deleted. Inspect
+  // the real row before changing anything; the check takes no additional lock.
+  gchar *invalid = library_invalid_metadata_error(imgid);
+  if(invalid)
+  {
+    *err = invalid;
+    return FALSE;
+  }
   _hold_open(imgid);
   JsonObject *before = library_preset_metadata(imgid);
   if(image)
@@ -4315,17 +4356,14 @@ gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
   if(failed)
   {
     json_object_unref(patch);
-    *err = g_strdup("could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   engine_add_bool(b, "edited", dt_image_altered(imgid));
   if(json_object_get_size(patch) > 0)
   {
     engine_add_bool(b, "metadata_changed", TRUE);
-    json_builder_set_member_name(b, "metadata");
-    JsonNode *node = json_node_new(JSON_NODE_OBJECT);
-    json_node_set_object(node, patch);
-    json_builder_add_value(b, node);
+    _metadata_reply(b, patch);
   }
   json_object_unref(patch);
   library_keywords_json(b, imgid);
@@ -4437,7 +4475,7 @@ static gboolean _snapshot_restore(const snapshot_t *s, JsonBuilder *b, char **er
   { *err = g_strdup("could not restore history"); return FALSE; }
   const gboolean failed = library_write_sidecar(imgid);
   dt_mipmap_cache_remove(imgid);
-  if(failed) { *err = g_strdup("could not write the XMP sidecar"); return FALSE; }
+  if(failed) { *err = g_strdup(library_sidecar_error()); return FALSE; }
   engine_add_int(b, "imgid", imgid);
   engine_add_bool(b, "edited", dt_image_altered(imgid));
   return TRUE;

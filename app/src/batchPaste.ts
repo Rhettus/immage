@@ -11,7 +11,7 @@ import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from ".
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
 import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type ResetOptions, type Value } from "./commands";
 import { t } from "./i18n";
-import { usableLensLabel } from "./library";
+import { metadataFieldId, metadataFieldIncomplete, usableLensLabel } from "./library";
 import { captureMillis } from "./captureTime";
 import type { ModulePresetRef } from "./Presets";
 import type { PresetMetadata } from "./presetMetadata";
@@ -31,7 +31,7 @@ export type PasteOptions = {
   rawOnly?: boolean;
 };
 
-async function applyPresetMetadata(imgid: number, options: PasteOptions): Promise<boolean> {
+export async function applyPresetMetadata(imgid: number, options: PasteOptions): Promise<boolean> {
   const { lens, metadata } = options;
   if (!lens && !metadata) return false;
   const { image } = await commands.meta(imgid);
@@ -39,16 +39,26 @@ async function applyPresetMetadata(imgid: number, options: PasteOptions): Promis
   const fields: Record<string, Value> = {};
   const current = { ...image.metadata, rating: image.rating, labels: image.labels, location: image.location };
   for (const [key, value] of Object.entries(requested)) {
+    const id = metadataFieldId(key);
+    const unreadable = id ? metadataFieldIncomplete(image, id) : false;
+    const clear = value === "" || value === null || ((key === "rating" || key === "labels") && value === 0);
+    // An explicit preset can replace an unreadable value. A clear cannot
+    // distinguish the substituted empty value from the unreadable original.
+    if (unreadable && clear) continue;
     const existing = current[key as keyof typeof current];
-    if (JSON.stringify(existing) !== JSON.stringify(value) || (key === "rating" && image.rejected)) fields[key] = value as Value;
+    if (unreadable || JSON.stringify(existing) !== JSON.stringify(value) || (key === "rating" && image.rejected))
+      fields[key] = value as Value;
   }
-  if (captureTime && captureMillis(captureTime) !== captureMillis(image.exif.datetime))
+  if (captureTime && (metadataFieldIncomplete(image, "exif.datetime")
+      || captureMillis(captureTime) !== captureMillis(image.exif.datetime)))
     fields.capture_time = captureTime;
   if (lens) {
     const name = lens.name.trim().slice(0, 255);
     if (!name) throw Error(t("dialogs.presets.lensNameEmpty"));
     const present = usableLensLabel(image.metadata.lens_override) || usableLensLabel(image.exif.lens);
-    if ((lens.replace || !present) && image.metadata.lens_override !== name) fields.lens_override = name;
+    const unreadable = metadataFieldIncomplete(image, "exif.lens", "metadata.lens_override");
+    if ((lens.replace || (!present && !unreadable)) && image.metadata.lens_override !== name)
+      fields.lens_override = name;
   }
   if (!Object.keys(fields).length) return false;
   await commands.metaSet(imgid, fields);
@@ -416,7 +426,7 @@ export async function runReset(
   saved: (update: PasteUpdate) => void,
   options: (target: PasteTarget) => Promise<ResetOptions>,
 ) {
-  const { token } = await commands.pasteBatch("begin-metadata", null, targets.map(i => i.imgid));
+  const { token } = await commands.pasteBatch("begin-reset", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
   let kept = 0;
   try {

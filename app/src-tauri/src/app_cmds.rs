@@ -46,6 +46,36 @@ pub(crate) fn csp_violation(state: State<'_, AppState>, directive: String, block
     }
 }
 
+// an error the page could not handle (pageErrors.ts): a component that threw
+// while drawing, which ErrorBoundary.tsx replaces with a Reload screen, or an
+// uncaught error or rejection. one line in webview.log, written off the event
+// loop; the page caps what it sends and the file is capped here too
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn page_error(state: State<'_, AppState>, kind: String, message: String, stack: String, component: String) -> Result<(), String> {
+    let path = state.runtime.join("webview.log");
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || append_page_error(&path, since, &kind, &message, &stack, &component))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+const WEBVIEW_LOG_CAP: u64 = 1_000_000;
+
+// one line: control characters (a stack's line breaks) become spaces, each
+// field is clipped so a long stack cannot crowd out the rest
+fn append_page_error(path: &std::path::Path, since: u64, kind: &str, message: &str, stack: &str, component: &str) {
+    use std::io::Write;
+    if std::fs::metadata(path).map(|m| m.len() > WEBVIEW_LOG_CAP).unwrap_or(false) {
+        return;
+    }
+    let clip = |t: &str, n: usize| t.chars().take(n).map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
+    if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(log, "[{since}] page error ({}): {} stack={} component={}",
+                         clip(kind, 20), clip(message, 500), clip(stack, 2000), clip(component, 1000));
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn perf_trace_start(state: State<'_, AppState>) -> Result<(), String> {
@@ -590,6 +620,22 @@ pub(crate) fn preview_fullscreen(app: AppHandle, on: bool) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_error_is_one_clipped_line_and_the_log_is_capped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("webview.log");
+        append_page_error(&path, 7, "react", "undefined is not an object (evaluating 't.hue')",
+                          &format!("ZW@boot.js:26:69362\nfind@[native code]\n{}", "x".repeat(5000)), "MoodPanel\nColorGrading");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.starts_with("[7] page error (react): undefined is not an object (evaluating 't.hue') stack=ZW@boot.js:26:69362 find@"), "{text}");
+        assert!(text.ends_with("component=MoodPanel ColorGrading\n"), "{text}");
+        assert!(text.len() < 3600, "the stack is clipped: {}", text.len());
+        std::fs::write(&path, vec![b'.'; WEBVIEW_LOG_CAP as usize + 1]).unwrap();
+        append_page_error(&path, 8, "error", "more", "", "");
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), WEBVIEW_LOG_CAP + 1, "nothing is added past the cap");
+    }
 
     #[test]
     fn native_menu_spec_parses() {

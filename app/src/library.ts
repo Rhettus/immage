@@ -7,6 +7,7 @@ import { commands } from "./commands";
 import { listen } from "@tauri-apps/api/event";
 import { fetchImmichThumb } from "./immich";
 import { settings } from "./settings";
+import { t } from "./i18n";
 import type { FolderSource } from "./folderSource";
 import { bitmapAspectRatio } from "./aspectRatio";
 
@@ -34,7 +35,75 @@ export function usableLensLabel(value?: string | null): string {
 // modified time when the camera recorded none. "YYYY:MM:DD HH:MM:SS", or ""
 export const takenAt = (i: Known) => i.exif.datetime || i.exif.file_datetime || "";
 
-export type ImageEntry = {
+export type MetadataIncomplete = {
+  metadata_incomplete?: boolean | null;
+  metadata_incomplete_fields?: string[] | null;
+};
+
+// An older engine reports only the boolean. Automatic writes fail closed for
+// that reply; a new reply's field IDs let unrelated valid fields keep working.
+export function metadataFieldIncomplete(image: MetadataIncomplete, ...fields: string[]): boolean {
+  const listed = image.metadata_incomplete_fields;
+  if (listed?.some((field) => fields.includes(field))) return true;
+  return image.metadata_incomplete === true && !listed?.length;
+}
+
+// The engine's ID for a value the Metadata panel or a preset can replace.
+export function metadataFieldId(field: string): string | null {
+  if (["title", "description", "creator", "publisher", "rights", "notes", "lens_override"].includes(field))
+    return `metadata.${field}`;
+  if (field === "capture_time" || field === "captureTime") return "exif.datetime";
+  if (field === "rejected") return "rating";
+  return ["rating", "labels", "location", "keywords"].includes(field) ? field : null;
+}
+
+// A successful explicit edit replaces that field, not the other unreadable
+// ones. Without field IDs the old boolean stays, so automatic writes still
+// fail closed until a fresh meta reply arrives.
+export function clearedMetadataFields(image: MetadataIncomplete, writes: string[]): Partial<MetadataIncomplete> {
+  const listed = image.metadata_incomplete_fields;
+  if (!listed?.length) return {};
+  const replaced = new Set(writes.map(metadataFieldId).filter((field): field is string => !!field));
+  const remaining = listed.filter((field) => !replaced.has(field));
+  if (remaining.length === listed.length) return {};
+  return {
+    metadata_incomplete: remaining.length ? true : null,
+    metadata_incomplete_fields: remaining.length ? remaining : null,
+  };
+}
+
+const METADATA_ERROR_LABELS: Record<string, string> = {
+  "metadata.title": "dialogs.metadata.field.title",
+  "metadata.description": "dialogs.metadata.field.caption",
+  "metadata.creator": "dialogs.metadata.field.creator",
+  "metadata.publisher": "dialogs.metadata.field.publisher",
+  "metadata.rights": "dialogs.metadata.field.copyright",
+  "metadata.notes": "dialogs.metadata.field.notes",
+  "metadata.lens_override": "dialogs.metadata.exif.lens",
+};
+
+// The engine keeps this error stable and machine-readable. Only its field IDs
+// are translated; a rollback/recovery suffix stays attached. Other errors and
+// their text are returned unchanged.
+export function metadataErrorText(error: unknown): string {
+  const text = String(error);
+  const suffixFrom = (at: number) => {
+    const rest = text.slice(at), semicolon = rest.indexOf(";");
+    return semicolon < 0 ? "" : rest.slice(semicolon).trimEnd();
+  };
+  const encoding = /engine reply was not valid UTF-8/.exec(text);
+  if (encoding) return t("app.status.engineReplyEncoding")
+    + suffixFrom(encoding.index + encoding[0].length);
+  const match = /unreadable metadata fields: ([a-z0-9_., -]+?)(?=\s*(?:;|$))/i.exec(text);
+  if (!match) return text;
+  const fields = match[1].split(", ").map((id) => {
+    const label = METADATA_ERROR_LABELS[id];
+    return label ? t(label) : id;
+  }).join(", ");
+  return t("app.status.metadataSaveError", { fields }) + suffixFrom(match.index + match[0].length);
+}
+
+export type ImageEntry = MetadataIncomplete & {
   localIndex?: { assetId: string; variantId: string; subject: string };
   // a search result known from the Library Index alone, whose drive may be away
   indexOnly?: boolean;
@@ -95,6 +164,7 @@ export async function openFolder(path: string, recursive = false, skip: string[]
                                  onBatch?: (images: ImageEntry[], done: number, total: number, files?: string[],
                                             known?: Known[], syncedThumbnails?: boolean) => void,
                                  onSource?: (source: FolderSource) => void,
+                                 onSkipped?: (names: string[]) => void,
 ): Promise<ImageEntry[]> {
   const token = ++folderToken;
   type Progress = { token: number; done: number; total: number; images: ImageEntry[]; files?: string[]; known?: Known[]; syncedThumbnails?: boolean };
@@ -112,6 +182,7 @@ export async function openFolder(path: string, recursive = false, skip: string[]
     if (token !== folderToken) throw "superseded";
     const reply = await commands.openFolder(path, recursive, skip, token);
     if (token !== folderToken) throw "superseded";
+    onSkipped?.(reply.skipped ?? []);
     return reply.images;
   } catch (e) {
     if (token !== folderToken) throw "superseded";

@@ -44,7 +44,9 @@ and Linux. **All builds are alpha; bugs are expected.**
 - **Organize in folders**: browse, [import](app/docs/import.md), rate, tag,
   rename, move, and [find](app/docs/library.md#find) photos and videos, with
   optional Smart search, [Library Index](app/docs/library-index.md), and
-  [Statistics](app/docs/statistics.md).
+  [Statistics](app/docs/statistics.md). Photos with
+  [unreadable metadata](app/docs/library.md#metadata-reads-and-library-workers)
+  stay in the grid; a save error names any field you need to replace.
 - **See your trip on a [map](app/docs/map.md)**: find photos by place on a
   globe, play the way between them, and export it as a video.
 - **Find the people in your photos** (Preview) with [People](app/docs/people.md):

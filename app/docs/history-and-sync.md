@@ -59,6 +59,10 @@ adds to edited photos from **Preferences** do not keep the sidecar. Immage keeps
 the sidecar when it holds anything else, or when the photo has virtual copies.
 Undo writes the sidecar again.
 
+If Immage cannot read a metadata field, it checks every selected photo before
+resetting any of them. The error names each field to replace in the **Metadata**
+panel. No history is removed when this check fails.
+
 ### Reset a photo and delete its sidecar
 
 Return a photo to how it came from the camera, without your ratings or

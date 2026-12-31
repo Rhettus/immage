@@ -704,7 +704,15 @@ gboolean masks_attach_mask(dt_iop_module_t *m, const char *name, const gboolean 
 void library_prefetch(const dt_imgid_t *imgids, const guint n);
 void library_prefetch_wait(void);
 gboolean library_refresh_changed(const dt_imgid_t imgid);
-extern gchar *library_sidecar_error;
+// Why this thread's current sidecar attempt failed, with a fallback when clear.
+// Per-thread storage is cleared at the start of each attempt and at thread exit.
+// The returned pointer is borrowed: copy it before another attempt on this thread.
+void library_sidecar_error_clear(void);
+const char *library_sidecar_error(void);
+// Read-only inspection after a writer failure, or before a reset deletes
+// history: a newly allocated "unreadable metadata fields: ..." error, or NULL.
+// Uses blob lengths and UTF-8 validation only; no image or metadata lock.
+gchar *library_invalid_metadata_error(const dt_imgid_t imgid);
 // TRUE when the write FAILED (an error-style answer, _write_sidecar_location
 // in library.c), FALSE on success -- inverted from the usual gboolean
 gboolean library_write_sidecar(const dt_imgid_t imgid);

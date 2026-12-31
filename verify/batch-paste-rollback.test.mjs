@@ -99,7 +99,7 @@ test('runReset: rolls back on mid-batch historyDiscard failure and resets kept t
   globalThis.__invoke = async (cmd, args) => {
     if (cmd === 'paste_batch') {
       actions.push(args.action);
-      if (args.action === 'begin-metadata') return { token: 5 };
+      if (args.action === 'begin-reset') return { token: 5 };
       if (args.action === 'abort') return { updates: [{ imgid: 1, edited: true, error: null }] };
       if (args.action === 'release') return {};
     }
@@ -122,7 +122,7 @@ test('runReset: rolls back on mid-batch historyDiscard failure and resets kept t
   assert.equal(res.recovery, false);
   assert.equal(res.kept, 0);
   assert.match(res.error, /sidecar locked; batch rolled back/);
-  assert.deepEqual(actions, ['begin-metadata', 'abort', 'release']);
+  assert.deepEqual(actions, ['begin-reset', 'abort', 'release']);
   assert.deepEqual(progress, [[0, 2], [1, 2]]);
   assert.equal(saved.length, 2);
   assert.equal(saved[1].imgid, 1);

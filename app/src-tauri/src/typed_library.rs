@@ -58,6 +58,10 @@ pub struct LibraryImage {
     pub copy: bool,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "morfphotoPreview")]
     pub morfphoto_preview: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_incomplete: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_incomplete_fields: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +93,8 @@ struct CachedLibraryImage {
     copy: bool,
     #[serde(default, rename = "morfphotoPreview")]
     morfphoto_preview: Option<bool>,
+    metadata_incomplete: Option<bool>,
+    metadata_incomplete_fields: Option<Vec<String>>,
 }
 
 impl LibraryImage {
@@ -117,6 +123,8 @@ impl LibraryImage {
             version: c.version,
             copy: c.copy,
             morfphoto_preview: c.morfphoto_preview,
+            metadata_incomplete: c.metadata_incomplete,
+            metadata_incomplete_fields: c.metadata_incomplete_fields,
         })
     }
 }
@@ -129,6 +137,8 @@ pub struct FolderReply {
     // paths; a batch's reply from an older engine has none
     #[serde(default)]
     pub unanswered: Vec<Value>,
+    #[serde(default)]
+    pub skipped: Vec<String>,
 }
 
 // `copy`'s reply: the new version

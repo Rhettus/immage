@@ -6,7 +6,12 @@ import { promisify } from 'node:util';
 import { mkdtempSync, copyFileSync, existsSync, readFileSync, rmSync, mkdirSync, renameSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Session, applyClip, pasteTargets, runPaste, runReset, restorePaste, makeClip, AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID, commands, startEngine, stopEngine, request, requestTagged, sent, root, batch, view, open, fixture } from './paste-fixture.mjs';
+import { createRequire } from 'node:module';
+import { Session, applyClip, applyPresetMetadata, pasteTargets, runPaste, runReset, restorePaste, makeClip, AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID, commands, startEngine, stopEngine, request, requestTagged, sent, root, batch, view, open, fixture } from './paste-fixture.mjs';
+
+const require = createRequire(new URL('../app/package.json', import.meta.url));
+const { transformSync } = await import(require.resolve('rolldown/experimental'));
+const { metadataFieldIncomplete, metadataErrorText } = await import('../app/src/library.ts');
 
 test('paste targets are exactly selected local versions, including a single non-active target', () => {
   const images=[{imgid:1,path:'a'}, {imgid:2,path:'b'}, {imgid:3,path:'a'}, {imgid:-4,path:'remote'}];
@@ -15,6 +20,88 @@ test('paste targets are exactly selected local versions, including a single non-
   assert.deepEqual(choose([2]).targets,[images[1]]);
   assert.deepEqual(choose([]).targets,[images[0]]);
   assert.deepEqual(choose([-4]).targets,[]);
+});
+
+test('Metadata presets replace unreadable values explicitly but never clear or infer them', async () => {
+  const originalMeta = commands.meta, originalSet = commands.metaSet;
+  const writes = [];
+  let image;
+  commands.meta = async () => ({ image });
+  commands.metaSet = async (imgid, fields) => { writes.push({ imgid, fields }); };
+  const base = {
+    metadata: { title: '', description: '', creator: '', rights: '', lens_override: '' },
+    rating: 0, rejected: false, labels: 0, location: null,
+    exif: { datetime: '2026:01:02 03:04:05', lens: '' },
+  };
+  try {
+    image = { ...base, metadata_incomplete: true, metadata_incomplete_fields: ['metadata.rights'] };
+    assert.equal(await applyPresetMetadata(7, { metadata: { rights: '', creator: 'Creator' } }), true);
+    assert.deepEqual(writes, [{ imgid: 7, fields: { creator: 'Creator' } }]);
+
+    writes.length = 0;
+    assert.equal(await applyPresetMetadata(7, { metadata: { rights: 'Replacement' } }), true);
+    assert.deepEqual(writes, [{ imgid: 7, fields: { rights: 'Replacement' } }]);
+
+    writes.length = 0;
+    image = { ...base, metadata_incomplete: true, metadata_incomplete_fields: null };
+    assert.equal(await applyPresetMetadata(7, { metadata: { rights: '' } }), false);
+    assert.deepEqual(writes, []);
+
+    image = { ...base, metadata_incomplete: true, metadata_incomplete_fields: ['exif.lens'] };
+    assert.equal(await applyPresetMetadata(7, { lens: { name: 'Manual 50mm', replace: false } }), false);
+    assert.equal(await applyPresetMetadata(7, { lens: { name: 'Manual 50mm', replace: true } }), true);
+    assert.deepEqual(writes, [{ imgid: 7, fields: { lens_override: 'Manual 50mm' } }]);
+  } finally {
+    commands.meta = originalMeta;
+    commands.metaSet = originalSet;
+  }
+});
+
+test('Preferences defaults cannot overwrite actual unreadable IPTC metadata', { timeout: 120000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'immage-iptc-default-'));
+  startEngine(process.env.IMMAGE_TEST_ENGINE || join(root, 'build/bin/darktable-engine'), join(dir, 'runtime'), null);
+  try {
+    await promisify(execFile)(join(root, 'build/bin/immage-thumbnail-check'), [dir, '--iptc-only']);
+    const path = join(dir, 'latin1.jpg'), original = readFileSync(path);
+    const opened = await request({ cmd: 'open', path });
+    assert.equal(opened.ok, true, JSON.stringify(opened));
+    const image = (await commands.meta(opened.imgid)).image;
+    assert.deepEqual(image.metadata_incomplete_fields, ['metadata.creator', 'metadata.rights']);
+
+    const app = readFileSync(join(root, 'app/src/App.tsx'), 'utf8');
+    const start = app.indexOf('  const fillEditedMeta = async');
+    const end = app.indexOf('\n  };', start) + 5;
+    assert.ok(start >= 0 && end > 5);
+    const source = transformSync('app.ts', app.slice(start, end)).code;
+    const writes = [], errors = [], defaults = { rights: 'DEFAULT-COPYRIGHT', creator: 'DEFAULT-CREATOR' };
+    const env = {
+      loadEditedMeta: () => defaults,
+      commands: {
+        meta: (id) => commands.meta(id),
+        metaSet: async (id, fields) => { writes.push({ id, fields }); return commands.metaSet(id, fields); },
+      },
+      editedMetaFor: () => defaults,
+      metadataFieldIncomplete,
+      metadataErrorText,
+      patchImage: () => {}, session: { current: null }, setMetaText: () => {},
+      setStatus: (message) => errors.push(message), t: (key, params) => params?.error ?? key,
+    };
+    const fill = new Function('env', `with(env) { ${source}; return fillEditedMeta; }`)(env);
+    await fill(opened.imgid);
+    assert.deepEqual(writes, [], 'an automatic default reached the engine');
+    assert.deepEqual(errors, []);
+
+    assert.equal((await request({ cmd: 'baseline_end' })).ok, true);
+    assert.equal((await request({ cmd: 'set', op: 'exposure', enabled: true, params: { exposure: 1 } })).ok, true);
+    await assert.rejects(request({ cmd: 'save' }),
+      /unreadable metadata fields: metadata\.creator, metadata\.rights/);
+    assert.deepEqual(readFileSync(path), original);
+    assert.equal(existsSync(path + '.xmp'), false, 'a default or failed save created a sidecar');
+  } finally {
+    await request({ cmd: 'close' }).catch(() => {});
+    await stopEngine();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('Editing Presets combine a darktable preset, adjustments and Lens metadata with batch undo', { timeout: 120000 }, async () => fixture(async ({ images }) => {

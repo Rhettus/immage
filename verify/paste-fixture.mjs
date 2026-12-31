@@ -44,7 +44,7 @@ globalThis.addEventListener ??= () => {};
 globalThis.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 0);
 globalThis.cancelAnimationFrame = clearTimeout;
 const { Session } = await import('../app/src/session.ts');
-const { applyClip, pasteTargets, runPaste, runReset, restorePaste } = await import('../app/src/batchPaste.ts');
+const { applyClip, applyPresetMetadata, pasteTargets, runPaste, runReset, restorePaste } = await import('../app/src/batchPaste.ts');
 const { makeClip } = await import('../app/src/CopySettings.tsx');
 const { AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID } = await import('../app/src/manifest.ts');
 const { commands } = await import('../app/src/commands.ts');
@@ -81,4 +81,4 @@ export async function rawPhoto(dir, name) {
   await promisify(execFile)('python3', [join(root, 'verify/gui/hotpixels-fixture.py'), '--output', path]);
   return { path, imgid: (await request({ cmd: 'open', path })).imgid };
 }
-export { Session, applyClip, pasteTargets, runPaste, runReset, restorePaste, makeClip, AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID, commands, startEngine, stopEngine, request, requestTagged, sent, root, store };
+export { Session, applyClip, applyPresetMetadata, pasteTargets, runPaste, runReset, restorePaste, makeClip, AGX_FIELDS, profileSelection, setUserProfiles, TM_AGX, TM_NONE, TM_SIGMOID, commands, startEngine, stopEngine, request, requestTagged, sent, root, store };

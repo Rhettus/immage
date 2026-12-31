@@ -327,6 +327,7 @@ jobs:
             verify/module-card-actions.test.mjs \
             verify/agx-snapshot-dialogs.test.mjs \
             verify/quit-dialog.test.mjs \
+            verify/page-error.test.mjs \
             verify/cull-keywords-dialog.test.mjs \
             verify/catalog-pack-dialogs.test.mjs \
             verify/morf-photo-prefs.test.mjs \
