@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""A long pause shrinks the open photo's render caches, and the photo renders
-the same after it.
+"""A long pause, or `rest` (the grid is up), shrinks the open photo's render
+caches, and the photo renders the same after it.
 
     python3 -I verify/idle-render-caches.py [--rest-ms N]
 
@@ -81,6 +81,14 @@ def main():
                 print(f'     {what}: ' + ', '.join(f'{n} {g[1]} ms' for n, g in zip(name, got)))
             time.sleep(args.rest_ms / 1000 + 5)
             check(rests() == 2, 'and again after the next pause, once')
+            for _ in range(6):
+                last = three()
+            full = rss()
+            eng.ok({'cmd': 'rest'})
+            check(rests() == 3 and rss() < full * 0.75, f'the grid cuts them at once ({full} MB -> {rss()} MB)')
+            check([frame(k)[0] for k in ('drag', 'view', 'base')] == [a[0] for a in last], 'and it renders the same')
+            eng.ok({'cmd': 'close'})
+            eng.ok({'cmd': 'rest'})
         finally:
             eng.shutdown()
     return bool(failed)

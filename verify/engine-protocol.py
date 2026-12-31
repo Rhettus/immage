@@ -62,7 +62,7 @@ hdr_merge history history_discard hsl_custom import instance instances keywords 
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
-removal_masks remove_copy remove_inplace render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
+removal_masks remove_copy remove_inplace render rest rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
 spektra_packs spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets xmp_read
 unpack upright version zones
 '''.split())
@@ -181,6 +181,7 @@ def anywhere(img):
         R('import', files=['{tmp}/no-such.tif'], label='import missing'),
         R('prefetch', imgid=0),
         R('prefetch', imgids=[0, 0], label='prefetch list'),
+        R('rest', label='rest none'),
         R('meta', imgid=0, label='meta unknown'),
         R('aidenoise_status', imgids=[0], label='aidenoise_status unknown'),
         # not 0, which is the open photo: that one is prepared, and answers later

@@ -67,8 +67,8 @@ Performance
   and **Smart search** also free their memory when you have not used them for a
   few minutes. Exported photos and photos you have moved on from no longer stay
   in memory, which matters most for large JPEG and TIFF files. An open photo also
-  uses much less memory after a minute without edits; the first change after that
-  takes a little longer.
+  uses much less memory after a minute without edits, or a few seconds after you
+  go back to the grid. The first change after that takes a little longer.
 
 Bug fixes
 

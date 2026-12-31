@@ -351,6 +351,7 @@ export const commands = {
 	thumbKnown: (path: string, version: number, size: number, morfphoto: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size, morfphoto }),
 	thumbsSaved: (photos: SavedThumbAsk[], size: number) => __TAURI_INVOKE<([number, number] | null)[]>("thumbs_saved", { photos, size }),
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
+	restPhoto: () => __TAURI_INVOKE<null>("rest_photo"),
 	keywords: () => __TAURI_INVOKE<string[]>("keywords"),
 	keywordsSet: (imgid: number, add: string[], remove: string[]) => __TAURI_INVOKE<string[]>("keywords_set", { imgid, add, remove }),
 	/**

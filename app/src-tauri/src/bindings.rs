@@ -220,6 +220,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::library_cmds::thumb_known,
         crate::library_cmds::thumbs_saved,
         crate::library_cmds::prefetch,
+        crate::library_cmds::rest_photo,
         crate::library_cmds::keywords,
         crate::library_cmds::keywords_set,
         crate::keyword_suggest::keyword_scores,

@@ -483,6 +483,8 @@ static gboolean _cmd_thumb(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static void _rest(void);
+
 static gboolean _cmd_prefetch(JsonObject *req, JsonBuilder *b, char **err)
 {
 // the reply does not wait for the decode. `imgids` in the order to
@@ -495,6 +497,14 @@ static gboolean _cmd_prefetch(JsonObject *req, JsonBuilder *b, char **err)
   for(guint k = 0; k < n; k++)
     list[k] = ids ? json_array_get_int_element(ids, k) : json_object_get_int_member_with_default(req, "imgid", 0);
   library_prefetch(list, n);
+  return TRUE;
+}
+
+// the open photo is out of sight (the grid is up): its render caches are cut
+// now rather than after _REST_US. nothing to do with no photo open
+static gboolean _cmd_rest(JsonObject *req, JsonBuilder *b, char **err)
+{
+  _rest();
   return TRUE;
 }
 
@@ -2392,6 +2402,7 @@ static const eng_cmd_t _commands[] =
   { "thumb", _cmd_thumb, 0 },
   { "analysis_preview", _cmd_analysis_preview, 0 },
   { "prefetch", _cmd_prefetch, 0 },
+  { "rest", _cmd_rest, 0 },
   { "meta", _cmd_meta, 0 },
   { "keywords", _cmd_keywords, 0 },
   { "data_backup", _cmd_data_backup, 0 },

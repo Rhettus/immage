@@ -3647,6 +3647,21 @@ export default function App() {
     }).catch(() => {});
     return () => { left = true; };
   }, [grid]);
+  // a while in the grid, and the engine lets most of the open photo's render
+  // caches go. it stays open, with its edits and Undo; a quick look at the grid
+  // costs nothing
+  useEffect(() => {
+    if (!grid) return;
+    let timer = 0;
+    const rest = () => {
+      const s = session.current;
+      if (!s) return;
+      if (s.idle) void commands.restPhoto().catch(() => {});
+      else timer = window.setTimeout(rest, 1000);
+    };
+    timer = window.setTimeout(rest, 5000);
+    return () => window.clearTimeout(timer);
+  }, [grid, current?.imgid]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewer = useRef<HTMLDivElement>(null);
   // the edit's pane: the whole viewer, or its half beside the before
