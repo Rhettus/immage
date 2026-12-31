@@ -111,6 +111,22 @@ fn record_incomplete_metadata(
     Ok(stored)
 }
 
+fn restore_incomplete_fingerprint(
+    cache: &CatalogIndex,
+    row: &PendingAnalysis,
+    edited: &str,
+    job: &Job,
+) -> Result<(), String> {
+    // An already-incomplete mark suppresses the engine read, not repair of an
+    // `invalid:` placeholder left by a no-op edit notification.
+    if row.edited != edited {
+        let _ = job
+            .commit(|| cache.finish_incomplete_metadata(row, edited))
+            .transpose()?;
+    }
+    Ok(())
+}
+
 pub(crate) fn now_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
@@ -464,6 +480,7 @@ impl Service {
         // Compare the current fingerprints too: a repaired or changed file must
         // not be hidden by an older incomplete mark.
         if self.progress.incomplete_at(row.variant_id, original, edited) {
+            restore_incomplete_fingerprint(&self.cache, row, edited, job)?;
             return Ok(());
         }
         let running = RunGuard::new(&self.progress);
@@ -1133,6 +1150,61 @@ mod tests {
         assert!(!remaining.needs_metadata && !remaining.needs_edited);
         assert_eq!(count_backlog(&cache, &config, &local, &stop, &progress, 8), Some(0),
                    "the invalidated photo leaves the backlog after CLIP is stored");
+    }
+
+    #[test]
+    fn incomplete_early_return_restores_invalidated_fingerprint_for_clip() {
+        use std::{sync::mpsc, time::Duration};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.jpg");
+        std::fs::write(&path, b"photo").unwrap();
+        let path = path.to_string_lossy().into_owned();
+        let (original, edited) = crate::cache::listed_metadata_fingerprints(
+            &Mutex::new(crate::cache::Listed::default()), Path::new(&path), 0,
+        ).unwrap();
+        let cache = std::sync::Arc::new(CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap());
+        let variant = cache.upsert_variant(&path, "", &original, &edited, None, None, None).unwrap();
+        cache.store_metadata(variant.id, "{}").unwrap();
+        let progress = Progress::new();
+        progress.mark_incomplete(variant.id, &original, &edited);
+        cache.invalidate_edited(&path, "").unwrap();
+        let invalid = cache.pending_analyses(0, 8).unwrap().remove(0);
+        assert!(invalid.edited.starts_with("invalid:"));
+        assert!(progress.incomplete_at(variant.id, &original, &edited),
+                "the early return's incomplete precondition holds");
+
+        let queue = AnalysisQueue::new(1, 8);
+        let (tx, rx) = mpsc::channel();
+        let task_cache = cache.clone();
+        let task_row = invalid.clone();
+        let task_edited = edited.clone();
+        assert!(queue.submit_foreground("incomplete-early-return".into(), move |job| {
+            tx.send(restore_incomplete_fingerprint(&task_cache, &task_row, &task_edited, &job))
+                .unwrap();
+        }));
+        rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+
+        let restored = cache.variant(&path, "").unwrap().unwrap();
+        assert_eq!(restored.edited_fingerprint, edited);
+        assert_eq!(cache.metadata(variant.id).unwrap(), None);
+        let mut offered = cache.pending_analyses(0, 8).unwrap().remove(0);
+        assert_eq!(offered.edited, edited);
+        suppress_incomplete_metadata(&progress, &mut offered);
+        assert!(!offered.needs_metadata && offered.needs_edited);
+        assert!(current(&offered, "edited", 0), "CLIP accepts the restored real file");
+        let local = ActiveProviders::default();
+        assert_eq!(row_needs_local_work(Path::new(&offered.path), offered.needs_metadata,
+                                        offered.needs_edited, &local), (false, true));
+        let config = json!({"folders":[dir.path().to_string_lossy()]});
+        let stop = AtomicBool::new(false);
+        assert_eq!(count_backlog(&cache, &config, &local, &stop, &progress, 8), Some(1));
+        cache.put_analysis(variant.id, "edited", &edited, crate::local_search::ANALYSIS_VERSION,
+                           crate::local_search::MODEL_VERSION, &[0u8; 4]).unwrap();
+        let mut remaining = cache.pending_analyses(0, 8).unwrap().remove(0);
+        suppress_incomplete_metadata(&progress, &mut remaining);
+        assert_eq!(count_backlog(&cache, &config, &local, &stop, &progress, 8), Some(0),
+                   "the repaired row leaves the backlog after CLIP is stored");
     }
 
     #[test]
