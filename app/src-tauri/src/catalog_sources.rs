@@ -1135,6 +1135,17 @@ pub fn reconcile_with(
             // source holds, is it when the photos last seen on it are there. where the source was
             // mounted is tried first. Windows keeps a volume's id when its letter changes
             let again = || {
+                // its own drive still connected, its UUID unread, stays: a backup holds the same
+                // files. the node at another place may be another drive's by now, so there the
+                // photos tell
+                let connected = table.real_mounts().into_iter().filter(|e| e.source == device && e.fs_type == s.fs_type).any(|e| {
+                    s.mount_path.as_deref() == Some(e.mount_point.as_str())
+                        || rel_strip(&s.rel_root, &components(&e.root).join("/"))
+                            .is_some_and(|rel| same_photos(db, s.id, Path::new(&join_path(&e.mount_point, &rel)), &e.fs_type, stat))
+                });
+                if connected {
+                    return None;
+                }
                 let mut drives: Vec<&MountEntry> = table
                     .real_mounts()
                     .into_iter()
@@ -1946,6 +1957,39 @@ mod tests {
         let list = reconcile_with(&db, &mac(&[("/dev/disk3s1s1", "/")]), &uuid, &|_: &Path| Some((0, 0))).unwrap();
         assert_eq!(list[0].source.volume_key, "dev:/dev/disk21s1");
         assert!(!matches!(list[0].availability, Availability::Online { .. }));
+    }
+
+    #[test]
+    fn a_connected_drive_is_not_given_up_for_a_backup_with_the_same_photos() {
+        let uuid = |d: &str| (d == "/dev/disk5s1").then(|| "BACKUP".to_string());
+        let photo = |p: &Path| p.ends_with("Photos/a.arw").then_some((1u64, 1i64));
+        // the photos are on the backup alone, as when another drive has the source's old node
+        let backup_only = |p: &Path| (p == Path::new("/Volumes/Backup/Photos/a.arw")).then_some((1u64, 1i64));
+        let key = |own_at: &str, uuid_of: &dyn Fn(&str) -> Option<String>, stat: FileStat| {
+            let dir = tempfile::tempdir().unwrap();
+            let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+            db.exec(|c| {
+                c.execute_batch(
+                    "INSERT INTO sources(id,name,kind,volume_key,fs_type,mount_path,rel_root,created_at)
+                       VALUES(1,'SSD','drive','dev:/dev/disk4s1','exfat','/Volumes/SSD','Photos',1);
+                     INSERT INTO dirs(id,source_id,rel_path) VALUES(1,1,'');
+                     INSERT INTO photos(source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at)
+                       VALUES(1,1,'a.arw','a.arw','arw',1,1,1,1);",
+                ).map_err(|e| e.to_string())
+            }).unwrap();
+            let mut table = mac(&[("/dev/disk4s1", own_at), ("/dev/disk5s1", "/Volumes/Backup")]);
+            table.entries.iter_mut().for_each(|e| e.fs_type = "exfat".into());
+            reconcile_with(&db, &table, uuid_of, stat).unwrap().remove(0).source.volume_key
+        };
+        // where it was, whether or not the backup's UUID can be read
+        assert_eq!(key("/Volumes/SSD", &uuid, &photo), "dev:/dev/disk4s1");
+        assert_eq!(key("/Volumes/SSD", &no_uuid, &photo), "dev:/dev/disk4s1");
+        // even when its files do not answer
+        assert_eq!(key("/Volumes/SSD", &uuid, &backup_only), "dev:/dev/disk4s1");
+        // mounted elsewhere, with its photos
+        assert_eq!(key("/Volumes/SSD 1", &uuid, &photo), "dev:/dev/disk4s1");
+        // another drive on its old node: the drive that has the photos is it
+        assert_eq!(key("/Volumes/Other", &uuid, &backup_only), "uuid:BACKUP");
     }
 
     #[test]
