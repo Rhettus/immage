@@ -15161,8 +15161,8 @@ export default function App() {
         <button className={`tool${importOpen ? " on" : ""}`} title={keys(t("app.rail.import"))} data-tour="import"
                 onClick={openImport}><ImportIcon /></button>
         {/* the library: the grid of the folder's photos, and back to the filmstrip */}
-        <button className={`tool library-toggle${grid && !statsOpen && !peopleOn ? " on" : ""}`} data-tour="library"
-                title={t(grid && !statsOpen && !peopleOn ? "library.toolbar.filmstrip" : "library.toolbar.grid")}
+        <button className={`tool library-toggle${grid && !statsOpen && !peopleOn && !mapOpen ? " on" : ""}`} data-tour="library"
+                title={t(grid && !statsOpen && !peopleOn && !mapOpen ? "library.toolbar.filmstrip" : "library.toolbar.grid")}
                 onContextMenu={canShowResultsMenu(immichBase, immich?.search) ? showResultsMenu : undefined}
                 onClick={() => {
                   const wasCropping = croppingRef.current;
