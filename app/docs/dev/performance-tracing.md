@@ -620,3 +620,24 @@ compatibility. Keep the sink independent of architecture intrinsics
 and platform transport details; additional native coverage is still needed
 before claiming validation of those targets. GUI execution remains a separate
 operator-approved step from these headless checks.
+
+## Linux slider drags
+
+### Panel-only renders during a drag
+
+On Linux the WebView's page thread runs React, paints, and receives the
+engine's replies. A render of the whole `App` for every slider input (about 35
+a second) kept that thread 67% busy during a drag, so replies queued behind
+renders. `FrameUpdates` in App.tsx now writes each frame's values to
+`liveValues`, a `Snapshot` that `PanelView` reads with
+`useSyncExternalStore`: during a panel slider's drag only the panel renders,
+and the editor's own `values` catch up every `CATCH_UP_MS` (250 ms) and on
+release. Sliders that move something drawn over the photo (`DRAWN_OVER`:
+vignette, transform, crop) keep updating the editor every frame. A drag that
+ends without the release handler, as in the GUI benchmark, stops deferring at
+its next update.
+
+Measured with the GUI benchmark on X11 (i7-7700K, GTX 1080, WebKitGTK 2.52):
+page-thread time during drags went from 67% to 49%, and the frame transport
+from 14 to 8 ms. The simple drags' frame time did not change in that run,
+because the engine sets their pace.

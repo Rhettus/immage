@@ -120,6 +120,8 @@ export type PanelProps = {
   // the photos of the folder being browsed, for Composite's photo (Advanced mode)
   photos?: ImageEntry[];
   panel: Panel; open: boolean; onToggle: (solo: boolean) => void; values: Record<string, number>;
+  // the values this frame, ahead of `values` while a panel slider is dragged (App, liveValues)
+  liveValues?: Snapshot<Record<string, number>>;
   session: Session | null; disabled: boolean; onChange: (c: Control, v: number) => void;
   onChangeMany: (entries: [string, number][], label?: string, gesture?: number) => void; histograms: Snapshot<Histogram | null>;
   onAuto?: () => void;
@@ -247,24 +249,29 @@ function sessionState(panel: Panel, session: Session | null, values: Values, col
   ]);
 }
 
+const noStore = () => () => {};
+const noValues = () => undefined;
+
 export function PanelView(props: PanelProps) {
   const advancedMode = props.editMode === "advanced";
+  const live = useSyncExternalStore(props.liveValues?.subscribe ?? noStore, props.liveValues?.get ?? noValues);
+  const all = live ?? props.values;
   const selected = useRef<Values | undefined>(undefined);
-  const values = panelValues(props.panel, props.values, selected.current);
+  const values = panelValues(props.panel, all, selected.current);
   useLayoutEffect(() => { selected.current = values; });
   const basic = props.panel.id === "basic";
   const colorsSeen = useRef<Values | undefined>(undefined);
-  const colorValues = basic ? colorValuesOf(props.values, colorsSeen.current) : undefined;
+  const colorValues = basic ? colorValuesOf(all, colorsSeen.current) : undefined;
   useLayoutEffect(() => { colorsSeen.current = colorValues; });
   // Basic's tab is kept here: the map's key reads every panel's values, so
   // made on every change it would render Basic again on the Sliders tab too
   const [basicView, setBasicView] = useState<BasicView>(loadBasicView);
   const onBasicView = useCallback((v: BasicView) => { setBasicView(v); storeBasicView(v); }, []);
   const lookKey = (basic ? basicView === "look" : !!props.mood) && props.open && props.session
-    ? lookMapKey(props.session, props.values) : undefined;
+    ? lookMapKey(props.session, all) : undefined;
   // the session's own: it has an edit at once, the page's values up to a
   // frame later, and a drag begun between would blend the edit before
-  const allValues = useLiveEvent(() => props.session?.values ?? props.values);
+  const allValues = useLiveEvent(() => props.session?.values ?? all);
   const onToggle = useLiveEvent(props.onToggle);
   const onChange = useLiveEvent(props.onChange);
   const onChangeMany = useLiveEvent(props.onChangeMany);
