@@ -1934,6 +1934,19 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 .filmstrip.justified .thumb-head,
 .filmstrip.justified .thumb-foot { overflow: hidden; }
 /* the space of the cells not drawn (filmWindow.ts): a whole row in the grid */
+/* a collapsed stack's photo gives up the room its backing cards take, so
+   they stay inside the tile and off the marks below */
+.filmstrip.justified .thumb.stack-collapsed { --stack-room: 5px; }
+.filmstrip.justified .thumb.stack-collapsed[data-stack-count="3"] { --stack-room: 7px; }
+.filmstrip.justified .thumb.stack-collapsed .thumb-image { align-items: flex-start; justify-content: flex-start; }
+.filmstrip.justified .thumb.stack-collapsed .thumb-image canvas {
+  width: auto; height: calc(100% - var(--stack-room)); max-width: calc(100% - var(--stack-room));
+}
+.filmstrip.justified .thumb.stack-collapsed .thumb-image .placeholder {
+  width: calc(100% - var(--stack-room)); height: calc(100% - var(--stack-room));
+}
+/* over the backing cards' soft shadow */
+.filmstrip.justified .thumb.stack-collapsed .thumb-foot { position: relative; }
 .film-spacer { flex: none; }
 .filmstrip.grid .film-spacer { grid-column: 1 / -1; }
 .grid-empty { color: var(--text-3); font-size: var(--fs-body); }

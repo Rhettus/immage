@@ -124,6 +124,8 @@ Bug fixes
   "Immage is already open". See
   [Open a photo or folder from another app](app/docs/library.md#opening-a-photo-or-folder-from-another-program).
   Thanks to @ssarangi.
+- **Library grid:** In the **Justified** layout, the edges of a collapsed stack
+  no longer cover the stars, flags and color labels below the photo.
 - **Look pad:** The pad now shows the whole photo. A portrait or a panorama
   showed only its middle.
 - **Unreadable metadata:** A photo with unreadable metadata no longer
