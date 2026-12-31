@@ -703,6 +703,8 @@ gboolean masks_attach_mask(dt_iop_module_t *m, const char *name, const gboolean 
 // library.c
 void library_prefetch(const dt_imgid_t *imgids, const guint n);
 void library_prefetch_wait(void);
+// main loop: the decoded pixels nobody reads go
+void library_pixels_release(const gboolean pressure);
 gboolean library_refresh_changed(const dt_imgid_t imgid);
 // Why this thread's current sidecar attempt failed, with a fallback when clear.
 // Per-thread storage is cleared at the start of each attempt and at thread exit.

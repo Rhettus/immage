@@ -5,7 +5,10 @@
 
   export   exports of one photo do not add up: each one's snapshot takes its
            decoded pixels with it (needs ImageMagick)
+  browse   photos opened in turn go after a pause; the open one and those
+           decoded ahead stay until the photo is closed
 """
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'verify'))
 es = __import__('engine_session')
+LINE = r'freed the decoded pixels of photos not in use \((\d+)\)'
 failed = []
 
 
@@ -51,7 +55,42 @@ def export(eng, work):
     check(len(set(files)) == 1, 'every export is the same')
 
 
-GROUPS = {'export': export}
+def browse(eng, work):
+    photos = []
+    for n in range(6):
+        photos.append(work / f'{n}.tif')
+        photos[-1].write_bytes(es.tiff(3000, 2000 + n))     # 92 MB decoded
+    ids = [i['imgid'] for i in eng.ok({'cmd': 'import', 'files': [str(p) for p in photos]})['images']]
+    lines = lambda: [int(n) for n in re.findall(LINE, eng.log_path.read_text(errors='replace'))]
+
+    def frame():
+        out = work / 'f'
+        eng.ok({'cmd': 'render', 'x': 0, 'y': 0, 'width': 600, 'height': 400, 'scale': 0.2, 'rgba': str(out)})
+        return out.read_bytes()
+
+    def settle(before, timeout=32):
+        end = time.monotonic() + timeout
+        while lines() == before and time.monotonic() < end:
+            time.sleep(0.2)
+        return lines()[len(before):]
+    for p in photos[:5]:
+        eng.ok({'cmd': 'open', 'path': str(p)}, 60)
+        first = frame()
+    eng.ok({'cmd': 'prefetch', 'imgids': [ids[5]]})
+    full = rss(eng)
+    check(settle([]) == [4], 'the four photos left behind go after a pause, the open and the next one stay')
+    time.sleep(3)
+    pause = rss(eng)
+    check(full - pause > 250, f'their memory with them ({full} MB -> {pause} MB)')
+    check(frame() == first, 'the open photo renders the same')
+    eng.ok({'cmd': 'close'})
+    before = lines()
+    check(settle(before) == [2], 'those two go after the photo is closed')
+    closed = rss(eng)
+    check(pause - closed > 150, f'both of them ({pause} MB -> {closed} MB)')
+
+
+GROUPS = {'export': export, 'browse': browse}
 for name in sys.argv[1:] or GROUPS:
     print(name, es.require_memory(name))
     with tempfile.TemporaryDirectory(prefix='pixels-', dir=ROOT / 'build') as tmp:

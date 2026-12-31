@@ -2745,6 +2745,7 @@ static void _trim(const gboolean pressure)
     if(_s.base.ok) _trim_pipe(&_s.base.pipe, pressure);
     if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure);
   }
+  if(pressure) library_pixels_release(TRUE);
   engine_trim_memory();
 }
 
@@ -3022,6 +3023,7 @@ int main(int argc, char **argv)
         trimmed = TRUE;
         last_trim = now;
       }
+      if(now - last_request >= _IDLE_TRIM_US) library_pixels_release(FALSE);
 #ifdef HAVE_AI
       ai_denoise_idle_release();
       export_upscale_idle_release();

@@ -216,6 +216,8 @@ static GThreadPool *_prefetch_pool = NULL;
 
 static GMutex _prefetch_lock;
 static GArray *_prefetch_queue = NULL;
+// the whole list last asked for, which library_pixels_release leaves decoded
+static GArray *_prefetch_keep = NULL;
 
 // one task per photo queued: each decodes the next one still waiting, so a
 // task left over from a list since replaced finds the new one, or nothing
@@ -247,6 +249,7 @@ void library_prefetch(const dt_imgid_t *imgids, const guint n)
   if(!_prefetch_pool)
   {
     _prefetch_queue = g_array_new(FALSE, FALSE, sizeof(dt_imgid_t));
+    _prefetch_keep = g_array_new(FALSE, FALSE, sizeof(dt_imgid_t));
     _prefetch_pool = g_thread_pool_new(_prefetch_run, NULL, _PREFETCH_THREADS, TRUE, NULL);
   }
   eng_lock(&_prefetch_lock, ENG_LOCK_POOL);
@@ -254,9 +257,64 @@ void library_prefetch(const dt_imgid_t *imgids, const guint n)
   for(guint k = 0; k < n; k++)
     if(dt_is_valid_imgid(imgids[k]) && imgids[k] != _s.imgid) g_array_append_val(_prefetch_queue, imgids[k]);
   const guint queued = _prefetch_queue->len;
+  g_array_set_size(_prefetch_keep, 0);
+  if(queued) g_array_append_vals(_prefetch_keep, _prefetch_queue->data, queued);
   eng_unlock(&_prefetch_lock, ENG_LOCK_POOL);
   // the pool takes no NULL task
   for(guint k = 0; k < queued; k++) g_thread_pool_push(_prefetch_pool, GINT_TO_POINTER(1), NULL);
+}
+
+// the photos in one of darktable's caches of decoded pixels, but for those in
+// use and the `keep` ones. `last` is the key used last when this last looked.
+// how many went
+static int _pixels_release(dt_cache_t *cache, const GArray *keep, const gboolean pressure, uint32_t *last)
+{
+  uint32_t keys[64];
+  int n = 0, gone = 0;
+  dt_pthread_mutex_lock(&cache->lock);
+  const GList *end = g_list_last(cache->lru);
+  const uint32_t newest = end ? ((const dt_cache_entry_t *)end->data)->key : 0;
+  for(const GList *l = cache->lru; l && n < (int)G_N_ELEMENTS(keys); l = g_list_next(l))
+    keys[n++] = ((const dt_cache_entry_t *)l->data)->key;
+  dt_pthread_mutex_unlock(&cache->lock);
+  // decoded since the last look: thumbnails or an analysis are likely at work,
+  // and a photo they read twice would be decoded twice
+  const gboolean settled = newest == *last;
+  *last = newest;
+  if(!settled && !pressure) return 0;
+  for(int k = 0; k < n; k++)
+  {
+    const dt_imgid_t imgid = (keys[k] & 0xfffffff) + 1;
+    gboolean kept = FALSE;
+    for(guint i = 0; keep && i < keep->len && !kept; i++) kept = g_array_index(keep, dt_imgid_t, i) == imgid;
+    if(!kept && dt_cache_try_remove(cache, keys[k])) gone++;
+  }
+  return gone;
+}
+
+// darktable keeps a photo's decoded pixels until a number of others have been
+// decoded, whatever their size: 16 bytes a pixel for one that is not a raw.
+// called on the main loop, between requests once they have paused, or under
+// memory pressure: the photos nobody reads go. the open one stays (_s.buf is a
+// reader), and while one is open so do those decoded ahead, but for pressure
+void library_pixels_release(const gboolean pressure)
+{
+  static uint32_t last[2] = { 0, 0 };
+  if(!darktable.mipmap_cache || (!pressure && g_atomic_int_get(&export_jobs) > 0)) return;
+  GArray *keep = NULL;
+  if(_s.open && !pressure && _prefetch_pool)
+  {
+    eng_lock(&_prefetch_lock, ENG_LOCK_POOL);
+    keep = g_array_new(FALSE, FALSE, sizeof(dt_imgid_t));
+    if(_prefetch_keep->len) g_array_append_vals(keep, _prefetch_keep->data, _prefetch_keep->len);
+    eng_unlock(&_prefetch_lock, ENG_LOCK_POOL);
+  }
+  const int gone = _pixels_release(&darktable.mipmap_cache->mip_full.cache, keep, pressure, &last[0])
+                   + _pixels_release(&darktable.mipmap_cache->mip_f.cache, keep, pressure, &last[1]);
+  if(keep) g_array_unref(keep);
+  if(!gone) return;
+  engine_trim_memory();
+  fprintf(stderr, "[engine] freed the decoded pixels of photos not in use (%d)\n", gone);
 }
 
 // before darktable's caches go: the photos waiting are dropped, and the

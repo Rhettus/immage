@@ -8168,7 +8168,8 @@ export default function App() {
   // decode, some 300 ms, is then gone from opening them. Preferences' Read
   // ahead says how many, in the direction last stepped and then behind
   const stepDir = useRef<1 | -1>(1);
-  const prefetched = useRef("");
+  // per open: a closed photo's neighbors are not kept decoded
+  const prefetched = useRef(new WeakMap<Session, string>());
   const prefetchNext = (s: Session) => {
     const list = shownRef.current, at = list.findIndex((i) => i.imgid === s.imgid);
     if (at < 0) return;
@@ -8180,8 +8181,8 @@ export default function App() {
         if (e && localPhoto(e)) ids.push(e.imgid);
       }
     }
-    if (ids.join() === prefetched.current) return;
-    prefetched.current = ids.join();
+    if (ids.join() === prefetched.current.get(s)) return;
+    prefetched.current.set(s, ids.join());
     commands.prefetch(ids).catch(() => {});
   };
 

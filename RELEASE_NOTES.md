@@ -65,8 +65,8 @@ Performance
   noticeably in large folders on computers with 16 GB or more. On a Mac that runs
   low on memory, it now frees what it does not need. **AI Denoise**, AI upscaling
   and **Smart search** also free their memory when you have not used them for a
-  few minutes. Exported photos no longer stay in memory, which matters
-  most for large JPEG and TIFF files.
+  few minutes. Exported photos and photos you have moved on from no longer stay
+  in memory, which matters most for large JPEG and TIFF files.
 
 Bug fixes
 
