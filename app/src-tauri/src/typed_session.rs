@@ -499,6 +499,10 @@ pub struct RenderRequest {
     // the idle whole-image base, on the engine's base pipe and the GPU
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<bool>,
+    // a sharp frame on the full pipe that a newer edit may stop
+    // (cancel_render): the one after a RAW edit's quick frame
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancelable: Option<bool>,
     // the frame goes by shared memory under this id, with `token` naming the
     // file on Linux (sharedFrames.ts)
     #[serde(default, skip_serializing_if = "Option::is_none")]

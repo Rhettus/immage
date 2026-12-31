@@ -91,7 +91,8 @@ Performance
 - **Capture Sharpening on large RAW photos:** When you turn it on, or change
   **Transform** or **Hot Pixels** while it is on, the photo shows your change
   right away, slightly softer, and becomes sharp when the full render is
-  ready.
+  ready. A further change made while the photo is sharpening shows at once,
+  without waiting for the sharpening of the earlier change to finish.
 - **Thumbnails and recent views:** These now have a lower memory limit. With the
   **Memory** preference at **Default** it is 768 MB, at **Small** 384 MB and at
   **Large** 1.5 GB. Before, they could use over 2 GB on a computer with a lot of memory.

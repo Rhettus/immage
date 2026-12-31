@@ -541,7 +541,7 @@ pub(crate) async fn render(
     webview: tauri::Webview,
     request: RenderRequest,
 ) -> Result<bindings::Frame, String> {
-    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, colorzones_mask, satcurvergb_mask, contrastntexture_mask, scale, x, y, skip, draft, base, warmup, shared, token, have, edits, diagnostic_request } = request;
+    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, colorzones_mask, satcurvergb_mask, contrastntexture_mask, scale, x, y, skip, draft, base, cancelable, warmup, shared, token, have, edits, diagnostic_request } = request;
     let warmup = warmup == Some(true);
     if warmup && (draft != Some(true) || base == Some(true) || have.is_some()
         || edits.as_ref().is_some_and(|edits| !edits.is_empty())
@@ -580,6 +580,10 @@ pub(crate) async fn render(
     if base == Some(true) {
         req["base"] = json!(true);
         req["id"] = json!(state.base_cancel.next_id());
+    } else if cancelable == Some(true) && draft != Some(true) {
+        // a sharp frame on the full pipe, numbered the same way, so a newer
+        // edit's cancel_render reaches it even while it waits for the engine
+        req["id"] = json!(state.render_cancel.next_id());
     }
     if let Some(s) = scale {
         req["scale"] = json!(s);
@@ -829,6 +833,15 @@ mod shared_frame {
 #[specta::specta]
 pub(crate) async fn cancel_base(state: State<'_, AppState>) -> Result<(), String> {
     state.base_cancel.cancel()
+}
+
+// stop the full pipe's sharp frame under way, or about to be, when a newer
+// edit has made it out of date: its render then fails with "canceled". no
+// engine lock, as that render holds it
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn cancel_render(state: State<'_, AppState>) -> Result<(), String> {
+    state.render_cancel.cancel()
 }
 
 // the reply says whether the photo now reads as edited (darktable's history hash)

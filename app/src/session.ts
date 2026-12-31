@@ -3270,6 +3270,17 @@ export class Session {
   // a turn or reframing was written ahead of the render it waits for, which
   // then shows a quick frame first (RAW_STAGE)
   private rawRerun = false;
+  // the sharp frame after a RAW edit's quick frame is rendering: with
+  // Capture Sharpening on a large RAW it runs for seconds, so a newer edit
+  // stops it (cancel_render) rather than waiting for a frame already out of
+  // date. `sent` once the stop has gone. ordinary frames are not stopped: in
+  // the fitted view they take a few hundred ms, and a stop made quick clicks
+  // slower (notes/perf-cancel-sharp.md)
+  private sharp: { sent: boolean } | null = null;
+  // a RAW-stage change has reached the engine and no sharp frame has shown it
+  // yet: that frame reruns demosaic. a slider's drag sends its value with its
+  // drafts, so the frame on release carries no RAW-stage edit of its own
+  private rawUnsharp = false;
   private draftWas = "";
   private needWarm = false;
 
@@ -3443,7 +3454,8 @@ export class Session {
   // render again (a frame of no size, with its hash)
   private async renderView(view: View, kind: Trace["kind"],
                            cycle?: Pick<Trace, "inputAt" | "latestInputAt" | "edits" | "setStart" | "diagnostic">, every = false,
-                           have: Frame[] = [], edits: ReturnType<Session["moduleEdit"]>[] = [], warmup = false): Promise<Frame> {
+                           have: Frame[] = [], edits: ReturnType<Session["moduleEdit"]>[] = [], warmup = false,
+                           cancelable = false): Promise<Frame> {
     perf.count("nativeFramesRequested");
     const t0 = performance.now();
     const measurement = perf.measurement;
@@ -3459,6 +3471,7 @@ export class Session {
     let buf: ArrayBuffer;
     try { buf = await renderFrame({ width, height, scale, x, y, skip, draft: !!view.draft,
                                     base: kind === "base" && !view.draft, warmup: warmup || undefined,
+                                    cancelable: cancelable || undefined,
                                     have: have.length ? have.map(hex) : null,
                                     edits: edits.length ? edits : null, diagnosticRequest: requestId });
       perf.finish(requestId);
@@ -3734,6 +3747,11 @@ export class Session {
         perf.event("base.cancelRequested", { requestIds });
         traced("cancel_base", () => commands.cancelBase()).then(() => perf.event("base.cancelSignalSent", { requestIds }))
           .catch(() => perf.event("base.cancelSignalFailed", { requestIds }));
+      }
+      if (this.sharp && !this.sharp.sent && this.imagePending) {
+        this.sharp.sent = true;
+        perf.event("sharp.cancelRequested");
+        traced("cancel_render", () => commands.cancelRender()).catch(() => perf.event("sharp.cancelSignalFailed"));
       }
       return;
     }
@@ -4324,10 +4342,11 @@ export class Session {
           const have = view.draft ? [] : this.heldFor(key);
           if (drag) this.dragReadbackIds = new Set(mapsFor(drag.op).flatMap(m => m.controls));
           let f: Frame;
-          let sent = edits;
+          let sent = edits, quickShown = false;
           // geometry's own writes went ahead of the render (rawRerun)
           const rawEdit = this.rawRerun || ops.some((op) => RAW_STAGE.has(op.split("#")[0]));
           this.rawRerun = false;
+          if (rawEdit) this.rawUnsharp = true;
           if (rawEdit && !view.draft && !drag && !before && view.scale === undefined && this.raw && this.values.capture) {
             const quick = await this.renderView({ width: view.width, height: view.height, draft: true }, "edit", cycle,
                                                 false, [], edits);
@@ -4344,15 +4363,36 @@ export class Session {
               continue;
             }
             this.onFrame({ ...quick, before });
+            quickShown = true;
           }
+          // the quick frame is on screen and the edit is in the engine: a
+          // newer edit may stop this one (cancel_render)
+          const cancelable = quickShown || (this.rawUnsharp && !view.draft && !drag && !before
+            && view.scale === undefined && this.raw && !!this.values.capture);
+          if (cancelable) this.sharp = { sent: false };
           try {
-            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent);
+            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent, false, cancelable);
           } catch (error) {
+            // stopped for a newer edit, which renders next with its own
+            // quick frame; the photo keeps this edit's quick frame meanwhile
+            // the app rejects with the engine's text, the Node harness with an Error of it
+            if (cancelable && String(error).replace(/^Error: /, "") === "canceled" && !this.gone) {
+              perf.count("nativeFramesDiscarded");
+              this.needRender = true;
+              // demosaic's output went with the stop, so even an edit after
+              // it renders the sharp frame again: a quick frame first, and
+              // stoppable in turn
+              this.rawRerun = true;
+              progress(job);
+              continue;
+            }
             // The engine may have committed the settings before the frame failed.
             if (drag && !this.gone) await this.reread(drag.op).catch(() => {});
             throw error;
+          } finally {
+            if (cancelable) this.sharp = null;
           }
-          if (!view.draft) this.keepFrame(key, f);
+          if (!view.draft) { this.keepFrame(key, f); this.rawUnsharp = false; }
           else this.draftTimed(f, edits.length);
           if (!before && !have.some((h) => h.hash === f.hash)) this.putAside = null;
           const now = this.size();

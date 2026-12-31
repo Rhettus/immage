@@ -175,6 +175,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::rgbcurve_set_values,
         crate::session_cmds::render,
         crate::session_cmds::cancel_base,
+        crate::session_cmds::cancel_render,
         crate::session_cmds::save,
         crate::session_cmds::baseline_end,
         crate::session_cmds::before_view,

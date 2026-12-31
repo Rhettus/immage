@@ -13,7 +13,7 @@ The **Adjustments** panel holds develop controls in standard order. Sliders driv
 - **Scroll** over a slider to nudge it (enable **Scroll adjusts sliders** in **Preferences › General**).
 - **Hold ⌥ while dragging** sharpening or noise sliders to view the mask in grayscale.
 - Photos render at half-resolution while dragging for speed, sharpening on release. **Preview** in Preferences sets quality vs. performance.
-- With **Capture Sharpening** on, a change to the RAW's early processing (for example **Transform**, **Hot Pixels** or turning **Capture Sharpening** on) first shows a slightly softer photo, then the sharp photo when it is ready. On a large RAW without a GPU, the sharp photo can take several seconds.
+- With **Capture Sharpening** on, a change to the RAW's early processing (for example **Transform**, **Hot Pixels** or turning **Capture Sharpening** on) first shows a slightly softer photo, then the sharp photo when it is ready. On a large RAW without a GPU, the sharp photo can take several seconds. If you make another change during that time, Immage stops sharpening the earlier version and shows the new change.
 
 **Panels:** Click a title to open. **Focus mode** (default) closes others; ⌥-click opens multiple. Use the title buttons to collapse, expand, or **Reset all** (restores default adjustments; `⌘Z` undoes). See [Reset all](history-and-sync.md#reset-all).
 
