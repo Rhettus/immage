@@ -3024,6 +3024,8 @@ int main(int argc, char **argv)
       }
 #ifdef HAVE_AI
       ai_denoise_idle_release();
+      export_upscale_idle_release();
+      clip_idle_release();
 #endif
       continue;
     }

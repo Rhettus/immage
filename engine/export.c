@@ -972,7 +972,11 @@ static const char *_upscale_provider(const char *asked)
   return NULL;
 }
 
-// the model for this scale, provider and device, kept between exports
+// set as each use of the upscale model starts and ends, for export_upscale_idle_release
+static gint _up_fresh = 0;
+
+// the model for this scale, provider and device, kept between exports until
+// it has been idle (export_upscale_idle_release)
 static dt_restore_context_t *_upscale_ctx(const int scale, const char *asked, const int device, char **err)
 {
   if(!ai_models_dir)
@@ -986,6 +990,7 @@ static dt_restore_context_t *_upscale_ctx(const int scale, const char *asked, co
     *err = g_strdup("AI upscaling needs GPU acceleration, which this computer does not offer");
     return NULL;
   }
+  g_atomic_int_set(&_up_fresh, 1);
   if(_up.ctx && _up.scale == scale && !g_strcmp0(_up.provider, provider) && _up.device == device) return _up.ctx;
   if(_up.ctx) dt_restore_unref(_up.ctx);
   _up.ctx = NULL;
@@ -1093,6 +1098,7 @@ static int _up_write_image(dt_imageio_module_data_t *data, const char *filename,
     r.xform = cmsCreateTransform(lin->profile, TYPE_RGB_FLT, dst->profile, TYPE_RGB_FLT, INTENT_PERCEPTUAL, 0);
 
   int res = dt_restore_process_tiled(_up.ctx, in, w, h, S, _up_row, &r, NULL);
+  g_atomic_int_set(&_up_fresh, 1);
   if(r.xform) cmsDeleteTransform(r.xform);
   g_free(r.row);
   if(res)
@@ -2445,6 +2451,32 @@ gboolean export_queue(JsonParser *parser)
   eng_unlock(&_export_pool_lock, ENG_LOCK_POOL);
   return queued;
 }
+
+#ifdef HAVE_AI
+// lets the upscale model go once unused for ai_idle_us. it is used by the
+// export thread, for a job counted in export_jobs until it is done, and by
+// the main loop, where this runs. no job can be queued while
+// _export_pool_lock is held, so with none left the model is taken out from
+// under it, and freed after: a GPU's session may take a while
+void export_upscale_idle_release(void)
+{
+  static gint64 used = 0;
+  const gint64 now = g_get_monotonic_time();
+  dt_restore_context_t *ctx = NULL;
+  eng_lock(&_export_pool_lock, ENG_LOCK_POOL);
+  if(g_atomic_int_get(&export_jobs) > 0 || g_atomic_int_compare_and_exchange(&_up_fresh, 1, 0)) used = now;
+  else if(now - used >= ai_idle_us())
+  {
+    ctx = _up.ctx;
+    _up.ctx = NULL;
+  }
+  eng_unlock(&_export_pool_lock, ENG_LOCK_POOL);
+  if(!ctx) return;
+  dt_restore_unref(ctx);
+  engine_trim_memory();
+  fprintf(stderr, "[engine] upscale idle release %.1f ms\n", (g_get_monotonic_time() - now) / 1000.0);
+}
+#endif
 
 // Queue LaMa's uncounted idle sentinel on its owner. This bypasses export_queue
 // deliberately: no parser, reply or export_jobs increment is involved (B6).

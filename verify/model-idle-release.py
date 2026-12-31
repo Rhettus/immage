@@ -6,16 +6,22 @@ IMMAGE_TEST_AI_IDLE_MS=1 makes the idle time shorter than one run, so the
 engine tries to release its models at every quiet moment (Linux). Groups:
 
   raw, rgb  AI Denoise in place and its preview, of a raw and of a TIFF
+  clip      Smart search's two CLIP models
+  upscale   an upscaled export, on the export thread and on the main loop
+            (a stand-in model that repeats each pixel; needs ImageMagick)
 
 Each checks that the model stays while it runs, goes afterwards, and gives the
 same result once loaded again. A group without its model says SKIP. No GUI.
 
-    python3 -I verify/model-idle-release.py [GROUP...] --raw A_SMALL_BAYER_RAW"""
+    python3 -I verify/model-idle-release.py [GROUP...] --raw A_SMALL_BAYER_RAW --clip DIR"""
 import argparse
+import array
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,6 +32,12 @@ es = __import__('engine_session')
 
 def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def pixels(path):
+    """The picture's own hash: the file also holds the time it was written."""
+    return subprocess.run(['magick', 'identify', '-format', '%w %h %#', str(path)],
+                          capture_output=True, text=True, check=True).stdout
 
 
 class Run:
@@ -124,7 +136,54 @@ def rgb(args, work, report):
     denoise(args, work, report, photo)
 
 
-GROUPS = {'raw': raw, 'rgb': rgb}
+def clip(args, work, report):
+    if not args.clip or not (args.clip / 'onnx/vision_model.onnx').is_file():
+        return print('SKIP clip: no --clip model folder')
+    (work / 'vision').write_bytes(array.array('f', [0.1] * (3 * 224 * 224)).tobytes())
+    ids = [49406, 320, 2368, 49407] + [49407] * 73
+    (work / 'text').write_bytes(array.array('q', ids + [1] * 4 + [0] * 73).tobytes())
+    run = Run(args, work, report, 'CLIP idle release', args.models)
+    try:
+        for tower in ('text', 'vision'):
+            run.turn(f'CLIP {tower}', lambda: run.quiet({'cmd': 'clip_embed', 'tower': tower, 'model_root':
+                     str(args.clip), 'input': str(work / tower)}, least=5)['embedding'])
+    finally:
+        run.eng.shutdown()
+
+
+def upscale(args, work, report):
+    depth = __import__('upscale-depth')
+    package = work / 'models/upscale-realplksr'
+    package.mkdir(parents=True)
+    (package / 'config.json').write_text(json.dumps({
+        'id': 'upscale-realplksr', 'name': 'repeats each pixel', 'task': 'upscale', 'backend': 'onnx',
+        'version': '1.0', 'attributes': {'input_sizes': [depth.TILE]}}))
+    (package / 'model_x2.onnx').write_bytes(depth.model(2))
+    photo = work / 'a.tif'
+    photo.write_bytes(es.tiff(6000, 4000))
+    os.environ['IMMAGE_TEST_UPSCALE_CPU'] = '1'  # else it needs a GPU
+    run = Run(args, work, report, 'upscale idle release', work / 'models')
+    try:
+        imgid = run.eng.ok({'cmd': 'import', 'files': [str(photo)]})['images'][0]['imgid']
+        out = work / 'out.tif'
+        ask = {'cmd': 'export', 'imgid': imgid, 'out': str(out), 'format': 'tiff', 'bpp': 16,
+               'color_space': 'srgb', 'upscale': 2, 'provider': 'CPU'}
+
+        def tagged():
+            run.eng.ok({'cmd': 'export_hold', 'job': 1, 'imgids': [imgid]})
+            run.quiet(ask | {'job': 1})
+            return pixels(out)
+
+        def direct():
+            run.eng.ok(ask, 120)
+            return pixels(out)
+        run.turn('upscale on the export thread', tagged)
+        run.turn('upscale on the main loop', direct, quiet=False)
+    finally:
+        run.eng.shutdown()
+
+
+GROUPS = {'raw': raw, 'rgb': rgb, 'clip': clip, 'upscale': upscale}
 
 
 def main():
@@ -133,6 +192,7 @@ def main():
     ap.add_argument('--engine', type=Path, default=es.ROOT / 'build/bin/darktable-engine')
     ap.add_argument('--models', type=Path, default=es.ROOT / 'build/ai-models')
     ap.add_argument('--raw', type=Path, help='a small Bayer raw')
+    ap.add_argument('--clip', type=Path, help="Smart search's model folder, the one that holds onnx/")
     args = ap.parse_args()
     assert not set(args.groups) - set(GROUPS), f'groups are {", ".join(GROUPS)}'
     print(es.require_memory('measuring'))

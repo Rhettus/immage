@@ -913,6 +913,9 @@ void ai_denoise_forget(void);
 void ai_denoise_idle_release(void);
 // how long an AI model may go unused before it is let go
 gint64 ai_idle_us(void);
+// main loop, between requests: the upscale and CLIP models go once idle
+void export_upscale_idle_release(void);
+void clip_idle_release(void);
 // the denoise model's claim for an enhance_apply `job` (ai.c, _dn_busy):
 // taken on the main loop only, dropped by the export thread. FALSE while a
 // denoise holds it
