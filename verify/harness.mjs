@@ -89,7 +89,7 @@ const { NO_FILTER, exposureLabel, facetsWithin, passes } = await import("../app/
 const z = await import("../app/src/zones.ts");
 const nd = await import("../app/src/negadoctor.ts");
 const { compare, chromaChange, meanChroma, inEllipse, rightOf } = await import("./metrics.mjs");
-const { THRESHOLD, GLOBAL, COMPOSITE, LOCAL, trialValues, judge, filmSpecs } = await import("./expect.mjs");
+const { THRESHOLD, GLOBAL, CAMERA_FIT, COMPOSITE, LOCAL, trialValues, judge, filmSpecs } = await import("./expect.mjs");
 const { SF_FIELDS } = await import("../app/src/spektrafilm.ts");
 
 const VIEW = { width: 1024, height: 1024 };
@@ -199,7 +199,7 @@ async function trialGlobal(o, photo, c, spec, check) {
   try {
   const ref = spec.with ? await o.after(() => s.setMany(Object.entries(spec.with))) : start;
   const current = s.values[id];
-  const values = c.kind === "choice" ? optionsOf(c, s).filter((v) => v !== current)
+  const values = c.kind === "choice" ? optionsOf(c, s).filter((v) => v !== current && !spec.omit?.includes(v))
     : c.kind === "toggle" ? [current ? 0 : 1] : trialValues(c, spec, current);
   const trials = [];
   let failed = null;
@@ -236,7 +236,7 @@ async function sliders(photo) {
   const profiles = await invoke("color_profiles");
   for (const control of controls()) {
     let c = control;
-    let spec = GLOBAL[c.id] ?? film[c.id] ?? {};
+    let spec = m.CAMERA_IDS.includes(c.id) ? { skip: CAMERA_FIT } : GLOBAL[c.id] ?? film[c.id] ?? {};
     if (c.id === "neg_input_profile" || c.id === "neg_working_profile") {
       const role = c.id === "neg_input_profile" ? "input" : "working";
       const options = profiles?.[role] ?? [];
@@ -253,6 +253,8 @@ async function sliders(photo) {
     if (c.id === "profile" && !o.s.toneMappable) {
       c = { ...c, options: m.NON_RAW_PROFILE_OPTIONS, optionGroups: m.NON_RAW_PROFILE_GROUPS };
     }
+    // Match Camera needs a fit first (camera-match.test.mjs)
+    if (c.id === "profile") spec = { ...spec, omit: [m.PROFILE_MATCH] };
     if (!wanted(c.id)) continue;
     const base = { check: "sliders", photo: basename(photo), id: c.id };
     if (spec.skip) { record({ ...base, status: "skip", detail: spec.skip }); continue; }

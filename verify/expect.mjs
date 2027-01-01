@@ -15,6 +15,7 @@
 //   anyPhoto it changes only photos with the right content (a color band, a
 //            lens in lensfun): a pass on one photo is enough
 //   raw      raws only, as the app grays it out on a JPEG
+//   omit     a choice's values not tried here
 //   skip     not tested here, and why
 
 // mean |difference| over RGB, in 8-bit levels
@@ -146,6 +147,10 @@ const MOOD = {
   mood_harm_bal: { with: HARMONY, values: [100, -100] },
   mood_harm_amt: { with: { mood_harm_rule: 2, mood_harm_hue: 40 }, values: [90] },
 };
+
+// Match Camera's settings (manifest.ts, CAMERA_IDS) are the photo's fit to its
+// camera JPEG, read together and only under that profile
+export const CAMERA_FIT = "the photo's fit to its camera JPEG, not a slider: covered by camera-match.test.mjs";
 
 export const GLOBAL = {
   ...MOOD,
