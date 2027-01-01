@@ -8,8 +8,10 @@ libgphoto2's (`camlibs/ptp2/ptp.h`), and the value meanings in section 10
 come from libgphoto2's `config.c` tables, checked against this camera where
 noted.
 
-Status (2026-12-10): Wi-Fi PTP/IP and USB on macOS are verified; USB on
-Linux and Windows is not yet tested on hardware.
+Status (2027-01-01): Wi-Fi PTP/IP and USB on macOS are verified. USB on Linux
+has run on the camera and its findings are below, but the current driver's
+session reuse still needs a final retest. USB on Windows is experimental and
+not verified on hardware.
 
 ---
 
@@ -21,10 +23,14 @@ Linux and Windows is not yet tested on hardware.
     stopping `ptpcamerad`, with data phases in both directions (about
     0.5–2 ms an operation). It strips the 12-byte PTP data container header
     from `inData` and adds it to `outData`.
-  - **Linux:** plain PTP over USB (libusb / nusb, or libgphoto2); not yet
-    verified on bare metal (a virtual machine's USB passthrough failed with
-    `-EPIPE` and tested nothing).
-  - **Windows:** WPD passthrough or WinUSB; not tested.
+  - **Linux:** plain PTP over USB with `nusb` (usbfs, no libusb), on the
+    still-image interface (class 6, subclass 1, protocol 1). The host opens
+    the PTP session and reads the events itself (section 3). Run on bare
+    metal; a virtual machine's USB passthrough failed with `-EPIPE`.
+    libgphoto2 did not work for this body (no fresh RAW, broken live view).
+  - **Windows:** the same `nusb` driver, with the camera's interface bound to
+    WinUSB (for example with Zadig). Experimental: no successful run on
+    hardware is recorded.
 - **Wi-Fi (station mode):** PTP/IP on TCP port `15740`, command and event
   channels, after USB pairing (section 2).
 - **Vendor operations:** `GetDeviceInfo` (`0x1001`) advertises 60 operations
@@ -150,6 +156,28 @@ the sections after.
   libgphoto2 also aliases `0xC103` to capture complete on some Olympus
   bodies; do not rely on it for captures on this one.
 
+### USB without a system PTP layer (Linux, Windows)
+
+macOS's ImageCaptureCore handles these points itself. A driver that talks to
+the endpoints directly must do so. All were learned on Linux.
+
+- **Keep reading the interrupt endpoint.** When `0xC108` events back up, the
+  camera holds its bulk responses: live view stopped right after the first
+  frame, and a property read timed out. Immage keeps eight interrupt reads
+  queued and collects them about every 10 ms while it waits on a bulk
+  transfer.
+- **`OpenSession` is slow:** 2-5 s on a healthy camera. Do not take a short
+  timeout for a hung camera and reset it. Immage keeps an idle session open
+  between commands so that the wait is paid once (this reuse is what still
+  needs the retest).
+- **A USB Device Reset finishes late.** The camera can report OK to Get Device
+  Status (class request `0x67`) and still close the next session afterwards,
+  so the first operation answers `0x2003` (SessionNotOpen). Reset only a
+  broken connection, poll the status after it, and on `0x2003` reopen the
+  session and retry once.
+- **`0x201E` (SessionAlreadyOpen)** from `OpenSession` means an earlier
+  session was left open. Immage closes it and opens a new one.
+
 ### PTP/IP framing
 
 - **Property writes (`EndData`):** small outbound values (2 or 4 bytes for
@@ -204,6 +232,15 @@ Writing `0xD052 = 1` alone fails with `DeviceBusy` (`0x2019`), and writing
   hangs (seen on the OM-1 Mark II, 2026-12-26). `preview_frames` watches for `0xC104`, and asks `0x9495` when it starts and once
   a second while frames stop. What `0x9484` answers meanwhile, and the item's kind number, are not confirmed: `0x2019`
   (DeviceBusy) is taken as no frame, and the item is told by its tag alone.
+- **Fallback through the card:** if the direct-store settings cannot be
+  written, Immage takes a single shot (not High Res) with the capture target
+  unchanged and reads it from the card. It lists the objects with `0x1007`
+  before the shot, waits for an object event, then reads `0x1008`
+  (ObjectInfo) and downloads the RAW with `0x1009`. With no event it lists
+  the objects again and takes the new one. It accepts `0x4002` (the standard
+  ObjectAdded) and the vendor events `0xC002`, `0xC004` and `0xC102`, each
+  with the object handle as its parameter. Which of these this body sends is
+  not recorded.
 
 ---
 
@@ -419,7 +456,8 @@ camera. Booleans are 1 = On, 2 = Off unless noted.
 ## 11. Command reference
 
 Operations this body advertises or that Immage uses. **Used** rows are
-verified on the OM-1 Mark II; the libgphoto2 name is given for the rest
+verified on the OM-1 Mark II, except the card fallback's, for which no check
+on the camera is recorded; the libgphoto2 name is given for the rest
 (names only: their parameters and effects here are untested, and some may
 change settings or the card).
 
@@ -428,6 +466,9 @@ change settings or the card).
 | `0x1001` | GetDeviceInfo | none | in | Used. Operations, events, then DevicePropertiesSupported (section 1) |
 | `0x1002` | OpenSession | session id | none | Used |
 | `0x1003` | CloseSession | none | none | Used; restores `0xD052` in the next session (section 3) |
+| `0x1007` | GetObjectHandles | storage (`0xFFFFFFFF` = all), format, parent | in | Used by the card fallback (section 5) |
+| `0x1008` | GetObjectInfo | handle | in | Used by the card fallback |
+| `0x1009` | GetObject | handle | in | Used by the card fallback |
 | `0x1014` | GetDevicePropDesc | property | in | Used. Header, current value, form; byte 4 = writable (section 7) |
 | `0x1015` | GetDevicePropValue | property | in | Used |
 | `0x1016` | SetDevicePropValue | property | out | Used. Over PTP/IP inside `EndData` (section 3). `0x200A` for `0x500D`/`0x500F` over USB |
@@ -461,13 +502,17 @@ change settings or the card).
 
 The standard `InitiateCapture` (`0x100E`) is not advertised. The full list
 of the 60 advertised operations and the supported events is not recorded
-here yet; Immage logs them from DeviceInfo for the next revision.
+here yet; Immage writes them from DeviceInfo to `tethering.log`, once per run,
+so a log from the camera can fill this in.
 
 ---
 
 ## 12. Open
 
-- USB on Linux (bare metal) and Windows.
+- USB on Linux: a final retest of the session kept open between commands.
+- USB on Windows: any verification on hardware with WinUSB.
+- Which object events the camera sends for a shot saved to the card
+  (section 5).
 - Meanings of `0xD005` (flash mode), `0xD031`/`0xD032` (auto WB A-B, G-M)
   and `0xD1D1` (High Res RAW bit depth); per-preset WB compensation
   `0xD033`-`0xD048`; picture mode.
