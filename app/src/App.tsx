@@ -4531,6 +4531,12 @@ export default function App() {
   const detailBusy = useRef(false);
   const maskOp = optPreview?.kind === "mask" ? optPreview.op : null;
   useEffect(() => {
+    const s = session.current;
+    if (!s) return;
+    s.setMaskPreview(!!maskOp);
+    return () => { s.setMaskPreview(false); };
+  }, [maskOp]);
+  useEffect(() => {
     const s = session.current, f = full.current;
     if (!s || !f || !maskOp) return;
     detailWant.current++;
@@ -4542,7 +4548,8 @@ export default function App() {
         while (done < detailWant.current) {
           done = detailWant.current;
           // the slider's latest value reaches the engine first
-          while (s.pending) await new Promise((r) => setTimeout(r, 30));
+          s.flushEdits();
+          await s.settled(true).catch(() => {});
           const width = 640, height = Math.max(1, Math.round((width * f.h) / f.w));
           let data: Uint8Array;
           try {

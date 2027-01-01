@@ -764,3 +764,22 @@ test('once a sharp frame shows a RAW edit, a newer edit does not stop a later on
   assert.deepEqual(runs,['quick','sharp*','sharp']);
   s.abandon();
 });
+test('mask preview sends set_params without rendering hidden frames, then renders on release',async()=>{
+  const sent=[],renders=[];
+  const s=new Session(()=>({width:100,height:100}),()=>{},e=>{throw Error(e);});
+  s.scheduleSave=()=>{};s.mappedEdit=op=>({op,params:{'blend.details':0.4}});
+  s.pumpTyped=async(cmd,call)=>{
+    if(cmd==='set_params'){sent.push(cmd);return {};}
+    return call();
+  };
+  s.renderView=async(v)=>{renders.push(v);return singlePixel(v);};
+  s.setMaskPreview(true);
+  s.dirty.add('diffuse#sharpen');s.needRender=true;s.flushEdits();
+  await s.settled(true);
+  assert.equal(sent.length,1);
+  assert.equal(renders.length,0);
+  s.setMaskPreview(false);
+  await s.settled();
+  assert.equal(renders.length,1);
+  s.abandon();
+});

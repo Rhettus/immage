@@ -147,6 +147,10 @@ Performance
 - **Look and Mood:** The finished photo appears as soon as it is ready when you
   release the dot. The first move of either dot on a photo is faster. Thanks to
   @ssarangi (#203).
+- **Sharpening Masking and Noise Reduction Detail:** Holding Option (Alt) while
+  dragging the **Masking** or **Detail** slider now updates the mask preview
+  without re-rendering the hidden photo or re-running the full pipeline on each
+  step.
 
 Bug fixes
 

@@ -95,6 +95,7 @@ import { modulePickActive } from './specs/module-pick-active.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { rawOverexposed } from './specs/raw-overexposed.mjs';
 import { railHide } from './specs/rail-hide.mjs';
+import { sharpeningMasking } from './specs/sharpening-masking.mjs';
 import { rasterfileCard, rasterfileLoaded } from './specs/rasterfile-card.mjs';
 import { liquifyCard } from './specs/liquify-card.mjs';
 import { healEyedropper, healFill } from './specs/heal-fill.mjs';
@@ -455,6 +456,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'colorzones-curves': colorzonesCurves,
   'raw-overexposed': rawOverexposed,
   'rail-hide': railHide,
+  'sharpening-masking': sharpeningMasking,
   'rasterfile-card': rasterfileCard,
   'rasterfile-loaded': rasterfileLoaded,
   'liquify-card': liquifyCard,

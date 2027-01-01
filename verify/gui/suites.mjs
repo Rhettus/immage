@@ -948,6 +948,12 @@ export const cases = {
     liveValidated: true,
     limitation: 'Runs in English. Right-click cases should run alone or after drag cases on WebKitWebDriver.',
   },
+  'sharpening-masking': {
+    scope: 'Detail panel Sharpening Masking Alt-drag preview: enables sharpening amount on a RAW fixture, Alt-drags sharp_masking from ~25% to ~80%, verifies canvas.detail-mask shows non-uniform grayscale pixels whose mean luminance decreases as masking rises, and verifies canvas.detail-mask unmounts and the photo settles with updated masking (> 50) on release.',
+    fixture: 'RAW fixture (e.g. build/gui-tools/local-cr2.json)',
+    liveValidated: true,
+    verification: 'Linux ARM64 system WebKitGTK 2.54.2, Wayland DPR 2, empty workspace 9 maximized (viewport 1706x911), original workspace 1 restored. Run 2027-01-01T21-03-04.129Z_a21ccd28_8d403646 (IMG_2586.CR2; app SHA-256 782bc59dbbdd7d7825682f1e03ad152a1fae37eaa66768b2a5c99b7cebb27475; engine SHA-256 3f408bbc2c332c22a0b2a622dbf37af5a4254ab87e2782e156533c1cc84cab86; 0 CSP violations; usm_amount=50, sharp_masking 26 -> 79, mask mean luminance 242.03 -> 97.97, unmounted and settled on release).',
+  },
   'rasterfile-card': {
     verification: 'Linux ARM64 WebKitGTK 2.54.2, Wayland, empty workspace 9 maximized (viewport about 2556 wide), original workspace restored. Run 2026-12-21T20-40-52.470Z_0c7b3cc3_53bb426f (stairs-to-mountain.jpg).',
     scope: 'Advanced Technical > External raster masks (rasterfile): empty status reads No mask imported, Import… button is present and enabled, Clear button is absent/disabled, and Mode <select> updates cleanly to only red and only green',

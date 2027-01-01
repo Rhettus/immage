@@ -129,6 +129,7 @@ void session_close_session(void)
 #ifdef HAVE_AI
   ai_denoise_forget();
 #endif
+  masks_detail_cache_clear();
   if(_s.ppipe_ok) dt_dev_pixelpipe_cleanup(&_s.ppipe);
   _s.ppipe_ok = FALSE;
   if(_s.spipe_ok) dt_dev_pixelpipe_cleanup(&_s.spipe);

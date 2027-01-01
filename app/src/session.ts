@@ -3295,6 +3295,21 @@ export class Session {
   // slower (notes/perf-cancel-sharp.md)
   // `leaving`: only leaving the photo stops it (stopSharp), not an edit
   private sharp: { sent: boolean; leaving: boolean } | null = null;
+  // While the opaque ⌥-drag mask overlay covers the photo (App.tsx,
+  // detailCanvas), edits still reach the engine via set_params so mask_map
+  // sees them immediately, without rendering hidden photo frames underneath.
+  private maskPreview = false;
+  private maskPreviewDirty = false;
+  setMaskPreview(on: boolean) {
+    if (this.maskPreview === on) return;
+    this.maskPreview = on;
+    if (!on && this.maskPreviewDirty && !this.closing && !this.gone) {
+      this.maskPreviewDirty = false;
+      this.needRender = true;
+      void this.pump();
+    }
+  }
+
   // the photo is being left: its settled frame under way, which can take
   // seconds, would hold the next photo's open, as would the pad's turn. the
   // edits sent with it are in the engine either way
@@ -4430,9 +4445,12 @@ export class Session {
         const ahead = this.aheadReduced;
         this.aheadReduced = null;
         // Batch edits use the same module maps and mask transport, without
-        // rendering previews for photos that are not on screen.
-        if (this.background || this.leaving || this.away) {
+        // rendering previews for photos that are not on screen. An active
+        // opaque ⌥-drag mask overlay covers the photo, so edits still reach
+        // the engine immediately for mask_map without rendering hidden frames.
+        if (this.background || this.leaving || this.away || this.maskPreview) {
           for (const edit of edits) await this.pumpTyped("set_params", () => commands.setParams(edit));
+          if (this.maskPreview) this.maskPreviewDirty = true;
           continue;
         }
         // what the render shows is settled by now, whatever changes during it

@@ -727,6 +727,7 @@ gboolean masks_zones(const int width, const int height, const float w, const _st
                      const char *out, JsonBuilder *b, char **err);
 gboolean masks_mask_map(const char *name, const char *op, const gboolean invert, int *width, int *height,
                         const double vscale, const int vx, const int vy, const char *out, char **err);
+void masks_detail_cache_clear(void);
 gboolean masks_attach_mask(dt_iop_module_t *m, const char *name, const gboolean invert, char **err);
 
 // library.c
