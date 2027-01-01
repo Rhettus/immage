@@ -124,6 +124,8 @@ Performance
 
 Bug fixes
 
+- **Filmstrip while a folder loads:** The open photo now keeps its border and
+  stays in view while Immage is still reading the folder.
 - **Photos with damaged metadata:** One such photo no longer stops a folder from
   loading, and you can still edit it. If Immage cannot save the photo, it tells
   you which field to correct. Files that cannot be opened are now listed instead

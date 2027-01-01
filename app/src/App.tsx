@@ -14634,7 +14634,8 @@ export default function App() {
                               : reading ? "reading the folder…"
                               : images.length ? "no photos match the filters"
                               : folder ? `no photos in this folder${includeSub ? "" : " (Include subfolders shows its subfolders' photos)"}`
-                              : "add a folder to start"} current={inspectedEntry?.imgid ?? null} currentKey={inspectedEntry ? knownKey(inspectedEntry) : null} loader={loader.current!} onMenu={showFileMenu}
+                              : "add a folder to start"} current={inspectedEntry?.imgid ?? null}
+                       currentKey={inspectedEntry ? knownKey(inspectedEntry) : !grid && current ? `0:${current.path}` : null} loader={loader.current!} onMenu={showFileMenu}
                        height={layout.stripHeight} grid={grid} gridSize={gridSize} onGridZoom={zoomGrid} selection={selection} onPick={pickPhoto}
                        gridViewKey={JSON.stringify([folder, includeSub, immich?.search, filter, statsResult?.id])}
                        gridFolderKey={folder && saveFolderPosition && !immich && !reviewing && !filling

@@ -903,7 +903,7 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
   padding: 4px; border-radius: 4px; color: #fff; background: #000b; pointer-events: none; }
 .thumb.known .thumb-image .video-badge { position: static; }
 
-.thumb.active .thumb-image canvas { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }
+.thumb.active .thumb-image canvas, .thumb.active .thumb-image .placeholder { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }
 .thumb.candidate .thumb-image canvas { outline: 2px solid var(--accent); outline-offset: 1px; }
 .thumb .placeholder {
   display: grid; place-items: center; width: 100%; height: 100%; border-radius: 2px; background: var(--inset, #262626);
