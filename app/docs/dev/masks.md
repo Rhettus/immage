@@ -513,8 +513,8 @@ until one is checked: then `CopyDialog` calls App's `readCopyMasks` once, in
 an engine turn, on the open photo or on a grid photo opened in the
 background, for the checked masks not read yet (`masksToRead`), one read at a
 time. Unchecking every mask or closing the dialog stops it before its next
-step (a model already running finishes); Copy waits only while a checked mask
-is being read. A read that fails, or gives nothing while still wanted, marks
+step (a model already running finishes); Copy waits while a checked mask is
+being read or is still to be read. A read that fails, or gives nothing while still wanted, marks
 its masks as unreadable: they are copied in place, said so, and not read
 again.
 
@@ -556,7 +556,9 @@ slower than the landscape model, runs only when a reading is `unsure` (under
 - Every subtract that takes something away stays, in order: `kept` when half
   of it is inside the read area (a hole) or it cuts a kept stroke, `fix`
   otherwise (a trim of the brush's spill, which the area's own edge replaces;
-  the dialog may leave it out).
+  the dialog may leave it out). One that later adds painted back, all but 20%
+  of what it took (`UNDONE`), is dropped. Of one painted back in part, the adds
+  that gave back 10% or more (`GRAZE`) stay after it, with its kind.
 - An AI mask's strokes are read in order, each by what it changed in the mask
   so far, against what each description would change from the same mask. The
   mask's own areas are not offered. An add can only be an area (a range only

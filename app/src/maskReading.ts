@@ -74,6 +74,10 @@ const SOFT_FEATHER = 0.1;
 // a stroke with less than this share inside what the mask was read as is
 // away from it
 const INSIDE = 0.5;
+// a subtract that later strokes painted back, but for this share of what it
+// took, is undone; a later stroke that gave back less than this share of it
+// only grazes it
+const UNDONE = 0.2, GRAZE = 0.1;
 // a reading this good stands whatever other areas a model could add: the
 // Subject model, by far the slowest, runs only for masks read less surely
 const SURE = 0.8;
@@ -445,15 +449,28 @@ function drawnMeaning(plan: { shapes: Drawn[]; density: number }, raw: Float32Ar
   // subtract that takes something away. a hole inside the area is kept as it
   // is; one trimming the brush past the area's edge may only have suited this
   // photo, as the area brings its own edge, so it is a fix the copy may leave
-  // out. the opacity carries the density, so kept brushes go at full strength
+  // out. one painted back over later is gone; one painted back in part keeps
+  // the strokes that did it, as the area alone would leave the whole hole.
+  // the opacity carries the density, so kept brushes go at full strength
   const strength = (s: Drawn): Drawn => (s.type === "brush" && s.mode !== "subtract" && plan.density < 1 ? { ...s, density: 1 } : s);
+  const repaint = new Map<number, Part["kind"]>();
   plan.shapes.forEach((s, k) => {
     if (away.has(k)) { parts.push({ shape: strength(s), kind: "kept" }); return; }
-    if (!subtract[k]) return;
-    const n = sum(covs[k]);
-    if (n < 1 || overlap(covs[k], combine(covs, subtract, k)) < 1) return;
+    if (!subtract[k]) {
+      const kind = repaint.get(k);
+      if (kind) parts.push({ shape: strength(s), kind });
+      return;
+    }
+    const n = sum(covs[k]), before = combine(covs, subtract, k), taken = map(covs[k], (v, i) => v * before[i]), lost = sum(taken);
+    if (n < 1 || lost < 1) return;
+    // what the later adds alone leave of it: another subtract keeps its own
+    const adds = covs.flatMap((c, j) => (j > k && !subtract[j] ? [{ j, c }] : []));
+    if (sum(map(taken, (v, i) => adds.reduce((left, { c }) => Math.min(left, 1 - c[i]), v))) / lost <= UNDONE) return;
     const inside = overlap(covs[k], r.cand!.map) / n >= INSIDE;
-    parts.push({ shape: s, kind: inside || [...away].some((a) => a < k && overlap(covs[k], covs[a]) >= 1) ? "kept" : "fix" });
+    const kind = inside || [...away].some((a) => a < k && overlap(covs[k], covs[a]) >= 1) ? "kept" : "fix";
+    parts.push({ shape: s, kind });
+    for (const { j, c } of adds)
+      if (overlap(taken, c) / lost >= GRAZE && repaint.get(j) !== "kept") repaint.set(j, kind);
   });
   return { parts, read: [{ desc: d, subtract: false }], ai: false, opacity: plan.density, unsure };
 }

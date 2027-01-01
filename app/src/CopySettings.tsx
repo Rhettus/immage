@@ -334,7 +334,9 @@ export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }:
     if (on.has(AUTO_WB_ON_PASTE)) next.add(AUTO_WB_ON_PASTE);
     setOn(next);
   };
-  const readingMasks = masksOn && reading.some((n) => match.has(n));
+  // a checked mask still to be read holds Copy, also while it waits for the
+  // read of one unchecked meanwhile
+  const readingMasks = masksOn && !!readMasks && masksToRead(matchable, match, readings.results, failed, false).length > 0;
   const canCopy = [...on].some((id) => !isSkip(id)) && !readingMasks;
   const copy = () => {
     if (!canCopy) return;

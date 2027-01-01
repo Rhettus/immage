@@ -207,6 +207,23 @@ test('a hole taken out of a brushed sky stays in place, and the dialog counts it
   }
 });
 
+test('a hole painted back is not copied, and one painted back in part keeps the stroke that did it', () => {
+  const disc = (cx, r) => grid((x, y) => (Math.hypot(x - cx, (y - 0.2) * h / w) < r ? 1 : 0));
+  const read = (hole, back, extra = {}) => {
+    const plan = R.planOf({ shapes: [stroke(extra), stroke({ mode: 'subtract' }), stroke(extra)] });
+    const covs = [brush(sky), hole, back].map((c, k) => (k === 1 ? c : c.map((v) => v * (extra.density ?? 1))));
+    const meaning = R.meaningOf(plan, covs, scene);
+    assert.deepEqual(meaning.read.map((x) => x.desc), [{ kind: 'area', area: 'sky' }]);
+    return R.shapesOf(meaning, true).map((s) => [s.type, s.mode ?? 'add', s.density ?? null]);
+  };
+  const area = ['object', 'add', null], cut = ['brush', 'subtract', 1], back = ['brush', 'add', 1];
+  assert.deepEqual(read(disc(0.5, 0.1), disc(0.5, 0.15)), [area], 'all of it');
+  assert.deepEqual(read(disc(0.5, 0.1), disc(0.5, 0.15), { density: 0.5 }), [area], 'at half density');
+  assert.deepEqual(read(disc(0.5, 0.1), disc(0.58, 0.1)), [area, cut, back], 'part of it');
+  assert.deepEqual(read(disc(0.5, 0.1), disc(0.58, 0.1), { density: 0.5 }), [area, cut, back], 'at full strength under the opacity');
+  assert.deepEqual(read(disc(0.5, 0.1), disc(0.69, 0.1)), [area, cut], 'a graze');
+});
+
 test('a subtract trimming a loose brush past the sky\'s edge is a fix the copy may leave out', () => {
   // a loose sky brush, spilling onto the ground, trimmed back below the horizon
   const loose = brush(grid((x, y) => (y < 0.5 ? 1 : 0)), 1);

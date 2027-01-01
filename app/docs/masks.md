@@ -133,10 +133,11 @@ these, and the line says why:
   so.
 
 A stroke that takes away from an area stays too. A hole inside the sky is
-kept in its place, and the line counts it. A stroke that trims the brush back
-where it spilled past the sky's edge stays in place unless you check **Leave
-out … strokes that trim the brush past the area's edge**: each photo's sky
-brings its own edge.
+kept in its place, and the line counts it. If you painted part of the hole
+back, that stroke is kept too. A hole you painted back completely is not
+copied. A stroke that trims the brush back where it spilled past the sky's
+edge stays in place unless you check **Leave out … strokes that trim the brush
+past the area's edge**: each photo's sky brings its own edge.
 
 Linear gradients and feathered radial gradients keep their soft edge only in
 place, so masks with them are copied in place and are not listed. A brush at
