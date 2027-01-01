@@ -13,7 +13,11 @@ registerHooks({
     if(ctx.parentURL?.endsWith('/batchPaste.ts')&&spec==='./session')return {url:data('export class Session {}; export const instanceKey=()=>{}, mapOpOf=()=>{};'),shortCircuit:true};
     if(ctx.parentURL?.endsWith('/batchPaste.ts')&&spec==='./pasteDefaults')return {url:data('export const filterValuesForPhoto=v=>v; export const withModuleChoices=v=>v;'),shortCircuit:true};
     if (spec === './i18n') {
-      return { url: data('export const t = key => key;'), shortCircuit: true };
+      // English, with {name} filled in and _one/_other by `n`, as i18nCore does
+      return { url: data(`const en=${readFileSync(new URL('../app/src/locales/en.json',import.meta.url),'utf8')};
+        export const t=(key,v={})=>{const k=typeof v.n==='number'?key+(v.n===1?'_one':'_other'):key;
+          return (en[k]??en[key]??key).replace(/\\{(\\w+)\\}/g,(m,x)=>x in v?String(v[x]):m);};
+        export const formatNumber=String; export const formatList=a=>new Intl.ListFormat('en').format(a);`), shortCircuit: true };
     }
     if (ctx.parentURL?.endsWith('/batchPaste.ts') && spec === './library') {
       return { url: data('export const usableLensLabel = () => { throw Error("Lens metadata is unavailable in this fixture"); }; export const metadataFieldId = field => ["rating", "labels", "location", "keywords"].includes(field) ? field : null; export const metadataFieldIncomplete = (image, ...fields) => !!image.metadata_incomplete_fields?.some(field => fields.includes(field)) || (image.metadata_incomplete === true && !image.metadata_incomplete_fields?.length);'), shortCircuit: true };
@@ -30,6 +34,7 @@ registerHooks({
   }
 });
 const {recalculateAiMasks,validateAiPaste}=await import('../app/src/batchPaste.ts');
+const {masksSkippedText}=await import('../app/src/pasteMessages.ts');
 const paths=[{hole:false,points:[[0,0,0,0,0,0],[1,0,1,0,1,0],[0,1,0,1,0,1]]}];
 const make=shape=>({values:{exposure:1},masks:[{name:'renamed',invert:true,opacity:35,hidden:true,refine:{feather:22,blur:2,detail:.1,contrast:.2},values:{l_exposure:.5},shapes:[shape,{type:'gradient',x:.2,y:.3,angle:40,width:.5}]}]});
 
@@ -94,8 +99,9 @@ test('legacy rejection, no-op clips, empty selections and inference errors',asyn
   globalThis.aiInvoke=()=>{throw Error('unexpected inference');};
   assert.deepEqual(await recalculateAiMasks({values:{},masks:[]}),{values:{},masks:[]});
   const clip=make({type:'object',paths,ai:{kind:'sky',inset:true,backdrop:false}});
-  globalThis.aiInvoke=async cmd=>cmd==='ai_mask'?[]:undefined;
-  await assert.rejects(recalculateAiMasks(clip),/renamed.*nothing found/);
+  globalThis.aiInvoke=async cmd=>cmd==='ai_mask'||cmd==='ai_object'?[]:undefined;
+  // an empty area is left out (below); an empty selected object fails
+  await assert.rejects(recalculateAiMasks(make({type:'object',paths,ai:{kind:'object',points:[[.5,.5,1]],inset:false,backdrop:false}})),/renamed.*nothing found/);
   globalThis.aiInvoke=async cmd=>{if(cmd==='ai_mask')throw Error('inference failed');};
   await assert.rejects(recalculateAiMasks(clip),/renamed.*inference failed/);
 });
@@ -110,7 +116,7 @@ test('a face mask takes its parts to every face of the target and never download
   assert.equal(shape.ai.points,undefined,'the source\'s picked faces are not the target\'s');
   assert.deepEqual(shape.ai.parts,['skin','lips']);assert.deepEqual(shape.pixels,pixels);
   calls.length=0;globalThis.aiInvoke=async(cmd,args)=>{calls.push({cmd,args});return cmd==='ai_model_status'?{installed:false,bytes:0,download_bytes:1}:undefined;};
-  await assert.rejects(recalculateAiMasks(make({type:'object',paths:[],ai})),/app\.status\.faceModelMissing/);
+  await assert.rejects(recalculateAiMasks(make({type:'object',paths:[],ai})),/face masks need their model/);
   assert.deepEqual(calls.map(c=>c.cmd),['ai_model_status'],'no ai_model_ensure, no ai_face');
 });
 test('a click picks the nearest face whose enlarged box holds it, as the engine does',async()=>{
@@ -122,4 +128,72 @@ test('a click picks the nearest face whose enlarged box holds it, as the engine 
   assert.equal(faceAt(faces,.86,.72,1.5),2,'just outside the box');
   assert.equal(faceAt(faces,.6,.9,1.5),-1,'off every face');
   assert.equal(faceAt([],.5,.5,1.5),-1);
+});
+// a one-click area the photo lacks: its mask is left out of that photo and
+// named, instead of failing the paste (#184's review)
+test('an area the photo lacks is left out, and its mask when no other area adds to it',async()=>{
+  const found=new Set(['sky']);
+  globalThis.aiInvoke=async(cmd,args)=>cmd==='ai_mask'?(found.has(args.kind)?paths:[]):undefined;
+  const area=(kind,mode)=>({type:'object',paths:[],ai:{kind,inset:false,backdrop:false},...(mode&&{mode})});
+  const brush={type:'brush',points:[[0.2,0.8]],size:0.05,hardness:1,density:1};
+  const mask=(name,shapes)=>({name,invert:false,values:{},shapes});
+  const clip={values:{},masks:[
+    mask('water only',[area('water')]),
+    mask('dark water',[area('water'),{type:'luminance',lo:null,hi:-3,feather:1}]),
+    mask('water and a dab',[area('water'),brush]),
+    mask('sky and water',[area('sky'),area('water')]),
+    mask('sky less water',[area('sky'),area('water','subtract')]),
+  ]};
+  const skipped=[];
+  const result=await recalculateAiMasks(clip,skipped);
+  assert.deepEqual(result.masks.map(m=>m.name),['sky and water','sky less water']);
+  assert.deepEqual(skipped,['water only','dark water','water and a dab']);
+  assert.deepEqual(result.masks[0].shapes.map(s=>s.ai.kind),['sky']);
+  assert.deepEqual(result.masks[1].shapes.map(s=>[s.ai.kind,s.mode]),[['sky',undefined]]);
+});
+test('a plain Sky mask on a photo without sky is skipped like a matched one; a selected object still fails',async()=>{
+  globalThis.aiInvoke=async(cmd)=>cmd==='ai_mask'||cmd==='ai_object'?[]:undefined;
+  const skipped=[];
+  const r=await recalculateAiMasks({values:{},masks:[{name:'Sky',invert:false,values:{},shapes:[{type:'object',paths:[],ai:{kind:'sky',inset:false,backdrop:false}}]}]},skipped);
+  assert.deepEqual(r.masks,[]);
+  assert.deepEqual(skipped,['Sky']);
+  await assert.rejects(recalculateAiMasks({values:{},masks:[{name:'Cup',invert:false,values:{},shapes:[{type:'object',paths:[],ai:{kind:'object',points:[[0.5,0.5,1]],inset:false,backdrop:false}}]}]}),/nothing found/);
+});
+test('the paste names the masks left out and the first photos',()=>{
+  assert.equal(masksSkippedText([]),'');
+  const one=masksSkippedText([{path:'/a/b/one.jpg',masks:['Sky']}]);
+  assert.match(one,/Sky/); assert.match(one,/one\.jpg/); assert.match(one,/1 photo without/);
+  const many=masksSkippedText(Array.from({length:7},(_,i)=>({path:`/p/${i}.jpg`,masks:['Sky','Water']})));
+  assert.match(many,/7 photos/); assert.match(many,/Sky and Water/); assert.match(many,/4\.jpg…$/); assert.doesNotMatch(many,/5\.jpg/);
+});
+
+// the second review of #184: a missing area counts as covering nothing, so a
+// mask is what it was there. checked against maskAt at points over the photo
+test('a mask that excludes a missing area covers what it covered, the whole photo where nothing is left', async () => {
+  const { maskAt } = await import('../app/src/masks.ts');
+  globalThis.aiInvoke = async (cmd, args) => cmd === 'ai_mask' ? (args.kind === 'subject' ? paths : []) : undefined;
+  const area = (kind, mode) => ({ type: 'object', paths: [], ai: { kind, inset: false, backdrop: false }, ...(mode && { mode }) });
+  const dab = (mode) => ({ type: 'brush', points: [[0.3, 0.7]], size: 0.1, hardness: 1, density: 1, ...(mode && { mode }) });
+  const disc = { type: 'ellipse', x: 0.7, y: 0.4, rx: 0.15, ry: 0.15, angle: 0, feather: 0 };
+  const mask = (name, shapes, invert = false) => ({ name, invert, values: {}, shapes });
+  const clip = { values: {}, masks: [
+    mask('all but sky, plus a disc', [area('sky', 'subtract'), disc]),
+    mask('all but sky, less a dab', [area('sky', 'subtract'), dab('subtract')]),
+    mask('inverted sky', [area('sky')], true),
+    mask('inverted sky and a dab', [area('sky'), dab()], true),
+    mask('subject less sky', [area('subject'), area('sky', 'subtract')]),
+    mask('inverted sky, dark tones', [area('sky'), { type: 'luminance', lo: null, hi: -3, feather: 1 }], true),
+  ] };
+  const skipped = [];
+  const result = await recalculateAiMasks(clip, skipped);
+  assert.deepEqual(skipped, ['inverted sky, dark tones'], 'only the one an engine mask cannot keep');
+  // the source's masks as this photo has them: no sky, the subject found
+  const before = structuredClone(clip.masks).map((m) => ({ ...m, shapes: m.shapes.map((s) => s.type === 'object' && s.ai.kind === 'subject' ? { ...s, paths } : s) }));
+  for (const m of result.masks) {
+    const was = before.find((b) => b.name === m.name);
+    for (let j = 0.05; j < 1; j += 0.1) for (let i = 0.05; i < 1; i += 0.1)
+      assert.ok(Math.abs(maskAt(m, i, j, 300, 200, null) - maskAt(was, i, j, 300, 200, null)) < 1e-6, `${m.name} at ${i.toFixed(2)},${j.toFixed(2)}`);
+  }
+  assert.equal(result.masks.find((m) => m.name === 'all but sky, plus a disc').shapes.length, 1, 'the whole photo, not the disc alone');
+  assert.equal(result.masks.find((m) => m.name === 'inverted sky').invert, false);
 });

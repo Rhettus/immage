@@ -170,6 +170,7 @@ jobs:
             verify/folder-tree.test.mjs \
             verify/i18n-keys.test.mjs \
             verify/ai-mask-paste.test.mjs \
+            verify/mask-reading.test.mjs \
             verify/pixel-mask-page.test.mjs \
             verify/batch-reset.test.mjs \
             verify/keyword-ranking.test.mjs \

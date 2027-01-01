@@ -503,6 +503,95 @@ Preset previews restore module topology after rendering, including removing
 instances created only for a preview. This keeps module order out of the saved
 edit and prevents preview tiles from invalidating paste snapshot hashes.
 
+## Copying masks by meaning
+
+Drawn masks are copied in place unless the copy asks to match them. The
+Copy Settings dialog lists the masks `planOf` can read (`matchable` in
+`maskScene.ts`, returned by App's `readCopyModules` from the session it
+already opens) with a **match on each photo** box each. Nothing else runs
+until one is checked: then `CopyDialog` calls App's `readCopyMasks` once, in
+an engine turn, on the open photo or on a grid photo opened in the
+background, for the checked masks not read yet (`masksToRead`), one read at a
+time. Unchecking every mask or closing the dialog stops it before its next
+step (a model already running finishes); Copy waits while a checked mask is
+being read or is still to be read. A read that fails, or gives nothing while still wanted, marks
+its masks as unreadable: they are copied in place, said so, and not read
+again.
+
+`maskScene.ts` gathers the source's maps on a grid of 256 pixels on the long
+side: the landscape model's areas (`ai_mask` with no stored pixels, so nothing
+is written beside the photo), the scene luminance in EV from thirteen
+`range_map` luminance ranges two EV apart (each fades linearly in luminance
+over the two EV below its level, so a point inside a fade gives its exact
+level), and each shape's coverage (`shapeCoverage`). The readings run in
+`maskReading.worker.ts` (inline under Node). The Subject model, several times
+slower than the landscape model, runs only when a reading is `unsure` (under
+`SURE`, 0.8), and those masks are read again with it.
+
+`maskReading.ts` does the rest without the engine:
+
+- `planOf` reads masks of brushes and hard ellipses (`drawn`), and AI area
+  masks that carry other shapes (`ai`). Masks with ranges, pixel or raster
+  members, depth ranges, faces or Select Object are pasted as before. A
+  drawn mask with a gradient or an ellipse feathered over more than 10% of its
+  radius (`isSoft`), or with brushes of different densities, is copied in
+  place; one shared density goes across as a share of the mask's opacity.
+- A drawn mask covering 85% of the photo or more stays in place (`whole`).
+  Otherwise it is compared with every area, the tones below or above each 5%
+  level of the source's EV, and each area's dark or bright part, by soft IoU.
+  Tones taking in less than 3% or more than 80% of the photo are not offered.
+  A tone's soft edge is tried at 0.1, 0.25, 0.5 and 1 EV; an area's dark or
+  bright part uses a quarter of the source's 5-95% spread of tones
+  (`toneFeather`). Each description is also tried spread by 2% and 4% of the
+  width (a loose brush spills), an area also shrunk by the same (a careful
+  brush stops short of its edges) and as an ellipse from its moments; each
+  looser try costs 0.03 a step, and a part of an area 0.04. The best at
+  `THRESHOLD` (0.65) or more stands for the mask.
+- An add stroke with less than half its coverage where the reading reaches
+  (`reach`: the description loosened as it was matched) is away from it. With
+  an area reading, such strokes stay in place after the area as long as the
+  rest still reads the same; with a tone, the mask stays in place (`strays`),
+  since the range would narrow them. Kept brushes go at full density, since
+  the opacity carries it.
+- Every subtract that takes something away stays, in order: `kept` when half
+  of it is inside the read area (a hole) or it cuts a kept stroke, `fix`
+  otherwise (a trim of the brush's spill, which the area's own edge replaces;
+  the dialog may leave it out). One that later adds painted back, all but 20%
+  of what it took (`UNDONE`), is dropped. Of one painted back in part, the adds
+  that gave back 10% or more (`GRAZE`) stay after it, with its kind.
+- An AI mask's strokes are read in order, each by what it changed in the mask
+  so far, against what each description would change from the same mask. The
+  mask's own areas are not offered. An add can only be an area (a range only
+  narrows a mask); a subtract can be an area or a tone, which becomes the
+  mask's one luminance range. Soft and partial strokes stay in place. A stroke
+  under the threshold is a `fix`: kept in place unless the dialog's **Leave
+  out** box is checked (`shapesOf`); a mask whose strokes are all fixes is
+  still a reading, so the box is offered. With no areas at all (models
+  missing or failed) the mask stays in place (`noAreas`).
+
+`meaningOf` returns the parts in order (`read`, `kept` or `fix`), what was
+read, and the opacity share, or why the mask stays in place (`NoMeaning`).
+The dialog shows a line for each (`meaningLine`); `matchedShapes` gives
+`makeClip` the shapes of the matched ones as `byMeaning`.
+
+On paste `recalculateAiMasks` finds each area on the target as for any AI
+mask. A one-click area (Subject, Background or a landscape kind, with no
+clicked points) that finds nothing counts as covering nothing
+(`withoutAbsent`): the shapes that then change nothing go (an add over a
+whole mask, a subtract from an empty one), and a mask left with no drawn
+shape is the whole photo (`WHOLE_FRAME`, an ellipse past every corner) or
+nothing. A non-inverted mask whose added area went, with no other area
+added, is left out, as is one covering nothing, or an inverted one with a
+range that would need an empty shape; the names go to the paste's result as
+`maskSkips`, and `masksSkippedText` (`pasteMessages.ts`) adds them
+to the status line. Select Object, a face or a depth range finding nothing
+still fails the paste.
+
+benchmarking/mask-reading/ measures the reading: `scenes.mjs` saves each
+photo's areas and tones once, `evaluate.mjs` reads simulated masks against
+them, and `timing.mjs` times a copy and a paste onto 20 photos. Its README has
+the results.
+
 ## Assistant mask tools
 
 The MCP server's `list_masks`, `add_mask`, `edit_mask` and `delete_mask`

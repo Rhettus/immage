@@ -321,6 +321,8 @@ const COMMANDS = {
   look_apply: async ({ path }) => (await request({ cmd: "look", path })).look,
   // only the idle base can be canceled, and the harness never asks for one
   cancel_base: () => Promise.resolve(),
+  // installed: in startEngine's models folder
+  ai_model_status: async ({ id }) => ({ installed: !!models.dir && existsSync(join(models.dir, id, "config.json")), bytes: 0, download_bytes: 0 }),
   // a model is copied from models.source in place of the download
   ai_model_ensure: async ({ id }) => {
     if (!existsSync(join(models.dir, id, "config.json"))) cpSync(join(models.source, id), join(models.dir, id), { recursive: true });

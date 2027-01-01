@@ -168,6 +168,9 @@ to one photo.
   available.
 - **Masks** replaces the target's masks and recalculates AI selections for
   each photo. See [Copying AI masks](masks.md#copying-ai-masks-between-photos).
+  Drawn masks are copied to the same place. Check a listed mask to find what
+  it covers, such as the sky, again on each photo instead. See
+  [Copy drawn masks by what they cover](masks.md#copy-drawn-masks-by-what-they-cover).
 - **Advanced modules** copies the modules you changed in Advanced mode that
   Basic does not show, and whether they are on. The dialog lists them. Clear a
   module to leave it out. Immage remembers this for each kind of module.
