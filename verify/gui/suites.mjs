@@ -941,6 +941,13 @@ export const cases = {
     liveValidated: true,
     limitation: 'Requires a RAW fixture with overexposed highlights. Also checks the popover size and position and the selected choice fill. Right-click leaves WebKitWebDriver prone to dropping later left drags, so run alone or after drag cases.',
   },
+  'rail-hide': {
+    verification: 'Linux ARM64 system WebKitGTK 2.54.2, Wayland DPR 2, empty workspace 9 maximized (viewport 1706x915), original workspace restored. Run 2027-01-01T18-16-03.740Z_dc1bab94_0ebf5000 (stairs-to-mountain.jpg; 0 CSP violations; verified People, Map, and Print hide/restore, active Print returning to Adjustments, essential icons refusing Hide, and immage.rail.hidden persistence and removal).',
+    scope: 'Tool rail right-click hiding and re-enabling: optional tools (People, Map, Zone System, Film Simulation, Film Negative, Presets, Print) hide via icon right-click, essential icons (including Export, Quick Start Guide, Keyboard Shortcuts, Preferences) never offer Hide, hiding active Print returns the right panel to Adjustments, empty-rail right-click restores individual tools or Show all, and immage.rail.hidden persists and clears.',
+    fixture: 'any',
+    liveValidated: true,
+    limitation: 'Runs in English. Right-click cases should run alone or after drag cases on WebKitWebDriver.',
+  },
   'rasterfile-card': {
     verification: 'Linux ARM64 WebKitGTK 2.54.2, Wayland, empty workspace 9 maximized (viewport about 2556 wide), original workspace restored. Run 2026-12-21T20-40-52.470Z_0c7b3cc3_53bb426f (stairs-to-mountain.jpg).',
     scope: 'Advanced Technical > External raster masks (rasterfile): empty status reads No mask imported, Import… button is present and enabled, Clear button is absent/disabled, and Mode <select> updates cleanly to only red and only green',

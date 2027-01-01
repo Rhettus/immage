@@ -117,6 +117,10 @@ import { ReviewOverlays, ToastOverlay } from "./CullTray";
 import type { KeywordChange } from "./cullKeywords";
 import type { Arranged } from "./CullGroups";
 import { FACE_MODEL, FACE_MODEL_MISSING as FACE_MISSING, withInstalledModel, withModel } from "./aiModel";
+import { PeopleMenu, type MenuItem as RailMenuItem, type MenuState as RailMenuState } from "./PeopleMenu";
+import { SecondaryClickGuard } from "./secondaryClick";
+import { hiddenRailItemsInOrder, hideRailItemInSet, isHideableRailItem, loadHiddenRailItems, RAIL_ITEM_LABEL_KEYS,
+         saveHiddenRailItems, showRailItemInSet, type HideableRailItem } from "./railPrefs";
 import { pixelAt, setProbe, type RGB } from "./probe";
 import { NEG_DEFAULT_PROFILE, negativeProfiles } from "./negProfiles";
 import { anchored, whitePatch, type WB, pickedCoefficients, previewWB, previewTemperature, WB_REFINEMENTS, NEGATIVE_WB_REFINEMENTS, wbConverged, cameraUsedAutoWB } from "./wb";
@@ -946,6 +950,98 @@ export default function App() {
   const leftScroll = useRef<HTMLDivElement>(null);
   const rightAside = useRef<HTMLElement>(null);
   const rail = useRef<HTMLElement>(null);
+  const [hiddenRail, setHiddenRail] = useState<Set<HideableRailItem>>(loadHiddenRailItems);
+  const [railMenu, setRailMenu] = useState<RailMenuState | null>(null);
+  const railClickGuard = useRef(new SecondaryClickGuard());
+  const commitHideRailItem = (id: HideableRailItem) => {
+    if (id === "people" && peopleOn) setPeopleOn(false);
+    else if (id === "map" && layoutRef.current.right && rightMode === "map") setRightMode("adjust");
+    else if ((id === "zones" || id === "film" || id === "negative" || id === "presets" || id === "print") && rightMode === id) {
+      setRightMode("adjust");
+    }
+    setHiddenRail((prev) => {
+      const next = hideRailItemInSet(prev, id);
+      saveHiddenRailItems(next);
+      return next;
+    });
+  };
+  const hideRailItem = (id: HideableRailItem) => {
+    if (id === "map" && layoutRef.current.right && rightMode === "map" && geotagState().draft) {
+      askMapClose(() => commitHideRailItem("map"));
+      return;
+    }
+    commitHideRailItem(id);
+  };
+  const showRailItem = (id: HideableRailItem) => {
+    setHiddenRail((prev) => {
+      const next = showRailItemInSet(prev, id);
+      saveHiddenRailItems(next);
+      return next;
+    });
+  };
+  const showAllRailItems = () => {
+    setHiddenRail(() => {
+      const next = new Set<HideableRailItem>();
+      saveHiddenRailItems(next);
+      return next;
+    });
+  };
+  const onRailContextMenu = (e: React.MouseEvent<HTMLElement>) => {
+    // Preserve existing rail button menus (e.g. Library's Immich results menu)
+    if (e.defaultPrevented) return;
+    railClickGuard.current.contextMenu(e.button);
+    const target = e.target as HTMLElement | null;
+    let button = target?.closest<HTMLElement>("button") ?? null;
+    // Disabled buttons do not receive pointer events; hit-test them so
+    // right-clicking a disabled optional tool still offers Hide.
+    if (!button && rail.current) {
+      for (const candidate of rail.current.querySelectorAll<HTMLElement>("button")) {
+        const r = candidate.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+          button = candidate;
+          break;
+        }
+      }
+    }
+    e.preventDefault();
+    if (button) {
+      const railId = button.dataset.railItem;
+      if (!isHideableRailItem(railId)) return;
+      const name = t(RAIL_ITEM_LABEL_KEYS[railId]);
+      setRailMenu({
+        x: e.clientX,
+        y: e.clientY,
+        items: [{ label: t("app.rail.menu.hide", { name }), run: () => hideRailItem(railId) }],
+      });
+      return;
+    }
+    const hidden = hiddenRailItemsInOrder(hiddenRail);
+    const items: RailMenuItem[] = hidden.length === 0
+      ? [{ note: t("app.rail.menu.allShown") }]
+      : [
+          ...hidden.map((id) => ({
+            label: t("app.rail.menu.show", { name: t(RAIL_ITEM_LABEL_KEYS[id]) }),
+            run: () => showRailItem(id),
+          })),
+          ...(hidden.length > 1 ? ["sep" as const, { label: t("app.rail.menu.showAll"), run: showAllRailItems }] : []),
+        ];
+    setRailMenu({ x: e.clientX, y: e.clientY, items });
+  };
+  const onRailKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.code === "Enter" || e.code === "Space") railClickGuard.current.pointerDown(0);
+    if (e.code !== "ContextMenu" && !(e.shiftKey && e.code === "F10")) return;
+    const button = (e.target as HTMLElement | null)?.closest<HTMLElement>("button");
+    const railId = button?.dataset.railItem;
+    if (!button || !isHideableRailItem(railId)) return;
+    e.preventDefault();
+    const r = button.getBoundingClientRect();
+    const name = t(RAIL_ITEM_LABEL_KEYS[railId]);
+    setRailMenu({
+      x: r.left,
+      y: r.top,
+      items: [{ label: t("app.rail.menu.hide", { name }), run: () => hideRailItem(railId) }],
+    });
+  };
   const stripSlot = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   // the floating filmstrip sits just above the toolbar
@@ -15411,7 +15507,11 @@ export default function App() {
       </div>
       {/* the gap before the rail's column */}
       <div />
-      <nav className="rail" ref={rail}>
+      <nav className="rail" ref={rail}
+           onPointerDown={(e) => { railClickGuard.current.pointerDown(e.button); }}
+           onClickCapture={(e) => { if (railClickGuard.current.click(e.detail)) { e.stopPropagation(); e.preventDefault(); } }}
+           onContextMenu={onRailContextMenu}
+           onKeyDown={onRailKeyDown}>
         {/* in the order of the work: bring photos in, edit them, send them out */}
         <button className={`tool${importOpen ? " on" : ""}`} title={keys(t("app.rail.import"))} data-tour="import"
                 onClick={openImport}><ImportIcon /></button>
@@ -15433,20 +15533,26 @@ export default function App() {
           <LibraryIcon />
         </button>
         {/* People: the faces in the photos, in the grid's place; a dot while faces wait to be named */}
-        <button className={`tool${peopleOn ? " on" : ""}`} title={keys(t("app.rail.people"))} aria-pressed={peopleOn}
-                onClick={() => menuActionsRef.current["people"]?.()}>
-          <Users className="icon" size={20} strokeWidth={1.7} />{peopleBadge && <span className="rail-dot" aria-hidden="true" />}
-        </button>
+        {!hiddenRail.has("people") && (
+          <button className={`tool${peopleOn ? " on" : ""}`} title={keys(t("app.rail.people"))} aria-pressed={peopleOn}
+                  data-rail-item="people"
+                  onClick={() => menuActionsRef.current["people"]?.()}>
+            <Users className="icon" size={20} strokeWidth={1.7} />{peopleBadge && <span className="rail-dot" aria-hidden="true" />}
+          </button>
+        )}
         {/* Map: where the photos in the grid were taken, beside it. People and Statistics have the panel's place */}
-        <button className={`tool${mapOpen ? " on" : ""}`} title={t("app.rail.map")} aria-label={t("app.rail.map")} aria-pressed={mapOpen} data-tool="map"
-                onClick={() => {
-                  const covered = peopleOn || statsOpen;
-                  if (peopleOn) setPeopleOn(false);
-                  if (statsOpen) setStatsOpen(false);
-                  showRight("map", covered);
-                }}>
-          <Globe className="icon" size={20} strokeWidth={1.7} />
-        </button>
+        {!hiddenRail.has("map") && (
+          <button className={`tool${mapOpen ? " on" : ""}`} title={t("app.rail.map")} aria-label={t("app.rail.map")} aria-pressed={mapOpen}
+                  data-tool="map" data-rail-item="map"
+                  onClick={() => {
+                    const covered = peopleOn || statsOpen;
+                    if (peopleOn) setPeopleOn(false);
+                    if (statsOpen) setStatsOpen(false);
+                    showRight("map", covered);
+                  }}>
+            <Globe className="icon" size={20} strokeWidth={1.7} />
+          </button>
+        )}
         <div className="rail-sep" />
         <div className="rail-group" data-tour="edit">
         {/* the tools work on the open photo, not its cell: one opened before
@@ -15461,14 +15567,23 @@ export default function App() {
         <button className={`tool${rightOpen && !cropping && healMode ? " on" : ""}`} title={t("app.rail.heal")}
                 data-tour="heal"
                 disabled={videoSelected || !current} onClick={() => showRight("heal")}><HealIcon /></button>
-        <button className={`tool${rightOpen && !cropping && rightMode === "zones" ? " on" : ""}`} title={t("app.rail.zones")}
-                data-tour="zones" disabled={videoSelected || !current} onClick={() => showRight("zones")}><ZonesIcon /></button>
-        <button className={`tool${rightOpen && !cropping && rightMode === "film" ? " on" : ""}`}
-                title={t("app.rail.filmSimulation")} data-tour="film" disabled={videoSelected || !current} onClick={() => showRight("film")}><FilmSimIcon /></button>
-        <button className={`tool${rightOpen && !cropping && rightMode === "negative" ? " on" : ""}`}
-                title={t("app.rail.filmNegative")} data-tour="negative" disabled={videoSelected || !current} onClick={() => openNegative()}><FilmIcon /></button>
-        <button className={`tool${rightOpen && !cropping && rightMode === "presets" ? " on" : ""}`} title={t("editingPresets.looks")} data-tour="presets" disabled={videoSelected}
-                onClick={() => { setManageEditingPresets(false); showRight("presets", manageEditingPresets); }}><PresetsIcon /></button>
+        {!hiddenRail.has("zones") && (
+          <button className={`tool${rightOpen && !cropping && rightMode === "zones" ? " on" : ""}`} title={t("app.rail.zones")}
+                  data-tour="zones" data-rail-item="zones" disabled={videoSelected || !current} onClick={() => showRight("zones")}><ZonesIcon /></button>
+        )}
+        {!hiddenRail.has("film") && (
+          <button className={`tool${rightOpen && !cropping && rightMode === "film" ? " on" : ""}`}
+                  title={t("app.rail.filmSimulation")} data-tour="film" data-rail-item="film" disabled={videoSelected || !current} onClick={() => showRight("film")}><FilmSimIcon /></button>
+        )}
+        {!hiddenRail.has("negative") && (
+          <button className={`tool${rightOpen && !cropping && rightMode === "negative" ? " on" : ""}`}
+                  title={t("app.rail.filmNegative")} data-tour="negative" data-rail-item="negative" disabled={videoSelected || !current} onClick={() => openNegative()}><FilmIcon /></button>
+        )}
+        {!hiddenRail.has("presets") && (
+          <button className={`tool${rightOpen && !cropping && rightMode === "presets" ? " on" : ""}`} title={t("editingPresets.looks")}
+                  data-tour="presets" data-rail-item="presets" disabled={videoSelected}
+                  onClick={() => { setManageEditingPresets(false); showRight("presets", manageEditingPresets); }}><PresetsIcon /></button>
+        )}
         </div>
         {tethering && <button className={`tool${rightOpen && tetherPanel ? " on" : ""}`}
           title={t("app.rail.tethering")} aria-label={t("app.rail.tethering")}
@@ -15478,8 +15593,10 @@ export default function App() {
         <div className="rail-sep" />
         <div className="rail-group" data-tour="send-out">
         <button className="tool" title={keys(t("app.rail.export"))} data-tour="export" disabled={videoSelected} onClick={() => setExporting(true)}><ExportIcon /></button>
-        <button className={`tool${rightOpen && !cropping && rightMode === "print" ? " on" : ""}`} title={keys(t("app.rail.print"))}
-                data-tour="print" disabled={videoSelected} onClick={() => showRight("print")}><PrintIcon /></button>
+        {!hiddenRail.has("print") && (
+          <button className={`tool${rightOpen && !cropping && rightMode === "print" ? " on" : ""}`} title={keys(t("app.rail.print"))}
+                  data-tour="print" data-rail-item="print" disabled={videoSelected} onClick={() => showRight("print")}><PrintIcon /></button>
+        )}
         </div>
         <div className="rail-fill" />
         <button className="tool" title={t("app.rail.guide")} onClick={() => setTouring(true)}><HelpIcon /></button>
@@ -15487,6 +15604,7 @@ export default function App() {
         <button className="tool" title={keys(t("app.rail.preferences"))} data-tour="prefs" onClick={() => setPrefsOpen(true)}><GearIcon /></button>
       </nav>
     </div>
+    {railMenu && <PeopleMenu menu={railMenu} label={t("app.rail.menu.aria")} onClose={() => setRailMenu(null)} />}
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
     {!!confirmMapClose && <GeotagDiscardDialog text={t("geotag.leaveConfirmText")}
       onClose={() => { setConfirmMapClose(false); mapCloseAction.current = null; }} onDiscard={() => {

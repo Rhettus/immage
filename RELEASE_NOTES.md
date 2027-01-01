@@ -83,6 +83,11 @@ Improvements
   thanks to @ssarangi.
 - **Library:** Edited photos are easier to spot, with a solid file type tag and a
   bolder icon. Thanks to @ssarangi (#199).
+- **Customize the tool rail:** Right-click optional tools on the tool rail
+  (**People**, **Map**, **Zone System**, **Film Simulation**, **Film Negative**,
+  **Presets**, or **Print**) to hide them. Right-click an empty part of the tool
+  rail to show hidden tools again. See
+  [Hide optional rail tools](app/docs/workspace.md#hide-optional-rail-tools).
 - **Stacks:** The stack/unstack button in the Library toolbar now saves your
   choice for the next startup and applies in the editor too. The duplicate
   switch in **Preferences › General** has been removed.
@@ -97,7 +102,8 @@ Performance
   edits, or a few seconds after you go back to the grid. Before, one photo could
   hold several gigabytes.
 - **Slider drags:** The photo follows the sliders more quickly, especially on
-  Linux. Thanks to @ssarangi (#202).
+  Linux. Thanks to @ssarangi (#202). Going from one slider to another on a large
+  RAW photo also no longer makes the photo pause as often when the drag starts.
 - **Edit on the GPU:** With this on, the photo appears faster, both while you
   drag a slider and when the sharp view follows. The last step of drawing it now
   also runs on your graphics card. Thanks to @ssarangi (#202).
