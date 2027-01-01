@@ -33,6 +33,10 @@ export type { Volume };
 // the card's fold unmounts the tree, so its parent keeps them
 export type HeldFolders = Map<string, { refresh: number; list: SubFolder[] }>;
 
+/** The folder an unfolding card shows: the open photo's when it is inside the folder shown, else the folder shown. */
+export const unfoldTarget = (current: string | null, photo: string | null): string | null =>
+  photo && (!current || within(photo, current)) ? photo : current;
+
 // points right, and turns down when what it opens opens
 const chevron = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"
@@ -137,18 +141,26 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     return () => { stale = true; };
   }, [expanded, refresh, made]);
 
-  // the photo's folder or current reveal target is scrolled to once per trigger key
-  const revealedPhoto = useRef<string | null>(null);
-  const revealedCurrent = useRef<string | null>(null);
+  // the photo's folder or current reveal target is scrolled to once per trigger key.
+  // as the card unfolds only one is: the folder shown, or the photo's inside it.
+  // not before the card is at its height (Collapse's 0.22 s), or the list stops short
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSettled(true), 300);
+    return () => window.clearTimeout(t);
+  }, []);
+  const first = useRef(unfoldTarget(current, photo)).current;
+  const revealedPhoto = useRef<string | null>(photo === first ? null : `${revealKey}:${photo}`);
+  const revealedCurrent = useRef<string | null>(current === first ? null : `${revealKey}:${current}`);
   const revealPhoto = (el: HTMLDivElement | null) => {
-    if (!el) return;
+    if (!el || !settled) return;
     const key = `${revealKey}:${photo}`;
     if (revealedPhoto.current === key) return;
     revealedPhoto.current = key;
     el.scrollIntoView({ block: "nearest" });
   };
   const revealCurrent = (el: HTMLDivElement | null) => {
-    if (!el) return;
+    if (!el || !settled) return;
     const key = `${revealKey}:${current}`;
     if (revealedCurrent.current === key) return;
     revealedCurrent.current = key;
@@ -173,7 +185,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
                         + `${target ? ` drop-into${drag.copy ? " copy" : ""}` : ""}`}
              data-folder-path={path} data-folder-refuse={refuse ? "1" : undefined}
              title={busy ? t("dialogs.folderMove.busy") : offline ? t("library.folders.pathOffline", { path }) : path}
-             ref={path === photo ? revealPhoto : (revealKey > 0 && path === current ? revealCurrent : undefined)}
+             ref={path === photo ? revealPhoto : (path === current && (revealKey > 0 || path === first) ? revealCurrent : undefined)}
              style={{ paddingLeft: 8 + depth * 14 }} onClick={(e) => {
                if (busy) return;
                const away = offlineOpens ? null : index.away(path);

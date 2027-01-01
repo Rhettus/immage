@@ -3025,7 +3025,9 @@ Folder reads use a token to reject stale progress/results and time out an
 engine batch after 30 seconds. FolderTree loads expanded branches independently.
 Folding the Folders card unmounts FolderTree, so App keeps the lists it read
 (`HeldFolders`); unfolding reads only folders with no list, an empty one, or one
-from before the last refresh.
+from before the last refresh. Unfolding also opens the tree down to the folder
+shown, or the open photo's inside it (`unfoldTarget`), and scrolls to it once the
+card has its height.
 Engine shutdown in Rust is bounded to five seconds even without a quit reply;
 on Linux an app crash or a logout sends it SIGTERM (`kill_with_parent`), and it
 saves the open photo and is gone in five seconds at most (`_end_soon` in main.c).

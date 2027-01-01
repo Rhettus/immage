@@ -137,7 +137,7 @@ export const jsxs = jsx;`,
   },
 });
 
-const { FolderTree } = await import('../app/src/FolderTree.tsx');
+const { FolderTree, unfoldTarget } = await import('../app/src/FolderTree.tsx');
 const { t } = await import('../app/src/i18n.ts');
 
 function expand(node, store, visited, path = 'root') {
@@ -354,6 +354,41 @@ test('FolderTree: folding the card away and back reads only what changed or is m
   await flush();
   assert.deepEqual(reads.splice(0), ['/photos', '/photos/2026', '/away']);
   fold(store);
+});
+
+test('FolderTree: an unfolded card scrolls once, to the folder shown or the photo inside it', async () => {
+  assert.equal(unfoldTarget('/p/a', null), '/p/a');
+  assert.equal(unfoldTarget('/p', '/p/a'), '/p/a');
+  assert.equal(unfoldTarget('/p/a', '/p/b'), '/p/a');
+  assert.equal(unfoldTarget(null, '/p/b'), '/p/b');
+  assert.equal(unfoldTarget(null, null), null);
+
+  mockCommands.listSubfolders = async () => [
+    { path: '/p/a', name: 'a', has_children: false }, { path: '/p/b', name: 'b', has_children: false },
+  ];
+  const base = {
+    roots: ['/p'], volumes: new Map(), hostNames: {}, folded: new Set(), expanded: new Set(['/p']), hidden: new Set(),
+    refresh: 0, icon: null, driveIcon: null, networkIcon: null, index: makeIndex(),
+    onToggle: () => {}, onFold: () => {}, onOpen: () => {}, onRemove: () => {}, onRemoveDrive: () => {},
+    onDropFolder: () => {}, transfer: null, onRenameHost: () => {}, onError: () => {}, onStats: () => {}, offlineOpens: false,
+  };
+  for (const [current, photo, want] of [['/p/a', null, '/p/a'], ['/p', '/p/b', '/p/b'], ['/p/a', '/p/b', '/p/a']]) {
+    const store = new Map(), scrolled = [];
+    const props = { ...base, current, photo, held: new Map() };
+    const draw = () => {
+      for (const row of collect(render(store, props), (n) => n.props?.['data-folder-path'])) {
+        row.props.ref?.({ scrollIntoView: () => scrolled.push(row.props['data-folder-path']) });
+      }
+    };
+    draw();
+    await flush();
+    draw();
+    assert.deepEqual(scrolled, [], 'not while the card is still opening');
+    await new Promise((r) => realSetTimeout(r, 330));
+    draw();
+    draw();
+    assert.deepEqual(scrolled, [want]);
+  }
 });
 
 test('FolderTree: multi-drive grouping, host rename, remove-drive dialog, context menu, and new folder', async () => {

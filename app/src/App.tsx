@@ -145,7 +145,7 @@ import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memo
 import { setCpuEdits, editsOnCpu, loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
-import { FolderTree, type HeldFolders, type Volume } from "./FolderTree";
+import { FolderTree, unfoldTarget, type HeldFolders, type Volume } from "./FolderTree";
 import { baseName, parentDir, within } from "./paths";
 import { masksSkippedText } from "./pasteMessages";
 import { engineText, isEngineExit, reopenPlan, reopening, START as ENGINE_START, step as engineStep, wait as engineWait,
@@ -5917,17 +5917,20 @@ export default function App() {
     void showFolder(dir);
   };
 
+  // opens the drive heading a listed folder is under
+  const unfoldDrive = (root: string | undefined) => {
+    const mount = root ? volumes.get(root)?.mount : undefined;
+    if (!mount || !foldedVolumes.has(mount)) return;
+    const next = new Set(foldedVolumes);
+    next.delete(mount);
+    setFoldedVolumes(next);
+    saveLibrary({ foldedVolumes: [...next] });
+  };
+
   const showInLibrary = (target: LibraryJumpTarget) => {
     window.clearTimeout(immichTimer.current);
     addPathToLibrary(target.dir);
-    const root = listedRoots.find((r) => within(target.dir, r));
-    const mount = root ? volumes.get(root)?.mount : undefined;
-    if (mount && foldedVolumes.has(mount)) {
-      const next = new Set(foldedVolumes);
-      next.delete(mount);
-      setFoldedVolumes(next);
-      saveLibrary({ foldedVolumes: [...next] });
-    }
+    unfoldDrive(listedRoots.find((r) => within(target.dir, r)));
     showLeftCard("folders");
     setLayout((old) => ({ ...old, left: true }));
     setFolderRevealKey((k) => k + 1);
@@ -13581,19 +13584,33 @@ export default function App() {
   // the folder tree opens down to the open photo's folder, once for each
   // folder it comes from, so one the user closes again stays closed
   const photoDir = current && !immich ? parentDir(current.path) : null;
-  useEffect(() => {
-    if (!photoDir) return;
-    const root = foldersRef.current.find((r) => within(photoDir, r));
+  const openDownTo = (dir: string, root: string | undefined) => {
     if (!root) return;
     const want: string[] = [];
-    for (let d = parentDir(photoDir); within(d, root); d = parentDir(d)) {
+    for (let d = parentDir(dir); within(d, root); d = parentDir(d)) {
       want.push(d);
       if (d === root || parentDir(d) === d) break;
     }
     const open = expandedRef.current;
     if (want.every((d) => open.has(d))) return;
     setExpandedTo(new Set([...open, ...want]));
+  };
+  useEffect(() => {
+    if (photoDir) openDownTo(photoDir, foldersRef.current.find((r) => within(photoDir, r)));
   }, [photoDir]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the folder the tree marks as shown. unfolding the card opens the tree down to
+  // it, and FolderTree scrolls to it; at launch the tree stays as it was left
+  const treeFolder = statsOpen ? statsFolder : immich ? null : folder;
+  const foldersWereOpen = useRef(foldersOpen);
+  useEffect(() => {
+    const unfolded = foldersOpen && !foldersWereOpen.current;
+    foldersWereOpen.current = foldersOpen;
+    const dir = unfolded ? unfoldTarget(treeFolder, photoDir) : null;
+    if (!dir) return;
+    const root = listedRoots.find((r) => within(dir, r));
+    unfoldDrive(root);
+    openDownTo(dir, root);
+  }, [foldersOpen]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const tetheringCard = (id: TetheringSection) => ({
     open: tetheringOpen.has(id),
@@ -14017,7 +14034,7 @@ export default function App() {
               </div>}
               {indexUi.roots.length === 0 && <p className="idx-empty">{t("catalog.empty")}</p>}
               <FolderTree roots={indexUi.roots} volumes={volumes} hostNames={hostNames} folded={foldedVolumes}
-                          current={statsOpen ? statsFolder : immich ? null : folder} photo={photoDir} expanded={expanded} hidden={hidden}
+                          current={treeFolder} photo={photoDir} expanded={expanded} hidden={hidden}
                           refresh={folderRefresh} held={heldFolders.current} revealKey={folderRevealKey} transfer={folderTransfer}
                           onDropFolder={(source, dest, copy) => {
                             if (!folderMoveDialog && !moveDialog && !folderTransfer) askFolderMove(source, dest, copy);

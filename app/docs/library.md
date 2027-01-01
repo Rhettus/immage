@@ -16,7 +16,7 @@ Browse folders in the grid or filmstrip, rate, label, keyword, edit, and organiz
 <a id="folders"></a>
 ## Add and browse folders
 
-- **Add:** Click **+ Add folder…** in the **Folders** card or drag folders into Immage. **Include subfolders** is off by default. Use refresh for external changes.
+- **Add:** Click **+ Add folder…** in the **Folders** card or drag folders into Immage. **Include subfolders** is off by default. Use refresh for external changes. If you fold the **Folders** card, it opens again at the folder you are viewing.
 - **Folder menu:** Right-click for **New Folder…**, **Show in Finder** (Explorer on Windows, file manager on Linux), **Add to Library Index…** ([Library Index](library-index.md)), or **Remove from List**.
 - **Network shares:** Mapped to Immich or Immage Accelerator. Without Accelerator, disconnected shares are unbrowsable. With Accelerator, synced offline thumbnails appear.
 - **Performance:** Slow shares prioritize your active photo or edits; background reads yield to editing.
