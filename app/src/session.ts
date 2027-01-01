@@ -144,8 +144,9 @@ const RAW_STAGE = new Set(["rawprepare", "temperature", "highlights", "cacorrect
 // (session_drag_ready): on the full raw each move demosaics all of it again.
 // Hot pixels and RAW denoise read single pixels and noise, which the reduced
 // raw has averaged, so their drags stay on the full raw to match the release.
-// other modules' drags find the full raw's demosaic in the drag pipe's cache
-const REDUCED_DRAG = new Set([...RAW_STAGE].filter((op) => op !== "hotpixels" && op !== "rawdenoise"));
+// other modules' drags find the full raw's demosaic in the drag pipe's cache.
+// liquify's warps go by liquify_set, never as a drag's ops
+const REDUCED_DRAG = new Set([...RAW_STAGE].filter((op) => !["hotpixels", "rawdenoise", "liquify"].includes(op)));
 // mask tools whose color balance rgb option is the slider in the mask's
 // shared instance, with no choice map of its own (manifest.ts,
 // MASK_MODULE_CHOICES): the slider says whether the tool is used, and a mask
@@ -4226,6 +4227,8 @@ export class Session {
             if (inst?.owner === "mask") this.maskCardsStale = true;
           }
           this.changed();
+          // an Advanced card's drag of an early-stage module may draw from the reduced raw too
+          this.aheadReduced = this.aheadReduced !== false && sent.every(({ op }) => REDUCED_DRAG.has(op));
           this.onModules?.();
           if (!this.before) this.markUnsaved();
           this.needRender = true;

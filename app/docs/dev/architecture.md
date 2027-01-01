@@ -1521,7 +1521,9 @@ full raw each move of a module before demosaic, or one that moves pixels
 with the reduced raw. The page asks for it with `reduced` on those drags only
 (`REDUCED_DRAG` in `session.ts`: `RAW_STAGE` without Hot Pixels and RAW
 denoise, which read single pixels and noise that the reduced raw has
-averaged). Other drags stay on the full raw, whose demosaic the drag pipe
+averaged, and without Liquify, whose warps go by `liquify_set`). That covers
+a Basic slider's edits, a turn or reframing written ahead of its render, and
+an Advanced card's (`aheadReduced`). Other drags stay on the full raw, whose demosaic the drag pipe
 keeps cached; after a reduced drag or a quick frame (below) the idle warm-up
 draft (`warmDrafts`) fills it with the full raw again, or the next such
 drag's first move would demosaic all of it (1 s for 61 MP on an i7-9750H).

@@ -598,3 +598,33 @@ test('with Capture Sharpening, RAW steps faster than the quick frame still show'
   assert.equal(runs.at(-1),'sharp');
   s.abandon();
 });
+
+// which drags ask the engine for its reduced raw (session.ts, REDUCED_DRAG)
+const reducedRuns=()=>{
+  const runs=[];
+  const s=new Session(()=>({width:1350,height:900,draft:true}),()=>{},e=>{throw Error(e);});
+  s.raw=true;s.scheduleSave=()=>{};s.mappedEdit=op=>({op,params:{}});
+  s.pumpTyped=async()=>({});s.reread=async()=>{};
+  s.renderView=async(v,_kind,_cycle,_every,_have,_edits,_warmup,_cancelable,quick,reduced)=>{
+    runs.push({draft:!!v.draft,quick:!!quick,reduced:!!reduced});return singlePixel(v);
+  };
+  return {s,runs};
+};
+test('early-stage drags ask for the reduced raw, others and Hot Pixels do not',async()=>{
+  for(const [op,want] of [['demosaic',true],['temperature',true],['exposure',false],['hotpixels',false],['rawdenoise',false]]){
+    const {s,runs}=reducedRuns();
+    s.dirty.add(op);s.needRender=true;s.flushEdits();
+    await s.settled();
+    assert.deepEqual(runs.map(r=>r.reduced),[want],op);
+    s.abandon();
+  }
+});
+test('an Advanced card drag of an early-stage module asks for the reduced raw',async()=>{
+  for(const [op,params,want] of [['highlights',{clip:0.9},true],['exposure',{exposure:1},false]]){
+    const {s,runs}=reducedRuns();
+    s.setAdvanced(op,0,params,true,true);s.flushEdits();
+    await s.settled();
+    assert.deepEqual(runs.map(r=>r.reduced),[want],op);
+    s.abandon();
+  }
+});
