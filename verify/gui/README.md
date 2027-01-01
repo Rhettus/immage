@@ -349,6 +349,13 @@ redo.
 
 ## Photo switch and grid cases
 
+Run `--case mask-match` on its own, with `app/sample/stairs-to-mountain.jpg`.
+It needs ImageMagick and the model `mask-scene-segformer-b2` in
+`build/ai-models/`, and `DT_ORT_LIBRARY` set to
+`build/_deps/onnxruntime/lib/libonnxruntime.so` for a development engine. It
+paints a sky and matches it in Copy Settings on a mirrored copy and on a crop
+without sky.
+
 Run `--case photo-switch` and `--case grid-hidden-photo`, each on its own. The runner adds a copy of the fixture as a
 second photo. The first makes the copied folder read-only and checks the question asked before an unsaved photo is
 left. The second turns a photo in the grid beside the open one, and checks that Delete Rejected keeps a file with a

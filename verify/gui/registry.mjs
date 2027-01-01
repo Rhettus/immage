@@ -21,6 +21,7 @@ import { marksInStack } from './specs/marks-in-stack.mjs';
 import { dngStacks, dngStacksRename, dngStacksView, dngStacksCull, dngStacksMove } from './specs/dng-stacks.mjs';
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
+import { maskMatch } from "./specs/mask-match.mjs";
 import { faceMaskSetup, faceMaskAll, faceMaskPick, faceMaskNone } from "./specs/face-masks.mjs";
 import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
 import { batchDenoise, sharedEnhanceRaw } from './specs/batch-denoise.mjs';
@@ -265,6 +266,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-leave': autoCullLeave,
   'auto-cull-resume': autoCullResume,
   'photo-switch': photoSwitch,
+  'mask-match': maskMatch,
   'quit-saves': quitSaves,
   'grid-hidden-photo': gridHiddenPhoto,
   'reset-photo-sidecar': resetPhotoSidecar,

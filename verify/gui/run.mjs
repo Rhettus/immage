@@ -451,6 +451,21 @@ try {
     report.aiMaskModel = model;
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
   }
+  // mask-match reads a brushed sky with the landscape model, and pastes onto a photo with sky and one without.
+  // the Subject model is left out: its run beside the app passes the memory guard on a 12 GB machine, and
+  // verify/mask-match-engine.test.mjs covers it
+  if (selectedCases.includes('mask-match')) {
+    const { cp } = await import('node:fs/promises');
+    const { matchPhotos, MATCH_SKY, MATCH_GROUND } = await import('./specs/mask-match.mjs');
+    if (report.fixture.name !== 'stairs-to-mountain.jpg') throw new Blocked('mask-match needs app/sample/stairs-to-mountain.jpg');
+    for (const model of ['mask-scene-segformer-b2']) {
+      const source = join(root, 'build/ai-models', model);
+      try { for (const file of ['config.json', 'model.onnx']) await access(join(source, file), constants.R_OK); }
+      catch (error) { throw new Blocked(`mask-match needs ${model} in build/ai-models (config.json, model.onnx): ${error.message}`); }
+      await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model), { recursive: true, dereference: true });
+    }
+    matchPhotos(copiedFixture, join(fixtures, MATCH_SKY), join(fixtures, MATCH_GROUND));
+  }
   // Face masks: the portrait must be the configured fixture (calibrated to its bytes: the assertions read
   // where the face, lips and corners are), the no-face photo is app/sample/stairs-to-mountain.jpg copied beside it
   // and the model folder is staged like the other masks' models. face-mask-setup runs WITHOUT the model.
