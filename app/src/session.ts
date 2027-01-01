@@ -571,7 +571,7 @@ export class Session {
     s.wasEdited = !opened.fresh;
     s.baseline = opened.fresh;
     s.openingRenderHeld = deferFreshRawRender && opened.fresh && opened.raw && !background;
-    if (padFirst && opened.raw && !background) { s.padFirst = padFirst; s.padTurn = "due"; }
+    if (padFirst && opened.reduced && !background) { s.padFirst = padFirst; s.padTurn = "due"; }
     s.raw = opened.raw;
     s.ldr = opened.ldr ?? !opened.raw;
     s.look = opened.look;
@@ -3438,7 +3438,9 @@ export class Session {
   // they go first: "due" until the photo's settings are in the engine, "on"
   // while the pump leaves the engine to the pad. it ends with the pad's last
   // picture, at the user's first edit, at a zoom, at Before, on leaving the
-  // photo, when no pad asks, or after PAD_TURN_MS
+  // photo, when no pad asks, or after PAD_TURN_MS. without a reduced raw
+  // (`reduced`) the small pictures need the full one demosaiced, as the sharp
+  // frame does, and there is no turn
   private padFirst: (edited: boolean) => boolean = () => false;
   private padTurn: "due" | "on" | null = null;
   private padTimers: ReturnType<typeof setTimeout>[] = [];

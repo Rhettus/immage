@@ -22,6 +22,9 @@ pub struct OpenReply {
     pub look_amount: Number,
     pub edited: bool,
     pub raw: bool,
+    // small pictures of it come from a reduced copy of the raw
+    #[serde(default)]
+    pub reduced: bool,
     // display-referred, already tone-mapped file (JPEG, SDR PNG/TIFF/WebP/HEIC)
     #[serde(default)]
     pub ldr: bool,

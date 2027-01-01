@@ -426,6 +426,7 @@ void session_history_item(JsonBuilder *b, const char *op, const char *name, cons
 void session_saved_history(JsonBuilder *b);
 gboolean session_open_image(const char *path, const dt_imgid_t version, const char *pipe_kind,
                             const gboolean needs_decoded, char **err);
+gboolean session_reduced(void);
 dt_iop_module_t *session_module(const char *op, char **err);
 dt_iop_module_t *session_module_at(const char *op, const int priority, char **err);
 void *session_field_in(dt_iop_module_t *mod, void *base, const char *path,

@@ -3785,22 +3785,32 @@ static gboolean _needs_full_raw(const char *op)
   return !g_strcmp0(op, "aidenoise") || !g_strcmp0(op, "airemove");
 }
 
-// whether a frame fitted into width x height can come from the reduced raw,
-// made here when it can: well inside it, and with no module that needs the
-// full sensor's own data (session_drag_ready() below says which)
-static gboolean _small_serves(const int width, const int height)
+// whether the open photo, with the edit it has, can be shown from a reduced
+// raw: a mosaic large enough, and no module that needs the full sensor's own
+// data (session_drag_ready() below says which). does not make the copy
+gboolean session_reduced(void)
 {
-  if(width <= 0 || height <= 0 || _s.pipeless || _s.dev.rawoverexposed.enabled) return FALSE;
+  if(_s.pipeless || _s.dev.rawoverexposed.enabled || !_s.dev.image_storage.buf_dsc.filters
+     || _s.buf.iscale != 1.0f || _small_scale(_s.buf.width, _s.buf.height) <= 0.0f)
+    return FALSE;
   for(const GList *l = _s.dev.iop; l; l = g_list_next(l))
   {
     const dt_iop_module_t *m = l->data;
     if(m->enabled && _needs_full_raw(m->op)) return FALSE;
   }
+  return TRUE;
+}
+
+// whether a frame fitted into width x height can come from the reduced raw,
+// made here when it can: well inside it
+static gboolean _small_serves(const int width, const int height)
+{
+  if(width <= 0 || height <= 0 || !session_reduced()) return FALSE;
   // the frame's scale of the whole image, against the reduced raw's
   const float scale = _small_scale(_s.buf.width, _s.buf.height);
   const double fit = fmin((double)width / MAX(1, _s.pipe.processed_width),
                           (double)height / MAX(1, _s.pipe.processed_height));
-  return scale > 0.0f && fit <= 0.9 * scale && _small_input();
+  return fit <= 0.9 * scale && _small_input();
 }
 
 // the drag pipe, on the reduced raw when the frame is a fitted one well
