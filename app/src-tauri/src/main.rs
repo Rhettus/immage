@@ -744,9 +744,16 @@ fn main() {
             let clip_providers = Arc::new(clip_providers::ProbeCache::new());
             // yields to the user's photo work (Tagged::quiet_for); the thread opens the file
             let caches = Caches::new(&app.path().app_cache_dir()?);
+            let edited_thumbs = edited_thumbs::EditedThumbs::new(&runtime, caches.thumbs.clone(), caches.morfphoto_offline.clone());
+            {
+                let (tagged, app) = (engine.tagged(), app.handle().clone());
+                edited_thumbs.start(move || tagged.quiet_for(), move |photo, version| {
+                    tauri::async_runtime::block_on(library_cmds::idle_thumb(&app, photo, version))
+                });
+            }
             let mirror = {
                 let tagged = engine.tagged();
-                morf_mirror::Mirror::start(&runtime, caches.morfphoto_offline.clone(), move || tagged.quiet_for())
+                morf_mirror::Mirror::start(&runtime, caches.morfphoto_offline.clone(), edited_thumbs.clone(), move || tagged.quiet_for())
             };
             {
                 // the sync thread calls this with no lock held
@@ -754,11 +761,6 @@ fn main() {
                 mirror.set_events(move |dirs, all| {
                     let _ = events.emit("mirror-changed", serde_json::json!({ "dirs": dirs, "all": all }));
                 });
-            }
-            let edited_thumbs = edited_thumbs::EditedThumbs::new(&runtime, caches.thumbs.clone());
-            {
-                let tagged = engine.tagged();
-                edited_thumbs.start(move || tagged.quiet_for());
             }
             let search_analysis = search_analysis::start(
                 app.handle().clone(),

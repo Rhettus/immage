@@ -78,9 +78,8 @@ Use **Import theme…**, **Export**, or **Delete** (built-in themes stay). See [
 - **Generated positive format**: Choose lossless 16-bit float DNG (default) or 32-bit float TIFF for **Export to Library** in Negative and Film Simulation.
 - **Warn before converting a negative**: Shows Basic tools turned off by conversion.
 
-### Stack photos or search the map
+### Search the map
 
-- **Stack RAW, JPEG and DNG versions as one photo**: Groups a RAW with its JPEG, HEIF or OM System ORI and its denoised and removal files, with the finished DNG on top. Click the format badge in the grid or filmstrip to expand or collapse. See [Stacks](library.md#rawjpeg-pairs).
 - **Place search**: Finds any place by name in [Map](map.md#go-to-a-place) and on the Location map (requires Geoapify key). Place pin and select **Apply** to save. See [Keep the camera's aspect ratio](crop.md#keep-the-cameras-aspect-ratio).
 
 ### Set up Smart search
@@ -282,7 +281,7 @@ In **Advanced modules**, hide/pin modules, save workspace presets, or set **3D L
 
 ## Immage Accelerator
 
-Set server address, key, and matching folder. Enable **Sync thumbnails for offline browsing** as needed. **Share thumbnails of edited photos** is on by default. Use **Rescan library now** and **NAS activity**. See [Immage Accelerator](immage-accelerator.md).
+Set server address, key, and matching folder. Enable **Sync thumbnails for offline browsing** as needed. **Share thumbnails of edited photos** is on by default. **Render missing thumbnails while idle** is off by default. Use **Rescan library now** and **NAS activity**. See [Immage Accelerator](immage-accelerator.md).
 
 ## Tethering
 

@@ -727,6 +727,7 @@ export const commands = {
 	morfPhotoThumbnail: (path: string, edge: number | null, ask: ThumbnailAsk | null) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path, edge, ask }),
 	editedThumbnail: (path: string, version: number, size: number, known: boolean) => __TAURI_INVOKE<ArrayBuffer>("edited_thumbnail", { path, version, size, known }),
 	morfPhotoSetShareEdited: (enabled: boolean) => __TAURI_INVOKE<null>("morf_photo_set_share_edited", { enabled }),
+	morfPhotoSetFillEdited: (enabled: boolean) => __TAURI_INVOKE<null>("morf_photo_set_fill_edited", { enabled }),
 	morfPhotoSetSyncThumbnails: (enabled: boolean) => __TAURI_INVOKE<null>("morf_photo_set_sync_thumbnails", { enabled }),
 	morfPhotoSave: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_save", { settings, key }),
 	morfPhotoTest: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_test", { settings, key }),
@@ -3333,6 +3334,7 @@ export type MonochromePickReply = {
 
 export type MorfPhotoStatus = {
 	shareEdited: boolean,
+	fillEdited: boolean,
 	settings: Config,
 	hasKey: boolean,
 	hasStoredKey: boolean,

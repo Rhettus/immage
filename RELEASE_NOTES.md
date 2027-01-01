@@ -31,7 +31,9 @@ Improvements
   thumbnail of an edited photo or virtual copy is made once and shared with your
   other computers. When you change the edit, a new thumbnail replaces it. This
   needs an updated Accelerator. To turn it off, use **Share thumbnails of edited
-  photos** in **Preferences › Immage Accelerator**. See
+  photos** in **Preferences › Immage Accelerator**. **Sync thumbnails for
+  offline browsing** keeps them on your computer too, and **Render missing
+  thumbnails while idle** makes those of your older edits. See
   [Immage Accelerator](app/docs/immage-accelerator.md#share-edited-thumbnails).
 - **Mood:** Set a photo's mood with one dot in **Color Grading**'s new **Mood**
   tab, from muted to rich and from airy to deep. You can also adjust the photo's
@@ -81,6 +83,9 @@ Improvements
   thanks to @ssarangi.
 - **Library:** Edited photos are easier to spot, with a solid file type tag and a
   bolder icon. Thanks to @ssarangi (#199).
+- **Stacks:** The stack/unstack button in the Library toolbar now saves your
+  choice for the next startup and applies in the editor too. The duplicate
+  switch in **Preferences › General** has been removed.
 - **When something goes wrong:** Immage shows a message with a **Reload** button
   instead of a blank window. Reloading keeps your edits. Thanks to @ssarangi.
 - **Preferences:** **Edit on the GPU** shows more clearly how your graphics card
@@ -99,12 +104,14 @@ Performance
 - **Transform and other early-stage sliders on large RAW photos:** Dragging
   **Rotate**, **Vertical**, **Horizontal** and other sliders that change the
   RAW's early processing follows the mouse several times faster. The photo is
-  slightly softer while you drag and sharp again when you let go.
+  slightly softer while you drag and sharp again when you let go. Thanks to
+  @ssarangi (#203).
 - **Capture Sharpening on large RAW photos:** When you turn it on, or change
   **Transform** or **Hot Pixels** while it is on, the photo shows your change
   right away, slightly softer, and becomes sharp when the full render is
   ready. A further change made while the photo is sharpening shows at once,
-  without waiting for the sharpening of the earlier change to finish.
+  without waiting for the sharpening of the earlier change to finish. Thanks to
+  @ssarangi (#203).
 - **Thumbnails and recent views:** These now have a lower memory limit. With the
   **Memory** preference at **Default** it is 768 MB, at **Small** 384 MB and at
   **Large** 1.5 GB. Before, they could use over 2 GB on a computer with a lot of memory.
@@ -130,7 +137,8 @@ Performance
   longer keeps showing the last one.
 - **Advanced mode:** More modules show your changes while you drag a slider.
 - **Look and Mood:** The finished photo appears as soon as it is ready when you
-  release the dot. The first move of either dot on a photo is faster.
+  release the dot. The first move of either dot on a photo is faster. Thanks to
+  @ssarangi (#203).
 
 Bug fixes
 
@@ -163,6 +171,9 @@ Bug fixes
   their stars, flags and color labels. Selected buttons stay readable under the
   pointer. The **View** menu says **Show Panels** when the side panels are hidden.
   Thanks to @ssarangi.
+- **Arrow keys with unstacked photos:** Pressing Left or Right while editing now
+  steps to the next photo in the grid, including JPEGs, instead of skipping to
+  the next RAW.
 
 ## 0.54.0
 

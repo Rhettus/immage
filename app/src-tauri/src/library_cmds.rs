@@ -1795,6 +1795,24 @@ pub(crate) struct PreviewKinds {
 pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>, imgid: i64, size: u32,
                path: Option<String>, version: Option<i64>, proof: Option<bool>,
                foreground: Option<bool>, preview: Option<PreviewKinds>, background: Option<bool>) -> Result<bindings::Frame, String> {
+    // browsing: Smart search leaves network drives until it stops
+    state.tagged.mark_active();
+    make_thumb(&state, &caches, imgid, size, path, version, proof, foreground, preview, background).await
+}
+
+// the same for one nobody looks at, which is no browsing (edited_thumbs/fill.rs)
+pub(crate) async fn idle_thumb(app: &tauri::AppHandle, path: &Path, version: i64) -> Result<(), String> {
+    let (Some(state), Some(caches)) = (app.try_state::<AppState>(), app.try_state::<Caches>()) else { return Err("starting".into()) };
+    let path = path.to_string_lossy().into_owned();
+    let imgid = state.tagged.cached_photo(&path, version);
+    let kinds = PreviewKinds { cache_only: Some(true), shared: Some(true), ..PreviewKinds::default() };
+    make_thumb(&state, &caches, imgid, STANDARD_THUMB, Some(path), Some(version), None, None, Some(kinds), Some(true)).await.map(drop)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn make_thumb(state: &AppState, caches: &Caches, imgid: i64, size: u32,
+               path: Option<String>, version: Option<i64>, proof: Option<bool>,
+               foreground: Option<bool>, preview: Option<PreviewKinds>, background: Option<bool>) -> Result<bindings::Frame, String> {
     let PreviewKinds { prefer_source, camera_preview, edited_preview, cache_only, shared } = preview.unwrap_or_default();
     let cache_only = cache_only.unwrap_or(false);
     // named before the render: a sidecar written during it makes the next
@@ -1807,8 +1825,6 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     let edited_thumbs = state.edited_thumbs.clone();
     let shared = shared.unwrap_or(false) && size > 0 && !proof && !prefer_source && !camera_preview && !edited_preview;
     let sharing = edited_thumbs.clone();
-    // browsing: Smart search leaves network drives until it stops
-    state.tagged.mark_active();
     // the photo's file, so the engine can refuse a stuck drive's at once
     let file = path.clone().or_else(|| state.tagged.known_photo(imgid).map(|p| p.path));
     // a drive the engine said is stuck is not asked, nor its file looked at
@@ -2081,14 +2097,15 @@ pub(crate) struct SavedThumbAsk {
 pub(crate) async fn thumbs_saved(state: State<'_, AppState>, caches: State<'_, Caches>,
     photos: Vec<SavedThumbAsk>, size: u32) -> Result<Vec<Option<(u32, u32)>>, String> {
     let (thumbs, offline, browsed) = (caches.thumbs.clone(), caches.morfphoto_offline.clone(), caches.morfphoto_thumbs.clone());
-    let runtime = state.runtime.clone();
+    let (runtime, edited) = (state.runtime.clone(), state.edited_thumbs.clone());
     tauri::async_runtime::spawn_blocking(move || {
-        let config = photos.iter().any(|p| p.server).then(|| crate::morf_photo::load(&runtime));
+        let config = crate::morf_photo::load(&runtime);
         photos.iter().map(|p| {
             let path = Path::new(&p.path);
-            let jpeg = config.as_ref().filter(|_| p.server)
+            let jpeg = p.server.then_some(&config)
                 .and_then(|c| c.offline_thumbnail(path, &offline).or_else(|| c.thumbnail_saved(path, &browsed, None)))
-                .or_else(|| thumbs.read_known(path, p.version, size))?;
+                .or_else(|| thumbs.read_known(path, p.version, size))
+                .or_else(|| (!p.server).then_some(&config).and_then(|c| edited.offline(c, path, p.version, size)))?;
             cache::jpeg_size(&jpeg)
         }).collect()
     }).await.map_err(|e| e.to_string())
@@ -2103,15 +2120,17 @@ pub(crate) async fn thumb_known(state: State<'_, AppState>, caches: State<'_, Ca
     path: String, version: i64, size: u32, morfphoto: Option<bool>) -> Result<bindings::Frame, String> {
     let thumbs = caches.thumbs.clone();
     let offline = caches.morfphoto_offline.clone();
-    let runtime = state.runtime.clone();
+    let (runtime, edited) = (state.runtime.clone(), state.edited_thumbs.clone());
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         let path = Path::new(&path);
-        if version == 0 && morfphoto.unwrap_or(false) {
+        let unedited = version == 0 && morfphoto.unwrap_or(false);
+        if unedited {
             if let Some(jpeg) = crate::morf_photo::load(&runtime).offline_thumbnail(path, &offline) {
                 return Some(jpeg);
             }
         }
-        thumbs.read_known(path, version, size)
+        thumbs.read_known(path, version, size).or_else(|| (!unedited)
+            .then(|| edited.offline(&crate::morf_photo::load(&runtime), path, version, size)).flatten())
     }).await.map_err(|e| e.to_string())?;
     Ok(bindings::Frame(Response::new(bytes.unwrap_or_default())))
 }
