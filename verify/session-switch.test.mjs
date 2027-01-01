@@ -110,7 +110,7 @@ const NOT_EDITS = new Set([
   'importModulePreset', 'instanceLayout', 'moduleOrder', 'layoutOrder', 'sendInstance', 'loadNewCards',
   'staleAdvanced', 'copyValues', 'basicBeyond', 'beyondOf', 'pasteAdvancedNow', 'isForeign',
   'hasUnmappedAgxProfile', 'agxBeyondBasic', 'reread', 'moduleEdit', 'mappedEdit', 'rememberColorBalance',
-  'requestLoupe', 'draftView', 'draftTimed', 'warmDrafts', 'stopBase', 'requestThumb', 'renderView',
+  'requestLoupe', 'draftView', 'draftTimed', 'warmDrafts', 'rested', 'stopBase', 'requestThumb', 'renderView',
   'frameKey', 'keepFrame', 'trimFrames', 'dropFrames', 'heldFor', 'changed', 'requestCopy', 'requestFit', 'cut',
   'idleRender', 'pumpTyped', 'pump', 'scheduleSave', 'saveFailed', 'saveNow', 'settledAndSaved',
   'removalState', 'applyRemoval', 'compressHistoryNow', 'abandon', 'closeNow', 'finish',

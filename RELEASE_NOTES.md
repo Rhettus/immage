@@ -78,7 +78,7 @@ Performance
 
 - **Open photo:** An open photo uses much less memory after a minute without
   edits, or a few seconds after you go back to the grid. Before, one photo could
-  hold several gigabytes. The first change after that takes a little longer.
+  hold several gigabytes.
 - **Slider drags:** The photo follows the sliders more quickly, especially on
   Linux. Thanks to @ssarangi (#202).
 - **Edit on the GPU:** With this on, the photo appears faster, both while you

@@ -2690,7 +2690,7 @@ static char _end_of_input[] = "";
 #define _IDLE_TRIM_US (20 * G_USEC_PER_SEC)
 // after this long, each pipe is cut to a small share of darktable's memory, as
 // its cache can hold 1/8 of it for as long as the photo stays open. the steps
-// used last stay, and the next edit reruns the modules whose steps went
+// the next edit starts from stay (_demote_but_next)
 #define _REST_US (60 * G_USEC_PER_SEC)
 #define _REST_FRACTION 64
 #define _PRESSURE_POLL_US (2 * G_USEC_PER_SEC)
@@ -2763,14 +2763,64 @@ static void _demote_lines(dt_dev_pixelpipe_cache_t *cache)
     if(cache->used[k] < 0) cache->used[k] += cache->entries + 2;
 }
 
+// the cache line that goes into the module edited last, 0 if there is none: the
+// newest one of the enabled module before it. one that was switched off since
+// has lines of its own, which are still valid
+static int _edited_input(dt_dev_pixelpipe_t *pipe)
+{
+  const dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
+  int order = 0;
+  const GList *n = pipe->nodes;
+  // only compared: the module may have gone since
+  for(; n; n = g_list_next(n))
+  {
+    const dt_dev_pixelpipe_iop_t *piece = n->data;
+    if(piece->module == _s.dev.history_last_module) break;
+    if(piece->enabled) order = piece->module->iop_order;
+  }
+  if(!n) return 0;
+  int input = 0;
+  for(int k = DT_PIPECACHE_MIN; k < cache->entries; k++)
+  {
+    if(!cache->data[k] || cache->hash[k] == DT_INVALID_HASH
+       || cache->ioporder[k] <= 0 || cache->ioporder[k] > order) continue;
+    // these are important lines, which count up from -entries: the least is the newest
+    if(!input || cache->ioporder[k] > cache->ioporder[input]
+       || (cache->ioporder[k] == cache->ioporder[input] && cache->used[k] < cache->used[input]))
+      input = k;
+  }
+  return input;
+}
+
+// _demote_lines, but for the lines the next edit starts from: what goes into
+// the module edited last, and with `picture` the scaled picture other modules'
+// edits start from. oldest first would take just these, the start of the pipe,
+// and leave its end, which the next edit replaces anyway
+static void _demote_but_next(dt_dev_pixelpipe_t *pipe, const gboolean picture)
+{
+  dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
+  const int input = _edited_input(pipe);   // by `used`, which the next line changes
+  _demote_lines(cache);
+  if(input) cache->used[input] = -cache->entries;
+  for(int k = DT_PIPECACHE_MIN; picture && k < cache->entries; k++)
+    if(cache->data[k] && cache->hash[k] != DT_INVALID_HASH && cache->hash[k] == cache->checkpoints[0])
+      cache->used[k] = -cache->entries;
+}
+
 // idle: only what is invalid or over its limit goes, so a pause leaves the
 // lines the next edit reuses. pressure: darktable's own trim, which empties
 // every cache but the lines in use below 6 GB of available memory. halving
 // the limits instead kept about 2.5 GB through a film render on a 12 GB
-// computer, and the next render's 2 GB peak then left under 1 GB free
-static void _trim_pipe(dt_dev_pixelpipe_t *pipe, const gboolean pressure)
+// computer, and the next render's 2 GB peak then left under 1 GB free.
+// `held`: the pipe keeps the edited module's input, or each trim during a
+// drag would have its next frame run from the raw
+static void _trim_pipe(dt_dev_pixelpipe_t *pipe, const gboolean pressure, const gboolean held)
 {
-  if(pressure) _demote_lines(&pipe->cache);
+  if(pressure)
+  {
+    if(held) _demote_but_next(pipe, FALSE);
+    else _demote_lines(&pipe->cache);
+  }
   dt_dev_pixelpipe_cache_checkmem(pipe, pressure);
 }
 
@@ -2836,14 +2886,18 @@ static gint64 _rest_us(void)
 }
 
 // how many bytes the pipe's cache gave back
-static size_t _rest_pipe(dt_dev_pixelpipe_t *pipe)
+static size_t _rest_pipe(dt_dev_pixelpipe_t *pipe, const gboolean held)
 {
   dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
   const size_t before = cache->allmem;
   // 0 has no limit to cut (dt_dev_pixelpipe_cache_checkmem)
   const int32_t fraction = cache->mem_fraction;
   if(fraction) cache->mem_fraction = MAX(fraction, _REST_FRACTION);
-  if(fraction && before > dt_get_available_mem() / cache->mem_fraction) _demote_lines(cache);
+  if(fraction && before > dt_get_available_mem() / cache->mem_fraction)
+  {
+    if(held) _demote_but_next(pipe, TRUE);
+    else _demote_lines(cache);
+  }
   dt_dev_pixelpipe_cache_checkmem(pipe, FALSE);
   cache->mem_fraction = fraction;
   return before - MIN(before, cache->allmem);
@@ -2856,11 +2910,11 @@ static void _rest(void)
   size_t freed = 0;
   if(_s.open && !_s.pipeless)
   {
-    freed += _rest_pipe(&_s.pipe);
-    if(_s.ppipe_ok) freed += _rest_pipe(&_s.ppipe);
-    if(_s.drag.ok) freed += _rest_pipe(&_s.drag.pipe);
-    if(_s.base.ok) freed += _rest_pipe(&_s.base.pipe);
-    if(_s.check.ok) freed += _rest_pipe(&_s.check.pipe);
+    freed += _rest_pipe(&_s.pipe, TRUE);
+    if(_s.ppipe_ok) freed += _rest_pipe(&_s.ppipe, FALSE);
+    if(_s.drag.ok) freed += _rest_pipe(&_s.drag.pipe, TRUE);
+    if(_s.base.ok) freed += _rest_pipe(&_s.base.pipe, FALSE);
+    if(_s.check.ok) freed += _rest_pipe(&_s.check.pipe, FALSE);
   }
   _give_back();
   fprintf(stderr, "[engine] idle: freed %zu MB of the open photo's render caches\n", freed >> 20);
@@ -2870,11 +2924,11 @@ static void _trim(const gboolean pressure)
 {
   if(_s.open && !_s.pipeless)
   {
-    _trim_pipe(&_s.pipe, pressure);
-    if(_s.ppipe_ok) _trim_pipe(&_s.ppipe, pressure);
-    if(_s.drag.ok) _trim_pipe(&_s.drag.pipe, pressure);
-    if(_s.base.ok) _trim_pipe(&_s.base.pipe, pressure);
-    if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure);
+    _trim_pipe(&_s.pipe, pressure, TRUE);
+    if(_s.ppipe_ok) _trim_pipe(&_s.ppipe, pressure, FALSE);
+    if(_s.drag.ok) _trim_pipe(&_s.drag.pipe, pressure, TRUE);
+    if(_s.base.ok) _trim_pipe(&_s.base.pipe, pressure, FALSE);
+    if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure, FALSE);
   }
   if(pressure) library_pixels_release(TRUE);
   _give_back();

@@ -3677,15 +3677,19 @@ export default function App() {
   // costs nothing
   useEffect(() => {
     if (!grid) return;
-    let timer = 0;
+    let timer = 0, rested: Session | null = null;
     const rest = () => {
       const s = session.current;
       if (!s) return;
-      if (s.idle) void commands.restPhoto().catch(() => {});
+      if (s.idle) { rested = s; s.rested(); void commands.restPhoto().catch(() => {}); }
       else timer = window.setTimeout(rest, 1000);
     };
     timer = window.setTimeout(rest, 5000);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      // back to the photo: the next drag's first frame is made ready
+      if (rested && rested === session.current) rested.warmDrafts();
+    };
   }, [grid, current?.imgid]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewer = useRef<HTMLDivElement>(null);

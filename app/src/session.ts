@@ -171,6 +171,8 @@ export function framePlace(f: Pick<Frame, "x" | "y" | "view" | "fullWidth" | "fu
 // adjustment
 const REFINE_CARRIER = "exposure";
 
+// a draft this long after the last may run from the raw (engine/main.c, _REST_US)
+const DRAFT_COLD_MS = 55_000;
 export class Session {
   imgid = 0;
   values: Values = {};
@@ -3288,8 +3290,12 @@ export class Session {
   // (0 ms), as a drag back over values just shown does
   private draftTimed(f: Frame, edits: number) {
     if (f.view.detail) return;
-    const size = `${f.width}x${f.height}`, first = size !== this.draftWas;
+    // nor the first after a pause, when the engine may have let go of what
+    // the drag starts from (main.c, _rest)
+    const size = `${f.width}x${f.height}`, now = performance.now();
+    const first = size !== this.draftWas || now - this.draftTimedAt > DRAFT_COLD_MS;
     this.draftWas = size;
+    this.draftTimedAt = now;
     const ms = f.trace?.rust[2] ?? 0;
     if (first || !edits || ms < 1) {
       perf.event("preview.adaptation", { reason:first ? "first-frame-at-size" : !edits ? "no-edits" : "pipeline-cache-hit", ms, size });
@@ -3316,6 +3322,13 @@ export class Session {
   // one drag frame, thrown away, once the photo is up: the engine's drag
   // pipe starts empty, and filling it made a drag's first frame some 250 ms
   private warmedKey = "";
+  private draftTimedAt = -Infinity;
+  // the engine let go of the render caches (restPhoto): the drag pipe is
+  // warmed again, and the next draft is not timed as a usual one
+  rested() {
+    this.warmedKey = "";
+    this.draftTimedAt = -Infinity;
+  }
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
   warmDrafts() {
     clearTimeout(this.warmTimer);
