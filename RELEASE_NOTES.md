@@ -96,7 +96,8 @@ Performance
   edits, or a few seconds after you go back to the grid. Before, one photo could
   hold several gigabytes.
 - **Slider drags:** The photo follows the sliders more quickly, especially on
-  Linux. Thanks to @ssarangi (#202).
+  Linux. Thanks to @ssarangi (#202). Going from one slider to another on a large
+  RAW photo also no longer makes the photo pause as often when the drag starts.
 - **Edit on the GPU:** With this on, the photo appears faster, both while you
   drag a slider and when the sharp view follows. The last step of drawing it now
   also runs on your graphics card. Thanks to @ssarangi (#202).

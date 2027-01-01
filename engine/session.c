@@ -2147,6 +2147,30 @@ gboolean session_rawoverexposed(const gboolean has_enabled, const gboolean enabl
 
 static gboolean _preview_output_sink(void *user, const float *pixels, int w, int h);
 
+// keeps the scaled pictures a drag starts from (pixelpipe_cache.c,
+// dt_dev_pixelpipe_retain_checkpoint) out of the cleanup below. a drag that
+// starts past them never touches them, so they aged into its first victims, and
+// the next slider, or the next at another frame size, demosaiced the whole raw
+// again. newest first, in at most half the limit, so the other lines a drag
+// reuses keep room. idle and memory pressure still take them (main.c, _demote_lines)
+static void _keep_scaled(dt_dev_pixelpipe_cache_t *cache)
+{
+  if(!cache->mem_fraction) return;
+  size_t room = dt_get_available_mem() / cache->mem_fraction / 2;
+  for(size_t c = 0; c < G_N_ELEMENTS(cache->checkpoints); c++)
+  {
+    if(cache->checkpoints[c] == DT_INVALID_HASH) continue;
+    for(int k = DT_PIPECACHE_MIN; k < cache->entries; k++)
+    {
+      if(!cache->data[k] || cache->hash[k] != cache->checkpoints[c]) continue;
+      if(cache->size[k] > room) return;
+      room -= cache->size[k];
+      cache->used[k] = -cache->entries;
+      break;
+    }
+  }
+}
+
 // darktable checks a pipe's cache against its limit only when the next run
 // starts (pixelpipe_hb.c, dt_dev_pixelpipe_process), so a pipe keeps what its
 // last run needed until then: a base pipe holds about 2 GB after a 16
@@ -2183,6 +2207,7 @@ void session_settle(dt_dev_pixelpipe_t *pipe)
       else cache->used[k] = 2;
     }
   }
+  if(pipe == &_s.drag.pipe) _keep_scaled(&pipe->cache);
   dt_dev_pixelpipe_cache_checkmem(pipe, FALSE);
 }
 
