@@ -109,14 +109,14 @@ Performance
   also runs on your graphics card. Thanks to @ssarangi (#202).
 - **Transform and other early-stage sliders on large RAW photos:** Dragging
   **Rotate**, **Vertical**, **Horizontal** and other sliders that change the
-  RAW's early processing follows the mouse several times faster. The photo is
-  slightly softer while you drag and sharp again when you let go. Thanks to
-  @ssarangi (#203).
+  RAW's early processing follows the mouse about two to three times faster.
+  The photo is slightly softer while you drag and sharp again when you let go.
+  Thanks to @ssarangi (#203).
 - **Capture Sharpening on large RAW photos:** When you turn it on, or change
   **Transform** or **Hot Pixels** while it is on, the photo shows your change
   right away, slightly softer, and becomes sharp when the full render is
-  ready. A further change made while the photo is sharpening shows at once,
-  without waiting for the sharpening of the earlier change to finish. Thanks to
+  ready. A further change made while the photo is sharpening shows much
+  sooner, without waiting for the sharpening of the earlier change to finish. Thanks to
   @ssarangi (#203).
 - **Thumbnails and recent views:** These now have a lower memory limit. With the
   **Memory** preference at **Default** it is 768 MB, at **Small** 384 MB and at
