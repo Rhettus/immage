@@ -614,8 +614,7 @@ pub(crate) fn transfer_thumbs(
 // time, its sidecar's (so an edit, here or in darktable, makes a new one)
 // and the size asked for. None when the photo is not there. the app names
 // them through listed_thumb_name() and refresh_sizes(), which must agree with it
-#[cfg(test)]
-fn thumb_name(photo: &Path, version: i64, size: u32) -> Option<String> {
+pub(crate) fn thumb_name(photo: &Path, version: i64, size: u32) -> Option<String> {
     Some(named(photo, version, size, stamps_now(photo, version)?))
 }
 

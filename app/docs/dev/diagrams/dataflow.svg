@@ -44,6 +44,7 @@
 <polyline points="1654.0,369.0 1654.0,395.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
 <polyline points="1468.0,179.0 1468.0,245.0 1498.0,245.0 1498.0,437.0 1468.0,437.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
 <polyline points="568.0,437.0 640.0,437.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
+<polyline points="454.0,369.0 454.0,395.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)" marker-start="url(#h)"/>
 <polyline points="2254.0,179.0 2254.0,285.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)"/>
 <polyline points="1354.0,285.0 1354.0,222.0 234.0,222.0 233.8,179.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)" marker-start="url(#h)"/>
 <polyline points="-146.0,395.0 -146.0,375.0 1286.0,375.0 1285.6,369.0" fill="none" stroke="#343a40" stroke-width="1.6" marker-end="url(#h)" marker-start="url(#h)"/>
@@ -254,6 +255,8 @@
 <text x="1483.0" y="245.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">search_* · cull_*</text>
 <rect x="552.8" y="427.5" width="102.4" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="604.0" y="437.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">HTTP · changes</text>
+<rect x="416.0" y="372.5" width="76.0" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="454.0" y="382.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">thumbnails</text>
 <rect x="2222.6" y="222.5" width="62.8" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>
 <text x="2254.0" y="232.0" font-size="12" fill="#495057" text-anchor="middle" dominant-baseline="middle" font-weight="normal">camera_*</text>
 <rect x="683.4" y="212.5" width="221.2" height="19" rx="4" fill="#ffffff" fill-opacity="0.92"/>

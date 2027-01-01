@@ -773,3 +773,54 @@ test('openFolder(): the rows arrive as JSON in a string, and another read\'s are
   assert.deepEqual(batches, [[1, 1, 2, ['/photos/it\u2028s "one".RAF']]]);
   assert.equal(images[0].imgid, 1);
 });
+
+test('an edited photo asks the Accelerator before the share or the engine', async () => {
+  const image = entry(1, 'IMG_1.RAF', { edited: true, path: '/shared/a/IMG_1.RAF' });
+  const run = async (reply, known, also = {}) => {
+    const asked = [];
+    globalThis.__invoke = async (cmd, args) => {
+      asked.push(cmd);
+      if (cmd === 'edited_thumbnail') { assert.equal(args.known, known); return reply; }
+      if (cmd === 'thumb_known') return known ? jpegThumb(200, 100) : new ArrayBuffer(0);
+      if (cmd === 'thumb_known_current') { assert.equal(args.shared, true); return true; }
+      if (cmd in also) return also[cmd](args);
+      throw new Error(`unexpected ${cmd}`);
+    };
+    const loader = new ThumbLoader((id) => id === 1 ? image : undefined, () => 10_000_000);
+    if (known) { loader.requestKnown([image], false); await flush(30); }
+    loader.request([1]);
+    await flush(30);
+    const width = loader.get(1)?.width;
+    loader.clear();
+    return [width, asked];
+  };
+  // a copy here, as good as the server's: nothing is read on the share
+  assert.deepEqual(await run(new Uint8Array([1]).buffer, true), [200, ['thumb_known', 'edited_thumbnail']]);
+  // the edit changed elsewhere: the server's new one is shown
+  assert.deepEqual(await run(jpegThumb(240, 160), true), [240, ['thumb_known', 'edited_thumbnail']]);
+  // the server has none: the copy is checked here, which also offers it for upload
+  assert.deepEqual(await run(new ArrayBuffer(0), true), [200, ['thumb_known', 'edited_thumbnail', 'thumb_known_current']]);
+  // no copy here
+  assert.deepEqual(await run(jpegThumb(240, 160), false), [240, ['thumb_known', 'edited_thumbnail']]);
+  const made = await run(new ArrayBuffer(0), false, {
+    thumb_cached: () => new ArrayBuffer(0),
+    thumb: (args) => { assert.equal(args.preview.shared, true); return rawThumb(240, 160); },
+  });
+  assert.deepEqual(made, [240, ['thumb_known', 'edited_thumbnail', 'thumb_cached', 'thumb']]);
+});
+
+test('a folder the Accelerator does not serve is asked about once; unedited photos never are', async () => {
+  const images = new Map([1, 2, 3].map((id) => [id, entry(id, `IMG_${id}.RAF`, { edited: id !== 3, path: `/local/b/IMG_${id}.RAF` })]));
+  const asked = [];
+  globalThis.__invoke = async (cmd, args) => {
+    asked.push(`${cmd}:${args.path}`);
+    if (cmd === 'edited_thumbnail') return new Uint8Array([0]).buffer;
+    if (cmd === 'thumb_cached') return jpegThumb(240, 160);
+    throw new Error(`unexpected ${cmd}`);
+  };
+  const loader = new ThumbLoader((id) => images.get(id), () => 10_000_000);
+  for (const id of [3, 1, 2]) { loader.request([id]); await flush(30); }
+  assert.deepEqual(asked.filter((a) => a.startsWith('edited')), ['edited_thumbnail:/local/b/IMG_1.RAF']);
+  assert.equal(loader.get(2)?.width, 240);
+  loader.clear();
+});

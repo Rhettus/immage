@@ -29,6 +29,7 @@ mod faces_eyes;
 mod faces_feed;
 mod faces_models;
 mod faces_service;
+mod edited_thumbs;
 mod morf_faces;
 mod people;
 mod faces_store;
@@ -182,6 +183,8 @@ struct AppState {
     catalog_index: Option<Arc<catalog_index::CatalogIndex>>,
     // the local copy of the morfPhoto catalog; its sync thread owns the file
     mirror: Arc<morf_mirror::Mirror>,
+    // edited photos' thumbnails, to and from the Accelerator; its thread uploads
+    edited_thumbs: Arc<edited_thumbs::EditedThumbs>,
     analysis_queue: Arc<analysis_queue::AnalysisQueue>,
     search_analysis: search_analysis::Control,
     search_clear_lock: Mutex<()>,
@@ -751,6 +754,11 @@ fn main() {
                     let _ = events.emit("mirror-changed", serde_json::json!({ "dirs": dirs, "all": all }));
                 });
             }
+            let edited_thumbs = edited_thumbs::EditedThumbs::new(&runtime, caches.thumbs.clone());
+            {
+                let tagged = engine.tagged();
+                edited_thumbs.start(move || tagged.quiet_for());
+            }
             let search_analysis = search_analysis::start(
                 app.handle().clone(),
                 catalog_index.clone(),
@@ -763,6 +771,7 @@ fn main() {
             );
             app.manage(AppState {
                 mirror,
+                edited_thumbs,
                 search_analysis,
                 catalog_index,
                 analysis_queue,

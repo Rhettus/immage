@@ -349,7 +349,7 @@ export const commands = {
 	openingPreview: (path: string, version: number, edited: boolean) => __TAURI_INVOKE<ArrayBuffer>("opening_preview", { path, version, edited }),
 	openingPreviewPut: (path: string, version: number, jpeg: string) => __TAURI_INVOKE<null>("opening_preview_put", { path, version, jpeg }),
 	photoId: (path: string, version: number) => __TAURI_INVOKE<number>("photo_id", { path, version }),
-	thumbKnownCurrent: (path: string, version: number, size: number) => __TAURI_INVOKE<boolean>("thumb_known_current", { path, version, size }),
+	thumbKnownCurrent: (path: string, version: number, size: number, shared: boolean | null) => __TAURI_INVOKE<boolean>("thumb_known_current", { path, version, size, shared }),
 	thumbKnown: (path: string, version: number, size: number, morfphoto: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size, morfphoto }),
 	thumbsSaved: (photos: SavedThumbAsk[], size: number) => __TAURI_INVOKE<([number, number] | null)[]>("thumbs_saved", { photos, size }),
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
@@ -718,6 +718,8 @@ export const commands = {
 	morfPhotoMetrics: () => __TAURI_INVOKE<Value | null>("morf_photo_metrics"),
 	morfPhotoRescan: () => __TAURI_INVOKE<boolean>("morf_photo_rescan"),
 	morfPhotoThumbnail: (path: string, edge: number | null, ask: ThumbnailAsk | null) => __TAURI_INVOKE<ArrayBuffer>("morf_photo_thumbnail", { path, edge, ask }),
+	editedThumbnail: (path: string, version: number, size: number, known: boolean) => __TAURI_INVOKE<ArrayBuffer>("edited_thumbnail", { path, version, size, known }),
+	morfPhotoSetShareEdited: (enabled: boolean) => __TAURI_INVOKE<null>("morf_photo_set_share_edited", { enabled }),
 	morfPhotoSetSyncThumbnails: (enabled: boolean) => __TAURI_INVOKE<null>("morf_photo_set_sync_thumbnails", { enabled }),
 	morfPhotoSave: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_save", { settings, key }),
 	morfPhotoTest: (settings: Config, key: string | null) => __TAURI_INVOKE<null>("morf_photo_test", { settings, key }),
@@ -3323,6 +3325,7 @@ export type MonochromePickReply = {
 };
 
 export type MorfPhotoStatus = {
+	shareEdited: boolean,
 	settings: Config,
 	hasKey: boolean,
 	hasStoredKey: boolean,
@@ -3940,6 +3943,7 @@ export type PreviewKinds = {
 	cameraPreview?: boolean | null,
 	editedPreview?: boolean | null,
 	cacheOnly?: boolean | null,
+	shared?: boolean | null,
 };
 
 export type PreviewStatus = {

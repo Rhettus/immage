@@ -465,10 +465,11 @@ const THUMB_SIZE = 240; // device pixels; the engine picks the next cached size 
 // kept on disk for fetchCachedThumb(). `background`: no one waits on it (off
 // screen, rendered ahead), so a photo it must import first waits behind the
 // imports the user waits on
-export async function fetchThumb(imgid: number, size: number, entry?: Pick<ImageEntry, "path" | "version">, proof = false,
+export async function fetchThumb(imgid: number, size: number, entry?: Pick<ImageEntry, "path" | "version"> & Partial<Known>, proof = false,
   foreground = false, preferSource = false, cameraPreview = false, editedPreview = false,
   background = false): Promise<ImageBitmap> {
-  const buf = await commands.thumb(imgid, size, entry?.path ?? null, entry?.version ?? 0, proof, foreground, { preferSource, cameraPreview, editedPreview }, background);
+  const buf = await commands.thumb(imgid, size, entry?.path ?? null, entry?.version ?? 0, proof, foreground,
+    { preferSource, cameraPreview, editedPreview, shared: !!entry && sharedThumb(entry) }, background);
   const head = new DataView(buf, 0, 8);
   const w = head.getUint32(0, true), h = head.getUint32(4, true);
   return createImageBitmap(new ImageData(new Uint8ClampedArray(buf, 8), w, h));
@@ -495,6 +496,39 @@ export async function warmThumb(entry: ImageEntry, size: number, preferSource: b
 // reads it. edits and virtual copies are Immage's to render
 const serverThumb = (entry: Known) =>
   !!entry.morfphotoPreview && !entry.edited && !entry.copy && (entry.version ?? 0) === 0;
+
+// an edited photo or virtual copy: the Accelerator may have the thumbnail
+// another Immage, or this one, rendered and uploaded. it looks at the photo and
+// sidecar on its own disk, so what it has is the edit's as it is now, and
+// nothing is read on the share. Rust knows which folders it serves; one it does
+// not is not asked about again for a while
+const UNSHARED_MS = 60_000;
+const unshared = new Map<string, number>(); // folder: when to ask again
+const folderOf = (path: string) => path.replace(/[\\/][^\\/]*$/, "");
+const sharedThumb = (entry: Pick<ImageEntry, "path"> & Partial<Known>) =>
+  (!!entry.edited || !!entry.copy || (entry.version ?? 0) > 0) && !((unshared.get(folderOf(entry.path)) ?? 0) > Date.now());
+
+// "current": the copy saved here (`known`) is the edit's as it is now. null:
+// the server has none, or is not asked
+async function askSharedThumb(entry: Known, size: number, known: boolean): Promise<ImageBitmap | "current" | null> {
+  if (!sharedThumb(entry)) return null;
+  try {
+    const reply = await commands.editedThumbnail(entry.path, entry.version ?? 0, size, known);
+    if (reply.byteLength === 1) {
+      if (new Uint8Array(reply)[0] === 1) return "current";
+      unshared.set(folderOf(entry.path), Date.now() + UNSHARED_MS);
+      return null;
+    }
+    return reply.byteLength ? await createImageBitmap(new Blob([reply], { type: "image/jpeg" })) : null;
+  } catch {
+    return null;
+  }
+}
+// one to show where there is none yet
+const fetchSharedThumb = async (entry: Known, size: number) => {
+  const got = await askSharedThumb(entry, size, false);
+  return got === "current" ? null : got;
+};
 
 // Prefer the offline copy, then the server thumbnail or its on-demand cache.
 // `ask` "saved": the copy on this computer or nothing, without the server;
@@ -894,7 +928,14 @@ export class ThumbLoader {
     const same = () => generation === this.generation && this.cache.get(id) === shown
       && !this.stale.has(id) && !this.refreshTimers.has(id);
     void (async () => {
-      const current = await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, size);
+      const shared = await askSharedThumb(entry, size, true);
+      if (!same()) { if (shared && shared !== "current") shared.close(); return; }
+      if (shared) {
+        if (shared !== "current") this.keep(id, shared);
+        this.unsure.delete(id);
+        return;
+      }
+      const current = await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, size, sharedThumb(entry));
       if (!same()) return;
       if (!current) {
         const bitmap = await fetchCachedThumb(entry, size).catch(() => null);
@@ -1170,8 +1211,12 @@ export class ThumbLoader {
               // as the listing names needs no second read and decode. not one
               // that may be the Accelerator's, which shows no local edit
               if (entry && typeof id === "number" && this.unverified.has(id) && this.cache.has(id) && !this.stale.has(id) && !serverThumb(entry)
-                  && !this.knownServerThumbs.has(knownKey(entry))
-                  && await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, THUMB_SIZE).catch(() => false)) return SAME_THUMB;
+                  && !this.knownServerThumbs.has(knownKey(entry))) {
+                const shared = await askSharedThumb(entry, THUMB_SIZE, true);
+                if (shared === "current") return SAME_THUMB;
+                if (shared) return shared;
+                if (await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, THUMB_SIZE, sharedThumb(entry)).catch(() => false)) return SAME_THUMB;
+              }
               if (entry && serverThumb(entry))
                 return await this.fetchServer(id as number, entry.path) ?? await fetchKnownThumb(knownKey(entry), THUMB_SIZE, false);
               if (entry) {
@@ -1181,7 +1226,7 @@ export class ThumbLoader {
                   const saved = await fetchKnownThumb(knownKey(entry), size, false).catch(() => null);
                   if (saved) { byPath.set(id, size); return saved; }
                 }
-                return await fetchCachedThumb(entry, THUMB_SIZE);
+                return await fetchSharedThumb(entry, THUMB_SIZE) ?? await fetchCachedThumb(entry, THUMB_SIZE);
               }
               const key = id as string;
               if (this.fetchKnown) return await this.fetchKnown(key);
@@ -1284,6 +1329,7 @@ export class ThumbLoader {
         // checked, or replaced, while it was read
         if (bitmap && !this.unsure.has(id)) { bitmap.close(); bitmap = null; }
         byPath = !!bitmap;
+        if (!bitmap && stillCurrent()) bitmap = await fetchSharedThumb(entry, size);
         bitmap ??= await fetchCachedThumb(entry, size).catch(() => null);
         if (!bitmap && stillCurrent()) {
           if (!this.visibleSizes.has(id)) {
