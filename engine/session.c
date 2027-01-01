@@ -3749,23 +3749,28 @@ static gboolean _small_input(void)
   return TRUE;
 }
 
-// the drag pipe, on the reduced raw when the frame is a fitted one well
-// inside it: on the full raw, each move of a module before demosaic or one
-// that moves pixels (Transform, lens) demosaics all of it again, however
-// small the frame (470 to 570 ms a move for 105 MP on an i7-9750H). darktable
-// gives its own preview pipe the same kind of input (develop.c, DT_MIPMAP_F).
-// a zoomed frame (`scaled`), a diagnostic, AI denoise or in-place removals,
-// whose data is the full sensor's (ai.c, _plane_acquire), and the raw
-// overexposure marks, which map the frame through the pipe onto the full raw
-// (rawoverexposed.c, with no darkroom full pipe), keep the full raw. changing
-// input rebuilds the drag pipe and empties its cache. a `quick` frame, shown
-// ahead of a RAW edit's sharp one (session.ts, RAW_STAGE), is declined when
-// it would be on the full raw: it would cost what the sharp frame costs and
-// only delay it
+// the drag pipe, on the reduced raw when the page asks for it (`reduced`: a
+// drag of a module before demosaic or one that moves pixels, session.ts,
+// REDUCED_DRAG) and the frame is a fitted one well inside it: on the full
+// raw, each move of such a module demosaics all of it again, however small
+// the frame (470 to 570 ms a move for 105 MP on an i7-9750H). darktable
+// gives its own preview pipe the same kind of input (develop.c,
+// DT_MIPMAP_F). other drags stay on the full raw, whose demosaic the drag
+// pipe keeps cached. a zoomed frame (`scaled`), a diagnostic, AI denoise or
+// in-place removals, whose data is the full sensor's (ai.c,
+// _plane_acquire), and the raw overexposure marks, which map the frame
+// through the pipe onto the full raw (rawoverexposed.c, with no darkroom
+// full pipe), keep the full raw. capture sharpening keeps its radius in
+// sensor pixels on the reduced raw: at a fitted size its frames are still
+// softer than the release's, and a scaled radius made them softer yet.
+// changing input rebuilds the drag pipe and empties its cache. a `quick`
+// frame, shown ahead of a RAW edit's sharp one (session.ts, RAW_STAGE), is
+// declined when it would be on the full raw: it would cost what the sharp
+// frame costs and only delay it
 gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, const int width, const int height,
-                            const gboolean quick, char **err)
+                            const gboolean reduced, const gboolean quick, char **err)
 {
-  gboolean want = !diagnostic && !scaled && width > 0 && height > 0 && !_s.pipeless
+  gboolean want = (reduced || quick) && !diagnostic && !scaled && width > 0 && height > 0 && !_s.pipeless
                   && !_s.dev.rawoverexposed.enabled;
   for(const GList *l = want ? _s.dev.iop : NULL; l && want; l = g_list_next(l))
   {

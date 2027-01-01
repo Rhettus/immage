@@ -285,7 +285,7 @@ const COMMANDS = {
   combine: ({ name, members, ranges }) => request({ cmd: "combine", name, members, ranges: ranges ?? null }),
   set_params: ({ edit }) => request(setRequest(edit)),
   // a move's module edits go first, as set_params sends them
-  render: async ({ request: { width, height, scale, x, y, skip, draft, quick, warmup, have, edits, cancelable } }) => {
+  render: async ({ request: { width, height, scale, x, y, skip, draft, reduced, quick, warmup, have, edits, cancelable } }) => {
     // numbered before it waits, as session_cmds.rs does, so cancel_render reaches it
     const id = cancelable && !draft ? ++sharpRenders : 0;
     for (const e of edits ?? []) await request(setRequest(e));
@@ -293,6 +293,7 @@ const COMMANDS = {
     if (id) req.id = id;
     if (skip) req.skip = skip;
     if (draft) req.draft = true;
+    if (draft && reduced) req.reduced = true;
     if (draft && quick) req.quick = true;
     if (have) req.have = have;
     if (scale != null) Object.assign(req, { scale, x: x ?? 0, y: y ?? 0 });

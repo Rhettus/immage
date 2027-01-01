@@ -541,7 +541,7 @@ pub(crate) async fn render(
     webview: tauri::Webview,
     request: RenderRequest,
 ) -> Result<bindings::Frame, String> {
-    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, colorzones_mask, satcurvergb_mask, contrastntexture_mask, scale, x, y, skip, draft, quick, base, cancelable, warmup, shared, token, have, edits, diagnostic_request } = request;
+    let RenderRequest { width, height, wavelet, tone_mask, filmic_mask, color_mask, color_balance_mask, colorzones_mask, satcurvergb_mask, contrastntexture_mask, scale, x, y, skip, draft, reduced, quick, base, cancelable, warmup, shared, token, have, edits, diagnostic_request } = request;
     let warmup = warmup == Some(true);
     if warmup && (draft != Some(true) || base == Some(true) || have.is_some()
         || edits.as_ref().is_some_and(|edits| !edits.is_empty())
@@ -573,6 +573,7 @@ pub(crate) async fn render(
     if draft == Some(true) {
         req["draft"] = json!(true);
     }
+    if draft == Some(true) && reduced == Some(true) { req["reduced"] = json!(true); }
     if draft == Some(true) && quick == Some(true) { req["quick"] = json!(true); }
     if warmup { req["warmup"] = json!(true); }
     // the idle whole-image base, on the engine's base pipe and the GPU;

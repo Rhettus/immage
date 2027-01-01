@@ -1211,6 +1211,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
      && !session_drag_ready(diagnostic, json_object_has_member(req, "scale"),
                             json_object_get_int_member_with_default(req, "width", 2048),
                             json_object_get_int_member_with_default(req, "height", 2048),
+                            json_object_get_boolean_member_with_default(req, "reduced", FALSE),
                             json_object_get_boolean_member_with_default(req, "quick", FALSE), err))
     return FALSE;
   if(f && f != &_s.drag && !session_follower_ready(f, err)) return FALSE;

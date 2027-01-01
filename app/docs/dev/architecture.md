@@ -1499,7 +1499,7 @@ holds one session, `_s` (`dt_engine_session_t`): the open image, its develop
 |---|---|---|---|
 | `pipe` | `session_open_image` | the full raw (`DT_MIPMAP_FULL`) | every frame (`render`); `full_width` / `full_height`. `render`'s `skip` leaves ops out of one frame (drag drafts skip grain and diffuse). A `render` with an `id` can be stopped by `cancel_render` (`_stoppable_cancel` on `_render_stop`) |
 | `ppipe` | `session_ppipe_ready` | the full raw | `preview`, AI input, sampling, mask maps |
-| `drag` | `session_drag_ready` | a reduced copy of a mosaic raw (`_small_input`, 3072 px on the long edge) for a fitted frame well inside it; else the full raw | `render` with `draft`: a drag's frames, kept off the main pipe's cache so the release finds its earlier modules there |
+| `drag` | `session_drag_ready` | a reduced copy of a mosaic raw (`_small_input`, 3072 px on the long edge) for a `reduced` or `quick` fitted frame well inside it; else the full raw | `render` with `draft`: a drag's frames, kept off the main pipe's cache so the release finds its earlier modules there |
 | `base` | `session_follower_ready` | the full raw | `render` with `base`: the idle whole-image render, on the GPU when there is one. `cancel_base` stops it (`_stoppable_cancel` on `_base_stop`, from the stdin reader thread `_read_requests`) |
 
 The preview pipe exists so trying a setting never touches the edit or the
@@ -1511,8 +1511,15 @@ module from rawprepare on runs as on the full raw, at a reduced scale. On the
 full raw each move of a module before demosaic, or one that moves pixels
 (Transform, lens), demosaicked the whole sensor again however small the frame:
 470 to 570 ms a Rotate move for a 105 MP raw on an i7-9750H, 100 to 165 ms
-with the reduced raw. It is made at the first drag that can use it and freed
-with the photo. A frame at a set scale (zoomed in, a loupe), a diagnostic, an
+with the reduced raw. The page asks for it with `reduced` on those drags only
+(`REDUCED_DRAG` in `session.ts`: `RAW_STAGE` without Hot Pixels and RAW
+denoise, which read single pixels and noise that the reduced raw has
+averaged). Other drags stay on the full raw, whose demosaic the drag pipe
+keeps cached; after a reduced drag or a quick frame (below) the idle warm-up
+draft (`warmDrafts`) fills it with the full raw again, or the next such
+drag's first move would demosaic all of it (1 s for 61 MP on an i7-9750H).
+The reduced raw is made at the first drag that can use it and freed with the
+photo. A frame at a set scale (zoomed in, a loupe), a diagnostic, an
 edit with AI denoise or in-place removals, whose data is the full sensor's
 (`_plane_acquire`), and the raw overexposure marks, which `rawoverexposed.c`
 maps onto the full raw through the frame's own pipe, keep the full raw.
@@ -1520,6 +1527,11 @@ Changing input rebuilds the drag pipe and empties its cache. A frame from the
 reduced raw reports the full raw's size (`full_width`, scaled by
 `small_iscale`, within a few pixels), as the page places every frame by it. A
 drag's frames are slightly softer than the release's; their colors match.
+Capture sharpening keeps its radius, which counts input pixels (`capture.c`),
+on the reduced raw. Measured at a fitted 1350 px frame of a 61 MP raw, such a
+frame is still softer than the release (mean Laplacian 21.6 against 26.8),
+with no halos; the radius divided by `small_iscale` gave 19.8, further from
+the release.
 
 With Capture Sharpening on, the main pipe's demosaic sharpens the whole raw
 for any frame (5.8 s for 105 MP on an i7-9750H), as darktable's own darkroom
