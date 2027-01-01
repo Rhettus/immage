@@ -3437,8 +3437,8 @@ export class Session {
   // frame takes seconds. the pad's nine small pictures take about two, so
   // they go first: "due" until the photo's settings are in the engine, "on"
   // while the pump leaves the engine to the pad. it ends with the pad's last
-  // picture, at the user's first edit, at Before, on leaving the photo, when
-  // no pad asks, or after PAD_TURN_MS
+  // picture, at the user's first edit, at a zoom, at Before, on leaving the
+  // photo, when no pad asks, or after PAD_TURN_MS
   private padFirst: (edited: boolean) => boolean = () => false;
   private padTurn: "due" | "on" | null = null;
   private padTimers: ReturnType<typeof setTimeout>[] = [];
@@ -3784,7 +3784,8 @@ export class Session {
   private async pump() {
     if (this.openingRenderHeld || this.backgroundFailure || this.gone) return;
     if (this.padTurn === "on") {
-      const over = this.viewing || this.leaving || this.away || this.closing || this.baselineEnd;
+      const over = this.viewing || this.leaving || this.away || this.closing || this.baselineEnd
+        || this.size().scale !== undefined;
       if (over || (this.imagePending && !this.baseline)) this.dropPadTurn();
       // the opening's own late settings (the camera JPEG's crop): in, then
       // the pad goes on with them
@@ -4366,7 +4367,7 @@ export class Session {
           continue;
         }
         if (this.padTurn === "due" && (drag || this.viewing || this.background || this.leaving || this.closing
-            || this.size().draft || !this.padFirst(this.wasEdited))) this.dropPadTurn();
+            || this.size().draft || this.size().scale !== undefined || !this.padFirst(this.wasEdited))) this.dropPadTurn();
         if (this.padTurn === "due") {
           const first = [...this.dirty];
           this.dirty.clear();
@@ -4380,6 +4381,8 @@ export class Session {
           for (const edit of settings) await this.pumpTyped("set_params", () => commands.setParams(edit));
           if (first.length) { this.changed(); this.markUnsaved(); }
           this.needRender = true;
+          // ended while they went in (a zoom): the frame is wanted now
+          if (this.padTurn !== "due") continue;
           // more came meanwhile: the opening's goes in the same way, the user's ends the turn
           if (this.imagePending || this.baselineEnd || this.viewing || this.leaving || this.closing) {
             if (!this.baseline) this.dropPadTurn();

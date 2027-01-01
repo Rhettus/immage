@@ -359,7 +359,7 @@ test('an edit received while restoring Before runs before settlement', async () 
 
 // a RAW's opening: the Look pad's pictures, then the first sharp frame
 const opening=(more={})=>{
-  const s=new Session(()=>full,()=>{},assert.fail), log=[];
+  const s=new Session(()=>({width:800,height:600}),()=>{},assert.fail), log=[];
   s.pumpTyped=async(name)=>{log.push(name);};
   s.mappedEdit=op=>({op});
   s.markUnsaved=()=>{};
@@ -378,7 +378,7 @@ test('a pad on show goes before the first sharp frame, with the settings in the 
   assert.equal(s.idle,false,'nothing else may start');
   s.requestThumb(); s.requestRender();
   for(let i=0;i<20;i++)await Promise.resolve();
-  assert.deepEqual(log,['set_params'],'a view change does not cut in');
+  assert.deepEqual(log,['set_params'],'another frame of the fitted view does not cut in');
   // the camera JPEG's crop comes late: in, and the pad keeps its turn
   s.dirty.add('exposure'); s.flushEdits();
   for(let i=0;i<20;i++)await Promise.resolve();
@@ -406,6 +406,46 @@ test('the first sharp frame does not wait for a pad that asks nothing, hangs, or
   const hidden=await begin({padFirst:()=>false}); await hidden.s.settled();
   assert.deepEqual(hidden.log,['sharp']);
   for(const o of [none,hung,edited,hidden])o.s.abandon();
+});
+test('a zoom or pan ends the pad\'s turn, or keeps it from starting',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const zoomed={width:800,height:600,scale:1,x:900,y:700};
+  const turn=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
+  const {s,log}=opening({padFilling:()=>true});
+  s.requestRender(); await turn();
+  assert.equal(s.padsTurn,true);
+  s.size=()=>zoomed; s.requestRender(); await s.settled();
+  assert.deepEqual(log,['sharp']);
+  assert.equal(s.padsTurn,false);
+  s.abandon();
+  const early=opening({padFilling:()=>true});
+  early.s.size=()=>zoomed;
+  early.s.requestRender(); await early.s.settled();
+  assert.deepEqual(early.log,['sharp']);
+  early.s.abandon();
+  // while the opening's settings go in: the turn must not start after all
+  const during=opening({padFilling:()=>true}), gate=Promise.withResolvers();
+  during.s.pumpTyped=async name=>{during.log.push(name);await gate.promise;};
+  during.s.dirty.add('agx'); during.s.requestRender(); await turn();
+  during.s.endPadTurn(); during.s.requestRender(); gate.resolve();
+  await during.s.settled();
+  assert.deepEqual(during.log,['set_params','sharp']);
+  during.s.abandon();
+});
+test('a zoom asked for before the first frame is made once its size is known',()=>{
+  const app=readFileSync(new URL('../app/src/App.tsx',import.meta.url),'utf8');
+  const start=app.indexOf('  const zoomAskedEarly = '), end=app.indexOf('\n  };',start);
+  assert.ok(start>0&&end>start);
+  const {code}=transformSync('zoom.ts',app.slice(start,end+5));
+  const calls=[], env={zoomRef:{current:1},full:{current:null},animateTo:z=>calls.push([z,env.zoomRef.current])};
+  const early=new Function('env',`with(env){${code}; return zoomAskedEarly;}`)(env);
+  const s={endPadTurn:()=>calls.push('end')};
+  early(s);
+  assert.deepEqual([calls,env.zoomRef.current],[['end'],1]);
+  env.full.current={w:10,h:10}; early(s);
+  assert.deepEqual(calls,['end',[1,'fit']],'eased from the fitted view');
+  env.zoomRef.current='fit'; early(s);
+  assert.equal(calls.length,2);
 });
 test('leaving a photo stops its settled frame, and asks for no other; an edit does not stop it',async()=>{
   const {commands}=await import('../app/src/commands.ts');

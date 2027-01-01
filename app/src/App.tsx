@@ -5150,7 +5150,10 @@ export default function App() {
     if (printViewRef.current && z !== "fit") return;
     const f = full.current;
     if (!f || !viewZ.current) {
-      zoomRef.current = z; setZoomState(z); session.current?.requestRender();
+      zoomRef.current = z; setZoomState(z);
+      // before the first frame, whose size the view needs: that one is wanted now
+      if (z !== "fit") session.current?.endPadTurn();
+      session.current?.requestRender();
       return;
     }
     const a = anim.current;
@@ -5219,6 +5222,16 @@ export default function App() {
              iy: center.current.y + ((sy - h / 2 / dpr) * dpr) / (f.h * z) };
   };
 
+  // a zoom asked for before the photo's first frame, which comes fitted and
+  // gives the size the zoom needs. `s` is the session just taken on, or the
+  // one whose first frame is in
+  const zoomAskedEarly = (s: Session) => {
+    const z = zoomRef.current;
+    if (z === "fit") return;
+    if (!full.current) { s.endPadTurn(); return; }
+    zoomRef.current = "fit";
+    animateTo(z);
+  };
   const setZoom = (z: Zoom) => animateTo(z);
 
   // the next level in or out from the zoom shown, or being eased to. fit and
@@ -8548,7 +8561,9 @@ export default function App() {
       const s = await timeTunerWork("Photo open", () => track(Session.open(path, id, currentView, (f) => {
         if (frameOwner.current !== token) return;
         drawFrame(f);
+        const first = firstPainted.current !== token;
         firstPainted.current = token;
+        if (first && fresh && session.current === fresh) zoomAskedEarly(fresh);
         loader.current?.deferEngine(null);
         editedPreviews.release();
         const ready = onFirstFrame;
@@ -8558,7 +8573,7 @@ export default function App() {
         // the Look pad's pictures go before the first sharp frame: while it is on
         // show, and not for a new photo whose edit is about to be worked out,
         // which would render them again
-        (edited) => openingSharp.current === token && !gridRef.current && layout.right && !loadClosedSections().has("basic/Look")
+        (edited) => openingSharp.current === token && zoomRef.current === "fit" && !gridRef.current && layout.right && !loadClosedSections().has("basic/Look")
           && (edited || (!loadAutoToneNew() && loadNewPhotosProfile() !== PROFILE_MATCH)))));
       fresh = s;
       // the engine's id, for a photo opened by its file alone
@@ -8716,6 +8731,7 @@ export default function App() {
       const prevSession = session.current;
       wbTarget.current = null;
       session.current = s;
+      zoomAskedEarly(s);
       setRemovalRevision((n) => n + 1);
       if (moduleAreaPick.current) {
         setWbPicking(false);
