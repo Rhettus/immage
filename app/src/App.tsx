@@ -6,7 +6,7 @@ import { type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { FOLDER_PATTERN, folderPath } from "./exportTokens";
 import { FolderEdits } from "./folderEdits";
 import { useAgxProfiles } from "./agxProfiles";
-import { profileSelection, PROFILE_MATCH, cameraRange, heldCameraLook, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalanceProfile, moduleName, REMOVAL_OP, TM_AGX, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS } from "./manifest";
+import { profileSelection, PROFILE_MATCH, cameraRange, heldCameraLook, withCameraLook, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalanceProfile, moduleName, REMOVAL_OP, TM_AGX, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS } from "./manifest";
 
 
 
@@ -72,7 +72,7 @@ import { FrameUpdates, Snapshot } from "./uiUpdates";
 import { PixelCadence, PixelWorker } from "./pixelWorker";
 import { CanvasFrames, FrameGeneration, layerStyle, placeCanvas, resizeCanvas } from "./canvasLayers";
 import { easeZoom, ZOOM_EASE, KEY_ZOOMS, type Placement, type Zoom } from "./zoom";
-import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type AdvancedState, type Frame, type InstanceEntry, type HistoryItem, type ModuleState, type View } from "./session";
+import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type AdvancedState, type Frame, type InstanceEntry, type HistoryItem, type ModuleState, type View, type AgxCopy } from "./session";
 import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, truncateRedo, type AsideStep } from "./undoStack";
 import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
 import { AUTO_TONE_IDS, AutoToneRun, autoExposure, autoTone, type SceneKey } from "./autoTone";
@@ -687,7 +687,7 @@ export default function App() {
   // the photo open when that dialog opened: reading another photo closes it,
   // so it is opened again as the dialog closes, copied or not
   const reopenAfterCopy = useRef<{ path: string; imgid: number | null } | null>(null);
-  const previous = useRef<Clip | null>(null);
+  const previous = useRef<Omit<Clip, "agx"> & { agx?: AgxCopy } | null>(null);
   // the quick start guide: by itself on first start, then from the title bar
   const [touring, setTouring] = useState(() => !tourSeen());
   const [tunerOpen, setTunerOpen] = useState(false);
@@ -3015,8 +3015,8 @@ export default function App() {
     }
     if (values.sf_on === 0 && s.values.sf_on === 1) Object.assign(values, Object.fromEntries(sfOffEntries(s)));
     // Match Camera is this photo's own; before it has one, applyPreset asks for it
-    if (values.profile === PROFILE_MATCH) Object.assign(values, heldCameraLook(s.values));
-    return values;
+    const held = values.profile === PROFILE_MATCH ? heldCameraLook(s.values) : null;
+    return held ? withCameraLook(values, held) : values;
   };
   const applyPreset = (preset: Preset, swap = false, matched?: Values) => {
     const s = session.current;

@@ -171,6 +171,73 @@ test('a gray JPEG makes the photo black and white', { timeout: 300000 }, async (
   await s.close();
 }));
 
+test('a paste keeps the Treatment that was copied, and the photo’s own without one', { timeout: 300000 }, async () => fixture(async ({ dir }) => {
+  const [one, two, three] = [await shot(dir, 'g1', GRAY), await shot(dir, 'g2', GRAY), await shot(dir, 'g3', GRAY)];
+  let s = await start(one);
+  await match(s);
+  s.setMany([['bw_mode', 0]]); await s.settled();
+  const clip = async (groups) => makeClip(new Set(groups), s.copyValues(), undefined, [], undefined, undefined, await s.copyAgx());
+  const both = await clip(['basic:Profile', 'basic:Treatment']), profile = await clip(['basic:Profile']);
+  assert.equal(both.values.bw_mode, 0);
+  await s.close();
+  for (const [target, c, bw] of [[two, both, 0], [three, profile, 1]]) {
+    assert.equal((await runPaste([target], c, () => {}, () => {})).error, null);
+    s = await open(target);
+    assert.deepEqual([s.values.profile, s.values.bw_mode], [PROFILE_MATCH, bw]);
+    await s.close();
+  }
+}));
+
+// edits on top of the match that its profile does not say: they go along, on each photo's own fit
+test('a paste carries what was changed on top of the match', { timeout: 300000 }, async () => fixture(async ({ dir }) => {
+  const source = await shot(dir, 's', WARM), plain = await shot(dir, 'p', FLAT);
+  let s = await start(source);
+  await match(s);
+  const fitted = await agx();
+  await s.close();
+  s = await start(plain);
+  await match(s);
+  const own = await agx();
+  await s.close();
+  const paste = async (name, edit) => {
+    const target = await shot(dir, name, FLAT);
+    s = await open(source);
+    await edit(); await s.settled();
+    const clip = makeClip(new Set(['basic:Profile', 'basic:Tone']), s.copyValues(), undefined, [], undefined, undefined, await s.copyAgx());
+    assert.equal(clip.values.profile, PROFILE_MATCH, name);
+    await s.close();
+    assert.equal((await runPaste([target], clip, () => {}, () => {})).error, null);
+    s = await open(target);
+    const params = await agx(), values = { ...s.values };
+    await s.close();
+    return { params, values, clip };
+  };
+  // Black and White Relative Exposure, as the AgX card sets them
+  const range = { range_black_relative_ev: fitted.range_black_relative_ev - 1, range_white_relative_ev: fitted.range_white_relative_ev + 0.5 };
+  let got = await paste('range', async () => s.setFields('agx', 0, range));
+  assert.deepEqual(got.clip.agxRange.map((ev) => Math.round(ev * 100) / 100), [-1, 0.5]);
+  assert.ok(Math.abs(got.params.range_black_relative_ev - own.range_black_relative_ev + 1) < 0.02, JSON.stringify(got.params));
+  assert.ok(Math.abs(got.params.range_white_relative_ev - own.range_white_relative_ev - 0.5) < 0.02);
+  assert.equal(got.values.profile, PROFILE_MATCH);
+  // back, then one setting no slider has, beside a slider's own
+  s = await open(source);
+  s.setFields('agx', 0, { range_black_relative_ev: fitted.range_black_relative_ev, range_white_relative_ev: fitted.range_white_relative_ev, curve_pivot_x: fitted.curve_pivot_x });
+  await s.settled(); await s.close();
+  const toe = fitted.curve_toe_power + 0.7;
+  got = await paste('toe', async () => { s.setMany([['contrast', 30]]); await s.settled(); s.setFields('agx', 0, { curve_toe_power: toe }); });
+  assert.deepEqual(Object.keys(got.clip.agx), ['curve_toe_power']);
+  assert.equal(got.clip.values.contrast, 30, 'the slider is the user’s, not the fit’s distance from AgX Default');
+  assert.ok(Math.abs(got.params.curve_toe_power - toe) < 1e-3);
+  const same = AGX_FIELDS.filter((f) => !['curve_toe_power', 'curve_contrast_around_pivot'].includes(f));
+  for (const f of same) assert.ok(Math.abs(got.params[f] - own[f]) < 0.01, `${f}: its own fit`);
+  assert.ok(got.params.curve_contrast_around_pivot > own.curve_contrast_around_pivot + 0.05);
+  // a change too small for a slider's step, of a setting that has none
+  const red = fitted.red_rotation + 0.0035;
+  got = await paste('small', async () => s.setFields('agx', 0, { curve_toe_power: fitted.curve_toe_power, red_rotation: red }));
+  assert.deepEqual(Object.keys(got.clip.agx), ['red_rotation']);
+  assert.ok(Math.abs(got.params.red_rotation - red) < 1e-4);
+}));
+
 test('a paste fits each photo to its own JPEG', { timeout: 300000 }, async () => fixture(async ({ dir }) => {
   const [warm, flat, none] = [await shot(dir, 'a', WARM), await shot(dir, 'b', FLAT), await shot(dir, 'c')];
   let s = await start(warm);

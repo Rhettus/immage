@@ -964,6 +964,25 @@ export function cameraLook(params: Params, gray: boolean): Values {
 // the same from the photo's record, once it has one
 export const heldCameraLook = (v: Values): Values | null => !hasCameraLook(v) ? null
   : cameraLook(Object.fromEntries(CAMERA_FIELDS.map((f) => [f, v[cameraId(f)]])), !v[cameraId("look_saturation")]);
+// a clip's or preset's values with the photo's own match laid over. a Treatment
+// they name is the user's choice, over the one a gray JPEG sets
+export const withCameraLook = (values: Values, look: Values): Values =>
+  ({ ...values, ...look, ...("bw_mode" in values ? { bw_mode: values.bw_mode } : {}) });
+// how far Black and White Relative Exposure were moved from the match
+export const cameraRangeShift = (v: Values): [number, number] => {
+  const held = heldCameraLook(v);
+  return held ? [v.agx_black - held.agx_black, v.agx_white - held.agx_white] : [0, 0];
+};
+// what a slider, or the range's two, writes: these carry its rounding
+export const agxSliderField = (f: string) => AGX_SLIDER_FIELDS.includes(f) || f.startsWith("range_") || f === "curve_pivot_x";
+// whether AgX settings no profile says are the photo's match with a few
+// changed: most of what was fitted, apart from what sliders move, is still there
+export const builtOnCamera = (p: Params, d: Params, v: Values): boolean => {
+  if (!hasCameraLook(v)) return false;
+  const fitted = CAMERA_FIELDS.filter((f) => !agxSliderField(f)
+    && Math.abs(v[cameraId(f)] - d[f]) > 1e-3);
+  return fitted.length > 0 && 2 * fitted.filter((f) => Math.abs(p[f] - v[cameraId(f)]) < 1e-3).length >= fitted.length;
+};
 // what the engine says of a photo with no JPEG it can match
 export const noCameraMatch = (e: unknown) => /no camera JPEG|the camera JPEG does not match/.test(String(e));
 // under Match Camera, Auto keeps the fitted range, which carries the match's

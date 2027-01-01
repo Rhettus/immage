@@ -421,6 +421,7 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
         let values = wb ? { ...c.values, ...wb } : c.values;
         if (values.profile === PROFILE_MATCH) values = await s.withCameraMatch(values, () => { matched = false; });
         if (!matched) unmatched++;
+        else if (c.agxRange) values = { ...values, agx_black: values.agx_black + c.agxRange[0], agx_white: values.agx_white + c.agxRange[1] };
         applyClip(s, { ...c, values, masks: undefined }, true);
         await s.settled();
         if (failure) throw Error(failure);

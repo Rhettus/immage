@@ -2140,7 +2140,11 @@ while nothing is edited. A clip or a preset names only the profile, and
 `Session.withCameraMatch` fits each photo it lands on (`runPaste`,
 `preparePastePhoto`, the assistant's tools). A photo with no JPEG to match keeps its
 tone mapper and profile, and the paste counts it (`unmatched`). `copyAgx` carries
-only what was changed on top of the match. Auto keeps the fitted range and takes
+only what was changed on top of the match: the range as a shift, added to each
+photo's own (`Clip.agxRange`), and the settings no slider has. An edit on the AgX
+card that the profile no longer says is still the match when most fitted settings
+stand (`builtOnCamera`). A Treatment in the clip or preset wins over the one a gray
+JPEG sets (`withCameraLook`). Auto keeps the fitted range and takes
 the match's brightness off the exposure it finds (`cameraRange`).
 
 Test: `verify/camera-match.test.mjs` (real engine, a synthetic raw and JPEGs).

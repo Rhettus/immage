@@ -7,6 +7,7 @@ import { isMoodMask, MOOD_C985, MOOD_L22, MOOD_L50, MOOD_SUBJECT } from "./moodM
 import { useEffect, useRef, useState } from "react";
 import { useDialogFocus } from "./useDialogFocus";
 import { mapsFor, NEG_CHOICES, NEG_ROUTED, panels, SF_CHOICES, TM_AGX, TM_SIGMOID, type Params, type Values } from "./manifest";
+import type { AgxCopy } from "./session";
 import { isPixel, type Mask, type Shape } from "./masks";
 import type { CustomHslColor } from "./bindings";
 import { fixesOf, isMeaning, keptOf, shapesOf, type Desc, type MaskResult } from "./maskReading";
@@ -86,6 +87,8 @@ export type Clip = {
   advanced?: AdvancedCopy[];
   // all of AgX's settings, when Profile's values do not say them (Session.copyAgx)
   agx?: Params;
+  // on Match Camera: added to the range of each photo's own match
+  agxRange?: [number, number];
 };
 
 const KEY = "immage.copy.groups";
@@ -176,9 +179,10 @@ export const copiesModules = (on: Set<string>) => [...on].some((id) => !NO_MODUL
 // mask's own (maskReading.ts)
 export type ByMeaning = Record<string, { shapes: Shape[]; opacity: number }>;
 export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], masks: Mask[],
-                         advanced?: AdvancedCopy[], customHsl?: CustomHslColor[], agx?: Params,
+                         advanced?: AdvancedCopy[], customHsl?: CustomHslColor[], agx?: AgxCopy,
                          byMeaning?: ByMeaning): Clip => {
   const clip: Clip = { values: {} };
+  if (agx?.values) values = agx.values;
   for (const g of COPY_GROUPS) {
     if (!on.has(g.id)) continue;
     if (g.id === WHITE_BALANCE && on.has(AUTO_WB_ON_PASTE)) clip.autoWB = true;
@@ -204,7 +208,8 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
   if (on.has(PROFILE) && "tm_mode" in values) {
     clip.values.tm_mode = values.tm_mode;
     if (values.tm_mode === TM_AGX) {
-      if (agx) clip.agx = { ...agx };
+      if (agx?.params) clip.agx = { ...agx.params };
+      if (agx?.range) clip.agxRange = agx.range;
       for (const id of ["agx_black", "agx_white"]) {
         if (id in values) clip.values[id] = values[id];
       }

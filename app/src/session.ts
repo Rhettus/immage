@@ -5,9 +5,9 @@
 // edits. edits are coalesced: while a render is in flight, further moves
 // only mark their module dirty, and the next round sends the latest values once
 
-import { AGX_FIELDS, boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, localControlById, localFields, localMaps, mapOf, mapsFor,
+import { AGX_FIELDS, agxSliderField, boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, localControlById, localFields, localMaps, mapOf, mapsFor,
          mapsWith, MASK_MODULE_CHOICES, MODULE_CHOICES, modules, CONVERSIONS, conversionsOn, forcedChoice, moduleName, NO_TM_CHOICES, REMOVAL_OP,
-         CAMERA_IDS, isExposureStart, noCameraMatch, cameraLook, heldCameraLook, PROFILE_MATCH, TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnPath, turnRect, type ImageContext,
+         CAMERA_IDS, isExposureStart, noCameraMatch, builtOnCamera, cameraLook, cameraRangeShift, heldCameraLook, withCameraLook, PROFILE_MATCH, TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnPath, turnRect, type ImageContext,
          MASK_MODULES, type ModuleChoice, type ModuleMap, type Params, type Turn, type Values } from "./manifest";
 import { loadModuleChoice } from "./moduleChoice";
 import { isPixel, isRefined, neutralLocal, type Mask, type Refine, type Shape } from "./masks";
@@ -173,6 +173,12 @@ const REFINE_CARRIER = "exposure";
 
 // a draft this long after the last may run from the raw (engine/main.c, _REST_US)
 const DRAFT_COLD_MS = 55_000;
+// Copy Settings' Profile, where Basic's values do not say all of it
+// (Session.copyAgx): AgX's settings; the sliders and profile to copy in the
+// place of Basic's; and, for Match Camera, how far Black and White Relative
+// Exposure were moved from the match, which each photo's own match is moved by
+export type AgxCopy = { params?: Params; values?: Values; range?: [number, number] };
+
 export class Session {
   imgid = 0;
   values: Values = {};
@@ -945,7 +951,7 @@ export class Session {
   async withCameraMatch(values: Values, failed?: (error: unknown) => void): Promise<Values> {
     if (values.profile !== PROFILE_MATCH || CAMERA_IDS.some((id) => id in values)) return values;
     try {
-      return { ...values, ...await this.matchCamera() };
+      return withCameraLook(values, await this.matchCamera());
     } catch (e) {
       if (!noCameraMatch(e)) throw e;
       failed?.(e);
@@ -3016,16 +3022,34 @@ export class Session {
 
   // Copy Settings' Profile: all of AgX's settings when Basic's values would
   // paste another look, else undefined
-  async copyAgx(): Promise<Params | undefined> {
+  async copyAgx(): Promise<AgxCopy | undefined> {
     await this.settled();
     if (this.gone || !this.toneMappable || this.values.tm_mode !== TM_AGX) return undefined;
     const { params } = (await commands.getParams({ agx: AGX_FIELDS })).modules.agx;
-    if (!this.agxBeyondBasic(params)) return undefined;
-    // Match Camera is fitted again on each photo: only what was changed on top of it goes along
-    if (this.values.profile !== PROFILE_MATCH || this.hasUnmappedAgxProfile()) return params;
-    const said = this.moduleEdit("agx", this.values, () => false).params;
-    return Object.fromEntries(AGX_FIELDS.filter((f) => Math.abs(params[f] - said[f]) > 5e-3 * Math.max(1, Math.abs(params[f])))
-      .map((f) => [f, params[f]]));
+    const d = this.info.agx.defaults, unmapped = this.hasUnmappedAgxProfile();
+    const matched = unmapped ? builtOnCamera(params, d, this.values) : this.values.profile === PROFILE_MATCH;
+    if (!matched) return this.agxBeyondBasic(params) ? { params } : undefined;
+    // Match Camera is fitted again on each photo: only what was changed on top
+    // of it goes along. an edit no profile says left the sliders reading from
+    // AgX Default, so they are read from the match again
+    const values: Values = { ...this.values, profile: PROFILE_MATCH };
+    if (unmapped) for (const m of mapsFor("agx")) {
+      if (m.controls.includes("profile") || !choiceOn(m, values)) continue;
+      const read = m.read(params, d, this.ctx, values);
+      for (const id of m.controls) if (!isModuleSetting(id) && id !== "tm_mode" && read[id] !== undefined)
+        values[id] = this.snap(id, read[id], this.neutral[id]);
+    }
+    const said = this.moduleEdit("agx", values, () => false).params;
+    // a slider's own rounding is no change. a setting without one has none, and
+    // the profile already told it from the match by this much
+    const changed = AGX_FIELDS.filter((f) => Math.abs(params[f] - said[f]) >
+      (agxSliderField(f) ? 5e-3 : 1e-4) * Math.max(1, Math.abs(params[f])));
+    const range = cameraRangeShift(values);
+    return {
+      ...(changed.length ? { params: Object.fromEntries(changed.map((f) => [f, params[f]])) } : {}),
+      ...(unmapped ? { values } : {}),
+      ...(range.some((ev) => Math.abs(ev) > 5e-3) ? { range } : {}),
+    };
   }
 
   // a pasted Profile replaces AgX settings Basic does not show: without this,

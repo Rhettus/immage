@@ -60,6 +60,10 @@ remembers its match, so choosing **Match Camera** again brings back the same loo
 - **Which JPEG:** Immage uses the JPEG beside the RAW when the camera saved both,
   such as `IMG_1.JPG` beside `IMG_1.ORF`. Otherwise it uses the preview inside
   the RAW. If neither shows the same picture, the photo does not change.
+- **Copying to other photos:** Each photo is matched to its own JPEG. A change you
+  made to AgX on top of the match is added to each photo's match. If you also copy
+  **Treatment**, each photo gets the **Color** or **B&W** you copied. Presets do not
+  keep changes to **Black Relative Exposure** and **White Relative Exposure**.
 - **Black and white JPEGs:** Immage sets **Treatment** to **B&W** and matches the
   tones. Set **Treatment** back to **Color** to see the photo in color.
 - **Highlights and shadows:** The RAW keeps its full range. Use **Highlights** and
