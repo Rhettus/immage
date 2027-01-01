@@ -3758,9 +3758,12 @@ static gboolean _small_input(void)
 // whose data is the full sensor's (ai.c, _plane_acquire), and the raw
 // overexposure marks, which map the frame through the pipe onto the full raw
 // (rawoverexposed.c, with no darkroom full pipe), keep the full raw. changing
-// input rebuilds the drag pipe and empties its cache
+// input rebuilds the drag pipe and empties its cache. a `quick` frame, shown
+// ahead of a RAW edit's sharp one (session.ts, RAW_STAGE), is declined when
+// it would be on the full raw: it would cost what the sharp frame costs and
+// only delay it
 gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, const int width, const int height,
-                            char **err)
+                            const gboolean quick, char **err)
 {
   gboolean want = !diagnostic && !scaled && width > 0 && height > 0 && !_s.pipeless
                   && !_s.dev.rawoverexposed.enabled;
@@ -3776,6 +3779,11 @@ gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, co
     const double fit = fmin((double)width / MAX(1, _s.pipe.processed_width),
                             (double)height / MAX(1, _s.pipe.processed_height));
     want = scale > 0.0f && fit <= 0.9 * scale && _small_input();
+  }
+  if(quick && !want)
+  {
+    *err = g_strdup("no reduced raw");
+    return FALSE;
   }
   if(_s.drag.ok && _s.drag.small != want) session_follower_cleanup(&_s.drag);
   _s.drag.small = want;

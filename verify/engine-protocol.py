@@ -1470,6 +1470,9 @@ class Run:
         mask_l = render(colorzones_mask=target | {'mode': 0})
         assert mask_h != before and mask_l != before and mask_h != mask_l
         assert render(draft=True) == before and render(draft=False) == before
+        # a quick frame (session.ts, RAW_STAGE) only from a reduced raw, which a small TIFF has none of
+        quick = ask('render', width=64, height=48, draft=True, quick=True, rgba=str(frame), label='quick declined')
+        assert not quick['ok'] and 'no reduced raw' in quick['error'], quick
         assert ask('module_state', op='colorzones', priority=target['priority'])['now'] == params
         assert not ask('render', colorzones_mask=target | {'mode': 3}, label='bad channel')['ok']
         assert not ask('render', colorzones_mask=target | {'name': 'wrong', 'mode': 2}, label='stale target')['ok']

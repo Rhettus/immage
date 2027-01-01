@@ -1527,7 +1527,14 @@ does. A fitted render after an edit to a module at or before demosaic, or one
 that moves pixels (`RAW_STAGE` in `session.ts`; a turn or reframing written
 ahead of its render sets `rawRerun`), first renders a draft on the drag pipe's
 reduced raw (about 0.5 s) and shows it, then the sharp frame. Another edit or
-a new view during the draft drops the sharp frame for that edit's own.
+a new view during the draft drops the sharp frame for that edit's own. The
+draft goes with `quick`, and `session_drag_ready` declines it ("no reduced
+raw") when the drag pipe would run on the full raw: a RAW under 6144 px on
+its long edge, a zoomed view or the raw overexposure marks. There the draft
+would cost what the sharp frame costs and only delay it (twice the time to
+the sharp frame for 20 MP on a GTX 1080 and on the CPU), so the page goes
+straight to the sharp frame; the edits went to the engine ahead of the
+declined draft.
 
 An edit made while that sharp frame renders stops it rather than waiting for a
 frame already out of date. The page asks for that frame with `cancelable`

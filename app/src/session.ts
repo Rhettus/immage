@@ -3455,7 +3455,7 @@ export class Session {
   private async renderView(view: View, kind: Trace["kind"],
                            cycle?: Pick<Trace, "inputAt" | "latestInputAt" | "edits" | "setStart" | "diagnostic">, every = false,
                            have: Frame[] = [], edits: ReturnType<Session["moduleEdit"]>[] = [], warmup = false,
-                           cancelable = false): Promise<Frame> {
+                           cancelable = false, quick = false): Promise<Frame> {
     perf.count("nativeFramesRequested");
     const t0 = performance.now();
     const measurement = perf.measurement;
@@ -3471,7 +3471,7 @@ export class Session {
     let buf: ArrayBuffer;
     try { buf = await renderFrame({ width, height, scale, x, y, skip, draft: !!view.draft,
                                     base: kind === "base" && !view.draft, warmup: warmup || undefined,
-                                    cancelable: cancelable || undefined,
+                                    cancelable: cancelable || undefined, quick: quick || undefined,
                                     have: have.length ? have.map(hex) : null,
                                     edits: edits.length ? edits : null, diagnosticRequest: requestId });
       perf.finish(requestId);
@@ -4348,8 +4348,13 @@ export class Session {
           this.rawRerun = false;
           if (rawEdit) this.rawUnsharp = true;
           if (rawEdit && !view.draft && !drag && !before && view.scale === undefined && this.raw && this.values.capture) {
+            // the engine declines the quick frame when it would come from the
+            // full raw (a RAW under 6144 px, raw overexposure marks): it would
+            // take as long as the sharp one and only delay it. the edits are
+            // in the engine either way (session_cmds.rs, render)
             const quick = await this.renderView({ width: view.width, height: view.height, draft: true }, "edit", cycle,
-                                                false, [], edits);
+                                                false, [], edits, false, false, true)
+              .catch((error) => { if (/no reduced raw/.test(String(error))) return null; throw error; });
             sent = [];
             // another edit, or the view changed: that one's quick frame comes
             // next, and this sharp one is not wanted
@@ -4362,8 +4367,7 @@ export class Session {
               progress(job);
               continue;
             }
-            this.onFrame({ ...quick, before });
-            quickShown = true;
+            if (quick) { this.onFrame({ ...quick, before }); quickShown = true; }
           }
           // the quick frame is on screen and the edit is in the engine: a
           // newer edit may stop this one (cancel_render)

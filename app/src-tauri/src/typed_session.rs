@@ -499,6 +499,10 @@ pub struct RenderRequest {
     // the idle whole-image base, on the engine's base pipe and the GPU
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<bool>,
+    // a RAW edit's quick frame, ahead of its sharp one: the engine declines
+    // it ("no reduced raw") when the drag pipe would demosaic the full raw
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick: Option<bool>,
     // a sharp frame on the full pipe that a newer edit may stop
     // (cancel_render): the one after a RAW edit's quick frame
     #[serde(default, skip_serializing_if = "Option::is_none")]
