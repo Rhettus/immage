@@ -122,8 +122,8 @@ Performance
   a Mac, it now also notices sooner that memory is short.
 - **Opening and switching photos:** Immage no longer draws a new RAW photo twice
   when you open it, and it stops drawing a photo as soon as you leave it.
-- **Look and Mood on large RAW photos:** The pads' pictures appear much sooner,
-  and dragging the dot is ready sooner. When you open a photo, the pads show it
+- **Look and Mood on large RAW photos:** The pads' pictures appear sooner, and
+  dragging the dot is ready sooner. When you open a photo, the pads show it
   at once, and the Look pad fills in before the sharp photo replaces the preview.
 - **Navigator:** It now follows the photo as you drag a slider or a pad's dot,
   point at a preset or edit while zoomed in. When you open another photo, it no
@@ -136,8 +136,8 @@ Bug fixes
 
 - **Filmstrip while a folder loads:** The open photo now keeps its border and
   stays in view while Immage is still reading the folder.
-- **Zooming while a photo opens:** A zoom you ask for before the photo appears
-  now takes effect as soon as it does.
+- **Zooming while a photo opens:** A zoom level you pick in the **Navigator**
+  before the photo is ready now takes effect as soon as it is.
 - **Photos with damaged metadata:** One such photo no longer stops a folder from
   loading, and you can still edit it. If Immage cannot save the photo, it tells
   you which field to correct. Files that cannot be opened are now listed instead

@@ -448,6 +448,65 @@ test('a zoom asked for before the first frame is made once its size is known',()
   env.zoomRef.current='fit'; early(s);
   assert.equal(calls.length,2);
 });
+// App.tsx's own code for a zoom during an opening, run with stand-ins for the page
+const zooming=()=>{
+  const app=readFileSync(new URL('../app/src/App.tsx',import.meta.url),'utf8');
+  const cut=(from,to)=>{const i=app.indexOf(from),j=app.indexOf(to,i);assert.ok(i>0&&j>i,from);return app.slice(i,j+to.length);};
+  const log=[],ref=v=>({current:v}),token={};
+  const session=()=>({endPadTurn:()=>log.push('end'),requestRender:()=>log.push('render')});
+  const env={zoomRef:ref('fit'),full:ref(null),viewZ:ref(0),center:ref(null),printViewRef:ref(false),setZoomState(){},
+    anim:ref({raf:null,end:null,asked:null,zoom:'fit'}),session:ref(session()),performance,fitScale:()=>0.25,
+    scaleFor:z=>z==='fit'?0.25:z,centeredZoom:z=>z==='fit',clampViewCenter:c=>c,anchoredCenter:()=>null,
+    currentView:()=>({zoom:env.anim.current.zoom}),requestAnimationFrame:()=>7,token,frameOwner:ref(token),firstPainted:ref(null),
+    openingSharp:ref(token),gridRef:ref(false),layout:{right:true},loadClosedSections:()=>new Set(),
+    loadAutoToneNew:()=>false,loadNewPhotosProfile:()=>0,PROFILE_MATCH:1,
+    drawFrame:()=>{env.full.current={w:10,h:10};},loader:ref(null),editedPreviews:{release(){}},onFirstFrame:undefined,fresh:undefined};
+  const first=cut('(f) => {\n        if (frameOwner.current !== token) return;\n        drawFrame(f);','ready?.();\n      }');
+  const pad=cut('(edited) => openingSharp.current === token','!== PROFILE_MATCH))');
+  const {code}=transformSync('open.ts',cut('  const animateTo = ','\n  };')+cut('  const zoomAskedEarly = ','\n  };')
+    +`\nconst firstFrame=${first};const padFirst=${pad};`);
+  return {env,log,session,app,...new Function('env',`with(env){${code}; return {animateTo,zoomAskedEarly,firstFrame,padFirst};}`)(env)};
+};
+test('a zoom before the first frame ends the pad\'s turn, and that frame makes it',()=>{
+  const {env,log,session,app,animateTo,firstFrame,padFirst}=zooming();
+  assert.equal(padFirst(true),true);
+  env.fresh=env.session.current;
+  animateTo(1);
+  assert.deepEqual(log,['end','render']);
+  assert.equal(padFirst(true),false,'a photo that opens after the zoom was asked for');
+  firstFrame({});
+  assert.deepEqual([env.anim.current.zoom,env.anim.current.raf,env.anim.current.asked],[1,7,{zoom:1}],'eased to 100%');
+  // only the first frame does it
+  env.anim.current={raf:null,end:null,asked:null,zoom:'fit'}; env.zoomRef.current=1; firstFrame({});
+  assert.equal(env.anim.current.raf,null);
+  // a frame in before the page has taken the session on leaves it to that
+  const early=zooming();
+  early.env.fresh=session(); early.env.zoomRef.current=1; early.firstFrame({});
+  assert.equal(early.env.anim.current.raf,null);
+  assert.match(app,/\n      session\.current = s;\n      zoomAskedEarly\(s\);/);
+});
+test('the opening\'s settings leave no drag rule behind, and AI Denoise among them means no pad\'s turn',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {s}=opening({padFilling:()=>true,aheadReduced:false});
+  s.requestRender(); for(let i=0;i<20;i++)await Promise.resolve();
+  assert.equal(s.padsTurn,true);
+  assert.equal(s.aheadReduced,null);
+  s.abandon();
+  const denoised=opening({padFilling:()=>true});
+  denoised.s.values.aidn_on=1;
+  denoised.s.requestRender(); await denoised.s.settled();
+  assert.deepEqual(denoised.log,['sharp']);
+  denoised.s.abandon();
+});
+test('a quick frame of a view since left is not shown',async()=>{
+  let view={width:800,height:600}; const shown=[];
+  const s=new Session(()=>view,f=>shown.push(f.view),assert.fail);
+  s.raw=true; s.values.capture=1; s.rawRerun=true;
+  s.renderView=async v=>{if(v.draft)view={width:800,height:600,scale:1,x:9,y:9};return singlePixel(v);};
+  s.requestRender(); await s.settled();
+  assert.deepEqual(shown.map(v=>!!v.draft),[false]);
+  s.abandon();
+});
 test('a zoom made as the quick frame is shown does not wait for the fitted sharp one',async()=>{
   const log=[]; let view={width:800,height:600};
   const s=new Session(()=>view,f=>{if(f.view.draft)view={width:800,height:600,scale:1,x:9,y:9};},assert.fail);

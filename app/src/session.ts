@@ -3443,13 +3443,13 @@ export class Session {
   // the Look or Mood pad on show still has pictures to render (LookPad.tsx)
   padFilling: (() => boolean) | null = null;
   // a RAW opens with a picture of it on screen already, while its first sharp
-  // frame takes seconds. the pad's nine small pictures take about two, so
-  // they go first: "due" until the photo's settings are in the engine, "on"
+  // frame takes seconds. the pad's nine small pictures go first, and put it
+  // off by the time they take (4 to 5 s on a busy Quadro P520, 26 MP): "due" until the photo's settings are in the engine, "on"
   // while the pump leaves the engine to the pad. it ends with the pad's last
   // picture, at the user's first edit, at a zoom, at Before, on leaving the
   // photo, when no pad asks, or after PAD_TURN_MS. without a reduced raw
-  // (`reduced`) the small pictures need the full one demosaiced, as the sharp
-  // frame does, and there is no turn
+  // (`reduced`, or AI Denoise on among the opening's settings) the first of
+  // them needs the full one demosaiced, as the sharp frame does: no turn
   private padFirst: (edited: boolean) => boolean = () => false;
   private padTurn: "due" | "on" | null = null;
   private padTimers: ReturnType<typeof setTimeout>[] = [];
@@ -4381,7 +4381,8 @@ export class Session {
           continue;
         }
         if (this.padTurn === "due" && (drag || this.viewing || this.background || this.leaving || this.closing
-            || this.size().draft || this.size().scale !== undefined || !this.padFirst(this.wasEdited))) this.dropPadTurn();
+            || this.size().draft || this.size().scale !== undefined || this.values.aidn_on === 1
+            || !this.padFirst(this.wasEdited))) this.dropPadTurn();
         if (this.padTurn === "due") {
           const first = [...this.dirty];
           this.dirty.clear();
