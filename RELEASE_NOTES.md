@@ -75,6 +75,9 @@ Improvements
   thanks to @ssarangi.
 - **Library:** Edited photos are easier to spot, with a solid file type tag and a
   bolder icon. Thanks to @ssarangi (#199).
+- **Stacks:** The stack/unstack button in the Library toolbar now saves your
+  choice for the next startup and applies in the editor too. The duplicate
+  switch in **Preferences › General** has been removed.
 - **When something goes wrong:** Immage shows a message with a **Reload** button
   instead of a blank window. Reloading keeps your edits. Thanks to @ssarangi.
 - **Preferences:** **Edit on the GPU** shows more clearly how your graphics card
@@ -138,6 +141,9 @@ Bug fixes
   their stars, flags and color labels. Selected buttons stay readable under the
   pointer. The **View** menu says **Show Panels** when the side panels are hidden.
   Thanks to @ssarangi.
+- **Arrow keys with unstacked photos:** Pressing Left or Right while editing now
+  steps to the next photo in the grid, including JPEGs, instead of skipping to
+  the next RAW.
 
 ## 0.54.0
 

@@ -358,7 +358,7 @@ test('Geotag recovery rejects a late successful reply after ownership is revoked
 test('Geotag stack toggles preserve exact IDs while Places still retargets covers', () => {
   const stackAt = app.indexOf('  const toggleStack =');
   const stackSource = app.slice(stackAt, app.indexOf('\n  };', stackAt) + 5);
-  const gridAt = app.indexOf('  const toggleGridStacking =');
+  const gridAt = app.indexOf('  const toggleStacking =');
   const gridSource = app.slice(gridAt, app.indexOf('\n  };', gridAt) + 5);
   const badge = { expanded: true, memberIds: [1, 2], headId: 1, key: 'stack' };
   const toggleStack = (mapMode) => {
@@ -367,7 +367,6 @@ test('Geotag stack toggles preserve exact IDs while Places still retargets cover
       mapOpen: true, mapMode, selectionRef, pickAnchor,
       selectionAfterCollapse: () => { calls.push('rewrite'); return { selection: new Set([1]), anchor: 1 }; },
       setSelection: (selection) => calls.push(['selection', ...selection]),
-      overridingGridStacks: false, setGridExpandedStacks: () => {},
       setExpandedStacks: (update) => calls.push(['view', ...update(new Set())]),
       toggleStackKey: (previous, key) => new Set([...previous, key]),
     });
@@ -383,14 +382,17 @@ test('Geotag stack toggles preserve exact IDs while Places still retargets cover
   assert.ok(placesStack.calls.includes('rewrite'));
   assert.equal(placesStack.anchor, 1, 'ordinary Places keeps cover retargeting');
 
-  const toggleGrid = (mapMode) => {
+  const toggleGrid = (mapMode, stackPairs = false) => {
     const calls = [], selectionRef = { current: new Set([2]) }, pickAnchor = { current: 2 }, keyboardFocus = { current: 2 };
-    const toggle = run(gridSource, 'toggleGridStacking', {
-      stackViewEnabled: false, mapOpen: true, mapMode, passingAlone: [2], images: [{ imgid: 1 }, { imgid: 2 }],
+    const toggle = run(gridSource, 'toggleStacking', {
+      stackPairs, mapOpen: true, mapMode, passingAlone: [2], images: [{ imgid: 1 }, { imgid: 2 }],
       stackGroups: () => [], coverPartners: () => { calls.push('partners'); return [[1, [{ imgid: 2 }]]]; },
       selectionRef, pickAnchor, keyboardFocus,
       setSelection: (selection) => calls.push(['selection', ...selection]),
-      setGridExpandedStacks: () => calls.push('collapse'), setGridStackOverride: (value) => calls.push(['override', value]),
+      setExpandedStacks: () => calls.push('collapse'),
+      setSplitFiltered: (value) => calls.push(['split', value]),
+      setStackPairs: (value) => calls.push(['stack', value]),
+      storeStackPairs: (value) => calls.push(['store', value]),
     });
     toggle();
     return { calls, anchor: pickAnchor.current, focus: keyboardFocus.current };
@@ -401,10 +403,15 @@ test('Geotag stack toggles preserve exact IDs while Places still retargets cover
   assert.equal(geotagGrid.anchor, 2);
   assert.equal(geotagGrid.focus, 2);
   assert.ok(geotagGrid.calls.includes('collapse'));
+  assert.ok(geotagGrid.calls.some((call) => call[0] === 'store' && call[1] === true), 'toolbar stacking choice is persisted');
   const placesGrid = toggleGrid('places');
   assert.ok(placesGrid.calls.some((call) => call[0] === 'selection' && call[1] === 1));
   assert.equal(placesGrid.anchor, 1);
   assert.equal(placesGrid.focus, 1);
+  const unstack = toggleGrid('places', true);
+  assert.ok(unstack.calls.some((call) => call[0] === 'stack' && call[1] === false));
+  assert.ok(unstack.calls.some((call) => call[0] === 'store' && call[1] === false), 'unstacking choice is persisted');
+  assert.ok(unstack.calls.some((call) => call[0] === 'split' && call[1] === true));
 });
 
 const ordinaryScopeAt = app.indexOf('  const ordinaryGeotagGrid =');
