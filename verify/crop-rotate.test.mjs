@@ -54,3 +54,44 @@ test('a pointer at the center turns nothing',()=>{
   const t=r.startTurning(center,at(0));
   assert.equal(r.turnTo(t,center,{x:center.x-2,y:center.y},false),t);
 });
+
+const {code:tfCode}=transformSync('transform.ts',readFileSync(new URL('../app/src/transform.ts',import.meta.url),'utf8'));
+const tf=await import(`data:text/javascript,${encodeURIComponent(tfCode)}`);
+
+test('canFastRotate accepts pure rotation and rejects perspective, shear or aspect',()=>{
+  assert.equal(r.canFastRotate({}),true);
+  assert.equal(r.canFastRotate({tf_rotate:7.5,tf_base_r:-2.1,tf_constrain:1}),true);
+  for(const k of ['tf_vertical','tf_horizontal','tf_shear','tf_aspect','tf_base_v','tf_base_h','tf_base_s']){
+    assert.equal(r.canFastRotate({tf_rotate:3,[k]:1}),false,k);
+  }
+});
+
+test('inscribedScale matches autoCrop for pure rotation across landscape and portrait',()=>{
+  for(const [w,h] of [[6000,4000],[4000,6000],[4000,4000],[5184,2916]]){
+    for(const deg of [0,2.5,-7,15,-30]){
+      const crop=tf.autoCrop(deg,0,0,w,h,1,0);
+      const a=Math.abs(deg)*Math.PI/180;
+      const owd=w*Math.cos(a)+h*Math.sin(a);
+      const autoLinear=(crop.cr-crop.cl)*owd/w;
+      const got=r.inscribedScale(deg,w,h);
+      assert.ok(Math.abs(got-autoLinear)<1e-4,`${w}x${h} @ ${deg}°: ${got} vs ${autoLinear}`);
+    }
+  }
+});
+
+test('rotatePreviewScale zooms in when constrained and fits corners when unconstrained',()=>{
+  near(r.rotatePreviewScale(0,0,6000,4000,true),1);
+  near(r.rotatePreviewScale(5,5,6000,4000,true),1);
+  const s5=r.rotatePreviewScale(0,5,6000,4000,true);
+  assert.ok(s5>1.1&&s5<1.2,`expected ~1.127 zoom at 5°, got ${s5}`);
+  near(r.rotatePreviewScale(5,0,6000,4000,true),1/s5);
+  // unconstrained: rotating a 3:2 photo fitted in a 1500x1000 room shrinks to keep corners in bounds
+  near(r.rotatePreviewScale(0,0,6000,4000,false,1500,1000),1);
+  const u10=r.rotatePreviewScale(0,10,6000,4000,false,1500,1000);
+  assert.ok(u10<1&&u10>0.7,`expected shrink < 1 at 10° unconstrained, got ${u10}`);
+});
+
+test('rotateCanvasTransform formats compositor transform around center',()=>{
+  const s=r.rotateCanvasTransform(100,50,0.5,400,300,4.2,1.1);
+  assert.equal(s,'translate(400px, 300px) rotate(4.2deg) scale(1.1) translate(-300px, -250px) scale(0.5)');
+});

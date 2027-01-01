@@ -151,6 +151,11 @@ Performance
   dragging the **Masking** or **Detail** slider now updates the mask preview
   without re-rendering the hidden photo or re-running the full pipeline on each
   step.
+- **Rotate and Transform drags:** Dragging outside the crop frame or moving the
+  **Rotate** slider turns the photo smoothly as you drag, then renders the
+  sharp result when you release. Continuous drags of **Vertical**,
+  **Horizontal**, **Shear**, **Aspect**, and lens adjustments also keep
+  updating while the pointer is moving instead of pausing until you stop.
 
 Bug fixes
 

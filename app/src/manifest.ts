@@ -44,9 +44,9 @@ export type ImageContext = { sensorWidth: number; sensorHeight: number; orientat
 
 const swapsAxes = (ctx: ImageContext) => (ctx.orientation & 4) !== 0;
 // an odd number of reflections mirrors the image, which reverses a rotation
-const mirrored = (ctx: ImageContext) =>
+export const mirrored = (ctx: ImageContext) =>
   ((ctx.orientation & 1) + ((ctx.orientation >> 1) & 1) + ((ctx.orientation >> 2) & 1)) % 2 === 1;
-const displayed = (ctx: ImageContext) => swapsAxes(ctx)
+export const displayed = (ctx: ImageContext) => swapsAxes(ctx)
   ? { w: ctx.sensorHeight, h: ctx.sensorWidth } : { w: ctx.sensorWidth, h: ctx.sensorHeight };
 
 export type Control = {

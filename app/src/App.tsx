@@ -47,7 +47,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { choiceOn, choiceShows, colorNoiseEdit, controlById, mapOf, mapsWith, controlUsable, routedControl, GUIDE_IDS, guidesOf, isExposureStart, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, moduleOpFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
+import { choiceOn, choiceShows, colorNoiseEdit, controlById, displayed, mapOf, mapsWith, mirrored, controlUsable, routedControl, GUIDE_IDS, guidesOf, isExposureStart, isModuleSetting, MAX_GUIDES, UPRIGHT_GUIDED, UPRIGHT_MODES, uprightAspect, rotateOf, mapsFor, moduleOpFor, NEG_CHOICES, NEG_CONVERT_RESETS, NEG_OFF, NEG_OFF_UNMAPPED, SF_CHOICES, SF_OFF, SF_OFF_UNMAPPED, panels, profileLabel, turnPath, turnRect, type Control, type Values, type Turn } from "./manifest";
 import { robustBorder } from "./negRoll";
 import { autoArea, autoBlack, autoDmax, autoDmin, autoExposure as autoPrintExposure, autoOffset, autoWbHigh, autoWbLow,
          FILM_BW, FILM_COLOR, fromValues, PRESETS, toValues, type Stats } from "./negadoctor";
@@ -183,7 +183,7 @@ import { BUILTIN_PRESETS, loadLooks, loadNewPhotosPreset, loadPresets, NewPreset
          readSharedPresets, savePresets, sharedPresets, storeNewPhotosPreset, type Look, type ModulePresetChoice, type Preset } from "./Presets";
 import { ASPECTS, CropOverlay, cropPixels, customAspect, findAspect, fitAspect, FULL, loadCustomAspects, pixelAspect,
          rememberCustomAspect, loadCropGrid, storeCropGrid, loadCropFlips, flipCropGuide, type Aspect, type CropRect } from "./CropTool";
-import { rotateValue, startTurning, turnTo, type Point, type Turning } from "./cropRotate";
+import { canFastRotate, rotateCanvasTransform, rotatePreviewScale, rotateValue, startTurning, turnTo, type Point, type Turning } from "./cropRotate";
 import { CROP_GRIDS, asCropGrid, nextCropGrid, type CropGrid } from "./cropGuides";
 import { ShortcutsDialog } from "./Shortcuts";
 import { loadRawOverexposedSettings, RawOverexposedButton, saveRawOverexposedSettings, type RawOverexposedState } from "./RawOverexposedButton";
@@ -3895,7 +3895,16 @@ export default function App() {
   // (cropRotate.ts). `turning` is null until the press has moved; the drag is
   // the viewer's, as the crop overlay hides while the angle changes
   const rotateRef = useRef<{ session: Session; pointer: number; press: Point; center: Point;
-    start: number; gesture: number; turning: Turning | null } | null>(null);
+    start: number; gesture: number; turning: Turning | null; fast: boolean } | null>(null);
+  // live compositor rotation preview during a Rotate drag (outside the frame
+  // or on the Rotate slider); held with `settling: true` after release until
+  // the engine's rendered frame lands so the photo never flashes back
+  const rotatePreview = useRef<{ session: Session; start: number; value: number; baseR: number;
+    mirrored: boolean; constrain: boolean; w: number; h: number; gesture: number;
+    settling: boolean; fromSlider: boolean } | null>(null);
+  const layerClip = useRef<HTMLDivElement>(null);
+  const rotateBadgeRef = useRef<SVGTextElement>(null);
+  const commitSliderRotateRef = useRef<() => void>(() => {});
   // the angle shown beside the pointer while it turns
   const [rotateShown, setRotateShown] = useState<(Point & { value: number }) | null>(null);
   const endRotateRef = useRef<(restore: boolean) => void>(() => {});
@@ -4046,6 +4055,10 @@ export default function App() {
     let wheelTimer = 0;
     const end = () => {
       if (!dragging.current) return;
+      if (rotatePreview.current?.fromSlider && !rotatePreview.current.settling) {
+        commitSliderRotateRef.current();
+        return;
+      }
       valueUpdates.current?.flush();
       dragging.current = false;
       panelDrag.current = false;
@@ -4584,10 +4597,11 @@ export default function App() {
     if (!anim.current.raf) center.current = clampViewCenter(center.current, z);
     // where the image's top-left corner lands, in device pixels
     const ox = w / 2 - center.current.x * f.w * z, oy = h / 2 - center.current.y * f.h * z;
+    const rp = rotatePreview.current && rotatePreview.current.session === session.current ? rotatePreview.current : null;
     const b = baseMeta.current, bc = baseCanvas.current;
     // A crop/rotation changes the image coordinate system. The old overview
     // cannot sit underneath the new frame while its replacement renders.
-    const baseCompatible = !!b && b.fullWidth === f.w && b.fullHeight === f.h;
+    const baseCompatible = !rp && !!b && b.fullWidth === f.w && b.fullHeight === f.h;
     if (bc) layerStyle(bc, "visibility", baseCompatible ? "" : "hidden");
     if (clipBase.current) layerStyle(clipBase.current, "visibility", baseCompatible ? "" : "hidden");
     if (b && bc) {
@@ -4596,6 +4610,7 @@ export default function App() {
       follow(bc, clipBase.current);
     }
     const cm = copyMeta.current, cc = copyCanvas.current;
+    if (cc) layerStyle(cc, "visibility", rp ? "hidden" : "");
     if (cm && cc) {
       const p = framePlace(cm, z);
       placeCanvas(cc, cm.width, cm.height, { x: ox + p.x, y: oy + p.y, k: p.k }, dpr);
@@ -4603,8 +4618,36 @@ export default function App() {
     const s = sharpMeta.current, sc = canvas.current;
     if (s && sc) {
       const p = framePlace(s, z);
-      placeCanvas(sc, s.width, s.height, { x: ox + p.x, y: oy + p.y, k: p.k }, dpr);
+      if (rp) {
+        const deltaDeg = rp.value - rp.start;
+        const sign = rp.mirrored ? 1 : -1;
+        const startTotal = rp.baseR + sign * rp.start;
+        const currentTotal = rp.baseR + sign * rp.value;
+        const m = 2 * MARGIN * dpr;
+        const scale = rotatePreviewScale(startTotal, currentTotal, rp.w, rp.h, rp.constrain,
+                                         Math.max(1, w - m), Math.max(1, h - m));
+        const tx = (ox + p.x) / dpr, ty = (oy + p.y) / dpr, sk = p.k / dpr;
+        const cx = (ox + (f.w * z) / 2) / dpr, cy = (oy + (f.h * z) / 2) / dpr;
+        layerStyle(sc, "width", `${s.width}px`);
+        layerStyle(sc, "height", `${s.height}px`);
+        layerStyle(sc, "transform", rotateCanvasTransform(tx, ty, sk, cx, cy, deltaDeg, scale));
+        const ratio = String(dpr);
+        if (sc.style.getPropertyValue("--canvas-dpr") !== ratio) sc.style.setProperty("--canvas-dpr", ratio);
+      } else {
+        placeCanvas(sc, s.width, s.height, { x: ox + p.x, y: oy + p.y, k: p.k }, dpr);
+      }
       follow(sc, clipSharp.current);
+    }
+    const lc = layerClip.current;
+    if (lc) {
+      if (rp && rp.constrain) {
+        const left = ox / dpr, top = oy / dpr;
+        const right = Math.max(0, (w - (ox + f.w * z)) / dpr);
+        const bottom = Math.max(0, (h - (oy + f.h * z)) / dpr);
+        layerStyle(lc, "clipPath", `inset(${top}px ${right}px ${bottom}px ${left}px)`);
+      } else {
+        layerStyle(lc, "clipPath", "");
+      }
     }
     const bm = beforeMeta.current, bcv = beforeCanvas.current;
     if (bm && bcv) {
@@ -4703,6 +4746,9 @@ export default function App() {
     full.current = { w: f.fullWidth, h: f.fullHeight };
     const scale = f.view.scale ?? f.width / f.fullWidth;
     sharpMeta.current = placed(f);
+    if (rotatePreview.current && (rotatePreview.current.settling || rotatePreview.current.session !== session.current)) {
+      rotatePreview.current = null;
+    }
     // a drag's frame is drawn once and placed; the histogram follows it. the
     // base, split view and fade wait for the full frame after, and the
     // navigator follows while the frame is the whole image
@@ -11595,6 +11641,39 @@ export default function App() {
   });
   // Rotate's own rule for being usable
   const rotateUsable = !!current && controlUsable(controlById.get("tf_rotate")!, values, session.current?.raw);
+  const canRotatePreview = (s: Session) =>
+    croppingRef.current && !!full.current && !!sharpMeta.current
+    && zoomRef.current === "fit" && sharpMeta.current.view.scale === undefined
+    && baModeRef.current === "off" && !rotatePreview.current?.settling
+    && canFastRotate(s.values);
+  const beginRotatePreview = (s: Session, start: number, gesture: number, fromSlider: boolean) => {
+    const ctx = s.context;
+    const constrain = (s.values.tf_constrain ?? 1) !== 0;
+    const dim = constrain ? full.current! : displayed(ctx);
+    rotatePreview.current = {
+      session: s, start, value: start, baseR: s.values.tf_base_r ?? 0,
+      mirrored: mirrored(ctx), constrain, w: dim.w, h: dim.h,
+      gesture, settling: false, fromSlider,
+    };
+  };
+  commitSliderRotateRef.current = () => {
+    const rp = rotatePreview.current;
+    if (!rp || !rp.fromSlider || rp.settling) return;
+    const finalValue = rp.value;
+    valueUpdates.current?.flush();
+    dragging.current = false;
+    panelDrag.current = false;
+    catchUp.current();
+    if (session.current === rp.session && finalValue !== rp.start) {
+      rp.settling = true;
+      change(controlById.get("tf_rotate")!, finalValue, rp.gesture);
+    } else {
+      rotatePreview.current = null;
+      placeLayers();
+    }
+    window.clearTimeout(tfTimer.current);
+    setTfSliding(false);
+  };
   // a plain press on the dimmed outside of the frame, or the margin around
   // the photo. ⇧, the ruler and a right drag were taken by onStraightenDown
   const startRotate = (e: React.PointerEvent<HTMLElement>) => {
@@ -11613,6 +11692,7 @@ export default function App() {
       session: s, pointer: e.pointerId, press: { x: e.clientX, y: e.clientY },
       center: { x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 },
       start: s.values.tf_rotate ?? 0, gesture: performance.now(), turning: null,
+      fast: canRotatePreview(s),
     };
   };
   // whether the move belonged to a turning drag
@@ -11626,17 +11706,36 @@ export default function App() {
       return true;
     }
     const at = { x: e.clientX, y: e.clientY };
-    if (!d.turning) {
+    const firstMove = !d.turning;
+    if (firstMove) {
       if (Math.hypot(at.x - d.press.x, at.y - d.press.y) < 4) return true;
       d.turning = startTurning(d.center, d.press);
       dragging.current = true;
+      if (d.fast) {
+        panelDrag.current = true;
+        beginRotatePreview(d.session, d.start, d.gesture, false);
+        tfMoved();
+      }
     }
-    d.turning = turnTo(d.turning, d.center, at, e.shiftKey);
+    d.turning = turnTo(d.turning!, d.center, at, e.shiftKey);
     const c = controlById.get("tf_rotate")!;
     const value = rotateValue(d.start, d.turning.turned, c);
     const v = viewer.current!.getBoundingClientRect();
-    setRotateShown({ x: at.x - v.left, y: at.y - v.top - 18, value });
-    change(c, value, d.gesture);
+    const bx = at.x - v.left, by = at.y - v.top - 18;
+    if (firstMove) {
+      setRotateShown({ x: bx, y: by, value });
+    } else if (rotateBadgeRef.current) {
+      rotateBadgeRef.current.setAttribute("x", String(bx));
+      rotateBadgeRef.current.setAttribute("y", String(by));
+      rotateBadgeRef.current.textContent = angleText(value);
+    }
+    if (d.fast && rotatePreview.current) {
+      rotatePreview.current.value = value;
+      placeLayers();
+      valueUpdates.current!.enqueue(old => old.tf_rotate === value ? old : ({ ...old, tf_rotate: value }));
+    } else {
+      change(c, value, d.gesture);
+    }
     return true;
   };
   // `restore` (Escape) puts the angle back and takes the drag's Undo step away
@@ -11646,6 +11745,28 @@ export default function App() {
     rotateRef.current = null;
     setRotateShown(null);
     if (!d.turning) return;
+    if (d.fast && rotatePreview.current && !rotatePreview.current.fromSlider) {
+      const finalValue = rotatePreview.current.value;
+      if (restore || session.current !== d.session || finalValue === d.start) {
+        rotatePreview.current = null;
+        if (session.current === d.session) {
+          valueUpdates.current!.immediate(old => old.tf_rotate === d.start ? old : ({ ...old, tf_rotate: d.start }));
+        }
+        dragging.current = false;
+        panelDrag.current = false;
+        catchUp.current();
+        placeLayers();
+      } else {
+        rotatePreview.current.settling = true;
+        dragging.current = false;
+        panelDrag.current = false;
+        catchUp.current();
+        change(controlById.get("tf_rotate")!, finalValue, d.gesture);
+      }
+      window.clearTimeout(tfTimer.current);
+      setTfSliding(false);
+      return;
+    }
     if (restore && session.current === d.session) {
       change(controlById.get("tf_rotate")!, d.start, d.gesture);
       const u = undo.current;
@@ -11660,7 +11781,10 @@ export default function App() {
     setTfSliding(false);
   };
   endRotateRef.current = endRotate;
-  useEffect(() => { endRotate(); }, [current?.imgid, cropping]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    endRotate();
+    if (rotatePreview.current) { rotatePreview.current = null; placeLayers(); }
+  }, [current?.imgid, cropping]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // in the capture phase, so a mask tool or handle under the pointer
   // (MaskOverlay stops propagation) cannot take the loupe's click
@@ -12168,7 +12292,23 @@ export default function App() {
     }) : null;
     return <Slider key={id} control={c} value={values[id] ?? 0} neutral={s?.neutral[id] ?? 0}
                    disabled={!current || !controlUsable(c, values, s?.raw)} values={values}
-                   onChange={(v) => change(c, v)} onJump={target ? () => {
+                   onChange={(v) => {
+                     const cur = session.current;
+                     if (id === "tf_rotate" && dragging.current && cur && !rotateRef.current
+                         && (rotatePreview.current?.fromSlider && !rotatePreview.current.settling && rotatePreview.current.session === cur
+                             || canRotatePreview(cur))) {
+                       if (!rotatePreview.current || rotatePreview.current.settling || rotatePreview.current.session !== cur) {
+                         beginRotatePreview(cur, cur.values.tf_rotate ?? 0, performance.now(), true);
+                       }
+                       panelDrag.current = true;
+                       tfMoved();
+                       rotatePreview.current!.value = v;
+                       placeLayers();
+                       valueUpdates.current!.enqueue(old => old.tf_rotate === v ? old : ({ ...old, tf_rotate: v }));
+                       return;
+                     }
+                     change(c, v);
+                   }} onJump={target ? () => {
                      leaveCrop(true);
                      setRightMode("adjust");
                      jumpToAdvanced(target);
@@ -14366,14 +14506,16 @@ export default function App() {
                                               width: sheet.image.width + 2 * MARGIN, height: sheet.image.height + 2 * MARGIN }
                                           : { left: 0, top: 0, width: "100%", height: "100%", visibility: "hidden" })
                              : cellsPage ? { visibility: "hidden" } : undefined}>
-            <canvas ref={baseCanvas} className={`layer base${current ? "" : " empty"}`} />
-            <canvas ref={clipBase} className={`layer clip${current && (clipShown.low || clipShown.high) ? "" : " empty"}`} />
-            {/* it carries neither the Before view nor the clipping overlay */}
-            <canvas ref={copyCanvas} className={`layer copy${current && copyOn && !before && baMode === "off"
-                      && !clipShown.low && !clipShown.high ? "" : " empty"}`} />
-            <canvas ref={canvas} className={`layer sharp${current ? "" : " empty"}`} />
+            <div ref={layerClip} className="layer-clip">
+              <canvas ref={baseCanvas} className={`layer base${current ? "" : " empty"}`} />
+              <canvas ref={clipBase} className={`layer clip${current && (clipShown.low || clipShown.high) ? "" : " empty"}`} />
+              {/* it carries neither the Before view nor the clipping overlay */}
+              <canvas ref={copyCanvas} className={`layer copy${current && copyOn && !before && baMode === "off"
+                        && !clipShown.low && !clipShown.high ? "" : " empty"}`} />
+              <canvas ref={canvas} className={`layer sharp${current ? "" : " empty"}`} />
 
-            <canvas ref={clipSharp} className={`layer clip${current && (clipShown.low || clipShown.high) ? "" : " empty"}`} />
+              <canvas ref={clipSharp} className={`layer clip${current && (clipShown.low || clipShown.high) ? "" : " empty"}`} />
+            </div>
             {perfHud && current && <PerfHud onClose={() => { setPerfHud(false); perf.enable(false); }} />}
             <canvas ref={hoverCanvas} className={`hover-preview${(hoverShown === "tiles" && (tilesShown || (layout.left && leftOpen.has("editingPresets") && !cropping)))
                       || (hoverShown === "panel" && rightMode === "adjust" && !cropping) ? "" : " off"}`} />
@@ -14707,7 +14849,7 @@ export default function App() {
           )}
           {rotateShown && (
             <svg className="straighten-line">
-              <text className="straighten-angle" x={rotateShown.x} y={rotateShown.y} textAnchor="middle" direction="ltr">
+              <text ref={rotateBadgeRef} className="straighten-angle" x={rotateShown.x} y={rotateShown.y} textAnchor="middle" direction="ltr">
                 {angleText(rotateShown.value)}
               </text>
             </svg>

@@ -25,7 +25,7 @@ function fixture() {
     canvas:ref({width:2,height:2,dataset:{},getContext(){return {putImageData(){calls.push(['cpu']);}};}}),
     invalidateClip(){},frameGenerations:{histogram:{next(){}}},
     canvasFrames:{draw(){calls.push(['cpu']);}},
-    ImageData:class {},paintClip(){},full:ref(null),sharpMeta:ref(null),placed:f=>f,
+    ImageData:class {},paintClip(){},full:ref(null),sharpMeta:ref(null),rotatePreview:ref(null),placed:f=>f,
     setShownView(){},placeLayers(){calls.push(['place']);},updatePlacement(){calls.push(['placement']);},
     baseStale:ref(false),overviewHash:ref(null),autoPending:ref(false),tonePending:ref(null),wbTarget:ref(null),
     sharpLater:()=>false,SHARP_AFTER_MS:4000,
@@ -50,6 +50,17 @@ test('release presents native pixels and completes frame bookkeeping',()=>{
   paint(f);
   assert.deepEqual(calls.map(c=>c[0]),['cpu','place','placement','copy','status']);
   assert.equal(env.draftShown.current,false);assert.equal(env.sharpMeta.current,f);
+});
+test('settling rotate preview clears when the rendered frame lands',()=>{
+  const {env,f,paint}=fixture();
+  const s={warmDrafts(){}};
+  env.session.current=s;
+  env.rotatePreview.current={session:s,settling:false};
+  paint(f);
+  assert.ok(env.rotatePreview.current,'active mid-drag rotate preview stays until release');
+  env.rotatePreview.current.settling=true;
+  paint(f);
+  assert.equal(env.rotatePreview.current,null,'settling rotate preview clears once the rendered frame paints');
 });
 
 // On the CPU a quick fitted frame is followed by its sharp one, which waits

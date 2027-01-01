@@ -6,7 +6,7 @@ export function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: n
   if (canvas.height !== height) canvas.height = height;
 }
 
-export function layerStyle(element: HTMLElement, key: "width" | "height" | "transform" | "left" | "top" | "visibility", value: string) {
+export function layerStyle(element: HTMLElement, key: "width" | "height" | "transform" | "left" | "top" | "visibility" | "clipPath", value: string) {
   if (element.style[key] !== value) element.style[key] = value;
 }
 

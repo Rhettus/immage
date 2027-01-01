@@ -4553,9 +4553,13 @@ export class Session {
           else this.draftTimed(f, edits.length);
           if (!before && !have.some((h) => h.hash === f.hash)) this.putAside = null;
           const now = this.size();
+          // during a drag of ashift/lens (FRAMING), newer pointer moves are
+          // almost always already queued in this.dirty; discarding draft frames
+          // for them would freeze continuous drags
           const stale = requestedKey !== this.frameKey(now, !!this.before)
             || !!requestedView.draft !== !!now.draft
-            || this.reshapeDue || [...this.dirty].some((op) => op === "flip" || FRAMING.has(op.split("#")[0]));
+            || this.reshapeDue
+            || [...this.dirty].some((op) => op === "flip" || (!view.draft && FRAMING.has(op.split("#")[0])));
           if (stale) {
             perf.count("nativeFramesDiscarded");
             perf.event("frame.discarded", { ...f.trace?.diagnostic, viewportChanged: requestedKey !== this.frameKey(now, !!this.before), draftChanged: !!requestedView.draft !== !!now.draft, reshape: this.reshapeDue });

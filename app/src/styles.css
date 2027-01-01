@@ -2462,6 +2462,9 @@ body.dragging-photos, body.dragging-photos * { cursor: grabbing !important; user
 
 /* the before/after views */
 .after-pane { position: absolute; inset: 0; overflow: hidden; }
+.layer-clip { position: absolute; inset: 0; pointer-events: none; }
+.layer-clip > canvas.layer { pointer-events: auto; }
+.layer-clip > canvas.layer.clip { pointer-events: none; }
 .after-pane.half { left: calc(50% + 1px); }
 .after-pane.half-left { right: calc(50% + 1px); }
 .cand-pane {
