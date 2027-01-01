@@ -3657,7 +3657,7 @@ static void _limit_lines(dt_dev_pixelpipe_t *pipe)
   cache->entries = MIN((size_t)cache->entries, DT_PIPECACHE_MIN + MAX((size_t)2, lines));
 }
 
-// on the reduced raw, demosaic runs on the CPU: what it makes then stays in
+// demosaic held on the CPU, on the reduced raw: what it makes then stays in
 // the pipe's cache, and a frame of another size starts from it. on the GPU it
 // is dropped with the rest of the run, so each new size demosaics again (0.9 s
 // of a 1.2 s frame on a Quadro P520, which the i7 beside it makes in 0.2 s).
@@ -3669,6 +3669,39 @@ static void _small_demosaic_kept(dt_dev_pixelpipe_t *pipe)
     dt_dev_pixelpipe_iop_t *piece = n->data;
     if(dt_iop_module_is(piece->module, "demosaic")) piece->process_cl_ready = FALSE;
   }
+}
+
+// the edit of every stage up to and including demosaic, as the pipe has it
+static dt_hash_t _raw_stage_hash(const dt_dev_pixelpipe_t *pipe)
+{
+  dt_hash_t hash = DT_INITHASH;
+  for(const GList *n = pipe->nodes; n; n = g_list_next(n))
+  {
+    const dt_dev_pixelpipe_iop_t *piece = n->data;
+    if(piece->enabled) hash = dt_hash(hash, &piece->hash, sizeof(piece->hash));
+    if(dt_iop_module_is(piece->module, "demosaic")) break;
+  }
+  return hash;
+}
+
+// the drag pipe's demosaic on the reduced raw. it is held on the CPU only
+// when its output can be used again: nothing up to it has changed since this
+// pipe's last frame, or since the main pipe's, which a drag leaves behind
+// (session_changed()), so a drag of a later module holds it from its first
+// move. a white balance or highlights drag, and a quick frame after a raw
+// edit, run it again whatever it runs on, and the GPU is the faster there
+// (702 against 125 ms a move for 53 MP with capture sharpening, GTX 1080)
+static void _follower_demosaic(dt_engine_follower_t *f)
+{
+  const dt_hash_t now = _raw_stage_hash(&f->pipe);
+  const gboolean keep = now == f->raw_stage || (!_s.pipeless && now == _raw_stage_hash(&_s.pipe));
+  f->raw_stage = now;
+  const dt_iop_module_t *m = dt_iop_get_module_by_op_priority(_s.dev.iop, "demosaic", 0);
+  const dt_dev_pixelpipe_iop_t *piece = m ? session_piece(&f->pipe, m) : NULL;
+  f->demosaic_cl = piece && piece->process_cl_ready;
+  if(keep) _small_demosaic_kept(&f->pipe);
+  dt_print(DT_DEBUG_PERF, "[engine] reduced raw: demosaic %s",
+           piece && piece->process_cl_ready ? "free to use the GPU" : "kept on the CPU");
 }
 
 // a preview pipe, made on first use, with nodes for every instance and the
@@ -3728,8 +3761,16 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
     if(f->gen != _s.iop_gen) f->pending |= DT_DEV_PIPE_REMOVE;
     f->gen = _s.iop_gen;
     f->pipe.changed = f->pending;
+    if(f->small)
+    {
+      // a change of another module alone does not commit demosaic again, which
+      // would leave it held from the last frame
+      const dt_iop_module_t *m = dt_iop_get_module_by_op_priority(_s.dev.iop, "demosaic", 0);
+      dt_dev_pixelpipe_iop_t *piece = m ? session_piece(&f->pipe, m) : NULL;
+      if(piece) piece->process_cl_ready = f->demosaic_cl;
+    }
     dt_dev_pixelpipe_change(&f->pipe, &_s.dev);
-    if(f->small) _small_demosaic_kept(&f->pipe);
+    if(f->small) _follower_demosaic(f);
     f->pending = DT_DEV_PIPE_UNCHANGED;
     return TRUE;
   }
@@ -3750,7 +3791,8 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
   if(f != &_s.drag) _limit_lines(&f->pipe);
   dt_dev_pixelpipe_create_nodes(&f->pipe, &_s.dev);
   dt_dev_pixelpipe_synch_all(&f->pipe, &_s.dev);
-  if(f->small) _small_demosaic_kept(&f->pipe);
+  f->raw_stage = DT_INVALID_HASH;
+  if(f->small) _follower_demosaic(f);
   dt_dev_pixelpipe_get_dimensions(&f->pipe, &_s.dev, f->pipe.iwidth, f->pipe.iheight,
                                   &f->pipe.processed_width, &f->pipe.processed_height);
   f->gen = _s.iop_gen;

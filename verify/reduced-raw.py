@@ -7,8 +7,8 @@ On a RAW of 6144 px or more on its long edge, a `draft` render with
 `reduced` or `quick` comes from a reduced mosaic copy.
 Checks that such a draft reports the full RAW's size, follows edits, stays
 close to a draft from the full RAW, that a quick frame too large for the
-copy is drawn smaller and one for a zoomed view is declined, and, given a
-second RAW, that a newly opened photo gets its own copy.
+copy is drawn smaller and one for a zoomed view is declined, that demosaic is
+held on the CPU only while nothing up to it changes, and, given a second RAW, that a newly opened photo gets its own copy.
 
 Needs a camera RAW of 6144 px or more (--raw or IMMAGE_TEST_RAW; a second
 one, of another photo, with --raw2 or IMMAGE_TEST_RAW2), copied to a
@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(prefix='immage-reduced-raw-') as t:
     child = subprocess.Popen(
         [str(build / 'bin/darktable-engine'), '--core', '--configdir', str(tmp / 'config'),
          '--cachedir', str(tmp / 'cache'), '--datadir', str(build / 'share/darktable'),
-         '--moduledir', str(build / 'lib/darktable'), '--disable-opencl', '--conf', 'opencl=false'],
+         '--moduledir', str(build / 'lib/darktable'), '--disable-opencl', '-d', 'perf', '--conf', 'opencl=false'],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=(tmp / 'engine.log').open('w'), text=True,
         env=os.environ | {'XDG_DATA_HOME': str(tmp / 'data')})
     poll = selectors.DefaultSelector()
@@ -99,6 +99,44 @@ with tempfile.TemporaryDirectory(prefix='immage-reduced-raw-') as t:
               f'a quick frame too large for the copy is drawn smaller ({r4.get("width")}x{r4.get("height")})')
         r5, _ = frame(width=W, height=H, draft=True, quick=True, scale=0.5, x=0, y=0)
         check(not r5.get('ok') and 'no reduced raw' in r5.get('error', ''), 'a zoomed quick frame is declined')
+
+        # demosaic's place, from the log: held on the CPU when its output can be used again
+        def places():
+            return [line.rsplit('demosaic ', 1)[1].strip() for line in (tmp / 'engine.log').read_text().splitlines()
+                    if 'reduced raw: demosaic' in line]
+
+        def drag(op, moves, **how):
+            at = len(places())
+            for params in moves:
+                r = ask(cmd='set', op=op, params=params, enabled=True)
+                assert r.get('ok'), r
+                r, _ = frame(width=W, height=H, draft=True, **how)
+                assert r.get('ok'), r
+            return places()[at:]
+
+        def release():
+            assert frame(width=W, height=H)[0].get('ok')
+
+        cpu, gpu = 'kept on the CPU', 'free to use the GPU'
+        rotate = [{'rotation': a} for a in (1.0, 2.0, 3.0)]
+        white = [{'red': v} for v in (1.5, 1.6, 1.7)]
+        release()
+        got = drag('ashift', rotate, reduced=True)
+        check(got[1:] == [cpu, cpu], f'a Rotate drag keeps demosaic on the CPU {got}')
+        release()
+        got = drag('temperature', white, reduced=True)
+        check(got == [gpu] * 3, f'a white balance drag after it does not {got}')
+        # the release differs from the drag's last move
+        assert ask(cmd='set', op='temperature', params={'red': 1.8}, enabled=True).get('ok')
+        release()
+        got = drag('ashift', rotate[:2], reduced=True)
+        check(got == [cpu, cpu], f'the next Rotate drag keeps it from its first move {got}')
+        release()
+        got = drag('highlights', [{'clip': v} for v in (0.9, 0.8)], reduced=True)
+        check(got == [gpu] * 2, f'a highlights drag does not {got}')
+        release()
+        got = drag('hotpixels', [{'strength': 0.5}], quick=True)
+        check(got == [gpu], f'nor a quick frame after Hot Pixels {got}')
         if args.raw2 and args.raw2.exists():
             ask(cmd='close')
             opened(args.raw2, 'b' + args.raw2.suffix)

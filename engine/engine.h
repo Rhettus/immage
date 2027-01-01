@@ -130,6 +130,11 @@ typedef struct dt_engine_follower_t
   dt_dev_pixelpipe_change_t pending;
   // the drag pipe runs on the reduced raw (session_drag_ready())
   gboolean small;
+  // on the reduced raw: the edit up to demosaic at the last frame, and
+  // whether demosaic may use the GPU when it is not held on the CPU
+  // (_follower_demosaic())
+  dt_hash_t raw_stage;
+  gboolean demosaic_cl;
 } dt_engine_follower_t;
 
 typedef struct dt_engine_session_t
