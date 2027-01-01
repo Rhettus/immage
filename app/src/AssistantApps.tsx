@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AssistantClient } from "./bindings";
 import { commands } from "./commands";
-import { PrefRow } from "./PrefsUI";
+import { PrefHelp, PrefRow } from "./PrefsUI";
 import { IS_MAC } from "./keys";
 import { t } from "./i18n";
 
@@ -84,8 +84,7 @@ export function AssistantApps({ ensureLibrary }: { ensureLibrary: () => Promise<
   return (
     <div className="assistant-apps" data-pref-label="Connect AI apps">
       <div className="assistant-apps-head">
-        <span className="pref-label-heading">{t("prefs.row.assistantApps")}</span>
-        <span className="pref-hint">{t("prefs.row.assistantApps.hint")}</span>
+        <span className="pref-label-heading">{t("prefs.row.assistantApps")}<PrefHelp label={t("prefs.row.assistantApps")}>{t("prefs.row.assistantApps.hint")}</PrefHelp></span>
       </div>
       {clients !== null && found.length === 0 && <div className="pref-hint">{t("prefs.row.assistantApps.none")}</div>}
       {found.map((c) => {

@@ -120,6 +120,81 @@ export async function preferencesHelp(t) {
   await t.evidence('preferences-keyboard-help');
   await t.driver.keys('\uE004');
   await until(() => t.driver.observe(() => !document.querySelector('.pref-help-tip[role="tooltip"]')), 'blur dismisses help');
+  // Smart search (CLIP) now lives first among the model cards inside AI models under General.
+  const clipInAiModels = await t.driver.observe(() => {
+    const cards = [...document.querySelectorAll('.prefs .ai-models section.pack[data-pack]')];
+    const clip = document.querySelector('.prefs .ai-models section.pack[data-pref-card="local-search"][data-pack="clip"]');
+    return {
+      present: !!clip,
+      first: cards[0] === clip,
+      hasDownload: !!clip?.querySelector('.pack-acts button'),
+    };
+  });
+  assert(clipInAiModels.present, 'Smart search (CLIP) pack card is inside AI models');
+  assert(clipInAiModels.first, 'Smart search (CLIP) is listed first under AI models');
+  assert(clipInAiModels.hasDownload, 'Smart search (CLIP) card has action button');
+
+  // Converted rows on General use ? help instead of inline description paragraphs.
+  const generalHelpRows = await t.driver.observe(() => ['Theme', 'Language', 'Confirm merging dragged sets', 'Let an assistant edit the open photo'].map(label => {
+    const row = document.querySelector(`.prefs .pref-row[data-pref-label=${JSON.stringify(label)}]`);
+    return { label, found: !!row, hasHelp: !!row?.querySelector('.pref-help'), inlineHint: row?.querySelector('.pref-hint')?.textContent?.trim() ?? null };
+  }));
+  for (const r of generalHelpRows) {
+    assert(r.found && r.hasHelp && !r.inlineHint, `General row ${r.label} uses ? help without inline hint: ${JSON.stringify(r)}`);
+  }
+
+  // Immage Accelerator tab: toggle/field descriptions moved to ? help icons.
+  const openTab = async (name) => {
+    const btn = await reveal(t, '.prefs-tabs button', name);
+    await t.driver.point(btn.x, btn.y);
+  };
+  await openTab('Immage Accelerator');
+  await until(() => t.driver.observe(() => !!document.querySelector('.prefs .pref-row[data-pref-label="Sync thumbnails for offline browsing"]')), 'Accelerator tab loaded');
+  const accelRows = await t.driver.observe(() => [
+    'Sync thumbnails for offline browsing',
+    'Share thumbnails of edited photos',
+    'Render missing thumbnails while idle',
+    'Connection code',
+    'Folder on the server',
+    'Folder on this computer',
+  ].map(label => {
+    const row = document.querySelector(`.prefs .pref-row[data-pref-label=${JSON.stringify(label)}]`);
+    return { label, found: !!row, hasHelp: !!row?.querySelector('.pref-help'), inlineHint: row?.querySelector('.pref-hint')?.textContent?.trim() ?? null };
+  }));
+  for (const r of accelRows) {
+    assert(r.found && r.hasHelp && !r.inlineHint, `Accelerator row ${r.label} uses ? help without inline hint: ${JSON.stringify(r)}`);
+  }
+  const accelHelpSel = '.prefs .pref-row[data-pref-label="Sync thumbnails for offline browsing"] .pref-help';
+  const accelHelp = await reveal(t, accelHelpSel);
+  await t.driver.move(accelHelp.x, accelHelp.y);
+  await until(() => t.driver.observe(() => !!document.querySelector('.pref-help-tip[role="tooltip"]')), 'Accelerator hover help');
+  const accelTip = await t.driver.observe(() => {
+    const tip = document.querySelector('.pref-help-tip[role="tooltip"]');
+    const r = tip.getBoundingClientRect();
+    return { text: tip.textContent, contained: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight };
+  });
+  assert(accelTip.contained && accelTip.text.includes('Download available thumbnails'), `Accelerator help tip: ${JSON.stringify(accelTip)}`);
+  await t.evidence('preferences-accelerator-help');
+  await t.driver.keys('\uE00C');
+  await until(() => t.driver.observe(() => !document.querySelector('.pref-help-tip[role="tooltip"]')), 'Accelerator help dismissed');
+
+  // Spot-check Immich, Faces, and Tethering tabs for ? help without inline paragraphs.
+  for (const [tabName, labels] of [
+    ['Immich', ['Use Immich', 'API key', 'Self-signed certificate']],
+    ['Faces', ['People', 'Same person strictness', 'Scan thoroughness']],
+    ['Tethering', ['Experimental tethering', 'OM connection']],
+  ]) {
+    await openTab(tabName);
+    await until(() => t.driver.observe(l => !!document.querySelector(`.prefs .pref-row[data-pref-label=${JSON.stringify(l)}]`), labels[0]), `${tabName} tab loaded`);
+    const rows = await t.driver.observe(ls => ls.map(label => {
+      const row = document.querySelector(`.prefs .pref-row[data-pref-label=${JSON.stringify(label)}]`);
+      return { label, found: !!row, hasHelp: !!row?.querySelector('.pref-help'), inlineHint: row?.querySelector('.pref-hint')?.textContent?.trim() ?? null };
+    }), labels);
+    for (const r of rows) {
+      assert(r.found && r.hasHelp && !r.inlineHint, `${tabName} row ${r.label} uses ? help without inline hint: ${JSON.stringify(r)}`);
+    }
+  }
+
   const performance = await t.driver.observe(() => {
     const e = [...document.querySelectorAll('.prefs-tabs button')].find(e => e.textContent.trim() === 'Performance');
     const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -127,7 +202,7 @@ export async function preferencesHelp(t) {
   await t.driver.point(performance.x, performance.y);
   await until(() => t.driver.observe(() => document.querySelector('.prefs .pref-card h4')?.textContent === 'GPU'), 'GPU section first in Performance');
   await click(t, '.prefs-foot button');
-  t.measure({ name: 'preferences-help', coverage: ['short copy', 'hover help', 'focus help', 'tooltip bounds', 'Escape', 'blur', 'ARIA description', 'GPU section first in Performance'] });
+  t.measure({ name: 'preferences-help', coverage: ['short copy', 'hover help', 'focus help', 'tooltip bounds', 'Escape', 'blur', 'ARIA description', 'CLIP under AI models', 'Accelerator/Immich/Faces/Tethering ? help', 'GPU section first in Performance'] });
 }
 
 export async function preferencesSearch(t) {

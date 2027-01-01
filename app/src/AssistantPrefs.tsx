@@ -54,14 +54,14 @@ export function AssistantPrefs() {
 
   return (
     <PrefCard title={t("prefs.card.assistant")} card="assistant">
-      <PrefRow id="Let an assistant edit the open photo" label={t("prefs.row.assistant")} hint={t("prefs.row.assistant.hint")}>
+      <PrefRow id="Let an assistant edit the open photo" label={t("prefs.row.assistant")} help={t("prefs.row.assistant.hint")}>
         <PrefSwitch checked={info?.on ?? false} disabled={!info || busy} onChange={(on) => void toggle(on)} />
       </PrefRow>
       {status && <div className={`pref-hint assistant-status${bad ? " warn" : ""}`} role="status">{status}</div>}
       {info?.unsaved != null && <div className="pref-hint assistant-status warn" role="alert">
         {t(info.on ? "prefs.row.assistant.unsavedOn" : "prefs.row.assistant.unsavedOff", { error: info.unsaved })}
       </div>}
-      <PrefRow id="Let assistants see your library" label={t("prefs.row.assistantLibrary")} hint={t("prefs.row.assistantLibrary.hint")}>
+      <PrefRow id="Let assistants see your library" label={t("prefs.row.assistantLibrary")} help={t("prefs.row.assistantLibrary.hint")}>
         <PrefSwitch checked={library?.on ?? false} disabled={library === null}
                     onChange={(on) => void commands.assistantLibrarySet(on).then(setLibrary).catch(() => {})} />
       </PrefRow>

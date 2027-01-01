@@ -84,7 +84,7 @@ Use **Import theme…**, **Export**, or **Delete** (built-in themes stay). See [
 
 ### Set up Smart search
 
-Use **Download or repair** in **Smart search (CLIP)** to get the local model (~608 MB). Without a model or connected service, Find searches file names. **Model check** tests the local model.
+Open **Preferences › General › AI models** and use **Download or repair** in **Smart search (CLIP)** to get the local model (~608 MB). Without a model or connected service, Find searches file names. **Model check** tests the local model.
 
 Immage uses Accelerator (if available), then Immich, then the local model.
 

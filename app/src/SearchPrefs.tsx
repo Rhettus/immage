@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
 import { useEffect, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { commands, type SearchStatus } from "./commands";
-import { PrefCard, PrefRow } from "./PrefsUI";
+import { PrefRow } from "./PrefsUI";
+import { PillIconSvg } from "./PackCard";
+import { sizeLabel, uiFmt } from "./aiPacks";
 import { offerReindex } from "./modelInstall";
 import { t } from "./i18n";
 
@@ -74,32 +77,69 @@ export function SearchAnalysisRows() {
   </>;
 }
 
+const CLIP_REPO = "https://github.com/openai/CLIP";
+
 export function ClipPrefs() {
   const { status, busy, error, setError, run } = useSearchStatus();
   const [probe, setProbe] = useState("");
   const model = status?.model;
   const queue = status?.queue;
   const downloading = !!model?.downloading;
-  const size = model ? `${Math.ceil(model.bytes / 1_000_000)} MB` : "608 MB";
-  return <PrefCard title={t("library.clip.title")} card="local-search">
-    <PrefRow label={t("library.cache.model")} summary={downloading ? t("library.cache.downloading") : model?.verified ? t("library.cache.verified") : t("library.cache.notVerified")}
-      hint={t("library.cache.modelHint", { size })}>
-      <button className="btn small" disabled={busy || downloading || !model} onClick={() => void run(async () => {
-        const had = status!.model_installed;
-        await commands.searchModelDownload(true);
-        window.dispatchEvent(new Event("ai-models-changed"));
-        if (!had) void offerReindex(["clip"]);
-      })}>{t("library.cache.download", { size })}</button>
-      {downloading && <button className="btn small" onClick={() => void commands.searchModelCancel().catch(e => setError(String(e)))}>{t("library.cache.cancel")}</button>}
-    </PrefRow>
-    <PrefRow label={t("library.cache.modelCheck")} summary={probe || t("library.cache.modelCheckHint")}>
-      <button className="btn small" disabled={busy || downloading || !model?.verified || !!queue?.paused} onClick={() => void run(async () => {
-        setProbe(""); const result = await commands.searchModelProbe();
-        setProbe(t("library.cache.probe", { text: result.dimensions, image: result.image_dimensions, timing: result.elapsed_ms === null ? t("library.cache.timingUnavailable") : t("library.cache.elapsed", { ms: Math.round(result.elapsed_ms) }) }));
-      })}>{t("library.cache.check")}</button>
-    </PrefRow>
-    <p className="pref-hint">{t("library.clip.precedence")}</p>
-    <p className="prefs-status warn">{t("library.clip.warning")}</p>
-    {(error || model?.error) && <p role="alert" className="prefs-error">{error || model?.error}</p>}
-  </PrefCard>;
+  const installed = !!model?.verified;
+  const size = sizeLabel(model?.bytes || 608_000_000, uiFmt);
+  const pill = downloading ? { kind: "prog", icon: "spinner" as const, text: t("aimodels.subject.downloading") }
+    : installed ? { kind: "ok", icon: "check" as const, text: t("aimodels.st.installed") }
+    : { kind: "off", icon: "dashed" as const, text: t("aimodels.st.notInstalled") };
+  const err = error || model?.error || "";
+  const message = err || (downloading ? t("library.cache.downloading")
+    : probe || (installed ? t("library.clip.warning") : t("aimodels.clip.missing")));
+  return (
+    <section className="pack" data-pref-card="local-search" data-pack="clip" data-state={installed ? "installed" : "none"}>
+      <div className="pack-h">
+        <div className="pack-t">
+          <h5>{t("library.clip.title")}</h5>
+          <a className="pack-chip pack-chip-link" href={CLIP_REPO}
+             onClick={(e) => { e.preventDefault(); void openUrl(CLIP_REPO); }}
+             title={t("aimodels.licence", { name: "MIT" })}>MIT</a>
+          <span className="pack-chip">{size}</span>
+        </div>
+        <span className={`pack-st ${pill.kind}`} role="status">
+          <PillIconSvg icon={pill.icon} /><span className="pack-st-text">{pill.text}</span>
+        </span>
+      </div>
+      <dl className="pack-dl">
+        <dt>{t("aimodels.whatItDoes")}</dt><dd>{t("aimodels.clip.does")}</dd>
+        <dt>{t("aimodels.usedFor")}</dt><dd>{t("aimodels.clip.usedFor")}</dd>
+        <dt>{t("aimodels.whatHappens")}</dt><dd className="quiet">{t("aimodels.clip.photos")}</dd>
+      </dl>
+      <div className="pack-slot" data-tone={err ? "bad" : "plain"}>
+        <div className="pack-msg" role={err ? "alert" : undefined}>
+          <span className="pack-msg-text">{message}</span>
+          <span className="pack-msg-right" />
+        </div>
+        <div className="pack-bar" aria-hidden="true"><i style={{ width: "0%" }} /></div>
+      </div>
+      <div className="pack-acts">
+        <span className="pack-acts-grow" />
+        {installed && !downloading && (
+          <button className="btn small pack-btn" title={t("library.cache.modelCheckHint")}
+                  disabled={busy || !!queue?.paused} onClick={() => void run(async () => {
+            setProbe(""); const result = await commands.searchModelProbe();
+            setProbe(t("library.cache.probe", { text: result.dimensions, image: result.image_dimensions, timing: result.elapsed_ms === null ? t("library.cache.timingUnavailable") : t("library.cache.elapsed", { ms: Math.round(result.elapsed_ms) }) }));
+          })}>{t("library.cache.check")}</button>
+        )}
+        {downloading && (
+          <button className="btn small pack-btn" onClick={() => void commands.searchModelCancel().catch(e => setError(String(e)))}>
+            {t("library.cache.cancel")}
+          </button>
+        )}
+        <button className={`btn small pack-btn${!installed ? " primary" : ""}`} disabled={busy || downloading || !model} onClick={() => void run(async () => {
+          const had = status!.model_installed;
+          await commands.searchModelDownload(true);
+          window.dispatchEvent(new Event("ai-models-changed"));
+          if (!had) void offerReindex(["clip"]);
+        })}>{t("library.cache.download", { size })}</button>
+      </div>
+    </section>
+  );
 }

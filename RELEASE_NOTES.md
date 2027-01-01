@@ -94,7 +94,8 @@ Improvements
 - **When something goes wrong:** Immage shows a message with a **Reload** button
   instead of a blank window. Reloading keeps your edits. Thanks to @ssarangi.
 - **Preferences:** **Edit on the GPU** shows more clearly how your graphics card
-  is used.
+  is used. Setting descriptions across Preferences now use the **?** help icon
+  consistently, and **Smart search (CLIP)** has moved under **AI models**.
 
 Performance
 

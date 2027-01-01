@@ -20,7 +20,7 @@ export function PrefCard({ title, card, badges, current, children }: {
 }
 
 // Portal help stays outside the scrolling pane and cannot be clipped by it.
-function PrefHelp({ label, children }: { label: string; children: ReactNode }) {
+export function PrefHelp({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -71,15 +71,16 @@ function PrefHelp({ label, children }: { label: string; children: ReactNode }) {
 }
 
 // id: the row's stable name, English whatever the language (the GUI checks find a row by it); the label by default
-export function PrefRow({ id, label, hint, summary, title, children }: {
-  id?: string; label: string; hint?: ReactNode; summary?: ReactNode; title?: string; children: ReactNode;
+export function PrefRow({ id, label, hint, summary, title, help, children }: {
+  id?: string; label: string; hint?: ReactNode; summary?: ReactNode; title?: string; help?: ReactNode; children: ReactNode;
 }) {
-  const help = summary !== undefined ? hint : title;
+  const tip = help ?? (summary !== undefined ? hint : title);
+  const sub = summary ?? (help !== undefined ? undefined : hint);
   return (
     <div className="pref-row" data-pref-label={id ?? label}>
       <div className="pref-label">
-        <span className="pref-label-heading">{label}{help && <PrefHelp label={label}>{help}</PrefHelp>}</span>
-        {(summary ?? hint) && <span className="pref-hint">{summary ?? hint}</span>}
+        <span className="pref-label-heading">{label}{tip && <PrefHelp label={label}>{tip}</PrefHelp>}</span>
+        {sub && <span className="pref-hint">{sub}</span>}
       </div>
       <div className="pref-control">{children}</div>
     </div>

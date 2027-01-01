@@ -227,7 +227,7 @@ export function ModulePrefs({ focusMode, initialFold }: { focusMode: boolean; in
             </PrefRow>
           </PrefCard>
           <PrefCard title={t("modules.presets.card")}>
-            <PrefRow id="AdvancedPreset" label={t("modules.presets.row")} summary={t("modules.presets.summary")}>
+            <PrefRow id="AdvancedPreset" label={t("modules.presets.row")} help={t("modules.presets.summary")}>
               <div className="module-prefs-preset-controls">
                 <select className="field" aria-label={t("modules.presets.row")} value={selectValue}
                         onChange={(e) => {

@@ -52,7 +52,7 @@ export function ThemePrefs() {
     : t("library.theme.removeBuiltin");
 
   return (
-    <PrefRow id="Theme" label={t("library.theme.label")} hint={t("library.theme.hint")}>
+    <PrefRow id="Theme" label={t("library.theme.label")} help={t("library.theme.hint")}>
       <div className="theme-prefs">
         <div className="pref-swatches" role="group" aria-label={t("library.theme.label")}>
           {themeEntries().map(entry => (

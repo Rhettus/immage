@@ -33,7 +33,7 @@ See [Tethering](tethering.md) for camera pairing, live view, capture review, sho
 ### Folder details kept between visits
 
 - Keeps a rebuildable local index of metadata, ratings, labels, keywords, camera details, and Smart search embeddings.
-- **Preferences › General › Library Index:** Manage automatic indexing, excluded folders, background analysis, clearing embeddings, and rebuilding the index. Background Smart search uses **Preferences › General › Smart search (CLIP)**.
+- **Preferences › General › Library Index:** Manage automatic indexing, excluded folders, background analysis, clearing embeddings, and rebuilding the index. Background Smart search uses **Preferences › General › AI models › Smart search (CLIP)**.
 - **Find:** Searches local metadata without servers. Smart search uses Accelerator, Immich, then local CLIP. **Show more like this** excludes the source photo and virtual copies.
 
 <a id="thumbnail-previews"></a>

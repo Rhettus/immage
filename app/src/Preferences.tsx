@@ -15,7 +15,6 @@ import { PROFILE_GROUPS } from "./manifest";
 import { ThemePrefs } from "./ThemePrefs";
 import { storeFilledSliders, useFilledSliders } from "./filledSliders";
 import { CachePrefs } from "./CachePrefs";
-import { ClipPrefs } from "./SearchPrefs";
 import { AiModelsPrefs } from "./AiModelsPrefs";
 import { FacesPrefs } from "./FacesPrefs";
 import { CullLearnPrefs } from "./CullLearnPrefs";
@@ -1021,7 +1020,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                     <PrefSwitch checked={expCompOn}
                                 onChange={(on) => { setExpCompOn(on); storeExposureComp(on, expCompEv); }} />
                   </PrefRow>
-                  <PrefRow id="Amount" label={t("prefs.row.expcomp.amount")} hint={t("prefs.row.expcomp.amount.hint", { limit: EXP_COMP_LIMIT })}>
+                  <PrefRow id="Amount" label={t("prefs.row.expcomp.amount")} help={t("prefs.row.expcomp.amount.hint", { limit: EXP_COMP_LIMIT })}>
                     <input className="field" type="number" step={0.1} min={-EXP_COMP_LIMIT} max={EXP_COMP_LIMIT}
                            disabled={!expCompOn} value={expCompText}
                            onChange={(e) => typeExpComp(e.target.value)}
@@ -1115,7 +1114,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 <PrefRow id="Filled sliders" label={t("prefs.row.filledsliders")} summary={t("prefs.row.filledsliders.summary")} hint={t("prefs.row.filledsliders.hint")}>
                   <PrefSwitch checked={filledSliders} onChange={storeFilledSliders} />
                 </PrefRow>
-                <PrefRow id="Language" label={t("prefs.language")} hint={t("prefs.language.hint")}>
+                <PrefRow id="Language" label={t("prefs.language")} help={t("prefs.language.hint")}>
                   <select className="field" aria-label={t("prefs.language")} value={chosenLanguage} disabled={languageBusy}
                           onChange={(e) => { storeLanguage(e.target.value); setChosenLanguage(e.target.value); }}>
                     <option value={SYSTEM}>{t("prefs.language.system")}</option>
@@ -1218,11 +1217,10 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefRow>
               </PrefCard>
               <MapSearchPrefs />
-              <ClipPrefs />
               <AiModelsPrefs />
               <CullLearnPrefs />
               <PrefCard title={t("prefs.card.startup")}>
-                <PrefRow id="Quick start guide" label={t("prefs.row.tour")} hint={t("prefs.row.tour.hint")}>
+                <PrefRow id="Quick start guide" label={t("prefs.row.tour")} help={t("prefs.row.tour.hint")}>
                   <PrefSwitch checked={showTour} onChange={(on) => { setShowTour(on); setTourSeen(!on); }} />
                 </PrefRow>
               </PrefCard>
@@ -1247,9 +1245,9 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                     <button className="btn small" style={{ marginLeft: 8 }} onClick={() => void onRelaunch()}>{t("prefs.relaunchButton")}</button>
                   )}
                 </PrefRow>
-                <PrefRow id="AI upscaling" label={t("prefs.row.aiupscale")} hint={accel === null ? t("prefs.row.aiupscale.hint.looking")
-                  : accel.length ? t("prefs.row.aiupscale.hint.some")
-                  : t("prefs.row.aiupscale.hint.none")}>
+                <PrefRow id="AI upscaling" label={t("prefs.row.aiupscale")}
+                         summary={accel === null ? t("prefs.row.aiupscale.hint.looking") : undefined}
+                         help={accel === null ? undefined : accel.length ? t("prefs.row.aiupscale.hint.some") : t("prefs.row.aiupscale.hint.none")}>
                   {accel && accel.length > 0 && (
                     <select className="field" value={accelChoice.provider}
                             onChange={(e) => chooseAccel({ provider: e.target.value, device: -1 })}>
@@ -1259,7 +1257,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                   )}
                 </PrefRow>
                 {accelProvider && accelProvider.devices.length > 1 && (
-                  <PrefRow id="Device" label={t("prefs.row.device")} hint={t("prefs.row.device.hint")}>
+                  <PrefRow id="Device" label={t("prefs.row.device")} help={t("prefs.row.device.hint")}>
                     <select className="field" value={accelChoice.device}
                             onChange={(e) => chooseAccel({ ...accelChoice, device: Number(e.target.value) })}>
                       <option value={-1}>{t("prefs.default")}</option>

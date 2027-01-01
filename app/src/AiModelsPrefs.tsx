@@ -14,6 +14,7 @@ import { commands } from "./commands";
 import type { PackId, PackInfo } from "./bindings";
 import { PackCard } from "./PackCard";
 import { EyesModel, FaceModel, LamaModel, SubjectModel } from "./ModelCard";
+import { ClipPrefs } from "./SearchPrefs";
 import { AllModels } from "./AllModels";
 import { PackConsentDialog, PackRemoveDialog } from "./PackDialogs";
 import { packView, summaryOf, uiFmt, usePacks, sizeLabel, type ActionId } from "./aiPacks";
@@ -36,6 +37,8 @@ export type ViewProps = {
   license: (id: PackId) => Promise<string>;
   /** the panel above the summary (the connected page adds the download of every model) */
   top?: ReactNode;
+  /** cards placed first, before the packs */
+  first?: ReactNode;
   /** more cards below the packs (the connected page adds the single-file models) */
   extra?: ReactNode;
 };
@@ -67,6 +70,7 @@ export function AiModelsView(p: ViewProps) {
           <span className="s"><button type="button" className="pack-link" disabled={sum.bytes === 0} onClick={p.onShowFolder}>{t("aimodels.sum.showFolder")}</button></span>
         </div>
       </div>
+      {p.first}
       {p.packs.map((info) => {
         const copy = NAMES[info.id]();
         const view = packView(info, t, uiFmt, !!p.flash[info.id]);
@@ -126,5 +130,6 @@ export function AiModelsPrefs() {
     onClose={() => setDialog(null)}
     license={(id) => commands.packLicense(id)}
     top={<AllModels />}
+    first={<ClipPrefs />}
     extra={<><SubjectModel /><LamaModel /><FaceModel /><EyesModel /></>} />;
 }

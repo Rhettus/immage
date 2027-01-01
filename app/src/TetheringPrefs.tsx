@@ -181,7 +181,7 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
 
   return <>
     <PrefCard title={t("prefs.tab.tethering")}>
-      <PrefRow id="Experimental tethering" label={t("prefs.row.tethering")} hint={t("prefs.row.tethering.hint")}>
+      <PrefRow id="Experimental tethering" label={t("prefs.row.tethering")} help={t("prefs.row.tethering.hint")}>
         <PrefSwitch aria-label={t("prefs.row.tethering")} checked={enabled} disabled={camera.busy} onChange={onEnabled} />
       </PrefRow>
     </PrefCard>
@@ -189,7 +189,7 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
       <PrefRow
         id="OM connection"
         label={t("prefs.tethering.connection")}
-        hint={t(transport === "usb" ? usbTetherHint : "prefs.tethering.wifiTetherHint")}
+        help={t(transport === "usb" ? usbTetherHint : "prefs.tethering.wifiTetherHint")}
       >
         <SegmentedControl
           label={t("prefs.tethering.connection")}
@@ -203,7 +203,7 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
         />
       </PrefRow>
       {transport === "usb" && isWindows && usbTetheringSupported !== false && <>
-        <PrefRow id="WinUSB driver" label={t("prefs.tethering.winusb")} hint={t("prefs.tethering.winusbHint")}>
+        <PrefRow id="WinUSB driver" label={t("prefs.tethering.winusb")} help={t("prefs.tethering.winusbHint")}>
           <button type="button" className="btn" onClick={() => void openUrl(ZADIG_URL)}>
             {t("prefs.tethering.winusbDownload")}
           </button>
@@ -215,12 +215,12 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
       </>}
       {transport === "wifi" && <>
       {usbPairingSupported === false && (
-        <PrefRow label={t("prefs.tethering.usbPair")} hint={t("prefs.tethering.usbUnsupportedHint")}>
+        <PrefRow label={t("prefs.tethering.usbPair")} help={t("prefs.tethering.usbUnsupportedHint")}>
           {null}
         </PrefRow>
       )}
       {usbPairingSupported === true && <>
-        <PrefRow label={t("prefs.tethering.usbPair")} hint={t("prefs.tethering.usbPairHint")}>
+        <PrefRow label={t("prefs.tethering.usbPair")} help={t("prefs.tethering.usbPairHint")}>
           <button type="button" className="btn" disabled={!!usbBusy} onClick={() => void scanUsb()}>
             {usbBusy === "scan" ? t("prefs.tethering.usbScanning") : t("prefs.tethering.usbScan")}
           </button>
@@ -228,7 +228,8 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
         {usbCamera && <>
           <PrefRow
             label={t("prefs.tethering.usbPcName")}
-            hint={usbNameValid ? t("prefs.tethering.usbPcNameHint") : <span className="warn">{t("prefs.tethering.usbInvalidName")}</span>}
+            summary={usbNameValid ? undefined : <span className="warn">{t("prefs.tethering.usbInvalidName")}</span>}
+            help={t("prefs.tethering.usbPcNameHint")}
           >
             <input
               className="field"
@@ -320,7 +321,7 @@ export function TetheringPrefs({ enabled, onEnabled, camera, transport, onTransp
           type="password" autoComplete="off" maxLength={32}
           disabled={disabled} onChange={event => setDraft({ ...draft, guid: event.target.value })} />
       </PrefRow>
-      <PrefRow label={t("prefs.tethering.pairing")} hint={t("prefs.tethering.keychainHint")}>
+      <PrefRow label={t("prefs.tethering.pairing")} help={t("prefs.tethering.keychainHint")}>
         <div className="tethering-pref-actions">
           <button type="button" className="btn" disabled={disabled || !valid} onClick={() => void camera.save(value)}>
             {t("prefs.tethering.save")}

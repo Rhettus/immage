@@ -194,7 +194,7 @@ export function ImmichPrefs() {
     <>
       <p className="prefs-lead">{t("immich.lead")}</p>
       <PrefCard title={t("immich.card.server")}>
-        <PrefRow id="Use Immich" label={t("immich.row.use")} hint={t("immich.row.use.hint")}>
+        <PrefRow id="Use Immich" label={t("immich.row.use")} help={t("immich.row.use.hint")}>
           <PrefSwitch checked={form.enabled} onChange={(v) => update({ enabled: v })} />
         </PrefRow>
         <PrefRow id="Server URL" label={t("immich.row.url")}
@@ -202,7 +202,7 @@ export function ImmichPrefs() {
           <input className="field" placeholder="https://photos.example.com" value={form.url} spellCheck={false}
                  onChange={(e) => update({ url: e.target.value })} />
         </PrefRow>
-        <PrefRow id="API key" label={t("immich.row.key")} hint={t("immich.row.key.hint", { store: KEY_STORE, permission })}>
+        <PrefRow id="API key" label={t("immich.row.key")} help={t("immich.row.key.hint", { store: KEY_STORE, permission })}>
           {keyInput ? (
             <input className="field" type="password" placeholder={keyRequired ? t("immich.key.again") : t("immich.key.paste")} value={apiKey}
                    onChange={(e) => updateKey(e.target.value)} />
@@ -214,7 +214,7 @@ export function ImmichPrefs() {
             </div>
           )}
         </PrefRow>
-        <PrefRow id="Self-signed certificate" label={t("immich.row.certs")} hint={t("immich.row.certs.hint")}>
+        <PrefRow id="Self-signed certificate" label={t("immich.row.certs")} help={t("immich.row.certs.hint")}>
           <PrefSwitch checked={form.acceptInvalidCerts} onChange={(v) => update({ acceptInvalidCerts: v })} />
         </PrefRow>
         <PrefRow id="Connection" label={t("immich.row.connection")} hint={testLine}>
@@ -223,12 +223,13 @@ export function ImmichPrefs() {
         </PrefRow>
       </PrefCard>
       <PrefCard title={t("immich.card.duplicates")}>
-        <PrefRow id="Match the folder path" label={t("immich.row.matchpath")} hint={t("immich.row.matchpath.hint")}>
+        <PrefRow id="Match the folder path" label={t("immich.row.matchpath")} help={t("immich.row.matchpath.hint")}>
           <PrefSwitch checked={form.matchPath} onChange={(v) => update({ matchPath: v })} />
         </PrefRow>
         {form.matchPath && (
           <PrefRow id="Destination as Immich sees it" label={t("immich.row.prefix")}
-                   hint={exampleRel ? <>{t("immich.row.prefix.expected")} <code>{prefix || "…"}/{exampleRel}</code></> : t("immich.row.prefix.hint")}>
+                   summary={exampleRel ? <>{t("immich.row.prefix.expected")} <code>{prefix || "…"}/{exampleRel}</code></> : undefined}
+                   help={t("immich.row.prefix.hint")}>
             <div className="pref-inline">
               <input className="field" placeholder="/mnt/photos" value={form.pathPrefix} spellCheck={false}
                      onChange={(e) => update({ pathPrefix: e.target.value })} />
@@ -242,21 +243,22 @@ export function ImmichPrefs() {
       </PrefCard>
       <PrefCard title={t("immich.card.opening")}>
         <div className="pref-hint pref-card-lead">{t("immich.opening.lead")}</div>
-        <PrefRow id="External library path"label={t("immich.row.path")}
-                 hint={<>{t("immich.row.path.hint")}
-                   {!map.immich?.trim() && mapDefault.immich.trim() && (
-                     <><br />{t("immich.using.prefix", { path: mapDefault.immich })}</>)}</>}>
+        <PrefRow id="External library path" label={t("immich.row.path")}
+                 help={t("immich.row.path.hint")}
+                 summary={!map.immich?.trim() && mapDefault.immich.trim()
+                   ? t("immich.using.prefix", { path: mapDefault.immich }) : undefined}>
           <input className="field" placeholder="/mnt/photos" value={map.immich ?? ""} spellCheck={false}
                  onChange={(e) => updateMap({ immich: e.target.value })} />
         </PrefRow>
         <PrefRow id="Folder on this computer" label={t("immich.row.local")}
-                 hint={<>{t("immich.row.local.hint")}
+                 help={t("immich.row.local.hint")}
+                 summary={(!map.local?.trim() && mapDefault.local.trim()) || !eff.local.trim() || unreachable ? <>
                    {!map.local?.trim() && mapDefault.local.trim() && (
-                     <><br />{t("immich.using.dest", { path: mapDefault.local })}</>)}
+                     <div>{t("immich.using.dest", { path: mapDefault.local })}</div>)}
                    {!eff.local.trim() && (
-                     <><br /><span className="warn">{t("immich.local.notset")}</span></>)}
+                     <div className="warn">{t("immich.local.notset")}</div>)}
                    {unreachable && (
-                     <><br /><span className="warn">{t("immich.local.unavailable")}</span></>)}</>}>
+                     <div className="warn">{t("immich.local.unavailable")}</div>)}</> : undefined}>
           <div className="pref-inline">
             <input className="field" placeholder="/Volumes/photos" value={map.local ?? ""} spellCheck={false}
                    onChange={(e) => updateMap({ local: e.target.value })} />

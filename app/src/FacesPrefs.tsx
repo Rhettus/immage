@@ -108,14 +108,14 @@ export function FacesPrefs({ onOpenPeople }: { onOpenPeople?: () => void }) {
     <>
       <PrefCard title={t("prefs.faces.people")} card="faces/people"
                 badges={<span className="plugin-pill preset" title={t("people.previewHint")}>{t("app.previewTag")}</span>}>
-        <PrefRow id="People" label={t("prefs.faces.switch")} hint={t("prefs.faces.switchHint")}>
+        <PrefRow id="People" label={t("prefs.faces.switch")} help={t("prefs.faces.switchHint")}>
           <PrefSwitch checked={enabled} disabled={busy || (!enabled && !installed)} onChange={onSwitch} aria-label={t("prefs.faces.switch")} />
         </PrefRow>
         <p className="faces-line" role="status">{reason}</p>
         {stats?.arcface_available ? (
           <>
           <PrefRow id="Recognizer" label={t("prefs.faces.matching")}
-                   hint={<>{t("prefs.faces.matching.sface")}<br />{t("prefs.faces.matching.arcface")}</>}>
+                   help={<>{t("prefs.faces.matching.sface")}<br />{t("prefs.faces.matching.arcface")}</>}>
             <SegmentedControl size="small" label={t("prefs.faces.matching")} disabled={!cfg}
                               value={(cfg?.recognizer ?? stats.recognizer) === "arcface" ? "arcface" : "sface"} onChange={askKind}
                               options={[{ value: "sface", label: "SFace" }, { value: "arcface", label: "ArcFace" }]} />
@@ -144,11 +144,11 @@ export function FacesPrefs({ onOpenPeople }: { onOpenPeople?: () => void }) {
       </PrefCard>
 
       <PrefCard title={t("prefs.faces.recognition")} card="faces/recognition">
-        <PrefRow id="Same person strictness" label={t("prefs.faces.strictness")} hint={t("prefs.faces.strictnessHint")}>
+        <PrefRow id="Same person strictness" label={t("prefs.faces.strictness")} help={t("prefs.faces.strictnessHint")}>
           <SegmentedControl size="small" label={t("prefs.faces.strictness")} disabled={!cfg} value={strict} onChange={setStrict}
                             options={(["loose", "balanced", "strict"] as const).map((v) => ({ value: v, label: t(`prefs.faces.strict.${v}`) }))} />
         </PrefRow>
-        <PrefRow id="Scan thoroughness" label={t("prefs.faces.detail")} hint={<>{t("prefs.faces.detail.balancedHint")}<br />{t("prefs.faces.detail.thoroughHint")}</>}>
+        <PrefRow id="Scan thoroughness" label={t("prefs.faces.detail")} help={<>{t("prefs.faces.detail.balancedHint")}<br />{t("prefs.faces.detail.thoroughHint")}</>}>
           <SegmentedControl size="small" label={t("prefs.faces.detail")} disabled={!cfg} value={detail} onChange={askDetail}
                             options={[{ value: 1024, label: t("prefs.faces.detail.balanced") }, { value: 1600, label: t("prefs.faces.detail.thorough") }]} />
         </PrefRow>
