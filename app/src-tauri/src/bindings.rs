@@ -456,6 +456,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::morf_photo_cmds::morf_photo_thumbnail,
         crate::morf_photo_cmds::edited_thumbnail,
         crate::morf_photo_cmds::morf_photo_set_share_edited,
+        crate::morf_photo_cmds::morf_photo_set_fill_edited,
         crate::morf_photo_cmds::morf_photo_set_sync_thumbnails,
         crate::morf_photo_cmds::morf_photo_save,
         crate::morf_photo_cmds::morf_photo_test,

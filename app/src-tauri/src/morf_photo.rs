@@ -1785,6 +1785,32 @@ pub(crate) enum EditedReply {
     Unreachable,
 }
 
+/// What the server keeps, in the order it came (edited_thumbs.rs).
+#[derive(Debug, PartialEq, Deserialize)]
+pub(crate) struct EditedChanges {
+    /// Names the run of the server whose numbers these are.
+    pub feed: String,
+    pub next: i64,
+    pub more: bool,
+    /// One more puts out none.
+    pub room: bool,
+    pub items: Vec<EditedChange>,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+pub(crate) struct EditedChange {
+    pub path: String,
+    pub version: i64,
+    pub etag: String,
+    pub renderer: u32,
+}
+
+pub(crate) enum EditedList {
+    Ok(EditedChanges),
+    Unsupported,
+    Unreachable,
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum EditedStored {
     Ok(String),
@@ -1847,6 +1873,21 @@ impl Api {
             }
             s if s.is_server_error() => EditedReply::Missing,
             _ => EditedReply::Unsupported,
+        }
+    }
+
+    pub(crate) fn edited_changes(&mut self, feed: &str, since: i64, limit: usize) -> EditedList {
+        let Some(mut url) = self.edited_url(&[("feed", feed.into()), ("since", since.to_string()),
+            ("limit", limit.to_string())]) else { return EditedList::Unsupported };
+        if let Ok(mut path) = url.path_segments_mut() { path.push("changes"); }
+        let response = self.send_authed(|api| api.client.get(url.clone()).header(AUTHORIZATION, api.auth.clone())
+            .timeout(Duration::from_secs(20)));
+        let Ok(response) = response else { return EditedList::Unreachable };
+        if response.status().is_server_error() { return EditedList::Unreachable; }
+        if response.status() != StatusCode::OK { return EditedList::Unsupported; }
+        match read_response_body(response, 8 * 1024 * 1024) {
+            Ok(body) => serde_json::from_slice(&body).map_or(EditedList::Unsupported, EditedList::Ok),
+            Err(_) => EditedList::Unreachable,
         }
     }
 

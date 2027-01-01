@@ -227,6 +227,20 @@ export function MorfPhotoPrefs() {
     }
   }
 
+  async function setFillEdited(fillEdited: boolean) {
+    const show = (on: boolean) => setSaved(current => current && ({ ...current, fillEdited: on }));
+    setBusy("thumbnails");
+    show(fillEdited);
+    try {
+      await commands.morfPhotoSetFillEdited(fillEdited);
+    } catch {
+      show(!fillEdited);
+      setMessage({ text: t("morfphoto.fillEditedFailed"), error: true });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function rescanLibrary() {
     setBusy("rescan");
     setRescanMessage({ text: t("morfphoto.rescan.starting") });
@@ -257,6 +271,10 @@ export function MorfPhotoPrefs() {
       <PrefRow label={t("morfphoto.shareEdited")} hint={t("morfphoto.shareEditedHint")}>
         <PrefSwitch checked={saved.shareEdited} onChange={value => void setShareEdited(value)} disabled={!!busy}
                     aria-label={t("morfphoto.shareEdited")} />
+      </PrefRow>
+      <PrefRow label={t("morfphoto.fillEdited")} hint={t("morfphoto.fillEditedHint")}>
+        <PrefSwitch checked={saved.fillEdited} onChange={value => void setFillEdited(value)} disabled={!!busy || !saved.shareEdited}
+                    aria-label={t("morfphoto.fillEdited")} />
       </PrefRow>
       <PrefRow label={t("immich.row.url")} hint={/^http:\/\//i.test(settings.url)
         ? <span className="warn">{t("immich.row.url.hint")}</span> : undefined}>

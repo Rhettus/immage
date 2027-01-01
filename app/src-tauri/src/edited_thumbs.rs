@@ -17,10 +17,15 @@
 //! under them. Nothing the user waits on waits for the worker: `offer` adds to
 //! the queue and returns. The worker takes one upload at a time, `SETTLE` after
 //! its thumbnail was made, and only once photo work has been quiet for `QUIET`.
+//! With no upload due it makes those the server lacks (fill.rs), if told to.
+//! The mirror's thread keeps copies for offline browsing (`sync_offline`); it
+//! holds neither of its own locks then.
+
+mod fill;
 
 use crate::{
     cache::{self, DiskCache},
-    morf_photo::{self, EditedReply, EditedStored, EditedUpload},
+    morf_photo::{self, EditedList, EditedReply, EditedStored, EditedUpload},
     volumes,
 };
 use sha2::{Digest, Sha256};
@@ -39,6 +44,7 @@ use std::{
 /// Immage do not replace them.
 pub(crate) const RENDERER: u32 = 1;
 pub(crate) const SETTING: &str = "native.morfphoto.shareEdited";
+pub(crate) const FILL_SETTING: &str = "native.morfphoto.fillEdited";
 
 // a save follows an edit by moments, and makes the thumbnail's name another
 const SETTLE: Duration = Duration::from_secs(5);
@@ -49,6 +55,11 @@ const RETRY: Duration = Duration::from_secs(10);
 const UNREACHABLE_REST: Duration = Duration::from_secs(30);
 const UNSUPPORTED_REST: Duration = Duration::from_secs(600);
 const OURS: &str = "ok";
+// the engine said another computer may lack a file it uses
+const KEPT: &str = "no";
+// the longest edge of the copies for offline browsing
+const OFFLINE_EDGE: u32 = 400;
+const OFFLINE_PAGE: usize = 200;
 const MAX_EDGE: u32 = 2400;
 const MAX_JPEG: usize = 1024 * 1024;
 const MAX_SIDECAR: u64 = 64 * 1024 * 1024;
@@ -98,7 +109,10 @@ enum Done {
 pub(crate) struct EditedThumbs {
     runtime: PathBuf,
     thumbs: Arc<DiskCache>,
+    /// The mirror's thumbnails for offline browsing; never evicted.
+    offline: Arc<DiskCache>,
     on: AtomicBool,
+    fill: AtomicBool,
     queue: Mutex<VecDeque<Job>>,
     added: Condvar,
     health: Mutex<Health>,
@@ -106,6 +120,10 @@ pub(crate) struct EditedThumbs {
 
 fn share_name(photo: &Path, version: i64, size: u32) -> String {
     format!("{}.share", cache::known_name(photo, version, size).trim_end_matches(".last"))
+}
+
+fn offline_name(scope: &str, server_path: &str, version: i64) -> String {
+    morf_photo::offline_thumbnail_name(scope, &format!("{server_path}\0edit\0{version}"))
 }
 
 fn hash_file(path: &Path, limit: u64) -> std::io::Result<String> {
@@ -119,30 +137,45 @@ fn hash_file(path: &Path, limit: u64) -> std::io::Result<String> {
 }
 
 impl EditedThumbs {
-    pub(crate) fn new(runtime: &Path, thumbs: Arc<DiskCache>) -> Arc<Self> {
-        let on = crate::settings::read_persisted(runtime)
-            .and_then(|s| s.get(SETTING).map(|v| v != "false"))
-            .unwrap_or(true);
+    pub(crate) fn new(runtime: &Path, thumbs: Arc<DiskCache>, offline: Arc<DiskCache>) -> Arc<Self> {
+        let settings = crate::settings::read_persisted(runtime).unwrap_or_default();
+        let on = settings.get(SETTING).is_none_or(|v| v != "false");
+        let fill = settings.get(FILL_SETTING).is_some_and(|v| v == "true");
         Arc::new(Self {
             runtime: runtime.to_path_buf(),
             thumbs,
+            offline,
             on: AtomicBool::new(on),
+            fill: AtomicBool::new(fill),
             queue: Mutex::default(),
             added: Condvar::new(),
             health: Mutex::default(),
         })
     }
 
-    /// Starts the upload thread; it touches no file before its first upload.
-    pub(crate) fn start(self: &Arc<Self>, quiet_for: impl Fn() -> Duration + Send + 'static) {
+    /// Starts the upload thread; it touches no file before its first upload, or
+    /// its first render. `render` has the engine make a photo's thumbnail behind
+    /// everything else, which ends in `rendered`.
+    pub(crate) fn start(
+        self: &Arc<Self>,
+        quiet_for: impl Fn() -> Duration + Send + 'static,
+        render: impl Fn(&Path, i64) -> Result<(), String> + Send + 'static,
+    ) {
         let this = self.clone();
-        let _ = std::thread::Builder::new().name("edited-thumbs".into()).spawn(move || loop {
-            let job = this.next();
-            while quiet_for() < QUIET {
-                std::thread::sleep(Duration::from_millis(250));
-            }
-            if let Done::Again(wait) = this.upload(&job) {
-                this.again(job, wait);
+        let _ = std::thread::Builder::new().name("edited-thumbs".into()).spawn(move || {
+            let mut fill = fill::Fill::default();
+            let mut wait = Duration::ZERO;
+            loop {
+                let Some(job) = this.next(wait) else {
+                    wait = this.fill_next(&mut fill, quiet_for(), &render);
+                    continue;
+                };
+                while quiet_for() < QUIET {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                if let Done::Again(wait) = this.upload(&job) {
+                    this.again(job, wait);
+                }
             }
         });
     }
@@ -155,6 +188,15 @@ impl EditedThumbs {
     pub(crate) fn set_on(&self, on: bool) {
         self.on.store(on, Ordering::Relaxed);
         self.reset();
+    }
+
+    pub(crate) fn fills(&self) -> bool {
+        self.fill.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_fill(&self, on: bool) {
+        self.fill.store(on, Ordering::Relaxed);
+        self.added.notify_one();
     }
 
     pub(crate) fn reset(&self) {
@@ -203,6 +245,9 @@ impl EditedThumbs {
     /// The thumbnail's name here and what is known of it, by path alone.
     fn known(&self, photo: &Path, version: i64, size: u32) -> Option<(String, Option<String>)> {
         let name = String::from_utf8(self.thumbs.read(&cache::known_name(photo, version, size))?).ok()?;
+        if !self.thumbs.has(&name) {
+            return None;
+        }
         let share = self.thumbs.read(&share_name(photo, version, size))
             .and_then(|b| String::from_utf8(b).ok())
             .and_then(|s| s.split_once('\n').filter(|(of, _)| *of == name).map(|(_, what)| what.to_string()));
@@ -226,8 +271,13 @@ impl EditedThumbs {
         let (Ok(origin), Ok(server_path)) = (config.origin(), config.server_folder(photo)) else { return Answer::None };
         let Some(epoch) = self.awake(&origin).filter(|_| size > 0) else { return Answer::None };
         let here = known.then(|| self.known(photo, version, size)).flatten();
-        let etag = here.as_ref().and_then(|(_, share)| share.as_deref()).filter(|s| s.starts_with('"'));
-        match api.edited_thumbnail(&server_path, version, size, RENDERER, etag) {
+        let etag = match &here {
+            Some((_, share)) => share.clone().filter(|s| s.starts_with('"')),
+            // what the page shows is then the offline copy
+            None if known && size == STANDARD => self.offline_copy(config, photo, version).map(|(etag, _)| etag),
+            None => None,
+        };
+        match api.edited_thumbnail(&server_path, version, size, RENDERER, etag.as_deref()) {
             EditedReply::Current => Answer::Current,
             EditedReply::Missing => Answer::None,
             EditedReply::Unreachable => { self.rest(epoch, UNREACHABLE_REST); Answer::None }
@@ -246,16 +296,108 @@ impl EditedThumbs {
                         return Answer::None;
                     }
                 }
-                // named by what it is, not by stamps: nothing on the share was looked at
-                let name = format!("shared-{}.jpg", morf_photo::sha256_hex(
-                    &format!("{}\0{etag}", cache::known_name(photo, version, size))));
-                if self.thumbs.write(&name, &jpeg).is_ok() {
-                    self.thumbs.set_known(photo, version, size, &name);
-                    self.note(photo, version, size, &name, &etag);
-                }
+                self.adopt(photo, version, size, &jpeg, &etag);
                 Answer::Jpeg(jpeg)
             }
         }
+    }
+
+    /// The server's picture becomes the photo's known thumbnail here. Named by
+    /// what it is, not by stamps: nothing on the share was looked at.
+    fn adopt(&self, photo: &Path, version: i64, size: u32, jpeg: &[u8], etag: &str) {
+        let name = format!("shared-{}.jpg", morf_photo::sha256_hex(
+            &format!("{}\0{etag}", cache::known_name(photo, version, size))));
+        if self.thumbs.write(&name, jpeg).is_ok() {
+            self.thumbs.set_known(photo, version, size, &name);
+            self.note(photo, version, size, &name, etag);
+        }
+    }
+
+    /// The copy kept for offline browsing, of the photo as it was at the last
+    /// sync, and its ETag. By path alone, like `DiskCache::read_known`, and
+    /// with the share not mounted too, which `covers` would ask for.
+    fn offline_copy(&self, config: &morf_photo::Config, photo: &Path, version: i64) -> Option<(String, Vec<u8>)> {
+        if !(self.on() && config.enabled && config.sync_thumbnails) {
+            return None;
+        }
+        let name = offline_name(&config.offline_thumbnail_scope()?, &config.server_folder(photo).ok()?, version);
+        let mut stored = self.offline.read(&name)?;
+        let end = stored.iter().position(|b| *b == b'\n')?;
+        let jpeg = stored.split_off(end + 1);
+        stored.truncate(end);
+        jpeg.starts_with(&[0xff, 0xd8]).then_some((String::from_utf8(stored).ok()?, jpeg))
+    }
+
+    pub(crate) fn offline(&self, config: &morf_photo::Config, photo: &Path, version: i64, size: u32) -> Option<Vec<u8>> {
+        (size == STANDARD).then(|| self.offline_copy(config, photo, version))?.map(|(_, jpeg)| jpeg)
+    }
+
+    /// Fetches what the server was given since the last time, one picture at a
+    /// time. `go` waits for quiet and says whether to go on. The place in the
+    /// server's list is kept beside the copies, so clearing them starts it over,
+    /// and moves on by whole pages: a picture had already is not fetched again.
+    pub(crate) fn sync_offline(&self, config: &morf_photo::Config, api: &mut morf_photo::Api,
+                               go: impl Fn() -> bool) -> Result<(), String> {
+        let Some(scope) = config.offline_thumbnail_scope() else { return Ok(()) };
+        if !(self.on() && config.enabled && config.sync_thumbnails) {
+            return Ok(());
+        }
+        std::fs::create_dir_all(self.offline.dir()).map_err(|e| e.to_string())?;
+        let place = format!("edited-{}.place", morf_photo::sha256_hex(&format!("{scope}\0{RENDERER}")));
+        let (mut feed, mut since) = self.offline.read(&place).and_then(|b| String::from_utf8(b).ok())
+            .and_then(|s| s.split_once('\n').and_then(|(f, n)| Some((f.to_string(), n.parse().ok()?))))
+            .unwrap_or_default();
+        while go() {
+            let page = match api.edited_changes(&feed, since, OFFLINE_PAGE) {
+                EditedList::Ok(page) => page,
+                EditedList::Unsupported | EditedList::Unreachable => return Ok(()),
+            };
+            if page.items.is_empty() && page.feed == feed {
+                return Ok(());
+            }
+            // gone again at the end of the page: the copies were cleared meanwhile
+            self.offline.write(&place, format!("{feed}\n{since}").as_bytes())?;
+            for item in &page.items {
+                if item.renderer < RENDERER || !item.etag.starts_with('"') || item.etag.contains(['\n', '\r']) {
+                    continue;
+                }
+                let Ok(Some(photo)) = config.mapped_file(&item.path) else { continue };
+                let name = offline_name(&scope, &item.path, item.version);
+                if self.offline.prefix_matches(&name, format!("{}\n", item.etag).as_bytes()) {
+                    continue;
+                }
+                if !go() {
+                    return Ok(());
+                }
+                match api.edited_thumbnail(&item.path, item.version, OFFLINE_EDGE, RENDERER, None) {
+                    EditedReply::Ok { jpeg, etag } => {
+                        // the settings may have changed, or the copies been cleared, since it was asked for
+                        if !self.on() || !self.offline.has(&place) {
+                            return Ok(());
+                        }
+                        self.offline.write(&name, &[etag.as_bytes(), b"\n", &jpeg].concat())?;
+                        // one here that came from, or went to, the server and is not this one is older
+                        if let Some((_, Some(share))) = self.known(&photo, item.version, STANDARD) {
+                            if share.starts_with('"') && share != etag {
+                                self.adopt(&photo, item.version, STANDARD, &jpeg, &etag);
+                            }
+                        }
+                    }
+                    // changed since: its next thumbnail is listed anew
+                    EditedReply::Missing | EditedReply::Current => {}
+                    EditedReply::Unreachable | EditedReply::Unsupported => return Ok(()),
+                }
+            }
+            if !self.offline.has(&place) {
+                return Ok(());
+            }
+            (feed, since) = (page.feed, page.next);
+            self.offline.write(&place, format!("{feed}\n{since}").as_bytes())?;
+            if !page.more {
+                return Ok(());
+            }
+        }
+        Ok(())
     }
 
     /// The engine rendered this thumbnail, now in the cache. `shareable`: of the
@@ -264,6 +406,8 @@ impl EditedThumbs {
         if shareable {
             self.note(photo, version, size, name, OURS);
             self.offer(photo, version, size, name);
+        } else {
+            self.note(photo, version, size, name, KEPT);
         }
     }
 
@@ -273,7 +417,7 @@ impl EditedThumbs {
     /// engine may have had an edit from before another computer's save.
     pub(crate) fn found_current(&self, photo: &Path, version: i64, size: u32) {
         if let Some((name, share)) = self.known(photo, version, size) {
-            if share.is_some() && self.shares(photo) {
+            if share.is_some_and(|s| s != KEPT) && self.shares(photo) {
                 self.offer(photo, version, size, &name);
             }
         }
@@ -295,18 +439,20 @@ impl EditedThumbs {
         self.added.notify_one();
     }
 
-    fn next(&self) -> Job {
-        let mut queue = self.queue.lock().unwrap();
-        loop {
+    /// The next upload due, waited for no longer than `most`, and not past a
+    /// word from `offer` or `set_fill`.
+    fn next(&self, most: Duration) -> Option<Job> {
+        let take = |queue: &mut VecDeque<Job>| {
             let now = Instant::now();
-            if let Some(at) = queue.iter().position(|j| j.due <= now) {
-                return queue.remove(at).expect("a position in the queue");
-            }
-            queue = match queue.iter().map(|j| j.due).min() {
-                Some(due) => self.added.wait_timeout(queue, due - now).unwrap().0,
-                None => self.added.wait(queue).unwrap(),
-            };
+            queue.iter().position(|j| j.due <= now).and_then(|at| queue.remove(at))
+        };
+        let mut queue = self.queue.lock().unwrap();
+        if let Some(job) = take(&mut queue) {
+            return Some(job);
         }
+        let due = queue.iter().map(|j| j.due.saturating_duration_since(Instant::now())).min();
+        let mut queue = self.added.wait_timeout(queue, due.map_or(most, |d| d.min(most))).unwrap().0;
+        take(&mut queue)
     }
 
     fn again(&self, mut job: Job, wait: Duration) {
@@ -421,7 +567,8 @@ mod tests {
             local_path: temp.path().join("mount").to_string_lossy().into(),
         };
         let thumbs = DiskCache::new(temp.path().join("thumbs"), u64::MAX, false);
-        let edited = EditedThumbs::new(temp.path(), thumbs);
+        let offline = DiskCache::new(temp.path().join("offline"), u64::MAX, false);
+        let edited = EditedThumbs::new(temp.path(), thumbs, offline);
         Fixture { edited, photo, config, server, _temp: temp }
     }
 
@@ -518,6 +665,7 @@ mod tests {
         put.assert();
         assert_eq!(f.edited.known(&f.photo, 0, 240).unwrap().1.as_deref(), Some("\"rev-1\""), "so the next check is a 304");
         // a later thumbnail of the photo takes nothing from it
+        f.edited.thumbs.write("later.jpg", b"jpeg").unwrap();
         f.edited.thumbs.set_known(&f.photo, 0, 240, "later.jpg");
         assert_eq!(f.edited.known(&f.photo, 0, 240).unwrap().1, None);
     }
@@ -531,7 +679,9 @@ mod tests {
         assert_eq!(f.upload(&job), Done::Finished);
         f.edited.rendered(&f.photo, 0, 240, &job.name, false);
         assert!(f.edited.queue.lock().unwrap().is_empty());
-        assert_eq!(f.edited.known(&f.photo, 0, 240).unwrap().1, None, "so it is not offered when found current either");
+        assert_eq!(f.edited.known(&f.photo, 0, 240).unwrap().1.as_deref(), Some(KEPT));
+        f.edited.found_current(&f.photo, 0, 240);
+        assert!(f.edited.queue.lock().unwrap().is_empty(), "nor is it offered when found current");
         f.edited.rendered(&f.photo, 0, 240, &job.name, true);
         assert_eq!(f.edited.queue.lock().unwrap().len(), 1);
         assert_eq!(f.edited.known(&f.photo, 0, 240).unwrap().1.as_deref(), Some(OURS));
@@ -579,10 +729,149 @@ mod tests {
         for i in 0..MAX_JOBS as i64 { f.edited.offer(&f.photo, 2 + i, 240, "d"); }
         assert_eq!(f.edited.queue.lock().unwrap().len(), MAX_JOBS);
         f.edited.queue.lock().unwrap()[7].due = Instant::now();
-        assert_eq!(f.edited.next().version, 9);
+        assert_eq!(f.edited.next(Duration::ZERO).unwrap().version, 9);
         f.edited.set_on(false);
         f.edited.offer(&f.photo, 0, 240, "a");
         assert!(f.edited.queue.lock().unwrap().is_empty(), "off: nothing waits");
+    }
+
+    const LIST: &str = "/api/v1/thumbnail/edited/changes";
+
+    fn list(f: &mut Fixture, feed: &str, next: i64, room: bool, items: &str) -> mockito::Mock {
+        f.server.mock("GET", LIST).match_query(mockito::Matcher::Any).with_status(200)
+            .with_body(format!(r#"{{"feed":"{feed}","next":{next},"more":false,"room":{room},"items":[{items}]}}"#))
+    }
+
+    fn item(etag: &str) -> String {
+        format!(r#"{{"seq":1,"path":"/photos/a & b.ARW","version":0,"etag":"\"{etag}\"","renderer":{RENDERER}}}"#)
+    }
+
+    impl Fixture {
+        fn sync(&self) { self.edited.sync_offline(&self.config, &mut self.api(), || true).unwrap(); }
+        fn away(&self) -> Option<Vec<u8>> { self.edited.offline(&self.config, &self.photo, 0, 240) }
+    }
+
+    #[test]
+    fn copies_for_offline_browsing_follow_the_servers_list() {
+        let mut f = fixture();
+        f.config.sync_thumbnails = true;
+        let (old, new) = (jpeg(300, 200), jpeg(360, 240));
+        f.edited.adopt(&f.photo, 0, 240, &old, "\"rev-0\"");
+        let listed = list(&mut f, "run", 1, true, &item("rev-1")).expect(2).create();
+        let got = f.get(200, &new).expect(1).create();
+        f.sync();
+        assert_eq!(f.away().as_deref(), Some(&new[..]));
+        assert_eq!(f.edited.thumbs.read_known(&f.photo, 0, 240).as_deref(), Some(&new[..]), "the older one here makes way");
+        f.sync();
+        got.assert(); // listed again, and had already
+        listed.assert();
+        // shown from it, the page's question is whether that one is current
+        f.edited.thumbs.clear();
+        let same = f.server.mock("GET", "/api/v1/thumbnail/edited").match_query(mockito::Matcher::Any)
+            .match_header("if-none-match", "\"rev-1\"").with_status(304).expect(1).create();
+        assert_eq!(f.ask(240, true), Answer::Current);
+        same.assert();
+        // it goes on from the last place, and from the start once they are cleared
+        listed.remove();
+        let place = |since: &str| mockito::Matcher::UrlEncoded("since".into(), since.into());
+        let on = f.server.mock("GET", LIST).match_query(place("1")).with_status(500).expect(1).create();
+        f.sync();
+        on.assert();
+        f.edited.offline.clear();
+        let over = f.server.mock("GET", LIST).match_query(place("0")).with_status(500).expect(1).create();
+        f.sync();
+        over.assert();
+        assert_eq!(f.away(), None);
+        f.edited.set_on(false);
+        f.sync();
+        over.assert(); // not asked when sharing is off
+    }
+
+    #[test]
+    fn an_offline_sync_keeps_its_place_until_a_page_is_done() {
+        let mut f = fixture();
+        f.config.sync_thumbnails = true;
+        // one made here and not uploaded yet is newer than any the server has
+        let job = f.make(240, &jpeg(330, 220));
+        f.edited.note(&f.photo, 0, 240, &job.name, OURS);
+        let listed = list(&mut f, "run", 1, true, &item("rev-1")).expect(2).create();
+        let calls = std::cell::Cell::new(0);
+        f.edited.sync_offline(&f.config, &mut f.api(), || { calls.set(calls.get() + 1); calls.get() < 2 }).unwrap();
+        assert_eq!(f.away(), None, "stopped before the picture");
+        let got = f.get(200, jpeg(360, 240)).expect(1).create();
+        f.sync();
+        got.assert();
+        listed.assert();
+        assert!(f.away().is_some());
+        assert_eq!(f.edited.known(&f.photo, 0, 240).unwrap(), (job.name, Some(OURS.into())));
+    }
+
+    fn fill_one(f: &Fixture, fill: &mut fill::Fill, render: &dyn Fn(&Path, i64) -> Result<(), String>) -> Duration {
+        f.edited.fill_with(&f.config, &f.config.origin().unwrap(), &mut f.api(), fill, render)
+    }
+
+    fn filling(f: &Fixture) -> fill::Fill {
+        let mut fill = fill::Fill::default();
+        f.edited.awake(&f.config.origin().unwrap());
+        fill.begin(f.edited.health.lock().unwrap().epoch, vec![fill::Wanted {
+            server_path: "/photos/a & b.ARW".into(), version: 0, seq: 1, failed: false }]);
+        fill
+    }
+
+    #[test]
+    fn an_idle_computer_makes_only_what_the_server_lacks() {
+        let mut f = fixture();
+        let _listed = list(&mut f, "run", 0, true, "").create();
+        let made = std::cell::Cell::new(0);
+        let has = f.get(304, "").match_header("if-none-match", "*").expect(1).create();
+        let count = |_: &Path, _: i64| { made.set(made.get() + 1); Ok(()) };
+        assert_eq!(fill_one(&f, &mut filling(&f), &count), Duration::ZERO);
+        has.assert();
+        assert_eq!(made.get(), 0);
+        has.remove();
+        let _missing = f.get(404, MISSING).create();
+        let mut fill = filling(&f);
+        assert_eq!(fill_one(&f, &mut fill, &count), Duration::ZERO);
+        assert_eq!(made.get(), 1);
+        assert!(fill_one(&f, &mut fill, &count) > Duration::from_secs(500), "then the catalog is left alone for a while");
+        // the one here serves, if the engine vouched for it
+        let job = f.make(240, &jpeg(360, 240));
+        f.edited.rendered(&f.photo, 0, 240, &job.name, false);
+        fill_one(&f, &mut filling(&f), &count);
+        assert!(f.edited.queue.lock().unwrap().is_empty());
+        f.edited.note(&f.photo, 0, 240, &job.name, OURS);
+        fill_one(&f, &mut filling(&f), &count);
+        assert_eq!((made.get(), f.edited.queue.lock().unwrap().len()), (1, 1));
+        // a catalog that is behind: the edit is gone
+        std::fs::remove_file(cache::sidecar(&f.photo, 0)).unwrap();
+        fill_one(&f, &mut filling(&f), &count);
+        assert_eq!(made.get(), 1);
+    }
+
+    #[test]
+    fn filling_stops_at_a_full_server_and_tries_a_photo_twice() {
+        let mut f = fixture();
+        let none = |_: &Path, _: i64| -> Result<(), String> { panic!("nothing to make") };
+        let full = list(&mut f, "run", 0, false, "").create();
+        assert!(fill_one(&f, &mut filling(&f), &none) > Duration::from_secs(500));
+        full.remove();
+        let _room = list(&mut f, "run", 0, true, "").create();
+        let _missing = f.get(404, MISSING).create();
+        let tries = std::cell::Cell::new(0);
+        let fails = |_: &Path, _: i64| { tries.set(tries.get() + 1); Err("busy".to_string()) };
+        let mut fill = filling(&f);
+        assert!(fill_one(&f, &mut fill, &fails) > Duration::from_secs(30));
+        fill_one(&f, &mut fill, &fails);
+        assert_eq!(tries.get(), 1, "not at once");
+        fill.rested();
+        assert_eq!(fill_one(&f, &mut fill, &fails), Duration::ZERO);
+        assert_eq!(tries.get(), 2);
+        assert!(fill_one(&f, &mut fill, &fails) > Duration::from_secs(500));
+        // off, in use, or with uploads waiting: nothing is asked
+        let mut fill = filling(&f);
+        assert!(f.edited.fill_next(&mut fill, Duration::from_secs(900), &none) > Duration::from_secs(900), "off by default");
+        f.edited.set_fill(true);
+        assert_eq!(f.edited.fill_next(&mut fill, Duration::from_secs(20), &none), Duration::from_secs(100));
     }
 
     /// Against a real Immage Accelerator (verify/edited-thumbs-server.py starts
@@ -603,7 +892,8 @@ mod tests {
         std::fs::write(&side, xmp(&[module("exposure")])).unwrap();
         let computer = |name: &str| {
             let temp = tempfile::tempdir().unwrap();
-            let edited = EditedThumbs::new(temp.path(), DiskCache::new(temp.path().join(name), u64::MAX, false));
+            let cache = |name: &str| DiskCache::new(temp.path().join(name), u64::MAX, false);
+            let edited = EditedThumbs::new(temp.path(), cache(name), cache("offline"));
             (temp, edited)
         };
         let ((_a, first), (_b, second)) = (computer("a"), computer("b"));
@@ -620,6 +910,13 @@ mod tests {
         let Answer::Jpeg(got) = second.ask_with(&config, &mut api, &photo, 0, 240, true) else { panic!("none came down") };
         assert_eq!(cache::jpeg_size(&got), Some((360, 240)));
         assert_eq!(second.ask_with(&config, &mut api, &photo, 0, 240, true), Answer::Current);
+        // and to one that only syncs for offline browsing
+        let (_c, third) = computer("c");
+        let syncing = morf_photo::Config { sync_thumbnails: true, ..config.clone() };
+        third.sync_offline(&syncing, &mut api, || true).unwrap();
+        assert!(third.offline(&syncing, &photo, 0, 240).is_some());
+        assert_eq!(third.ask_with(&syncing, &mut api, &photo, 0, 240, true), Answer::Current);
+        assert_eq!(api.edited_thumbnail(&config.server_folder(&photo).unwrap(), 0, 240, RENDERER, Some("*")), EditedReply::Current);
         // the edit changes: neither copy is the photo's any more, nor is a late upload taken
         std::fs::write(&side, xmp(&[module("exposure"), module("sharpen")])).unwrap();
         assert_eq!(second.ask_with(&config, &mut api, &photo, 0, 240, true), Answer::None);

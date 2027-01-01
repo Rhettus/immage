@@ -31,7 +31,9 @@ Improvements
   thumbnail of an edited photo or virtual copy is made once and shared with your
   other computers. When you change the edit, a new thumbnail replaces it. This
   needs an updated Accelerator. To turn it off, use **Share thumbnails of edited
-  photos** in **Preferences › Immage Accelerator**. See
+  photos** in **Preferences › Immage Accelerator**. **Sync thumbnails for
+  offline browsing** keeps them on your computer too, and **Render missing
+  thumbnails while idle** makes those of your older edits. See
   [Immage Accelerator](app/docs/immage-accelerator.md#share-edited-thumbnails).
 - **Mood:** Set a photo's mood with one dot in **Color Grading**'s new **Mood**
   tab, from muted to rich and from airy to deep. You can also adjust the photo's

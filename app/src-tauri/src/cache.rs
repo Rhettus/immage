@@ -168,11 +168,11 @@ impl DiskCache {
         self.path(name).is_some_and(|p| p.is_file())
     }
 
-    pub(crate) fn prefix_matches(&self, name: &str, prefix: &[u8; 64]) -> bool {
+    pub(crate) fn prefix_matches(&self, name: &str, prefix: &[u8]) -> bool {
         let Some(path) = self.path(name) else { return false };
-        let mut stored = [0; 64];
+        let mut stored = vec![0; prefix.len()];
         std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut stored)).is_ok()
-            && &stored == prefix
+            && stored == prefix
     }
 
     // `name` becomes the photo's known thumbnail (known_name()); written

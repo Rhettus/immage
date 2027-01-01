@@ -66,7 +66,7 @@ Use **Replace** to update the key, **Forget** to remove it and disable the integ
 In **Preferences → Immage Accelerator**, turn on **Sync thumbnails for offline browsing** to cache server thumbnails locally. 
 
 - Thumbnails download and refresh in the background.
-- Folders and searches show the synced thumbnail of an unedited photo, also when Immich answers a Smart search. Thumbnails of edited photos are not downloaded ahead. See [Share thumbnails of edited photos](#share-edited-thumbnails).
+- Folders and searches show the synced thumbnail of an unedited photo, also when Immich answers a Smart search. With **Share thumbnails of edited photos** on, the thumbnails of edited photos and virtual copies on the server download too. This needs an updated Immage Accelerator.
 - In large tiles, Immage downloads a sharper thumbnail as you browse. It stays on your computer within the limit in **Preferences → Cache**. Next time, Immage shows the saved thumbnail first, then checks the server for a newer one.
 - Downloads pause when free disk space runs low.
 - Use **Clear** in Cache preferences or **Forget** in Accelerator preferences to remove offline copies.
@@ -82,11 +82,22 @@ See your edits in the grid on every computer, without waiting for each one to re
 3. Browse your edited photos. Immage renders a thumbnail once and uploads it in the background. Your other computers then show that thumbnail.
 
 - **Always current:** The server compares the photo and its sidecar file with the ones the thumbnail was made from. After a change, the old thumbnail is not used and Immage makes a new one. A new rating or keyword also counts as a change.
-- **Thumbnails from before the update:** Immage uploads the thumbnails it makes from now on. The first computer that needs a new thumbnail of an older edit renders it and shares it.
+- **Thumbnails from before the update:** Immage uploads the thumbnails it makes from now on. The first computer that needs a new thumbnail of an older edit renders it and shares it. To make them all, see [Fill in missing thumbnails](#fill-edited-thumbnails).
 - **What the server needs:** An API key and the thumbnail cache. The installer sets up both. Without an API key, the server accepts no uploads.
 - **Edits that use your own files:** Immage does not upload a thumbnail when the edit uses a watermark, an overlay image, a mask from an image file, your own color profile, or a LUT or film pack that is missing on this computer. Each computer renders those photos.
 - **Photos without a sidecar file:** The server needs the sidecar file beside the photo. Edits on a share that Immage cannot write to are not shared.
 - **Turn it off:** Turn off **Share thumbnails of edited photos**. This computer then uploads no thumbnails and does not use shared ones.
+
+<a id="fill-edited-thumbnails"></a>
+### Fill in missing thumbnails
+
+Let one computer make the thumbnails that the server does not have yet, such as those of photos you edited before the update.
+
+1. On a computer that can open your photos, open **Preferences → Immage Accelerator**.
+2. Turn on **Render missing thumbnails while idle**. It is off by default.
+3. Leave Immage open. After two minutes without photo work, Immage renders the edited photos one at a time and uploads their thumbnails.
+
+Immage pauses when you work with photos again. It also stops when the server's space for these thumbnails is nearly full.
 
 <a id="browse-and-search"></a>
 ## Browse and search the NAS library

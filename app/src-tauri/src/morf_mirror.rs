@@ -40,6 +40,7 @@
 //! the two are never nested.
 
 use crate::cache::DiskCache;
+use crate::edited_thumbs::EditedThumbs;
 use crate::morf_photo::{
     encode_plus_query, header_str, library_image, read_response_body, Api, Config, ExifFields,
     PageOutcome, Version, VersionFields, MAX_PAGE_BYTES, PAGE_SIZE, REQUEST_TIMEOUT,
@@ -321,6 +322,7 @@ impl Mirror {
     pub(crate) fn start(
         runtime: &Path,
         thumbnails: Arc<DiskCache>,
+        edited: Arc<EditedThumbs>,
         quiet: impl Fn() -> Duration + Send + Sync + 'static,
     ) -> Arc<Mirror> {
         let mirror = Arc::new(Mirror::new(runtime.to_path_buf(), quiet));
@@ -328,7 +330,7 @@ impl Mirror {
         let runtime = runtime.to_path_buf();
         if std::thread::Builder::new()
             .name("morfphoto-mirror".into())
-            .spawn(move || thread.run(&runtime, &thumbnails))
+            .spawn(move || thread.run(&runtime, &thumbnails, &edited))
             .is_err()
         {
             mirror.with_state(|s| s.phase = Phase::Unavailable);
@@ -475,7 +477,7 @@ impl Mirror {
         }
     }
 
-    fn run(self: Arc<Self>, runtime: &Path, thumbnails: &DiskCache) {
+    fn run(self: Arc<Self>, runtime: &Path, thumbnails: &DiskCache, edited: &EditedThumbs) {
         let _ = std::fs::create_dir_all(runtime);
         // held until the thread ends; the lock goes with the file handle
         let lock = take_writer_lock(&runtime.join(LOCK));
@@ -508,7 +510,7 @@ impl Mirror {
             let next = Instant::now() + TICK;
             self.kicked.store(false, Ordering::Release);
             match worker.as_mut() {
-                Some(w) => self.cycle(runtime, w, thumbnails, &mut thumbnail_cursor, next),
+                Some(w) => self.cycle(runtime, w, thumbnails, edited, &mut thumbnail_cursor, next),
                 None if lock.is_none() => self.read_only_summary(&path),
                 None => {}
             }
@@ -544,7 +546,7 @@ impl Mirror {
     }
 
     fn cycle(
-        &self, runtime: &Path, w: &mut Worker, thumbnails: &DiskCache, cursor: &mut String, deadline: Instant,
+        &self, runtime: &Path, w: &mut Worker, thumbnails: &DiskCache, edited: &EditedThumbs, cursor: &mut String, deadline: Instant,
     ) {
         self.with_overrides(|o| o.expire_age(Instant::now()));
         let reset = self.reset.swap(false, Ordering::AcqRel);
@@ -597,9 +599,12 @@ impl Mirror {
                     s.disk_full = false;
                 });
                 if config.sync_thumbnails {
-                    if let Err(error) = self.sync_thumbnails(&w.conn, &config, &mut api, thumbnails, cursor, || {
+                    let should_yield = || {
                         self.aborted(generation) || self.kicked.load(Ordering::Acquire) || Instant::now() >= deadline
-                    }) {
+                    };
+                    let synced = edited.sync_offline(&config, &mut api, || self.quiet_unless(&should_yield))
+                        .and_then(|()| self.sync_thumbnails(&w.conn, &config, &mut api, thumbnails, cursor, should_yield));
+                    if let Err(error) = synced {
                         eprintln!("Immage Accelerator thumbnail sync: {error}");
                     }
                 }
@@ -615,6 +620,14 @@ impl Mirror {
             }
             Err(fail) => self.record_failure(w, fail),
         }
+    }
+
+    // waits while the user is busy with photos; false when it is time to stop
+    fn quiet_unless(&self, should_yield: &impl Fn() -> bool) -> bool {
+        while (self.quiet)() < QUIET && !should_yield() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        !should_yield()
     }
 
     // The catalog gets the next turn at TICK. Within a turn, only one JPEG
@@ -641,10 +654,7 @@ impl Mirror {
                 break;
             }
             for (path, size, mtime, sidecar) in rows {
-                while (self.quiet)() < QUIET && !should_yield() {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                if should_yield() {
+                if !self.quiet_unless(&should_yield) {
                     return Ok(());
                 }
                 let name = offline_thumbnail_name(&scope, &path);
@@ -1817,6 +1827,21 @@ pub(crate) fn read_identity(conn: &Connection, config: &Config) -> Option<Identi
     })
 }
 
+// The edited photos and the virtual copies, the last changed first: server path,
+// version and the photo's number in the catalog's changes. Read from the local
+// copy alone; None when there is no copy of this server and folder.
+pub(crate) fn edited_versions(runtime: &Path, config: &Config) -> Option<Vec<(String, i64, i64)>> {
+    let mut conn = open_reader(runtime)?;
+    let tx = conn.transaction().ok()?;
+    read_identity(&tx, config)?;
+    let mut st = tx.prepare(
+        "SELECT p.server_path, v.version, p.seq FROM versions v JOIN photos p ON p.id = v.photo_id
+         WHERE p.f_photo = 1 AND (v.edited <> 0 OR v.version > 0) ORDER BY p.seq DESC, p.server_path, v.version",
+    ).ok()?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()?;
+    rows.collect::<rusqlite::Result<_>>().ok()
+}
+
 // The Catalog's view of the Accelerator's folder: how many photos each server
 // folder under the configured one holds directly, as (folder under it, '/'
 // separated, "" for itself; count), and a stamp that changes whenever the copy
@@ -2657,6 +2682,26 @@ mod tests {
         assert_eq!(config.offline_thumbnail(&path, &cache).as_deref(), Some(&jpeg[..]));
         config.sync_thumbnails = false;
         assert!(config.offline_thumbnail(&path, &cache).is_none());
+    }
+
+    #[test]
+    fn the_edited_photos_and_copies_are_listed_last_changed_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = mirror();
+        let mut w = worker(dir.path());
+        let config = config("http://127.0.0.1:1");
+        let edited = |n: u32| { let mut v = version(n, 0, &[]); v["edited"] = json!(true); v };
+        apply(&m, &mut w.conn, vec![
+            item(1, 1, "/photos/a.ARW", vec![edited(0), version(1, 0, &[])]),
+            item(2, 2, "/photos/b.ARW", vec![version(0, 0, &[])]),
+            item(3, 3, "/photos/c.ARW", vec![edited(0)]),
+        ], (10, i64::MAX), true);
+        assert_eq!(edited_versions(dir.path(), &config), None, "of another server, or none");
+        meta_set(&w.conn, "origin", &config.origin().unwrap()).unwrap();
+        meta_set(&w.conn, "server_root", &config.server_root()).unwrap();
+        meta_set(&w.conn, "catalog_id", "c").unwrap();
+        let listed: Vec<_> = edited_versions(dir.path(), &config).unwrap().into_iter().map(|(p, v, _)| (p, v)).collect();
+        assert_eq!(listed, [("/photos/c.ARW".to_string(), 0), ("/photos/a.ARW".into(), 0), ("/photos/a.ARW".into(), 1)]);
     }
 
     fn run_sync(m: &Mirror, w: &mut Worker, config: &Config) -> Result<(), Fail> {

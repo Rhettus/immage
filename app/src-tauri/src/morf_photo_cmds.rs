@@ -11,6 +11,8 @@ use tauri::{AppHandle, Manager, State};
 pub(crate) struct MorfPhotoStatus {
     // whether thumbnails of edited photos are shared through the server
     share_edited: bool,
+    // whether this computer makes those the server lacks while it is idle
+    fill_edited: bool,
     settings: Config,
     has_key: bool,
     has_stored_key: bool,
@@ -134,8 +136,21 @@ pub(crate) async fn morf_photo_set_share_edited(app: AppHandle, enabled: bool) -
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn morf_photo_set_fill_edited(app: AppHandle, enabled: bool) -> Result<(), String> {
+    worker(move || {
+        app.state::<crate::settings::Settings>()
+            .set(crate::edited_thumbs::FILL_SETTING, if enabled { "true" } else { "false" })?;
+        app.state::<crate::AppState>().edited_thumbs.set_fill(enabled);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn morf_photo_status(app: AppHandle) -> Result<MorfPhotoStatus, String> {
-    let share_edited = app.state::<crate::AppState>().edited_thumbs.on();
+    let edited = app.state::<crate::AppState>().edited_thumbs.clone();
+    let (share_edited, fill_edited) = (edited.on(), edited.fills());
     let runtime = app.state::<crate::AppState>().runtime.clone();
     worker(move || {
         let settings = morf_photo::load(&runtime);
@@ -150,6 +165,7 @@ pub(crate) async fn morf_photo_status(app: AppHandle) -> Result<MorfPhotoStatus,
         Ok(MorfPhotoStatus {
             settings,
             share_edited,
+            fill_edited,
             has_key,
             has_stored_key,
         })
