@@ -77,6 +77,11 @@ Improvements
   thanks to @ssarangi.
 - **Library:** Edited photos are easier to spot, with a solid file type tag and a
   bolder icon. Thanks to @ssarangi (#199).
+- **Customize the tool rail:** Right-click optional tools on the tool rail
+  (**People**, **Map**, **Zone System**, **Film Simulation**, **Film Negative**,
+  **Presets**, or **Print**) to hide them. Right-click an empty part of the tool
+  rail to show hidden tools again. See
+  [Hide optional rail tools](app/docs/workspace.md#hide-optional-rail-tools).
 - **Stacks:** The stack/unstack button in the Library toolbar now saves your
   choice for the next startup and applies in the editor too. The duplicate
   switch in **Preferences › General** has been removed.

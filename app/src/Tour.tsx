@@ -177,7 +177,7 @@ export function Tour({ onClose }: { onClose: () => void }) {
             {notes.items.map((n, k) => <SketchArrow key={k} from={n.from} to={n.to} seed={k} />)}
           </svg>
           {notes.items.map((n, k) => (
-            <div key={`${step}-${k}`} className="tour-callout" ref={(el) => { calloutRefs.current[k] = el; }}
+            <div key={`${step}-${n.index}`} className="tour-callout" ref={(el) => { calloutRefs.current[n.index] = el; }}
                  style={{ left: notes.left, top: n.top, width: CALLOUT_W, animationDelay: `${120 + k * 90}ms` }}>
               <h4>{n.title}</h4>
               <p>{n.body}</p>
@@ -213,21 +213,22 @@ export function Tour({ onClose }: { onClose: () => void }) {
 // middle, each with an arrow from its title to its icon
 const CALLOUT_W = 236;
 function layoutCallouts(callouts: Callout[], rects: (DOMRect | null)[], heights: number[], group: DOMRect, vh: number) {
+  const visible = callouts.flatMap((c, index) => (rects[index] ? [{ c, index, rect: rects[index]! }] : []));
+  if (visible.length === 0) return null;
   // a guess for the first pass only: the notes are measured before they show
-  const height = (c: Callout, k: number) => heights[k] || 30 + Math.ceil(c.body.length / 34) * 17;
+  const height = (c: Callout, index: number) => heights[index] || 30 + Math.ceil(c.body.length / 34) * 17;
   // closer together in a short window
-  const room = vh - 24 - callouts.reduce((h, c, k) => h + height(c, k), 0);
-  const GAP = Math.min(14, Math.max(4, room / Math.max(1, callouts.length - 1)));
+  const room = vh - 24 - visible.reduce((h, { c, index }) => h + height(c, index), 0);
+  const GAP = Math.min(14, Math.max(4, room / Math.max(1, visible.length - 1)));
   const right = group.left - PAD - 84;
-  const total = callouts.reduce((h, c, k) => h + height(c, k) + GAP, -GAP);
+  const total = visible.reduce((h, { c, index }) => h + height(c, index) + GAP, -GAP);
   let top = Math.min(vh - 12 - total, Math.max(12, group.top + group.height / 2 - total / 2));
-  const items = callouts.map((c, k) => {
-    const r = rects[k];
-    const h = height(c, k);
+  const items = visible.map(({ c, index, rect: r }) => {
+    const h = height(c, index);
     const item = {
-      ...c, top,
+      ...c, index, top,
       from: { x: right + 6, y: top + 13 },
-      to: r ? { x: r.left - 6, y: r.top + r.height / 2 } : { x: group.left - 6, y: top + 13 },
+      to: { x: r.left - 6, y: r.top + r.height / 2 },
     };
     top += h + GAP;
     return item;
