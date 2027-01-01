@@ -110,6 +110,8 @@ Performance
   a Mac, it now also notices sooner that memory is short.
 - **Opening and switching photos:** Immage no longer draws a new RAW photo twice
   when you open it, or redraws the photo you are leaving.
+- **Fujifilm RAW photos on a NAS:** These open and import faster, because Immage
+  reads much less of each file over the network.
 - **Advanced mode:** More modules show your changes while you drag a slider.
 - **Look and Mood:** The finished photo appears as soon as it is ready when you
   release the dot. The first move of either dot on a photo is faster.

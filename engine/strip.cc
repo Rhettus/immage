@@ -30,6 +30,7 @@
 #include <stdexcept>
 #include <string>
 #include <map>
+#include <memory>
 #include <algorithm>
 #include <initializer_list>
 #include <utility>
@@ -47,6 +48,10 @@
 #include "common/datetime.h"
 #include "recipe.h"
 #include "strip.h"
+
+// exif.cc: the photo's metadata, from the start of the file alone where its
+// format allows. holds darktable's exiv2 lock only while it parses
+std::unique_ptr<Exiv2::Image> dt_exif_open_metadata(const char *path);
 
 // darktable's exiv2 calls hold this lock (exif.cc's Lock): exiv2 is not
 // safe to call from two threads, and the engine's prefetch reads raws on
@@ -1209,7 +1214,6 @@ char *camera_source_metadata(const char *path, char **capture, char **offset, co
   // Exiv2/cache lock while waiting on filesystem metadata.
   GStatBuf st;
   if(g_stat(path, &st)) return g_strdup("");
-  _lock lock; // Protect both Exiv2 and the cache across request/import threads.
   struct Entry { std::string stamp, serial, capture, offset; const char *issue; guint issues; };
   static std::map<std::string, Entry> cache;
   std::string stamp = std::to_string(st.st_mtime) + ":" + std::to_string(st.st_ctime) + ":" + std::to_string(st.st_size);
@@ -1218,27 +1222,39 @@ char *camera_source_metadata(const char *path, char **capture, char **offset, co
 #elif defined(G_OS_UNIX)
   stamp += ":" + std::to_string(st.st_mtim.tv_nsec) + ":" + std::to_string(st.st_ctim.tv_nsec);
 #endif
-  const auto hit = cache.find(path);
-  if(hit != cache.end() && hit->second.stamp == stamp)
   {
-    if(issue && hit->second.issue) *issue = hit->second.issue;
-    if(issues) *issues = hit->second.issues;
-    if(capture) { g_free(*capture); *capture = g_strdup(hit->second.capture.c_str()); }
-    if(offset) { g_free(*offset); *offset = g_strdup(hit->second.offset.c_str()); }
-    return g_strdup(hit->second.serial.c_str());
+    _lock lock; // the cache is shared by the request and import threads
+    const auto hit = cache.find(path);
+    if(hit != cache.end() && hit->second.stamp == stamp)
+    {
+      if(issue && hit->second.issue) *issue = hit->second.issue;
+      if(issues) *issues = hit->second.issues;
+      if(capture) { g_free(*capture); *capture = g_strdup(hit->second.capture.c_str()); }
+      if(offset) { g_free(*offset); *offset = g_strdup(hit->second.offset.c_str()); }
+      return g_strdup(hit->second.serial.c_str());
+    }
   }
+  // takes Exiv2's lock itself, and only while it parses, not while it reads
+  std::unique_ptr<Exiv2::Image> image;
+  bool unread = false;
+  try { image = dt_exif_open_metadata(path); }
+  catch(const Exiv2::Error &e)
+  {
+    unread = e.code() != Exiv2::ErrorCode::kerFileContainsUnknownImageType;
+  }
+  catch(const std::exception &) { unread = true; }
+  _lock lock; // Protect both Exiv2 and the cache across request/import threads.
   std::string serial, raw, zone;
   const char *bad = nullptr;
   guint found = 0;
   const auto mark = [&](const char *field, guint bit) { bad = field; found |= bit; };
-  bool opening = true;
+  // Immage can read formats Exiv2 does not know. Missing metadata support is
+  // not damage; genuine Exiv2 read/parse failures still mark the source.
+  if(unread) mark("EXIF", CAMERA_SOURCE_ISSUE_EXIF);
   try
   {
-    auto image = Exiv2::ImageFactory::open(path);
-    opening = false;
     if(image)
     {
-      image->readMetadata();
       const auto &exif = image->exifData();
       auto it = exif.findKey(Exiv2::ExifKey("Exif.Photo.BodySerialNumber"));
       if(it == exif.end()) it = exif.findKey(Exiv2::ExifKey("Exif.Image.CameraSerialNumber"));
@@ -1273,13 +1289,6 @@ char *camera_source_metadata(const char *path, char **capture, char **offset, co
       zone = text("Exif.Photo.OffsetTimeOriginal");
 
     }
-  }
-  catch(const Exiv2::Error &e)
-  {
-    // Immage can read formats Exiv2 does not know. Missing metadata support is
-    // not damage; genuine Exiv2 read/parse failures still mark the source.
-    if(!opening || e.code() != Exiv2::ErrorCode::kerFileContainsUnknownImageType)
-      mark("EXIF", CAMERA_SOURCE_ISSUE_EXIF);
   }
   catch(const std::exception &) { mark("EXIF", CAMERA_SOURCE_ISSUE_EXIF); }
   // EXIF uses spaces for an unknown offset. Preserve the original sentinel.
