@@ -264,7 +264,7 @@ const STATS_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["import", "add-f
 const TEXT_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["undo", "redo", "cut", "copy", "paste", "select-all"]);
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
-import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
+import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, loadBasicView, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
 import { commands, type CaptureProgress, type FilmPackIdentity, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions, type InPlaceRemoval } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
@@ -8669,9 +8669,11 @@ export default function App() {
         ready?.();
       }, (e) => setStatus(t("app.status.error", { error: metadataErrorText(e) })), false, null, true,
         // the Look pad's pictures go before the first sharp frame: while it is on
-        // show, and not for a new photo whose edit is about to be worked out,
+        // show (a pad that is not asks for nothing, and the frame would wait for
+        // it), and not for a new photo whose edit is about to be worked out,
         // which would render them again
-        (edited) => openingSharp.current === token && zoomRef.current === "fit" && !gridRef.current && layout.right && !loadClosedSections().has("basic/Look")
+        (edited) => openingSharp.current === token && zoomRef.current === "fit" && !gridRef.current && layout.right
+          && loadEditMode() === "simple" && loadBasicView() === "look" && !loadClosedSections().has("basic/Look")
           && (edited || (!loadAutoToneNew() && loadNewPhotosProfile() !== PROFILE_MATCH)))));
       fresh = s;
       // the engine's id, for a photo opened by its file alone

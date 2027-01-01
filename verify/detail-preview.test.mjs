@@ -459,6 +459,7 @@ const zooming=()=>{
     scaleFor:z=>z==='fit'?0.25:z,centeredZoom:z=>z==='fit',clampViewCenter:c=>c,anchoredCenter:()=>null,
     currentView:()=>({zoom:env.anim.current.zoom}),requestAnimationFrame:()=>7,token,frameOwner:ref(token),firstPainted:ref(null),
     openingSharp:ref(token),gridRef:ref(false),layout:{right:true},loadClosedSections:()=>new Set(),
+    loadEditMode:()=>'simple',loadBasicView:()=>'look',
     loadAutoToneNew:()=>false,loadNewPhotosProfile:()=>0,PROFILE_MATCH:1,
     drawFrame:()=>{env.full.current={w:10,h:10};},loader:ref(null),editedPreviews:{release(){}},onFirstFrame:undefined,fresh:undefined};
   const first=cut('(f) => {\n        if (frameOwner.current !== token) return;\n        drawFrame(f);','ready?.();\n      }');
@@ -467,6 +468,14 @@ const zooming=()=>{
     +`\nconst firstFrame=${first};const padFirst=${pad};`);
   return {env,log,session,app,...new Function('env',`with(env){${code}; return {animateTo,zoomAskedEarly,firstFrame,padFirst};}`)(env)};
 };
+test('the first sharp frame waits only for a Look pad that is on show',()=>{
+  const shown=(more)=>{const z=zooming(); Object.assign(z.env,more); return z.padFirst(true);};
+  assert.equal(shown({}),true);
+  assert.equal(shown({loadBasicView:()=>'sliders'}),false,"Basic's Sliders tab, the default");
+  assert.equal(shown({loadEditMode:()=>'advanced'}),false,'Advanced mode');
+  assert.equal(shown({loadClosedSections:()=>new Set(['basic/Look'])}),false,'its section folded');
+  assert.equal(shown({layout:{right:false}}),false,'the side panel hidden');
+});
 test('a zoom before the first frame ends the pad\'s turn, and that frame makes it',()=>{
   const {env,log,session,app,animateTo,firstFrame,padFirst}=zooming();
   assert.equal(padFirst(true),true);
