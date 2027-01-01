@@ -140,6 +140,7 @@ def dataflow():
         ("findui", "searchrs", "search_* · cull_*", {"fa": (1, 1), "fb": (1, 0.5), "label_at": 1,
                                                     "via": [(col(4) + 228, 245), (col(4) + 258, 245), (col(4) + 258, r2b + 42)]}),
         ("morfsrv", "mirror", "HTTP · changes", {}),
+        ("commands", "morfsrv", "thumbnails", {"both": True}),
         ("camui", "camera", "camera_*", {}),
         ("assistant", "app", "assistant-call · assistant_reply", {"both": True, "fa": (0.5, 0), "fb": (0.85, 1),
                                                                   "via": [(col(4) + 114, 222), (col(0) + 194, 222)]}),

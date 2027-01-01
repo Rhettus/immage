@@ -1773,7 +1773,101 @@ pub(crate) enum ThumbnailOutcome {
     },
 }
 
+// the server's answer for an edited photo's thumbnail (edited_thumbs.rs)
+#[derive(Debug, PartialEq)]
+pub(crate) enum EditedReply {
+    Ok { jpeg: Vec<u8>, etag: String },
+    /// The copy whose ETag was sent is the photo's as it is now.
+    Current,
+    Missing,
+    /// A server without these thumbnails.
+    Unsupported,
+    Unreachable,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum EditedStored {
+    Ok(String),
+    /// The server's photo or sidecar is not the one it was made from.
+    Changed,
+    /// The key is not accepted, or the server has none and takes no uploads.
+    Refused,
+    Unsupported,
+    Busy,
+    Rejected,
+    Unreachable,
+}
+
+/// What an uploaded thumbnail was made from.
+pub(crate) struct EditedUpload<'a> {
+    pub path: &'a str,
+    pub version: i64,
+    pub renderer: u32,
+    pub sidecar: &'a str,
+    pub data: &'a str,
+    pub size: u64,
+    pub mtime: u64,
+}
+
+// whether a 404 is about the photo, and not the route
+fn edited_photo_missing(response: reqwest::blocking::Response) -> bool {
+    read_response_body(response, 4096).is_ok_and(|body| body.windows(19).any(|w| w == b"thumbnail_not_found"))
+}
+
 impl Api {
+    fn edited_url(&self, query: &[(&str, String)]) -> Option<Url> {
+        let mut url = self.endpoint.clone();
+        url.path_segments_mut().ok()?.pop().extend(["thumbnail", "edited"]);
+        url.query_pairs_mut().extend_pairs(query);
+        encode_plus_query(&mut url);
+        Some(url)
+    }
+
+    pub(crate) fn edited_thumbnail(&mut self, path: &str, version: i64, edge: u32, renderer: u32,
+                                   if_none_match: Option<&str>) -> EditedReply {
+        let Some(url) = self.edited_url(&[("path", path.into()), ("version", version.to_string()),
+            ("edge", edge.to_string()), ("renderer", renderer.to_string())]) else { return EditedReply::Unsupported };
+        let etag = if_none_match.and_then(|e| HeaderValue::from_str(e).ok());
+        let response = self.send_authed(|api| {
+            let req = api.client.get(url.clone()).header(AUTHORIZATION, api.auth.clone()).timeout(THUMBNAIL_TIMEOUT);
+            match &etag { Some(etag) => req.header(IF_NONE_MATCH, etag.clone()), None => req }
+        });
+        let Ok(response) = response else { return EditedReply::Unreachable };
+        match response.status() {
+            StatusCode::NOT_MODIFIED if etag.is_some() => EditedReply::Current,
+            StatusCode::NOT_FOUND => if edited_photo_missing(response) { EditedReply::Missing } else { EditedReply::Unsupported },
+            StatusCode::OK => {
+                let Some(etag) = header_str(response.headers(), ETAG) else { return EditedReply::Unsupported };
+                // one scaled up to the limit of an upload, encoded again by the server
+                match read_response_body(response, 4 * MAX_THUMBNAIL_BYTES) {
+                    Ok(jpeg) if jpeg.starts_with(&[0xff, 0xd8]) => EditedReply::Ok { jpeg, etag },
+                    Ok(_) => EditedReply::Missing,
+                    Err(_) => EditedReply::Unreachable,
+                }
+            }
+            s if s.is_server_error() => EditedReply::Missing,
+            _ => EditedReply::Unsupported,
+        }
+    }
+
+    pub(crate) fn put_edited_thumbnail(&mut self, upload: &EditedUpload, jpeg: &[u8]) -> EditedStored {
+        let Some(url) = self.edited_url(&[("path", upload.path.into()), ("version", upload.version.to_string()),
+            ("renderer", upload.renderer.to_string()), ("sidecar", upload.sidecar.into()), ("data", upload.data.into()),
+            ("size", upload.size.to_string()), ("mtime", upload.mtime.to_string())]) else { return EditedStored::Rejected };
+        let response = self.send_authed(|api| api.client.put(url.clone()).header(AUTHORIZATION, api.auth.clone())
+            .header(CONTENT_TYPE, "image/jpeg").timeout(Duration::from_secs(12)).body(jpeg.to_vec()));
+        let Ok(response) = response else { return EditedStored::Unreachable };
+        match response.status() {
+            StatusCode::OK => header_str(response.headers(), ETAG).map_or(EditedStored::Rejected, EditedStored::Ok),
+            StatusCode::CONFLICT => EditedStored::Changed,
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => EditedStored::Refused,
+            StatusCode::NOT_FOUND => if edited_photo_missing(response) { EditedStored::Rejected } else { EditedStored::Unsupported },
+            StatusCode::METHOD_NOT_ALLOWED => EditedStored::Unsupported,
+            s if s.is_server_error() => EditedStored::Busy,
+            _ => EditedStored::Rejected,
+        }
+    }
+
     pub(crate) fn send_authed(
         &mut self,
         build: impl Fn(&Api) -> reqwest::blocking::RequestBuilder,

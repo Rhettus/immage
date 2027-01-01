@@ -213,6 +213,20 @@ export function MorfPhotoPrefs() {
     }
   }
 
+  async function setShareEdited(shareEdited: boolean) {
+    const show = (on: boolean) => setSaved(current => current && ({ ...current, shareEdited: on }));
+    setBusy("thumbnails");
+    show(shareEdited);
+    try {
+      await commands.morfPhotoSetShareEdited(shareEdited);
+    } catch {
+      show(!shareEdited);
+      setMessage({ text: t("morfphoto.shareEditedFailed"), error: true });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function rescanLibrary() {
     setBusy("rescan");
     setRescanMessage({ text: t("morfphoto.rescan.starting") });
@@ -239,6 +253,10 @@ export function MorfPhotoPrefs() {
       <PrefRow label={t("morfphoto.syncThumbnails")} hint={t("morfphoto.syncThumbnailsHint")}>
         <PrefSwitch checked={form.syncThumbnails} onChange={value => void setSyncThumbnails(value)} disabled={!!busy}
                     aria-label={t("morfphoto.syncThumbnails")} />
+      </PrefRow>
+      <PrefRow label={t("morfphoto.shareEdited")} hint={t("morfphoto.shareEditedHint")}>
+        <PrefSwitch checked={saved.shareEdited} onChange={value => void setShareEdited(value)} disabled={!!busy}
+                    aria-label={t("morfphoto.shareEdited")} />
       </PrefRow>
       <PrefRow label={t("immich.row.url")} hint={/^http:\/\//i.test(settings.url)
         ? <span className="warn">{t("immich.row.url.hint")}</span> : undefined}>

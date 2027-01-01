@@ -206,13 +206,13 @@ Named searches accessible via sidebar or shortcuts. Right-click for rename, upda
 
 A stack keeps a RAW photo, its camera JPEG or HEIF, and the DNG made by **AI Denoise** or generative removal together. For Bayer and X-Trans RAWs, both tools update the same enhanced DNG.
 
-- Turn on **Stack RAW, JPEG and DNG versions as one photo** in **Preferences › General**.
+- Select the stack button in the bottom toolbar of the Library grid to stack or unstack all photos. Immage remembers this choice on startup and uses it in both the grid and the editor, including the filmstrip and arrow keys.
 - The top photo of a stack is the finished DNG when there is one. The grid shows it, opens it and exports it. If your filters hide every DNG, the RAW is on top.
 - To get back to the RAW or the JPEG, click the format badge (`DNG+ARW ▸`) and expand the stack. Click the badge again to collapse the stack.
 - A rating, color label, reject or delete on a collapsed stack changes every file in the stack. In an expanded stack, it changes only the files you select.
 - Batch **AI Denoise**, DxO PureRAW and HDR merge use the camera's RAW from a collapsed stack, even when a DNG is on top. **AI Denoise** in the editor uses the photo that is open.
 - **Auto Cull** compares the camera's RAW photos.
-- Use the bottom toolbar button to stack or unstack all photos in the view. When you unstack photos in a filter or in search results, the grid shows every file of each matching photo, even when only one file matches. Filters for file type and rejected photos still hide files.
+- When you unstack photos in a filter or in search results, the grid shows every file of each matching photo, even when only one file matches. Filters for file type and rejected photos still hide files.
 
 <a id="virtual-copies"></a>
 ## Create virtual copies

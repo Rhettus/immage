@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Preserve the Library viewport and the session's pair toggle across editing.
+// Preserve the Library viewport and the saved pair stacking toggle across editing and restart.
 import assert from 'node:assert/strict';
 import { Blocked } from '../support/scenario.mjs';
 import { click } from '../support/controls.mjs';
@@ -11,7 +11,7 @@ export const gridReturnFixtures = Array.from({ length: 150 }, (_, i) => `return-
 export const gridReturnPair = 'grid-pair';
 
 const grid = '.filmstrip.grid';
-const stackButton = '.tool[aria-label="stack RAW, JPEG and DNG versions in this view"]';
+const stackButton = '.tool[aria-label="stack RAW, JPEG and DNG versions"]';
 const layoutButton = '.right > .panel-head [data-library-layout]';
 const present = (t, selector) => t.driver.observe(s => !!document.querySelector(s), selector);
 const stacking = t => t.driver.observe(s => document.querySelector(s)?.getAttribute('aria-pressed'), stackButton);
@@ -132,7 +132,9 @@ export async function gridReturn(t) {
   await t.evidence('grid-after-editor-restart');
 
   await click(t, stackButton);
-  assert.notEqual(await stacking(t), initialStacking, 'a session override is active before restart');
+  const beforeRestartStacking = await stacking(t);
+  assert.notEqual(beforeRestartStacking, initialStacking, 'the stacking toggle changed before restart');
+  await waitSetting(t, 'immage.stackPairs', value => value === (beforeRestartStacking === 'true' ? '1' : '0'), 'saved stacking choice');
   await pause(800);
   const beforeRestart = await t.driver.observe(state);
   t.measure({ name: 'grid-location-before-restart', ...beforeRestart });
@@ -145,12 +147,51 @@ export async function gridReturn(t) {
   await until(() => present(t, `${grid}.justified`), 'Library opens in Justified');
   const afterRestart = await until(async () => {
     const next = await t.driver.observe(state);
-    // Restart resets the temporary stacking choice and can change row geometry.
     return next?.visible.includes(beforeRestart.first.title) && next.top > 100 && next;
   }, 'saved photo restored to the viewport after restart');
   t.measure({ name: 'grid-location-after-restart', before: beforeRestart, after: afterRestart });
   await t.evidence('grid-location-after-restart');
   const restoredPreference = await stacking(t);
-  t.measure({ name: 'stacking-after-restart', initialStacking, restoredPreference });
-  assert.equal(restoredPreference, initialStacking, 'a fresh app session uses the saved preference');
+  t.measure({ name: 'stacking-after-restart', initialStacking, beforeRestartStacking, restoredPreference });
+  assert.equal(restoredPreference, beforeRestartStacking, 'a fresh app session remembers the toolbar stacking choice');
+
+  // When unstacked, arrow keys in edit mode must step into the paired JPEG too.
+  if (await stacking(t) === 'true') {
+    await click(t, stackButton);
+    assert.equal(await stacking(t), 'false', 'unstacked for edit arrow-key check');
+  }
+  const jpgName = `${gridReturnPair}.JPG`;
+  const findNeighbor = () => t.driver.observe(targetName => {
+    const root = document.querySelector('.filmstrip.grid');
+    if (!root) return null;
+    const r = root.getBoundingClientRect();
+    const all = [...root.querySelectorAll(':scope > .thumb[data-imgid]')];
+    const at = all.findIndex(el => el.title === targetName);
+    if (at < 0) return null;
+    for (const dir of at > 0 ? [1, -1] : [-1]) {
+      const neighbor = all[at - dir];
+      if (!neighbor) continue;
+      const b = neighbor.getBoundingClientRect();
+      if (b.top >= r.top && b.bottom <= r.bottom) {
+        return { dir, neighborTitle: neighbor.title, x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      }
+    }
+    return null;
+  }, jpgName);
+  const gridCenter = await t.driver.observe(state);
+  let neighbor = await findNeighbor();
+  for (const delta of [-10000, 10000, -10000]) {
+    if (neighbor) break;
+    await t.driver.wheel(gridCenter.x, gridCenter.y, delta);
+    await pause(400);
+    neighbor = await findNeighbor();
+  }
+  assert(neighbor, `rendered neighbor next to ${jpgName} when unstacked`);
+  await t.driver.point(neighbor.x, neighbor.y, 2);
+  await until(async () => !await present(t, grid), 'editor opens on neighbor of unstacked JPEG');
+  await settledPhoto(t);
+  await t.driver.keys(neighbor.dir === 1 ? '\uE014' : '\uE012');
+  await until(async () => (await t.driver.observe(openTitle)) === jpgName, `arrow key steps to ${jpgName} when unstacked`, 15000);
+  t.measure({ name: 'unstacked-arrow-to-jpeg', from: neighbor.neighborTitle, dir: neighbor.dir, to: jpgName });
+  await t.evidence('unstacked-arrow-to-jpeg');
 }

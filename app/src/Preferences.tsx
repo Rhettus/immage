@@ -507,7 +507,6 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.posformat"), summary: t("prefs.row.posformat.summary"), rowId: "Generated positive format", keywords: "dng tiff negative film" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.negwarn"), summary: t("prefs.row.negwarn.summary"), rowId: "Warn before converting a negative", keywords: "film negative" },
     { tab: "general", cardTitle: t("mapkey.card"), label: t("mapkey.row"), rowId: "Place search", keywords: "map location gps" },
-    { tab: "general", cardTitle: t("prefs.card.library"), label: t("prefs.row.stack"), summary: t("prefs.row.stack.summary"), rowId: "Stack RAW+JPEG pairs as one photo", keywords: "raw jpeg pair" },
     { tab: "general", cardTitle: t("library.clip.title"), label: t("library.cache.model"), card: "local-search", keywords: "clip smart search ai" },
     { tab: "general", cardTitle: t("aimodels.title"), label: t("aimodels.title"), summary: t("aimodels.lead"), card: "ai-models", keywords: "ai models depth face lama mask remove" },
     { tab: "general", cardTitle: t("prefs.card.cullLearn"), label: t("prefs.row.cullMergeConfirm"), summary: t("prefs.row.cullMergeConfirm.hint"), rowId: "Confirm merging dragged sets", keywords: "auto cull sets" },
@@ -575,6 +574,7 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
     // morfPhoto
     { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.enable"), rowId: "Use morfPhoto", keywords: "accelerator" },
     { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.syncThumbnails"), summary: t("morfphoto.syncThumbnailsHint"), rowId: t("morfphoto.syncThumbnails"), keywords: "accelerator" },
+    { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.shareEdited"), summary: t("morfphoto.shareEditedHint"), rowId: t("morfphoto.shareEdited"), keywords: "accelerator" },
     { tab: "morfphoto", cardTitle: t("morfphoto.mapping"), label: t("morfphoto.serverPath"), summary: t("morfphoto.serverPathHint"), rowId: t("morfphoto.serverPath") },
 
     // Tethering
@@ -600,7 +600,7 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
 }
 
 export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurrent, focus, card, canvas, onCanvas, overlayColor, onOverlayColor, guideColor, onGuideColor,
-                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs, tethering, onTethering, omCamera, omTransport, onOmTransport,
+                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, tethering, onTethering, omCamera, omTransport, onOmTransport,
                                     accel, plugins, onPlugins, addingPlugin, onAddPlugin, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose, onOpenPeople }: {
   presets: Preset[];
   focus?: Tab;                           // a tab to open at
@@ -629,8 +629,6 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   onOmTransport: (transport: OmTransport) => void;
   tethering: boolean;
   onTethering: (enabled: boolean) => void;
-  stackPairs: boolean;
-  onStackPairs: (on: boolean) => void;
   accel: AccelProvider[] | null;         // null until the engine has said
   plugins: PluginConfig[];
   onPlugins: (edit: (list: PluginConfig[]) => PluginConfig[], saved?: boolean) => void;
@@ -1219,12 +1217,6 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefRow>
               </PrefCard>
               <MapSearchPrefs />
-              <PrefCard title={t("prefs.card.library")}>
-                <PrefRow id="Stack RAW+JPEG pairs as one photo" label={t("prefs.row.stack")} summary={t("prefs.row.stack.summary")}
-                         hint={t("prefs.row.stack.hint")}
-                  ><PrefSwitch checked={stackPairs} onChange={onStackPairs} />
-                </PrefRow>
-              </PrefCard>
               <ClipPrefs />
               <AiModelsPrefs />
               <CullLearnPrefs />
