@@ -69,6 +69,17 @@ def prepare(e: Engine, photo: pathlib.Path):
     e.ok({'cmd': 'set', 'op': 'demosaic', 'params': {'cs_enabled': 1}, 'enabled': True})
 
 
+def stop_mid_render(e: Engine, full: float):
+    e.send({'cmd': 'render', 'id': 2, 'width': W, 'height': H, 'rgba': str(tmp / 'b.rgba')})
+    time.sleep(max(0.3, full * 0.4))
+    t0 = time.monotonic()
+    e.send({'cmd': 'cancel_render', 'id': 2})
+    r = e.reply()
+    stopped = time.monotonic() - t0
+    check(not r.get('ok') and r.get('error') == 'canceled',
+          f'a render under way is stopped ({stopped:.1f} s after the cancel)')
+
+
 failures = 0
 
 
@@ -103,15 +114,12 @@ with tempfile.TemporaryDirectory(prefix='immage-sharp-cancel-') as t:
         r = e.reply()
         check(not r.get('ok') and r.get('error') == 'canceled', 'a cancel sent first fails its render')
 
-        # stopped while it renders: well inside demosaic for a large RAW
-        e.send({'cmd': 'render', 'id': 2, 'width': W, 'height': H, 'rgba': str(tmp / 'b.rgba')})
-        time.sleep(max(0.3, full * 0.4))
-        t0 = time.monotonic()
-        e.send({'cmd': 'cancel_render', 'id': 2})
-        r = e.reply()
-        stopped = time.monotonic() - t0
-        check(not r.get('ok') and r.get('error') == 'canceled',
-              f'a render under way is stopped ({stopped:.1f} s after the cancel)')
+        # stopped while it renders: well inside demosaic for a large RAW. a
+        # frame this fast may be over before the cancel lands
+        if full < 1.0:
+            print(f'SKIP a render under way is stopped: the frame takes {full:.1f} s')
+        else:
+            stop_mid_render(e, full)
 
         # the same settings again, with a newer id the old cancel does not reach
         r = e.ok({'cmd': 'render', 'id': 3, 'width': W, 'height': H, 'rgba': str(tmp / 'c.rgba')})
