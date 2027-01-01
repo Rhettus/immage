@@ -437,15 +437,25 @@ test('a zoom asked for before the first frame is made once its size is known',()
   const start=app.indexOf('  const zoomAskedEarly = '), end=app.indexOf('\n  };',start);
   assert.ok(start>0&&end>start);
   const {code}=transformSync('zoom.ts',app.slice(start,end+5));
-  const calls=[], env={zoomRef:{current:1},full:{current:null},animateTo:z=>calls.push([z,env.zoomRef.current])};
+  const calls=[], env={zoomRef:{current:1},full:{current:null},viewZ:{current:0},center:{current:null},fitScale:()=>0.25,animateTo:z=>calls.push([z,env.zoomRef.current])};
   const early=new Function('env',`with(env){${code}; return zoomAskedEarly;}`)(env);
   const s={endPadTurn:()=>calls.push('end')};
   early(s);
   assert.deepEqual([calls,env.zoomRef.current],[['end'],1]);
   env.full.current={w:10,h:10}; early(s);
   assert.deepEqual(calls,['end',[1,'fit']],'eased from the fitted view');
+  assert.deepEqual([env.viewZ.current,env.center.current],[0.25,{x:0.5,y:0.5}],'also after a quick frame, which leaves none');
   env.zoomRef.current='fit'; early(s);
   assert.equal(calls.length,2);
+});
+test('a zoom made as the quick frame is shown does not wait for the fitted sharp one',async()=>{
+  const log=[]; let view={width:800,height:600};
+  const s=new Session(()=>view,f=>{if(f.view.draft)view={width:800,height:600,scale:1,x:9,y:9};},assert.fail);
+  s.raw=true; s.values.capture=1; s.rawRerun=true;
+  s.renderView=async v=>{log.push(v.draft?'quick':v.scale?'zoomed':'fitted');return singlePixel(v);};
+  s.requestRender(); await s.settled();
+  assert.deepEqual(log,['quick','zoomed']);
+  s.abandon();
 });
 test('leaving a photo stops its settled frame, and asks for no other; an edit does not stop it',async()=>{
   const {commands}=await import('../app/src/commands.ts');

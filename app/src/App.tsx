@@ -5230,6 +5230,8 @@ export default function App() {
     if (z === "fit") return;
     if (!full.current) { s.endPadTurn(); return; }
     zoomRef.current = "fit";
+    // a first frame that is a quick one leaves the zoom shown to the next
+    if (!viewZ.current) { viewZ.current = fitScale(); center.current = { x: 0.5, y: 0.5 }; }
     animateTo(z);
   };
   const setZoom = (z: Zoom) => animateTo(z);

@@ -4385,6 +4385,7 @@ export class Session {
         if (this.padTurn === "due") {
           const first = [...this.dirty];
           this.dirty.clear();
+          this.aheadReduced = null;
           const settings = first.map((op) => {
             this.draftKeep.add(op.split("#")[0]);
             this.staleAdvanced(op);
@@ -4471,15 +4472,18 @@ export class Session {
             // a quick frame drawn puts the drag pipe on the reduced raw too
             if (quick) this.warmedKey = "";
             if (this.away) { progress(job); continue; }
-            const now = this.size();
-            const sameView = requestedKey === this.frameKey(now, !!this.before) && !now.draft;
+            const sameView = () => {
+              const now = this.size();
+              return requestedKey === this.frameKey(now, !!this.before) && !now.draft;
+            };
             // shown while the view is the one it was drawn for, even when a
             // newer edit waits: steps made faster than a quick frame (arrow
             // keys on a slider) still show each one that is drawn
-            if (quick && sameView) { this.onFrame({ ...quick, before }); quickShown = true; }
+            if (quick && sameView()) { this.onFrame({ ...quick, before }); quickShown = true; }
             // another edit, or the view changed: that one's quick frame comes
-            // next, and this sharp one is not wanted
-            if (this.dirty.size || !sameView) {
+            // next, and this sharp one is not wanted. asked again: showing the
+            // quick one can make a zoom that waited for it
+            if (this.dirty.size || !sameView()) {
               this.needRender = true;
               // the sharp frame was not rendered: the next one, whatever its
               // edit, shows a quick frame first
