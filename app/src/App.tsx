@@ -9020,10 +9020,9 @@ export default function App() {
   };
   const copySource = () =>
     !gridRef.current ? null : copyFromMenu.current ?? gridActivePhoto(shownRef.current, selectionRef.current, pickAnchor.current);
-  // the Advanced modules of the photo Copy Settings would copy, for its
-  // dialog. a grid photo is opened in the background, as copying it does
-  // the photo's Advanced modules, and the masks a copy can match on each
-  // photo (maskScene.ts, matchable)
+  // the Advanced modules of the photo Copy Settings would copy, and the masks
+  // it can match on each photo (maskScene.ts, matchable), for its dialog. a
+  // grid photo is opened in the background, as copying it does
   const readCopyModules = async (wanted: () => boolean): Promise<CopySource> => {
     const none = { modules: [], masks: [] };
     const gridSource = copySource();

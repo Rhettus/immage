@@ -164,9 +164,6 @@ export function validateAiPaste(c: Clip) {
       throw Error(`mask "${m.name}" has no saved AI selection; recreate it on the source photo before copying`);
 }
 
-// the clip without the shapes of areas a photo lacks. a mask that added one
-// goes unless another area still adds to it: brush strokes left alone were
-// drawn beside that area, and mean little without it
 // a whole-frame shape, for a mask that covers the whole photo once its
 // missing area is gone: radii are shares of the width, so 2 reaches every
 // corner of photos up to nearly 4:1
@@ -176,8 +173,9 @@ const WHOLE_FRAME: Shape = { type: "ellipse", x: 0.5, y: 0.5, rx: 2, ry: 2, angl
 // covered nothing there (maskAt's sums): a mask is the same mask without
 // them, except that a missing first subtract made the mask start whole.
 // a mask whose area was the point, an added area with no other area added,
-// is left out; so is one that would cover nothing, or that only an engine
-// mask of nothing could keep (inverted, with ranges)
+// is left out, as brush strokes drawn beside that area mean little without
+// it; so is one that would cover nothing, or that only an engine mask of
+// nothing could keep (inverted, with ranges)
 export function withoutAbsent(c: Clip, absent: Map<Mask, Set<number>>): Clip {
   const masks = (c.masks ?? []).flatMap((m): Mask[] => {
     const gone = absent.get(m);

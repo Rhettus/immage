@@ -173,11 +173,11 @@ function basicShare(c: AdvancedCopy, on: Set<string>, values: Values): AdvancedC
 const NO_MODULES = new Set(["crop", "look", "masks", AUTO_WB_ON_PASTE]);
 export const copiesModules = (on: Set<string>) => [...on].some((id) => !NO_MODULES.has(id) && !isSkip(id));
 
-// the chosen parts of an edit
-// `byMeaning`: masks pasted by what they cover, by name, with the shapes
-// that make them again on each photo and their opacity as a share of the
-// mask's own (maskReading.ts)
+// masks pasted by what they cover, by name, with the shapes that make them
+// again on each photo and their opacity as a share of the mask's own
+// (maskReading.ts)
 export type ByMeaning = Record<string, { shapes: Shape[]; opacity: number }>;
+// the chosen parts of an edit
 export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], masks: Mask[],
                          advanced?: AdvancedCopy[], customHsl?: CustomHslColor[], agx?: AgxCopy,
                          byMeaning?: ByMeaning): Clip => {
@@ -234,8 +234,6 @@ export const makeClip = (on: Set<string>, values: Values, look: Clip["look"], ma
   return clip;
 };
 
-// `readModules` lists the photo's Advanced modules. it may have to open the
-// photo, so the dialog shows first and can be used meanwhile
 // what a reading names, as the dialog says it
 const areaName = (area: string) => fieldText(AI_KINDS[area as AiKind]?.label ?? area);
 export function describeMeaning(d: Desc): string {
@@ -272,9 +270,11 @@ export function masksToRead(matchable: string[], match: Set<string>, read: Recor
   return running ? [] : matchable.filter((n) => match.has(n) && !(n in read) && !failed.has(n));
 }
 
-// `readModules` also names the masks a copy can match on each photo
-// (maskScene.ts, matchable). `readMasks` reads what they cover: it runs the
-// AI models, so only once a mask is set to match, and it stops when none is
+// `readModules` lists the photo's Advanced modules and the masks a copy can
+// match on each photo (maskScene.ts, matchable). it may have to open the
+// photo, so the dialog shows first and can be used meanwhile. `readMasks`
+// reads what they cover: it runs the AI models, so only once a mask is set to
+// match, and it stops when none is
 export type CopySource = { modules: CopyModule[]; masks: string[] };
 export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }: {
   onCopy: (on: Set<string>, byMeaning?: ByMeaning) => void; onClose: () => void; inPlace: boolean;

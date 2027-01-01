@@ -153,6 +153,13 @@ test('a brush\'s density goes across as the mask\'s opacity; mixed densities are
   assert.equal(R.planOf({ shapes: [stroke({ density: 0.9 }), stroke({ density: 0.5 })] }), null);
 });
 
+test('a mask that starts whole is at full strength: a lighter brush on it keeps it in place', () => {
+  const cut = stroke({ mode: 'subtract' });
+  assert.equal(R.planOf({ shapes: [cut, stroke({ density: 0.5 })] }), null);
+  assert.equal(R.planOf({ shapes: [cut, stroke()] }).density, 1, 'a full brush is still read');
+  assert.equal(R.planOf({ shapes: [stroke({ density: 0.5 }), cut] }).density, 0.5, 'a later subtract changes nothing');
+});
+
 test('a brush over almost the whole photo is not the shadows: it stays in place', () => {
   const r = R.meaningOf(R.planOf({ shapes: [stroke()] }), [grid(() => 1)], scene);
   assert.equal(r.none, 'whole');

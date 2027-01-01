@@ -143,7 +143,8 @@ Linear gradients and feathered radial gradients keep their soft edge only in
 place, so masks with them are copied in place and are not listed. A brush at
 less than full density is matched at that strength: the mask's opacity is
 lowered to the same share. Brush strokes of different densities in one mask
-are copied in place.
+are copied in place. So is a mask that starts with **Subtract** and adds a
+brush at less than full density.
 
 An AI mask that you corrected with the brush can be matched too. A stroke that
 adds or takes away a whole area, or takes away the brightest or darkest

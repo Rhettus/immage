@@ -535,7 +535,9 @@ slower than the landscape model, runs only when a reading is `unsure` (under
   members, depth ranges, faces or Select Object are pasted as before. A
   drawn mask with a gradient or an ellipse feathered over more than 10% of its
   radius (`isSoft`), or with brushes of different densities, is copied in
-  place; one shared density goes across as a share of the mask's opacity.
+  place; one shared density goes across as a share of the mask's opacity. A
+  mask starting with a subtract starts whole at full strength, so a lighter
+  brush on it counts as a second density.
 - A drawn mask covering 85% of the photo or more stays in place (`whole`).
   Otherwise it is compared with every area, the tones below or above each 5%
   level of the source's EV, and each area's dark or bright part, by soft IoU.

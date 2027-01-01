@@ -304,7 +304,8 @@ export const isSoft = (s: Drawn) => s.type === "gradient" || (s.type === "ellips
 // or a face or object selection is left as it is: those are pasted by what
 // they are already. so is a drawn mask with a soft shape, or with brushes of
 // different densities: `density`, the one its strokes share, goes across as
-// the mask's opacity
+// the mask's opacity. a mask starting with a subtract starts whole (combine),
+// at full strength, so a lighter brush on it is a second density
 export type MaskPlan =
   | { kind: "drawn"; shapes: Drawn[]; density: number }
   | { kind: "ai"; base: string[]; shapes: Drawn[] }
@@ -320,7 +321,7 @@ export function planOf(m: Mask): MaskPlan {
   if (!objects.length) {
     if (drawn.some(isSoft)) return null;
     const densities = new Set(drawn.filter((s) => s.mode !== "subtract").map((s) => (s.type === "brush" ? s.density : 1)));
-    if (densities.size !== 1) return null;
+    if (densities.size !== 1 || (drawn[0].mode === "subtract" && !densities.has(1))) return null;
     return { kind: "drawn", shapes: drawn, density: [...densities][0] };
   }
   // an AI mask with brush or other shapes on it
