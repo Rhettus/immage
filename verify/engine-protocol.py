@@ -58,7 +58,7 @@ COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask aidenoise_cache aidenoise_cancel aidenoise_prepare aidenoise_status
 ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles enhance_apply enhance_check enhance_recipe
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
-hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set location_set look lut_files lut_folder look_amount mask
+hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set location_set look lut_files lut_folder look_amount mask match_camera
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
@@ -363,6 +363,7 @@ def photo_edits(img):
         R('colormapping_acquire', which='target', n=5, label='colormapping_acquire target'),
         R('colormapping_acquire', which='bogus', n=3, label='colormapping_acquire unknown side'),
         R('colormapping_acquire', which='source', n=9, label='colormapping_acquire too many clusters'),
+        R('match_camera', fields=['curve_gamma'], label='match_camera without a camera JPEG'),
         R('tone_key'), R('agx_auto', label='agx_auto without agx'),
         R('set', op='agx', enabled=True, params={}, label='set agx'), R('agx_auto'),
         R('upright', label='upright default'),

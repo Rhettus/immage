@@ -212,7 +212,7 @@ See [Linux preview timing notes](dev/performance-tracing.md) and [Mac CPU profil
 
 | Setting | What it changes |
 | --- | --- |
-| **Profile** | Starting RAW color look (**AgX Default**). |
+| **Profile** | Starting RAW color look (**AgX Default**). [**Match Camera**](adjustments.md#match-the-cameras-jpeg) matches each new RAW photo to its camera JPEG just after it opens. |
 | **Lens correction method** | **Lensfun database** (default) or **Embedded metadata**. |
 | **Crop like the camera JPEG** | Crops new RAW to camera JPEG aspect ratio (default on). |
 | **Undo camera exposure bias** | Reverses exposure compensation set on the camera (off by default). See [Camera exposure compensation](#camera-exposure-compensation). |

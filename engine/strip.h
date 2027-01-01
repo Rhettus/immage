@@ -28,6 +28,10 @@ G_BEGIN_DECLS
 
 void metadata_register_immage_namespace(void);
 
+// whether the JPEG is the camera's own of the raw's shot, by the camera, the time taken
+// and the firmware both name: an export of the raw names the program that made it
+gboolean metadata_same_shot(const char *raw, const char *jpeg);
+
 // what strip_metadata() takes out of an exported file
 typedef enum strip_t
 {

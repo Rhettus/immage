@@ -764,6 +764,12 @@ void library_snapshot_remove(const dt_imgid_t snap);
 // a snapshot with no edit, which darktable opens with the file's own defaults
 // and no automatic preset; and dropping a snapshot with its cached pixels
 dt_imgid_t library_snapshot_neutral(const dt_imgid_t imgid);
+uint8_t *library_camera_jpeg(const char *raw, const char *beside, int *width, int *height);
+
+// match.c
+// FALSE once a `cancel_base` stopped match `id`; `pipe`: the one it renders next
+gboolean engine_match_wanted(gint64 id, dt_dev_pixelpipe_t *pipe);
+gboolean match_camera(JsonObject *req, JsonBuilder *b, char **err);
 void library_snapshot_drop(const dt_imgid_t snap);
 gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped);
 void library_harmony_copy(const dt_imgid_t from, const dt_imgid_t to);

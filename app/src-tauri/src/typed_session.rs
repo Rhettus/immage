@@ -264,6 +264,17 @@ pub struct ExposureInfoReply {
 }
 
 #[derive(Serialize, Deserialize, Type)]
+pub struct MatchCameraReply {
+    pub params: BTreeMap<String, Number>,
+    // "jpeg", the file beside the raw, or "preview", the one inside it
+    pub source: String,
+    pub gray: bool,
+    // the mean difference from the JPEG in Lab, under AgX's defaults and as fitted
+    pub before: Number,
+    pub after: Number,
+}
+
+#[derive(Serialize, Deserialize, Type)]
 pub struct AgxAutoReply {
     pub black_ev: Number,
     pub white_ev: Number,

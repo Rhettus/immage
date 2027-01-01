@@ -229,6 +229,8 @@ static gboolean _mood_masked(const dt_iop_module_t *m)
 const char *masks_instance_owner(const dt_iop_module_t *m)
 {
   if(looks_is_look(m)) return "look";
+  // Match Camera's record (CAMERA_IDS in app/src/manifest.ts), never a module to show or copy
+  if(m->multi_name_hand_edited && !g_strcmp0(m->op, "agx") && !g_strcmp0(m->multi_name, "match")) return "camera";
   if(_mood_masked(m)) return NULL;
   if(m->multi_name_hand_edited && g_str_has_prefix(m->multi_name, _SHARED_PREFIX)) return "shared";
   if(_hsl_global_slot(m) > 0) return "hsl";

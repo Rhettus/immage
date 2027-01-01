@@ -637,7 +637,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 |---|---|
 | [main.rs](../../src-tauri/src/main.rs) | `AppState` (the engine, scratch file paths, looks and models folders, the folder-read token, perf state) and its `engine(op)` helper, `main()` and its setup. Every command lives in one of the `*_cmds.rs` files below, which `bindings.rs` lists in `collect_commands!`. |
 | [frame_output.rs](../../src-tauri/src/frame_output.rs) | Where the engine writes pixel output (`frame.rgba`, `preview.rgba`, `range.bin`, `denoise-preview.f32`, thumbnails), kept apart from the runtime folder's persistent data. `FrameOutput::new` makes the store (`AppState._frame_output`), `path(name)` names an output for the engine, `read` / `append` read it back, `remove` drops it. Linux: a private 0700 folder in `/dev/shm` (`immage-engine-XXXXXX`, an `owner.lock` held while the app runs, and `sweep` removing folders no running app holds after a 60 s grace), falling back to the runtime folder. macOS and Windows: named shared-memory objects (`shm:` paths, `shm_open` on macOS), read through `shared_read`. Callers: session_cmds.rs, export_cmds.rs, edit_cmds.rs, ai_cmds.rs, library_cmds.rs, cull_cmds.rs. |
-| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `snapshot`, `history_discard`, `baseline_end`, `before_view`, `rawoverexposed` and `preview`. |
+| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `match_camera`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `snapshot`, `history_discard`, `baseline_end`, `before_view`, `rawoverexposed` and `preview`. |
 | [library_cmds.rs](../../src-tauri/src/library_cmds.rs) | Folders and their import (`open_folder`, snapshots, the folder-read token), `list_subfolders`, `create_folder` (the tree's New Folder: one new folder, the name checked as a single, visible folder), `folder_volumes`, thumbnails and their caches (`thumb_known_current`: whether the thumbnail shown from the folder's snapshot is the file the fresh listing names, so the page keeps it instead of reading and decoding it again), the opening preview (`opening_preview` and `opening_preview_put`: a photo's last sharp frame, kept in the thumbnail cache at up to 2048 px, shown with the camera's embedded preview as the fallback while the photo opens and at the next start), `photo_id` (a listed photo's handle from the cache alone, so the early open at start matches the filmstrip's cell), `meta` and `meta_set`, keywords, `capture_times`, `location_set`/`location_get` (exact path+version identity, drive check before import/engine, applied-only index/mirror refresh), trash and virtual copies, `path_exists`, `path_kind`, `sample_folder` and launch-file handling (`Launch`, `launch_path`). |
 | [export_cmds.rs](../../src-tauri/src/export_cmds.rs) | Export (naming conflicts, `export_images` and `export_cancel`), HDR and Panorama merges, `positive_export`, `export_preview`, `shared_import`, the export and look presets files, and the file pickers (`pick_files`, `pick_save`) with `path_inside`. |
 | [immich_cmds.rs](../../src-tauri/src/immich_cmds.rs) | The `immich_*` commands: albums, the browse and export checks, search, libraries, suggestions, people, tags, thumbnails and path resolving, over `immich_call`. |
@@ -1454,6 +1454,7 @@ feature area, with `main.c` serving the requests:
 |---|---|---|
 | [engine/main.c](../../../engine/main.c) | `engine_` | `main()`, the `_commands[]` table, `_handle`, `_read_requests`, replies, the foreground and background yield, the crash handler, memory pressure and trim. |
 | [engine/session.c](../../../engine/session.c) | `session_` | Open and close, the pipes and their followers, holds, history snapshots, `session_set` and `session_get`, render, `session_frame_hash`, preview, save, paste. |
+| [engine/match.c](../../../engine/match.c) | `match_` | Match Camera: AgX's settings fitted to the photo's camera JPEG (`match_camera`). See [Match Camera](#match-camera). |
 | [engine/wb.c](../../../engine/wb.c) | `wb_` | White balance's temperature and tint, ported from darktable's temperature.c, which computes them only in its GUI. `wb_read` / `wb_write` serve the engine-own fields `temp_k` and `tint` (`_mul2temp`, `_temp2mul` on the camera matrices of `_prepare_matrices`; quirks kept identical to temperature.c). `wb_setting_read` / `wb_setting_write` (`wb_setting` combobox, `wb_tune` finetune, matched with `_match` against the camera's presets), `wb_various_read` (`wb_locked`), `wb_trouble_read` (the warning darktable shows on temperature and on each color calibration instance), `wb_illuminant_read` (`wb_x`, `wb_y`) and `wb_illuminant_changed` serve the Advanced card's extra fields; `wb_mark_user` and `wb_show_own` track a user edit. `wb_presets` is the `wb_presets` command's camera preset list for the menu (`ModuleCard.tsx`). Called from `session_set` / `session_get` in session.c. |
 | [engine/library.c](../../../engine/library.c) | `library_` | Folder, import, thumbnails, prefetch, metadata, keywords, capture times, copies and versions, sidecars. |
 | [engine/drives.c](../../../engine/drives.c) | `drives_` | Drives held while a read on them is stuck: the mount of a path from the mount table (never the system disk or a memory file system), the count of reads given up on, the running imports, and the `IMMAGE_TEST_STALL_DIR` hook for `verify/stuck-drive.py`. |
@@ -1796,7 +1797,7 @@ The commands in the `_commands[]` table, each a `_cmd_<name>` handler in main.c 
 | Advanced mode (session.c) | `module_schema {op}` (`session_module_schema`): darktable's introspection of a module in the open photo's pipe, so a client draws its parameters without a map: `op`, `name`, `version` (params version), `params_size`, `groups` (default groups), `flags` (`one_instance`, `deprecated`, `hidden`, `supports_blending`, `no_masks`, `no_history`, `no_switch`) and `fields`, the params' leaves in struct order, each with the `path` `set` and `get` take (`exposure`, `look.slope`, `tonecurve_nodes[0]`), `type` (float, int, uint, bool, enum, string, array, ...), `min` and `max` (null: unbounded), `default` (from default_params), `description` (darktable's $DESCRIPTION) and, for an enum, `values` (`name`, `value`, `description`). An array is one entry with `dims`, `element` and, up to 64 numbers, `defaults`; one of structs adds `members` with paths relative to an element (`x` of `curve[1][3].x`) and, up to 64 elements, `member_defaults`: one object per element in row-major order, keyed by those paths (`[{"x":0,"y":0}, ...]`; array and string members are left out). It needs an open photo (`no image open` otherwise) and the module in its pipe (any instance). `instances` (`session_instances`): the open photo's modules in pipe order, each `{ op, priority (multi_priority), name (the user's label, "" for none), hand_edited, enabled, default_enabled, iop_order, owner }`; `owner` is `mask`, `shared` or `look` for the instances Immage's tools manage (`masks_instance_owner`: a mask's own, `immage local: ` shared, `look: `), null for the user's, so a client hides the others. `set` takes `priority` to name an existing instance (0 or absent: the first, as before; an unknown one is an error, as is one with `instance`), and `get` the key `op@N` beside `op#name`. `presets {op, priority}` (`session_presets`): the presets darktable's module preset menu lists for that instance, `{ presets: [{ name, description, builtin, applicable, active }] }` (the library's `data.presets` filtered by this photo's camera, lens and exposure, built-ins last unless `modules/default_presets_first`; `name` keeps darktable's `\|` levels; `applicable` is false for another module version). `module_state` takes `preset` (a name from `presets`) beside `enabled`, `reset` and `restore` (`_apply_preset`: as `dt_gui_presets_apply_preset`, on the session's instance; a preset with a drawn or raster mask is refused). In Rust: `module_schema`, `instances` and `presets` in edit_cmds.rs, `priority` in `ModuleEdit` |
 | Module order (session.c) | `order_info` (`_cmd_order_info`): the open photo's enabled modules in pipe order, and for each the ranges it may move within; `order` (`_cmd_order`) takes the new order for this photo, or reset to darktable's default, and is one edit step. Locked modules (masks, looks, pipe-fixed) stay put. In Rust: `order_info` and `order_set` in edit_cmds.rs, the dialog in [ModuleOrderDialog.tsx](../../src/ModuleOrderDialog.tsx) |
 | Masks and spots | `mask`, `combine`, `masks`, `mask_rename`, `mask_delete`, `mask_map`, `range_map`, `sample`, `spots`, `spots_enable`, `spot_source`, `liquify_get`, `liquify_set` |
-| Tone | `tone_key`, `agx_auto`, `zones` |
+| Tone | `tone_key`, `agx_auto`, `match_camera`, `zones` |
 | Lens Corrections | `lenses` (`session_lens_menu` in session.c: the matched lens and the camera's Lensfun lenses with `other` false, then every other lens with `other` true that has a profile Lensfun will use on the generic camera (`_covers`: Lensfun 0.3.x `MatchScore` drops a profile whose crop factor is above the camera's / 0.96; names are deduplicated, Lensfun picks among same-named profiles by crop factor), and `generic`, the Generic camera model they use; from [lenses.cc](../../../engine/lenses.cc), which loads its own lfDatabase the way lens.cc's `init_global()` does); the virtual field `lens_pick` of the `lens` module (`_write_lens_pick` and `session_read_field` in session.c): 0 is the EXIF match (default params), else `lenses_hash()` of the chosen lens, written as the params' `lens` name and `target_geom`, with `method` set to Lensfun (a raw with embedded correction defaults to the embedded method, which ignores the database); 0 restores the default params' lens, camera, crop, geometry and method, unless the lens and camera are already the defaults (Simple writes its whole lens map each edit, and `lens_method`, the module's `method`, must survive that); Simple's Correction method (`lens_method`, the `method` field) shows when the photo's default `method` is embedded (`Session.lensEmbedded`). Other mounts: Lensfun lists some lenses only for other mounts, and the lens module looks lenses up by the camera's mount (`FindLenses`), so they never apply. `lenses_generic` picks the Lensfun "Generic" camera (its mount takes any lens) nearest the photo's crop factor (the database camera's, else `exif_crop`), within 6%, as darktable's own lens menu stores one (params `camera` and `crop`). Picking a lens that `lenses_fits` rejects writes that camera and crop; a lens that fits, or Auto, restores the defaults'. `lens_pick` reads as a pick when the lens or the camera differs from the defaults. With no generic camera, nothing is `other`. No darktable change. The read-only virtual field `lens_lensfun` (`lenses_has_profile` in lenses.cc: the camera is known and a lens of the default params' name fits it) lets the map's `read` prefer Lensfun for a module never set (`has_been_set` 0, read from the defaults), so the first Simple write carries it; nothing is written at open. Shown by [LensPicker.tsx](../../src/LensPicker.tsx) (`matchLenses` filters by words), which refetches when the photo or the pick changes |
 | AI | `ai_object`, `ai_mask`, `ai_depth`, `ai_denoise`, `ai_denoise_preview`, `enhance_check`, `enhance_apply`, `enhance_recipe`, `remove_inplace`, `removal_masks` |
 
@@ -2084,6 +2085,62 @@ Profile or Treatment changes, for at least 2 s and until the session is idle,
 so they come from the photo with its saved edit, and no longer once a square
 of that photo has been used; squares added with **+** live in
 memory per photo. Hidden in B&W.
+
+## Match Camera
+
+Profile's **Match Camera** (`PROFILE_MATCH`, `manifest.ts`) is AgX with settings
+fitted to the photo's own camera JPEG. Only AgX parameters are written, so the
+rendering is darktable's.
+
+**The fit** is `match_camera` in `engine/match.c`:
+
+- The JPEG is the file beside the raw (`_beside`), when `metadata_same_shot`
+  (strip.cc) finds the same Model, DateTimeOriginal and Software in both (an
+  exported JPEG has another Software), else the embedded preview
+  (`library_camera_jpeg`, sRGB or Adobe RGB only).
+- The raw is rendered once at 480 px on a hidden snapshot with its history
+  removed, as a new photo, up to AgX's input. Other tone mappers and the crop are
+  off. The page sends the exposure module as Exposure 0 leaves it, with the
+  photo's own `exp_bias` and `exp_comp`.
+- The two are aligned by their edges (turns, crop, zoom). Below `MIN_LIKENESS`
+  the answer is "the camera JPEG does not match".
+- A damped least squares in Lab runs AgX's own `process_plain` on up to 3000
+  samples. The brightness is a shift of the black and white relative exposure
+  together, equal to an exposure change with the pivot kept, which is why the
+  Exposure slider stays where it is. A gray JPEG fits the tone knobs only.
+- The request is numbered with the base renders, so `cancel_base` stops it
+  (`engine_match_wanted`, asked before each slow step). Only a raw decode already
+  under way is not interrupted.
+- Leaving the photo stops it for good: `Session.stopMatch` before anything the
+  switch or the quit reads from the engine, and `Session.closeNow`. A fit still
+  waiting its turn then is never sent.
+- An edit stops it too (`Session.yieldMatch`), so no slider waits for a fit.
+  `Session.matchCamera` asks again once editing pauses.
+- In `App.tsx`, `profilePick` drops a fit whose result would land on a newer
+  profile, preset, tone mapper, undo or reset. A new photo's Auto runs after the
+  fit, and not at all when the user edited meanwhile.
+- `match_camera` (Rust) asks `volumes::answering` first, as the fit reads files.
+
+**The record.** The fitted settings are the photo's hidden values `cam_*`
+(`CAMERA_IDS`), stored in an AgX instance named `match` that is never on (the
+`agx#match` map, `readOff`). The engine keeps it (`_holds_named_instance`) and
+reports its owner as `camera`, so no module list or copy shows it. AgX's profile is
+recognized by comparing its settings with the record, and `agxBase` gives the
+sliders the record as their zero. `look_lift` is not fitted: in the record it holds
+`CAMERA_MARK`. Picking another profile keeps the record, and `Session.matchCamera`
+uses it instead of fitting again.
+
+**Where it runs.** `Session.matchCamera` returns what picking it sets. The profile
+menu and presets apply that as one step (`change`, `applyPreset` in App.tsx). A new
+photo shows first and is fitted after (`matchNewPhoto`), as its starting point
+while nothing is edited. A clip or a preset names only the profile, and
+`Session.withCameraMatch` fits each photo it lands on (`runPaste`,
+`preparePastePhoto`, the assistant's tools). A photo with no JPEG to match keeps its
+tone mapper and profile, and the paste counts it (`unmatched`). `copyAgx` carries
+only what was changed on top of the match. Auto keeps the fitted range and takes
+the match's brightness off the exposure it finds (`cameraRange`).
+
+Test: `verify/camera-match.test.mjs` (real engine, a synthetic raw and JPEGs).
 
 ## Mood (Color Grading)
 

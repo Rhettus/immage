@@ -5,7 +5,7 @@ import { measureMood, pasteMoodValues } from "./moodMeasure";
 
 import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
-import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn, type Values } from "./manifest";
+import { CONVERSIONS, PROFILE_MATCH, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn, type Values } from "./manifest";
 import { filterValuesForPhoto, withModuleChoices } from "./pasteDefaults";
 import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from "./aiModel";
 import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
@@ -280,6 +280,8 @@ const hasCustomColors = (s: Session) => s.history.some((h) => (h.label ?? "").st
 export function editOnlyMode(c: Clip): "decoded" | "any" | null {
   // auto white balance measures each photo through a preview (estimatePasteWB)
   if (c.masks || c.customHsl?.length || c.advanced?.length || c.agx || c.autoWB) return null;
+  // Match Camera fits each photo, from the RAW
+  if (c.values.profile === PROFILE_MATCH) return null;
   // Mood measures each photo it lands on (pasteMoodValues)
   if (hasMood(c)) return null;
   if (CONVERSIONS.some(v => c.values[v.flag] === 1)) return null;
@@ -308,6 +310,8 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
   const editOnly = modulePresets.length ? null : editOnlyMode(c);
   // photos Auto white balance left alone because they are uncropped negatives
   let unbalanced = 0;
+  // and those with no camera JPEG for Match Camera
+  let unmatched = 0;
   const hasMetadata = !!(options.lens || options.metadata);
   const metadataOnly = hasMetadata && !modulePresets.length && !Object.keys(c.values).length && !c.masks?.length
     && !c.advanced?.length && c.customHsl === undefined && !c.look && !c.autoWB;
@@ -351,11 +355,15 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
         // frame; a positive is measured ahead of it
         const negative = (c.values.neg_on ?? s.values.neg_on) === 1;
         const wb = c.autoWB && !negative ? await estimatePasteWB(s) : null;
-        applyClip(s, { ...c, values: wb ? { ...c.values, ...wb } : c.values, masks: undefined }, true);
+        let matched = true;
+        let values = wb ? { ...c.values, ...wb } : c.values;
+        if (values.profile === PROFILE_MATCH) values = await s.withCameraMatch(values, () => { matched = false; });
+        if (!matched) unmatched++;
+        applyClip(s, { ...c, values, masks: undefined }, true);
         await s.settled();
         if (failure) throw Error(failure);
         // a negative or a film simulation on the target keeps AgX off
-        if (c.agx && s.toneMappable && !CONVERSIONS.some(v => s.values[v.flag] === 1 && v.off.has("agx"))) {
+        if (c.agx && matched && s.toneMappable && !CONVERSIONS.some(v => s.values[v.flag] === 1 && v.off.has("agx"))) {
           s.setFields("agx", 0, c.agx);
           await s.settled();
           if (failure) throw Error(failure);
@@ -410,7 +418,7 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
     }
     await commands.pasteBatch("commit", token, null);
     progress(targets.length, targets.length);
-    return { token, error: null as string | null, recovery: false, unbalanced };
+    return { token, error: null as string | null, recovery: false, unbalanced, unmatched };
   } catch (e) {
     return rollbackBatch(token, e, saved);
   }

@@ -3451,6 +3451,51 @@ static gboolean _thumb_to_srgb(uint8_t *rgba, const int width, const int height,
   return TRUE;
 }
 
+// the camera's JPEG of a raw as sRGB, 4 bytes a pixel, for dt_free_align():
+// the file `beside` it, or with NULL the largest preview inside it, neither
+// turned. NULL when there is none, or its color is of a space not known here
+uint8_t *library_camera_jpeg(const char *raw, const char *beside, int *width, int *height)
+{
+  uint8_t *pixels = NULL;
+  dt_colorspaces_color_profile_type_t space = DT_COLORSPACE_NONE;
+  if(beside)
+  {
+    dt_imageio_jpeg_t jpg;
+    if(dt_imageio_jpeg_read_header(beside, &jpg)) return NULL;
+    space = dt_imageio_jpeg_read_color_space(&jpg);
+    pixels = dt_alloc_align_uint8((size_t)4 * jpg.width * jpg.height);
+    if(!pixels)
+    {
+      jpeg_destroy_decompress(&jpg.dinfo);
+      fclose(jpg.f);
+      return NULL;
+    }
+    *width = jpg.width;
+    *height = jpg.height;
+    if(dt_imageio_jpeg_read(&jpg, pixels))
+    {
+      dt_free_align(pixels);
+      return NULL;
+    }
+  }
+  else
+  {
+    int32_t w = 0, h = 0;
+    if(dt_imageio_large_thumbnail(raw, &pixels, &w, &h, &space))
+    {
+      dt_free_align(pixels);
+      return NULL;
+    }
+    *width = w;
+    *height = h;
+  }
+  // untagged is sRGB
+  if(space == DT_COLORSPACE_SRGB || space == DT_COLORSPACE_DISPLAY || space == DT_COLORSPACE_NONE) return pixels;
+  if(space == DT_COLORSPACE_ADOBERGB && _thumb_to_srgb(pixels, *width, *height, space)) return pixels;
+  dt_free_align(pixels);
+  return NULL;
+}
+
 // The thumbnail buffer is 8-bit RGBA; report its color space.
 gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean proof,
                        const gboolean prefer_source, const gboolean camera_preview, const char *out,

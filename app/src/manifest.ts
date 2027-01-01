@@ -890,15 +890,19 @@ export const AGX_PROFILES: UserProfile[] = [
               curve_toe_power: 1.61, curve_shoulder_power: 3.02 } },
   { value: 16, label: "Smooth", params: { ...AGX_LOOK, ...SMOOTH_PRIMARIES } },
 ];
+// Match Camera: AgX fitted to the photo's own camera JPEG (the engine's
+// match_camera), so its settings are the photo's and not a list's
+export const PROFILE_MATCH = 20;
 const AGX_PROFILE_FIELDS = [...AGX_PRIMARY_FIELDS, ...AGX_LOOK_FIELDS, ...AGX_SLIDER_FIELDS];
 // a slider's field under the photo's profile: AgX's, or the image's
 // default for a color balance rgb profile, which leaves AgX at its own
-const agxBase = (field: string, v: Values | undefined, d: Params) =>
-  AGX_PROFILES.find((pr) => pr.value === v?.profile && pr.value !== AGX_PROFILE_DEFAULT)?.params[field] ?? d[field];
+const agxBase = (field: string, v: Values | undefined, d: Params) => profileParams(v)?.[field] ?? d[field];
+const profileParams = (v: Values | undefined): Params | undefined => v?.profile === PROFILE_MATCH ? cameraParams(v)
+  : AGX_PROFILES.find((pr) => pr.value === v?.profile && pr.value !== AGX_PROFILE_DEFAULT)?.params;
 
 // the Profile menu: AgX's, then color balance rgb's
 export const PROFILE_GROUPS: [string, [string, number][]][] = [
-  ["AgX", AGX_PROFILES.map((p) => [p.label, p.value])],
+  ["AgX", [...AGX_PROFILES.map((p): [string, number] => [p.label, p.value]), ["Match Camera", PROFILE_MATCH]]],
   ["Color Balance RGB", PROFILES.map((p) => [p.label, p.value])],
 ];
 export const PROFILE_OPTIONS: [string, number][] = PROFILE_GROUPS.flatMap(([, o]) => o);
@@ -927,6 +931,48 @@ export const AGX_FIELDS = [...AGX_PROFILE_FIELDS, "look_lift", "look_slope", "dy
   "curve_linear_ratio_below_pivot", "curve_linear_ratio_above_pivot", "auto_gamma",
   "curve_target_display_black_ratio", "curve_target_display_white_ratio", "target_white_from_output", "hdr_purity"];
 export type UserProfile = { value: number; label: string; params: Params; deleted?: boolean; preset?: string };
+// the fitted settings, kept with the photo: as values, so that undo, a
+// virtual copy and the sliders' bases have them, and in the sidecar in an AgX
+// instance named "match" that is never on (the map below; masks.c hides it
+// from the module lists). Lift is not fitted, and holds the mark that tells a
+// record from an instance's defaults
+const CAMERA_MARK = 0.7071;
+const CAMERA_FIELDS = AGX_FIELDS.filter((f) => f !== "look_lift");
+const cameraId = (field: string) => `cam_${field}`;
+export const CAMERA_IDS = CAMERA_FIELDS.map(cameraId);
+export const cameraControls: Control[] = CAMERA_FIELDS.map((f) => ({
+  id: cameraId(f), label: "Match Camera", min: -100, max: 100, step: 1e-6, neutral: 0, internal: true, format: plain(4),
+}));
+// the curve's gamma is never 0 once fitted
+const hasCameraLook = (v: Values | undefined) => !!v?.[cameraId("curve_gamma")];
+function cameraParams(v: Values): Params | undefined {
+  if (!hasCameraLook(v)) return undefined;
+  const p = Object.fromEntries(CAMERA_FIELDS.map((f) => [f, v[cameraId(f)]]));
+  // a gray JPEG's record: the gray is Treatment's, and turned back to Color
+  // the photo has AgX's own saturation
+  if (!p.look_saturation) delete p.look_saturation;
+  return p;
+}
+// what picking Match Camera sets, from the engine's fit
+export function cameraLook(params: Params, gray: boolean): Values {
+  const range = (f: string) => Math.round(params[f] * 100) / 100;
+  const black = range("range_black_relative_ev"), white = range("range_white_relative_ev");
+  const fitted: Params = { ...params, range_black_relative_ev: black, range_white_relative_ev: white, ...(gray ? { look_saturation: 0 } : {}) };
+  return { ...Object.fromEntries(CAMERA_FIELDS.map((f) => [cameraId(f), fitted[f]])),
+           profile: PROFILE_MATCH, tm_mode: TM_AGX, agx_black: black, agx_white: white, ...(gray ? { bw_mode: 1 } : {}) };
+}
+// the same from the photo's record, once it has one
+export const heldCameraLook = (v: Values): Values | null => !hasCameraLook(v) ? null
+  : cameraLook(Object.fromEntries(CAMERA_FIELDS.map((f) => [f, v[cameraId(f)]])), !v[cameraId("look_saturation")]);
+// what the engine says of a photo with no JPEG it can match
+export const noCameraMatch = (e: unknown) => /no camera JPEG|the camera JPEG does not match/.test(String(e));
+// under Match Camera, Auto keeps the fitted range, which carries the match's
+// brightness, and takes that brightness off the exposure it finds. null: Auto measures the range
+export const cameraRange = (v: Values, d: number = -10): { range: [string, number][]; shift: number } | null => {
+  const p = v.profile === PROFILE_MATCH ? cameraParams(v) : undefined;
+  return p ? { range: [["agx_black", p.range_black_relative_ev], ["agx_white", p.range_white_relative_ev]],
+               shift: d - p.range_black_relative_ev } : null;
+};
 const AGX_BUILTIN = AGX_PROFILES.length;
 export function setUserProfiles(list: UserProfile[]) {
   AGX_PROFILES.length = AGX_BUILTIN;
@@ -1594,6 +1640,17 @@ export const modules: ModuleMap[] = [
     },
     write: (v) => ({ ...toneNodes(v.shadows, v.highlights), ...TONE_MASK }),
   },
+  // Match Camera's record, ahead of the profile, which is known by it
+  {
+    op: "agx#match", keepOn: false, after: "agx", readOff: true,
+    controls: CAMERA_IDS, fields: AGX_FIELDS,
+    read: (p): Values => Math.abs(p.look_lift - CAMERA_MARK) < 1e-3
+      ? Object.fromEntries(CAMERA_FIELDS.map((f) => [cameraId(f), p[f]])) : Object.fromEntries(CAMERA_IDS.map((id) => [id, 0])),
+    write: (v, d) => hasCameraLook(v)
+      ? { look_lift: CAMERA_MARK, ...Object.fromEntries(CAMERA_FIELDS.map((f) => [f, v[cameraId(f)]])) }
+      : Object.fromEntries(AGX_FIELDS.map((f) => [f, d[f]])),
+    enabled: () => false,
+  },
   // an AgX profile, ahead of the maps whose sliders move from its values.
   // a color balance rgb profile, read after it, leaves AgX at the image's
   // defaults
@@ -1601,10 +1658,12 @@ export const modules: ModuleMap[] = [
     op: "agx", keepOn: false,
     controls: ["profile"],
     fields: AGX_FIELDS,
-    read: (p, d): Values => {
+    read: (p, d, _c, v): Values => {
       const same = (want: Params) => [...AGX_PRIMARY_FIELDS, ...AGX_LOOK_FIELDS,
         ...AGX_FIELDS.filter((f) => !AGX_PROFILE_FIELDS.includes(f) && !["look_lift", "range_black_relative_ev", "range_white_relative_ev", "curve_pivot_x"].includes(f))]
         .every((f) => Math.abs(p[f] - (want[f] ?? d[f])) < 1e-4);
+      const camera = v && cameraParams(v);
+      if (camera && same(camera)) return { profile: PROFILE_MATCH };
       const candidates = AGX_PROFILES.filter((x) => x.value !== AGX_PROFILE_DEFAULT && same(x.params));
       const pr = candidates.find((x) => AGX_FIELDS.every((f) => Math.abs(p[f] - (x.params[f] ?? d[f])) < 1e-4))
         ?? candidates[0];
@@ -1612,8 +1671,8 @@ export const modules: ModuleMap[] = [
     },
     // the sliders' fields at the profile's, which their own maps then move
     write: (v, d) => {
-      const pr = AGX_PROFILES.find((x) => x.value === v.profile && x.value !== AGX_PROFILE_DEFAULT);
-      return Object.fromEntries(AGX_FIELDS.map((f) => [f, pr?.params[f] ?? d[f]]));
+      const pr = profileParams(v);
+      return Object.fromEntries(AGX_FIELDS.map((f) => [f, pr?.[f] ?? d[f]]));
     },
     enabled: (v) => v.tm_mode === TM_AGX,
   },
@@ -2532,6 +2591,12 @@ export const panels: Panel[] = [
                  { id: "agx_black", label: "Black Relative Exposure", min: -20, max: -0.1, step: 0.01, format: signed(2, " EV") },
                  { id: "agx_white", label: "White Relative Exposure", min: 0.1, max: 20, step: 0.01, format: signed(2, " EV") }],
     }],
+  },
+  // Match Camera's record: the photo's own, so in no Copy Settings group
+  // (CopySettings.tsx); a paste of the profile fits each photo anew
+  {
+    id: "camera-match", title: "Match Camera", hidden: true,
+    sections: [{ title: "Match Camera", controls: cameraControls }],
   },
   // the Negative panel's (NegativePanel.tsx); labels are what each does,
   // tooltips darktable's names. no neutral: negadoctor's defaults

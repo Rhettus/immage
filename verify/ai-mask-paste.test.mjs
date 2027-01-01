@@ -18,7 +18,7 @@ registerHooks({
     if (ctx.parentURL?.endsWith('/batchPaste.ts') && spec === './library') {
       return { url: data('export const usableLensLabel = () => { throw Error("Lens metadata is unavailable in this fixture"); }; export const metadataFieldId = field => ["rating", "labels", "location", "keywords"].includes(field) ? field : null; export const metadataFieldIncomplete = (image, ...fields) => !!image.metadata_incomplete_fields?.some(field => fields.includes(field)) || (image.metadata_incomplete === true && !image.metadata_incomplete_fields?.length);'), shortCircuit: true };
     }
-    if(spec==='./manifest')return {url:data('export const CONVERSIONS=[], LOCAL_CONTROLS=[], TONE_MAPPER_ALL_OPS=new Set(), TM_SIGMOID=0, TM_AGX=1, modules=[], mapOf=new Map(), routeForNegative=v=>v;'),shortCircuit:true};
+    if(spec==='./manifest')return {url:data('export const CONVERSIONS=[], PROFILE_MATCH = 20, LOCAL_CONTROLS=[], TONE_MAPPER_ALL_OPS=new Set(), TM_SIGMOID=0, TM_AGX=1, modules=[], mapOf=new Map(), routeForNegative=v=>v;'),shortCircuit:true};
     if(spec.startsWith('.')&&!/\.[jt]sx?$/.test(spec))for(const ext of ['.ts','.tsx']) {
       const u=new URL(spec+ext,ctx.parentURL);if(existsSync(fileURLToPath(u)))return next(u.href,ctx);
     }

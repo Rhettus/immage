@@ -656,7 +656,7 @@ try {
     report.lutFixture = await prepareLutFixture({ engine, work: join(out, 'lut-prep'), folder: join(fixtures, 'luts'), photo: copiedFixture });
   }
   // a second photo to switch to, or to turn beside the open one
-  if (selectedCases.includes('photo-switch') || selectedCases.includes('grid-hidden-photo')) {
+  if (['photo-switch', 'grid-hidden-photo', 'match-camera'].some(name => selectedCases.includes(name))) {
     const { secondPhoto } = await import('./specs/photo-switch.mjs');
     await copyFile(copiedFixture, join(fixtures, secondPhoto(basename(copiedFixture))));
   }

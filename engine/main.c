@@ -72,6 +72,9 @@ void engine_lock_dropping(const eng_lock_rank_t rank)
 // the request reader (_read_requests) and the main thread share them
 GMutex engine_cancel_lock;
 static gint64 _base_running, _base_canceled;
+// a match_camera under way, numbered with the bases, and its pipe while it renders
+static gint64 _match_running;
+static dt_dev_pixelpipe_t *_match_pipe;
 
 // foreground work comes first: the main loop's requests (renders, edits,
 // zoom) are what the user waits on, so the import and thumbnail threads
@@ -289,6 +292,18 @@ static gboolean _base_end(void)
   return canceled;
 }
 
+// match_camera's part of it: whether the page still wants match `id` (0: one
+// that nothing stops), with the pipe it is about to render, or NULL
+gboolean engine_match_wanted(const gint64 id, dt_dev_pixelpipe_t *pipe)
+{
+  eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  const gboolean wanted = !id || id > _base_canceled;
+  _match_running = wanted ? id : 0;
+  _match_pipe = wanted ? pipe : NULL;
+  eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  return wanted;
+}
+
 // every base up to `id`: the one rendering stops at its next module, as the
 // darkroom's pipes do for a new edit. a module late in the pipe finishes
 // all the same (pixelpipe_hb.c, _module_pipe_stop)
@@ -298,6 +313,8 @@ static void _cancel_base(const gint64 id)
   _base_canceled = MAX(_base_canceled, id);
   if(_base_running && _base_running <= id)
     dt_atomic_set_int(&_s.base.pipe.shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
+  if(_match_pipe && _match_running && _match_running <= id)
+    dt_atomic_set_int(&_match_pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
 }
 
@@ -1728,6 +1745,14 @@ static dt_iop_module_t *_auto_target(JsonObject *req, const char *op, char **err
   return module;
 }
 
+// AgX's settings `fields` as they bring the open photo closest to its
+// camera's JPEG: the file beside it, or else its embedded preview.
+// `exposure` is the exposure module as the app starts a photo
+static gboolean _cmd_match_camera(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return match_camera(req, b, err);
+}
+
 static gboolean _cmd_agx_auto(JsonObject *req, JsonBuilder *b, char **err)
 {
   if(!json_object_has_member(req, "priority")) return masks_agx_auto(NULL, NULL, FALSE, b, err);
@@ -2512,6 +2537,7 @@ static const eng_cmd_t _commands[] =
   { "toneequal_auto", _cmd_toneequal_auto, _CMD_NEEDS_OPEN },
   { "tone_key", _cmd_tone_key, _CMD_NEEDS_OPEN },
   { "agx_auto", _cmd_agx_auto, _CMD_NEEDS_OPEN },
+  { "match_camera", _cmd_match_camera, _CMD_NEEDS_OPEN },
   { "exposure_pick", _cmd_exposure_pick, _CMD_NEEDS_OPEN },
   { "exposure_info", _cmd_exposure_info, _CMD_NEEDS_OPEN },
   { "rgblevels_pick", _cmd_rgblevels_pick, _CMD_NEEDS_OPEN },

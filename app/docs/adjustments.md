@@ -37,12 +37,41 @@ Adjust mode lets you change main sliders via keyboard and mouse wheel while view
 3. Refine **Exposure**, **Highlights**, **Shadows**, **Whites**, or **Blacks**.
 4. Set **Treatment** to **B&W** for monochrome or adjust **Presets** / **Presence** for color.
 
-**Profile**: Sets the raw starting look. AgX looks (**AgX Default**, **Unmodified Primaries**, **Blender**, **Blender Punchy**, **Sigmoid-like**, **Sigmoid-like Smooth**, **Smooth**) manage tone curves and bright color rendering. Color Balance RGB looks (**Standard**, **Natural Skin**, **Vibrant Colors**, **Legacy**) add colorfulness. Non-raw files (JPEGs, TIFFs) show Color Balance RGB looks only.
+**Profile**: Sets the raw starting look. AgX looks (**AgX Default**, **Unmodified Primaries**, **Blender**, **Blender Punchy**, **Sigmoid-like**, **Sigmoid-like Smooth**, **Smooth**) manage tone curves and bright color rendering. **Match Camera** copies the look of the camera's own JPEG: see [Match the camera's JPEG](#match-the-cameras-jpeg). Color Balance RGB looks (**Standard**, **Natural Skin**, **Vibrant Colors**, **Legacy**) add colorfulness. Non-raw files (JPEGs, TIFFs) show Color Balance RGB looks only.
 - **My Presets**: Your own AgX presets. A preset you save from the **AgX** module's preset menu in Advanced mode appears here automatically after you open a photo. If you change or delete that preset in Advanced mode, **My Presets** follows.
 - **Load AgX Preset**: Import custom `.dtpreset` or `.dtstyle` AgX presets from darktable or file. They also appear in the **AgX** module's preset menu in Advanced mode.
 - **Delete AgX Preset**: Remove presets you loaded with **Load AgX Preset**. Delete a preset saved in Advanced mode from the **AgX** module's preset menu.
 
 If you delete the preset that new raw photos use, new raw photos go back to **AgX Default**. Photos already edited with a deleted preset keep their look.
+
+### Match the camera's JPEG
+
+Start a RAW photo from the look the camera gave its own JPEG.
+
+1. Open a RAW photo.
+2. In **Basic**, set **Profile** to **Match Camera**. After a second or two, the
+   photo takes on the brightness, contrast and colors of the camera's JPEG.
+3. Adjust the photo as usual. The sliders do not move when you match, so each
+   one starts from the matched look.
+
+To leave the match, choose another profile. Your slider changes stay. The photo
+remembers its match, so choosing **Match Camera** again brings back the same look.
+
+- **Which JPEG:** Immage uses the JPEG beside the RAW when the camera saved both,
+  such as `IMG_1.JPG` beside `IMG_1.ORF`. Otherwise it uses the preview inside
+  the RAW. If neither shows the same picture, the photo does not change.
+- **Black and white JPEGs:** Immage sets **Treatment** to **B&W** and matches the
+  tones. Set **Treatment** back to **Color** to see the photo in color.
+- **Highlights and shadows:** The RAW keeps its full range. Use **Highlights** and
+  **Shadows** to bring back detail that the JPEG lost.
+- **Auto:** **Auto** in **Tone** sets the sliders and keeps the matched look.
+- **Several photos:** Copy **Profile** to other photos, or save it in a preset.
+  Each photo is matched to its own JPEG. A photo without one keeps its profile.
+- **New RAW photos:** To start each new RAW photo this way, set **Profile** in
+  [Preferences › New Photos](preferences.md#new-photos).
+
+The match is close, not exact. Effects that change only part of the picture, such
+as the camera's shadow recovery, sharpening and vignetting, are not copied.
 
 **Treatment**: **Color** or **B&W** (swaps HSL for **B&W Mix**).
 

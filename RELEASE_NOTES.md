@@ -31,6 +31,12 @@ Improvements
   tab, from muted to rich and from airy to deep. You can also adjust the photo's
   main colors, light the subject, and pick colors that go together. Skin tones
   stay natural, and your own color grading is kept. Thanks to @ssarangi.
+- **Match Camera:** Give a RAW photo the look of the camera's own JPEG with
+  **Profile › Match Camera** in **Basic**. Your sliders stay where they are, and
+  you can keep editing from there. Copy the profile to other photos and each one
+  is matched to its own JPEG. New RAW photos can start with it: see
+  **Preferences › New Photos › Profile**. See
+  [Match the camera's JPEG](app/docs/adjustments.md#match-the-cameras-jpeg).
 - **AI assistants:** Connect apps such as Claude, ChatGPT Codex, Gemini CLI and
   LM Studio with one click in **Preferences › General › AI assistant**. If you
   allow it, an assistant can choose photos from one folder and make books with

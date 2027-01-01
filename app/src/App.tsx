@@ -6,7 +6,7 @@ import { type LibraryNavigation } from "./useJustifiedFilmstrip";
 import { FOLDER_PATTERN, folderPath } from "./exportTokens";
 import { FolderEdits } from "./folderEdits";
 import { useAgxProfiles } from "./agxProfiles";
-import { profileSelection, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalanceProfile, moduleName, REMOVAL_OP, TM_AGX, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS } from "./manifest";
+import { profileSelection, PROFILE_MATCH, cameraRange, heldCameraLook, AGX_USER_FIRST, agxRuns, isAgxProfile, isColorBalanceProfile, moduleName, REMOVAL_OP, TM_AGX, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS } from "./manifest";
 
 
 
@@ -2841,6 +2841,7 @@ export default function App() {
   const resetAll = () => {
     const s = session.current;
     if (!s) return;
+    profilePick.current++;
     record(["reset"]);
     holdRecord.current = true;
     try {
@@ -2991,23 +2992,45 @@ export default function App() {
   const isStepped = (id: string) => {
     const c = controlById.get(id);
     return !c || c.kind === "choice" || c.kind === "toggle" || id.endsWith("pn") || id === "tc_mode"
-      || id.endsWith("_hash");
+      || id.endsWith("_hash")
+      // Match Camera's settings are one look with its range
+      || id.startsWith("cam_") || (amount?.preset.profile === PROFILE_MATCH && (id === "agx_black" || id === "agx_white"));
   };
   // a preset with a film simulation turns it on or off as the Film
   // Simulation panel does: on, it turns off a converted negative, asking
   // first; off, its tools go back to the modules Preferences picks
+  // the profile or preset picked last: a match still under way for another is dropped
+  // and so is one from before an undo, a reset or a change of tone mapper: it
+  // would land on what they left, and take the redo history with it
+  const profilePick = useRef(0);
+  const matchCanceled = (e: unknown) => /canceled/.test(String(e));
+  const cameraMatchError = (e: unknown) => /no camera JPEG/.test(String(e)) ? t("app.status.cameraMatchNone")
+    : /does not match/.test(String(e)) ? t("app.status.cameraMatchDiffers") : t("app.status.cameraMatchError", { error: String(e) });
   const resolvedPresetValues = (preset: Preset, s: Session) => {
     const values = withModuleChoices(filterValuesForPhoto(presetValues(preset), s.toneMappable, s.lensEmbedded), s.values);
     if (values.sf_on === 1 && s.values.neg_on === 1) {
       Object.assign(values, Object.fromEntries(negOffEntries(s)), SF_CHOICES);
     }
     if (values.sf_on === 0 && s.values.sf_on === 1) Object.assign(values, Object.fromEntries(sfOffEntries(s)));
+    // Match Camera is this photo's own; before it has one, applyPreset asks for it
+    if (values.profile === PROFILE_MATCH) Object.assign(values, heldCameraLook(s.values));
     return values;
   };
-  const applyPreset = (preset: Preset, swap = false) => {
+  const applyPreset = (preset: Preset, swap = false, matched?: Values) => {
     const s = session.current;
     if (!s) return;
-    const values = resolvedPresetValues(preset, s);
+    const values = matched ?? resolvedPresetValues(preset, s);
+    if (values.profile === PROFILE_MATCH && !heldCameraLook(values)) {
+      const pick = ++profilePick.current;
+      let failed = "";
+      setStatus(t("app.status.matchingCamera"));
+      void s.withCameraMatch(values, (e) => { failed = cameraMatchError(e); }).then((own) => {
+        if (profilePick.current !== pick || !isLive(s)) return;
+        applyPreset(preset, swap, own);
+        setStatus(failed || t("editingPresets.applied", { name: preset.name }));
+      }, (e) => { if (profilePick.current === pick && isLive(s) && !matchCanceled(e)) setStatus(cameraMatchError(e)); });
+      return;
+    }
     // AI Denoise in place is put on a photo only once the user allowed it
     if (values.aidn_on === 1 && !denoiseModeStore.inPlaceAllowed()) {
       void denoiseModeStore.allowInPlace("paste").then((yes) => {
@@ -3019,7 +3042,7 @@ export default function App() {
     if (filmOn && s.values.neg_on === 1 && !swap) {
       setExclusive({ title: t("app.panel.filmSimulation"),
                      body: t("app.film.presetTurnsOffNegative"),
-                     go: () => { if (session.current === s) applyPreset(preset, true); } });
+                     go: () => { if (session.current === s) applyPreset(preset, true, matched); } });
       return;
     }
     const before = Object.fromEntries(Object.keys(values).map((id) => [id, s.values[id]]));
@@ -4669,9 +4692,11 @@ export default function App() {
       const z = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
       if (gone()) return;
       const { exposure, ...key } = autoExposure(s.values.exposure, z);
-      if (exposure !== s.values.exposure) quietly(() => changeMany(run.write([["exposure", exposure]])));
-      let range: [string, number][] = [];
-      if (agxRuns(s.values)) {
+      const camera = cameraRange(s.values);
+      const lit = exposure - (camera?.shift ?? 0);
+      if (lit !== s.values.exposure) quietly(() => changeMany(run.write([["exposure", lit]])));
+      let range: [string, number][] = camera?.range ?? [];
+      if (agxRuns(s.values) && !camera) {
         await s.settled();
         if (gone()) return;
         const r = await commands.agxAuto();
@@ -7443,6 +7468,7 @@ export default function App() {
     if (!s || s.abandoned) return;
     autoPending.current.drop();
     dropAutoTone();
+    s.stopMatch();
     // its failure is close()'s to report
     await s.settled().catch(() => {});
     sending();
@@ -8386,7 +8412,9 @@ export default function App() {
         if (!o.abandoned) {
           // cancel any in-flight base render of the outgoing photo before reading
           // its state so Paste Previous capture never waits on a 3072 px base frame
+          // nor on a fit to the camera's JPEG
           o.stopBase();
+          o.stopMatch();
           // module settings only when Copy Settings ticks a group with any and
           // the outgoing photo is not still at its unedited opening baseline
           const advanced = !o.isBaseline && copiesModules(loadCopyGroups())
@@ -8716,7 +8744,10 @@ export default function App() {
       }
       // and a raw with the profile chosen in Preferences, over the preset's
       // AgX Default (0) included: it puts back a profile the preset set
-      const profile = loadNewPhotosProfile();
+      const chosenProfile = loadNewPhotosProfile();
+      // Match Camera is AgX Default until the photo is fitted (matchNewPhoto)
+      const matchNew = !s.wasEdited && s.toneMappable && chosenProfile === PROFILE_MATCH;
+      const profile = chosenProfile === PROFILE_MATCH ? 0 : chosenProfile;
       if (!s.wasEdited && toneMappable && s.values.profile !== profile) {
         s.setMany(Object.entries(profileSelection(profile, toneMappable)));
         base.push({ op: "profile", name: profileLabel(profile, toneMappable).toLowerCase(),
@@ -8771,7 +8802,10 @@ export default function App() {
       setHistoryBase(base);
       setValues({ ...s.values });
       if (captureEdits) await applyCaptureEdits(s, captureKey, captureEdits);
-      else if (autoNew) void runAutoTone(true);
+      // it takes a second or two: the photo shows and can be edited or left
+      // meanwhile, and Auto measures what it set
+      if (matchNew) void matchNewPhoto(s, autoNew);
+      else if (!captureEdits && autoNew) void runAutoTone(true);
       // and without the noise reduction its model did, the first time it
       // opens, as an undo step
       if (back && denoised && session.current === s) {
@@ -8891,6 +8925,7 @@ export default function App() {
   const restore = (target: Snap) => {
     if (session.current?.closing) return;
     userEdits.current++;
+    profilePick.current++;
     // Undo/redo replaces the values a refinement would refine from.
     wbTarget.current = null;
     const s = session.current;
@@ -9206,10 +9241,12 @@ export default function App() {
           }
         }
         const unbalanced = "unbalanced" in result ? result.unbalanced : 0;
+        const unmatched = "unmatched" in result ? result.unmatched : 0;
+        const matchSkipped = unmatched ? t("app.status.pasteCameraMatchSkipped", { count: unmatched }) : "";
         message = result.error ? t("app.status.pasteError", { error: metadataErrorText(result.error) })
-          : editingPreset ? t("editingPresets.applied", { name: editingPreset.name })
+          : editingPreset ? t("editingPresets.applied", { name: editingPreset.name }) + matchSkipped
           : t("app.status.pasteSuccess", { count: targets.length, plural: targets.length === 1 ? "" : "s", skipped: skipped ? t("app.status.pasteSkipped", { count: skipped }) : "" })
-            + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "")
+            + (unbalanced ? t("app.status.pasteNegWbSkipped", { count: unbalanced }) : "") + matchSkipped
             // Mood's light needs a subject, which is each photo's own
             + ((frozen.values.mood_light ?? 0) > 0 ? ` ${t("fields.mood.subjectNotPasted")}` : "");
       } catch (e) { message = t("app.status.pasteError", { error: metadataErrorText(e) }); }
@@ -9460,6 +9497,7 @@ export default function App() {
     if (!from.length) return;
     // a pasted step is undone by reopening the photo, without restore
     userEdits.current++;
+    profilePick.current++;
     wbTarget.current = null;
     leaveBefore();
     for (let k = 0; k < steps && from.length; k++) {
@@ -9852,6 +9890,31 @@ export default function App() {
     } finally {
       setNegBusy(false);
     }
+  };
+  // Preferences' Match Camera on a new photo, once it shows. its starting
+  // point while nothing was edited, else a step of its own
+  const matchNewPhoto = async (s: Session, thenAuto: boolean) => {
+    const pick = ++profilePick.current, edits = userEdits.current;
+    let edited = false;
+    try {
+      const look = await s.matchCamera();
+      if (!isLive(s)) return;
+      edited = userEdits.current !== edits;
+      if (profilePick.current !== pick) { /* another look was picked meanwhile */ }
+      else if (s.isBaseline) {
+        s.setMany(Object.entries(look));
+        setValues({ ...s.values });
+        setHistoryBase((base) => [...base, { op: "profile", name: profileLabel(PROFILE_MATCH).toLowerCase(), label: "profile", enabled: true }]);
+      } else change(controlById.get("profile")!, PROFILE_MATCH, undefined, look);
+    } catch (e) {
+      if (!isLive(s)) return;
+      edited = userEdits.current !== edits;
+      if (profilePick.current === pick && !matchCanceled(e)) setStatus(cameraMatchError(e));
+    }
+    if (!thenAuto) return;
+    // Auto writes over the sliders without a step to undo: never the user's own edits
+    if (edited) setHistoryBase((base) => base.filter((i) => i.op !== "autotone"));
+    else void runAutoTone(true);
   };
   const applyCaptureEdits = async (s: Session, key: string, serialized: string) => {
     try {
@@ -10777,6 +10840,7 @@ export default function App() {
     const s = session.current;
     if (s?.closing) return;
     entries = [...new Map(entries)];
+    if (entries.some(([id]) => id === "profile" || id === "tm_mode")) profilePick.current++;
     if (!entries.length || entries.every(([id, v]) => s?.values[id] === v)) return;
     leaveBefore();
     editLeavesBefore();
@@ -10917,7 +10981,8 @@ export default function App() {
   };
   useEffect(() => startAssistantLive(() => assistantBridge.current), []);
 
-  const change = (c: Control, v: number, gesture?: number) => perf.time("slider.handler", () => {
+  // `fitted`: Match Camera's settings, once the engine has them
+  const change = (c: Control, v: number, gesture?: number, fitted?: Values) => perf.time("slider.handler", () => {
     if (session.current?.closing) return;
     if (c.id === "profile") {
       const s = session.current;
@@ -10928,13 +10993,26 @@ export default function App() {
         return;
       }
       const agxPick = v >= AGX_USER_FIRST || isAgxProfile(v) || (v === 0 && s.values.tm_mode !== TM_AGX);
+      // a pick made while a match is under way replaces it
+      const pick = ++profilePick.current;
+      if (v === PROFILE_MATCH && !fitted) {
+        setStatus(t("app.status.matchingCamera"));
+        void s.matchCamera().then((look) => {
+          if (profilePick.current !== pick || session.current !== s || !isLive(s)) return;
+          change(c, v, undefined, look);
+          setStatus(t(look.bw_mode ? "app.status.cameraMatchedGray" : "app.status.cameraMatched"));
+        }, (e) => {
+          if (profilePick.current === pick && isLive(s) && !matchCanceled(e)) setStatus(cameraMatchError(e));
+        });
+        return;
+      }
       if (agxPick) {
-        const sel = profileSelection(v, true);
+        const sel = fitted ?? profileSelection(v, true);
         const entries: [string, number][] = Object.entries(s.values.tm_mode === TM_AGX ? sel : { ...sel, tm_mode: TM_AGX });
         leaveBefore();
         editLeavesBefore();
         setAmount(null);
-        record(["profile"], "Profile");
+        record(fitted ? Object.keys(fitted) : ["profile"], "Profile");
         baseStale.current = true;
         s.disableOtherToneMappers({ op: "agx", priority: 0 });
         setValues((old) => ({ ...old, ...Object.fromEntries(entries) }));
@@ -10942,6 +11020,7 @@ export default function App() {
         return;
       }
     }
+    if (c.id === "tm_mode") profilePick.current++;
     if (session.current?.values[c.id] === v) return;
     leaveBefore();
     editLeavesBefore();

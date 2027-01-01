@@ -1321,6 +1321,14 @@ same suite) check the mask tools. The last needs
 Blocked without it. `mask-reset-sliders` (specs/mask-menu.mjs, no assistant) moves a mask's sliders
 again after Reset Mask Adjustments; it has not passed yet (its Undo check fails).
 
+## Match Camera
+
+`node verify/gui/run.mjs --config <config with a RAW fixture> --case match-camera`
+picks **Basic › Profile › Match Camera**, checks that the picture changes and the
+sliders stay, and takes it through undo, redo, an Exposure change and another
+profile. It then sets Match Camera under **Preferences › New Photos › Profile**
+and opens a second copy of the photo for the first time. Runs alone.
+
 ## AgX presets saved in Advanced mode
 
 `node verify/gui/run.mjs --config <config with a RAW fixture> --case agx-own-presets`
