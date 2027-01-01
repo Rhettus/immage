@@ -1493,17 +1493,21 @@ checks that each command the app sends is in the table.
 
 The engine
 holds one session, `_s` (`dt_engine_session_t`): the open image, its develop
-(`dt_develop_t`, the module list and history) and four pipes over it.
+(`dt_develop_t`, the module list and history) and five pipes over it.
 
 | Pipe | Built by | Input | Used for |
 |---|---|---|---|
 | `pipe` | `session_open_image` | the full raw (`DT_MIPMAP_FULL`) | every frame (`render`); `full_width` / `full_height`. `render`'s `skip` leaves ops out of one frame (drag drafts skip grain and diffuse). A `render` with an `id` can be stopped by `cancel_render` (`_stoppable_cancel` on `_render_stop`) |
-| `ppipe` | `session_ppipe_ready` | the full raw | `preview`, AI input, sampling, mask maps |
+| `ppipe` | `session_ppipe_ready` | the full raw | AI input, sampling, mask maps, and a `preview` the reduced raw cannot serve |
+| `spipe` | `_preview_pipe_ready` | the reduced copy (`_small_serves`) | `preview` (Look and Mood maps, preset tiles, hover) well inside the reduced raw. `_s.preview` is the pipe of the preview being made. On `spipe` and the small `drag` pipe demosaic runs on the CPU (`_small_demosaic_kept`), so its output stays in the pipe's cache and a frame of another size starts from it; a GPU run keeps only what comes after `demosaicscale` |
 | `drag` | `session_drag_ready` | a reduced copy of a mosaic raw (`_small_input`, 3072 px on the long edge) for a fitted frame well inside it; else the full raw | `render` with `draft`: a drag's frames, kept off the main pipe's cache so the release finds its earlier modules there |
 | `base` | `session_follower_ready` | the full raw | `render` with `base`: the idle whole-image render, on the GPU when there is one. `cancel_base` stops it (`_stoppable_cancel` on `_base_stop`, from the stdin reader thread `_read_requests`) |
 
-The preview pipe exists so trying a setting never touches the edit or the
-main pipe's cache.
+The preview pipes exist so trying a setting never touches the edit or the
+main pipe's cache. There are two because samples, masks and AI input need the
+full sensor's pixels, while on a 40 MP X-Trans raw the first tile of a Look or
+Mood map spent about 3 s demosaicking all of them. Switching one pipe's input
+would empty its cache each time.
 
 The drag pipe's reduced raw is made as darktable makes its own preview pipe's
 input (`mipmap_cache.c`, `_init_f`): the mosaic is kept and shrunk, so every
@@ -1511,7 +1515,7 @@ module from rawprepare on runs as on the full raw, at a reduced scale. On the
 full raw each move of a module before demosaic, or one that moves pixels
 (Transform, lens), demosaicked the whole sensor again however small the frame:
 470 to 570 ms a Rotate move for a 105 MP raw on an i7-9750H, 100 to 165 ms
-with the reduced raw. It is made at the first drag that can use it and freed
+with the reduced raw. It is made at the first drag or preview that can use it and freed
 with the photo. A frame at a set scale (zoomed in, a loupe), a diagnostic, an
 edit with AI denoise or in-place removals, whose data is the full sensor's
 (`_plane_acquire`), and the raw overexposure marks, which `rawoverexposed.c`
@@ -2412,6 +2416,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | [verify/session-save.test.mjs](../../../verify/session-save.test.mjs) | The page's Session on a real engine when saving goes wrong: a failed autosave retried on close, a close that waits for a save under way, an edit made during a save, an engine error with edits queued, a folder that cannot be written. |
 | [verify/quit-save.py](../../../verify/quit-save.py) | An edit the page has not saved yet survives the engine's end, by `quit`, by its input closing or by an app crash, for each kind of edit, and a stuck engine is gone in five seconds; a request that only reads saves nothing. A command that sometimes edits and sometimes reads (`module_state`, `hsl_custom`) sets `_s.unsaved` where it edits; the others carry `_CMD_EDITS`. Headless. |
 | [verify/numbered-neighbor.py](../../../verify/numbered-neighbor.py) | darktable reads `a_01.tif.xmp` as version 1 of `a.tif` even when `a_01.tif` is a photo of its own. `library.c` (`_import_own`) removes that version, or resets the row when it is the photo's only one, does not re-read a known photo that has no sidecar, and numbers a new copy past such photos (`library_copy`). Checked in either import order, over restarts and within one session, against the same photo alone in a folder. Headless. |
+| [verify/preview-pipes.test.mjs](../../../verify/preview-pipes.test.mjs) | A mask's map straight after a photo opens and after a small `preview`: the map commits its temporary module to `ppipe`, never to the pipe the last preview used. `PREVIEW_RAW=<large RAW>` adds the case that uses `spipe`. |
 | [verify/raf-metadata.cc](../../../verify/raf-metadata.cc) | Every Exif, XMP and IPTC field, the size and the previews of given Fujifilm RAFs, read from the start of their parts (`_read_raf_prefix`) and by Exiv2 from the whole file. Its head has the build command. |
 | [verify/idle-render-caches.py](../../../verify/idle-render-caches.py) | After 60 s without a request the main loop cuts each of the open photo's pipes to 1/64 of darktable's memory (`_rest` in main.c, which keeps what the next edit starts from in the main and drag pipes: the input of the module edited last and the scaled picture, `_demote_but_next`; a cut under memory pressure keeps only the former); the page asks for the same (`rest`) after 5 s in the grid. The photo stays open and renders the same after it. darktable never evicts lines it marks important, so a pipe can hold 64 lines whatever its limit; `_demote_lines` lets them go, oldest first, here and under memory pressure. `session_settle` does the like for the base and check pipes after each frame. Freed memory stays the engine's on macOS until the C library gives it back (`engine_trim_memory`): `_rest` always does, and `_give_back_after_work` does it for the thumbnail, analysis, export, CLIP, face and subject workers, which only count their finished jobs (`engine_trim_later`), once the main loop is quiet, no thumbnail or export job is left and none has ended for a tick of 2 s, or every 10 s in a long run. On macOS 27 the call returned in 0.0 ms and gave nothing back that we could see: Apple's newer allocator (xzone malloc) answers it with 0 and hands freed blocks back by itself, within minutes. |
 | [verify/decoded-pixels-release.py](../../../verify/decoded-pixels-release.py) | Decoded photos leave the engine's memory. darktable limits its full and float caches by count, not size, so `library_snapshot_remove` evicts what an export decoded, and `library_pixels_release` drops what nobody reads after 20 s without a request, or under memory pressure. While a photo is open, it and the photos last asked for by `prefetch` stay, except under pressure. Groups `export`, `browse`. |

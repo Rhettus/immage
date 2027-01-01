@@ -146,8 +146,8 @@ typedef struct dt_engine_session_t
   // once, not once each. every other command applies it first (_handle())
   gboolean in_set;
   dt_mipmap_buffer_t buf;
-  // a reduced copy of a mosaic raw for the drag pipe (session_drag_ready()),
-  // made at the first drag that can use it; `small_tried` once it was decided
+  // a reduced copy of a mosaic raw for the drag pipe (session_drag_ready())
+  // and previews, made at the first frame that can use it; `small_tried` once it was decided
   void *small_buf;
   int small_width, small_height;
   float small_iscale;
@@ -156,6 +156,15 @@ typedef struct dt_engine_session_t
   // trying a setting never touches the edit or the main pipe's cache
   dt_dev_pixelpipe_t ppipe;
   gboolean ppipe_ok;
+  // the same for a `preview` well inside the reduced raw (session_preview()):
+  // on the full one the first tile of a Look or Mood waits for a demosaic of
+  // the whole sensor. apart from ppipe, which samples and mask maps keep on
+  // the full raw, so neither empties the other's cache
+  dt_dev_pixelpipe_t spipe;
+  gboolean spipe_ok;
+  int spipe_gen;
+  // the pipe of the preview being made, or made last
+  dt_dev_pixelpipe_t *preview;
   // a slider drag's smaller frames (`render` with "draft"): in the main
   // pipe they filled its 64 cachelines, and after some 30 of them the
   // release reran from the raw
@@ -607,7 +616,8 @@ gboolean session_ppipe_ready(char **err);
 gboolean session_follower_ready(dt_engine_follower_t *f, char **err);
 gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, const int width, const int height,
                             const gboolean quick, char **err);
-void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_params_t *blend,
+// on one of the two preview pipes
+void session_preview_commit(dt_dev_pixelpipe_t *pipe, dt_iop_module_t *m, void *params, dt_develop_blend_params_t *blend,
                             const gboolean enabled);
 gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);
 gboolean session_save(char **err);

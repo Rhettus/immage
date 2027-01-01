@@ -2373,7 +2373,7 @@ static gboolean _cmd_preview(JsonObject *req, JsonBuilder *b, char **err)
   const char *rgba = json_object_get_string_member_with_default(req, "rgba", NULL);
   if(!rgba || !session_preview(req, &w, &h, err)) return FALSE;
   session_pixels_t pixels;
-  if(!session_pixels_get(&_s.ppipe, &pixels))
+  if(!session_pixels_get(_s.preview, &pixels))
   {
     *err = g_strdup("the preview left no pixels");
     return FALSE;
@@ -2385,7 +2385,7 @@ static gboolean _cmd_preview(JsonObject *req, JsonBuilder *b, char **err)
     *err = g_strdup_printf("could not write '%s'", rgba);
     return FALSE;
   }
-  session_settle(&_s.ppipe);
+  session_settle(_s.preview);
   json_builder_set_member_name(b, "width");
   json_builder_add_int_value(b, w);
   json_builder_set_member_name(b, "height");
@@ -2949,6 +2949,7 @@ static void _rest(void)
   {
     freed += _rest_pipe(&_s.pipe, TRUE);
     if(_s.ppipe_ok) freed += _rest_pipe(&_s.ppipe, FALSE);
+    if(_s.spipe_ok) freed += _rest_pipe(&_s.spipe, FALSE);
     if(_s.drag.ok) freed += _rest_pipe(&_s.drag.pipe, TRUE);
     if(_s.base.ok) freed += _rest_pipe(&_s.base.pipe, FALSE);
     if(_s.check.ok) freed += _rest_pipe(&_s.check.pipe, FALSE);
@@ -2963,6 +2964,7 @@ static void _trim(const gboolean pressure)
   {
     _trim_pipe(&_s.pipe, pressure, TRUE);
     if(_s.ppipe_ok) _trim_pipe(&_s.ppipe, pressure, FALSE);
+    if(_s.spipe_ok) _trim_pipe(&_s.spipe, pressure, FALSE);
     if(_s.drag.ok) _trim_pipe(&_s.drag.pipe, pressure, TRUE);
     if(_s.base.ok) _trim_pipe(&_s.base.pipe, pressure, FALSE);
     if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure, FALSE);
