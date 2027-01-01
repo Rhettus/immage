@@ -170,7 +170,7 @@ Adjust **Hue** (0–359°), **Saturation** (0–100), and **Luminance** for **Sh
 Make the colors of a photo richer or quieter, and its tones lighter or deeper, by moving one dot.
 
 1. Expand **Color Grading** and select the **Mood** tab.
-2. Look at the pad. Like the [Look pad](#give-a-photo-more-punch-with-the-look-pad), it shows your photo as each part of the pad would make it look. Left is **Rich**, right is **Muted**, up is **Airy** and down is **Deep**. The pad is square and shows the whole photo, so a tall or wide photo leaves empty bars. The bars are part of the pad, and you can drag the dot there too. The pad's picture stays still while you use the balls, the light and Color harmony. Watch the photo to see those changes.
+2. Look at the pad. Like the [Look pad](#give-a-photo-more-punch-with-the-look-pad), it shows your photo as each part of the pad would make it look. Left is **Rich**, right is **Muted**, up is **Airy** and down is **Deep**. The pad has the same shape as the Look pad. A landscape photo fills it, and a portrait photo sits in the center with empty bars at its sides. The bars are part of the pad, and you can drag the dot there too. The pad's picture stays still while you use the balls, the light and Color harmony. Watch the photo to see those changes.
 3. Drag the dot toward the mood you want. For a quiet, film-like street photo, drag right and down. The dot snaps to the center lines, so you can move along one axis only.
 4. Release the dot. The finished photo replaces the live preview as soon as it is ready. The text under the pad shows the amounts as you drag, for example **Muted 40 · Deep 20**.
 

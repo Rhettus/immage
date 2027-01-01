@@ -2321,7 +2321,7 @@ is skipped without it. `verify/shim.mjs` answers `ai_object_candidates` as
 `ai_cmds.rs` does.
 
 The Look pad and Mood's pad draw the whole photo inside the pad (`LookPad.tsx`'s
-surface, `surfaceSize` for the fitted frame): a photo of another shape leaves
+surface, `surfaceSize` for the fitted frame), both 3:2 (`.look-pad`): a photo of another shape leaves
 bars of the pad's background, which are pad all the same.
 
 Mood's pad is keyed as the Look pad is (`lookKey` in `PanelView`): the

@@ -1331,9 +1331,8 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 }
 .look-pad-box.disabled .look-pad { opacity: 0.4; cursor: default; }
 
-/* Color Grading > Mood (MoodPanel.tsx): the Look pad's parts on a square pad,
+/* Color Grading > Mood (MoodPanel.tsx): the Look pad's parts, 3:2 as well,
    the photo's colors as balls in one row, then the subject's group */
-.mood .look-pad { aspect-ratio: 1; }
 .mood-pad.flash .look-pad { animation: mood-flash 0.9s ease-out; }
 @keyframes mood-flash { from { outline-color: var(--accent); outline-width: 3px; } }
 /* the rows under the pad line up with the panel's slider rows */
