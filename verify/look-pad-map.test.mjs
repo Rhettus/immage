@@ -16,13 +16,13 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 globalThis.ImageData ??= class { constructor(p, w, h) { this.data = p; this.width = w; this.height = h; } };
 globalThis.createImageBitmap = async (i) => ({ width: i.width, height: i.height, close() {} });
 
-let slots = [], at = 0, effects = [];
+let slots = [], at = 0, effects = [], layoutEffects = [];
 const slot = (make) => slots[at++] ??= make();
-const effect = (run, deps) => {
+const effect = (run, deps, into = effects) => {
   const s = slot(() => ({}));
   if (s.deps && deps && deps.every((d, i) => Object.is(d, s.deps[i]))) return;
   s.deps = deps;
-  effects.push(() => { s.off?.(); s.off = run(); });
+  into.push(() => { s.off?.(); s.off = run(); });
 };
 globalThis.__react = { ...real,
   useRef: (v) => slot(() => ({ current: v })),
@@ -30,14 +30,14 @@ globalThis.__react = { ...real,
     const s = slot(() => ({ v: typeof v === 'function' ? v() : v }));
     return [s.v, (n) => { s.v = typeof n === 'function' ? n(s.v) : n; again(); }];
   },
-  useEffect: effect, useLayoutEffect: effect,
+  useEffect: (run, deps) => effect(run, deps), useLayoutEffect: (run, deps) => effect(run, deps, layoutEffects),
   useCallback: (f) => slot(() => ({ f })).f,
   useMemo: (make, deps) => {
     const s = slot(() => ({}));
     if (!s.deps || !deps.every((d, i) => Object.is(d, s.deps[i]))) { s.v = make(); s.deps = deps; }
     return s.v;
   },
-  useSyncExternalStore: (_subscribe, get) => get(),
+  useSyncExternalStore: (subscribe, get) => { effect(() => subscribe(() => again()), [subscribe]); return get(); },
 };
 await import('./load-app-ts.mjs');
 registerHooks({
@@ -54,14 +54,16 @@ registerHooks({
     source: `const R = globalThis.__react; export default R;`
       + Object.keys(real).filter((k) => /^[A-Za-z]+$/.test(k)).map((k) => `export const ${k} = R.${k};`).join('') },
 });
-const { LookPad } = await import('../app/src/LookPad.tsx');
+const { LookPad, beginPadOpening, showPadOpening, endPadOpening } = await import('../app/src/LookPad.tsx');
 const { blendAt, LOOK_X, LOOK_Y } = await import('../app/src/lookPadModel.ts');
 
+// as React: every layout effect, then the others
+const takeEffects = () => { const run = [...layoutEffects, ...effects]; effects = []; layoutEffects = []; return run; };
 let props, view = LookPad, queued = false;
 function render() {
   at = 0;
   view(props);
-  const run = effects; effects = [];
+  const run = takeEffects();
   run.forEach((f) => f());
 }
 function again() {
@@ -69,7 +71,7 @@ function again() {
   queued = true;
   queueMicrotask(() => { queued = false; render(); });
 }
-const mount = (p, of = LookPad) => { slots = []; effects = []; view = of; props = p; render(); };
+const mount = (p, of = LookPad) => { slots = []; takeEffects(); view = of; props = p; render(); };
 const unmount = () => { for (const s of slots) s.off?.(); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (ok, what) => {
@@ -78,6 +80,7 @@ const until = async (ok, what) => {
 };
 const photo = (more = {}) => {
   const s = { imgid: 7, idle: true, idleButBase: true, baseCanWait: false, comparing: false, sizes: [],
+    padsTurn: false, ended: 0, endPadTurn() { s.ended++; s.padsTurn = false; },
     async preview(size) {
       assert.ok(!s.busy, 'one render at a time');
       s.busy = true; await sleep(2); s.busy = false;
@@ -106,6 +109,53 @@ test('nine small frames fill the pad before any at the photo\'s size; a zoom ren
   await sleep(1000);
   assert.deepEqual(s.sizes, []);
   unmount();
+});
+
+test('the pad fills in its turn before the first sharp frame, and hands the engine back with its last picture', async () => {
+  // a photo just opened: its sharp frame is asked for, so nothing is idle
+  const s = photo({ idle: false, idleButBase: false });
+  mount(pad(s));
+  await sleep(500);
+  assert.deepEqual(s.sizes, [], 'not before its turn');
+  s.padsTurn = true;
+  await until(() => s.ended, 'the turn handed back');
+  assert.equal(s.sizes.length, 9, 'all nine, and none of the large ones');
+  assert.equal(s.ended, 1);
+  await sleep(900);
+  assert.equal(s.sizes.length, 9, 'the large ones wait for the sharp frame');
+  unmount();
+});
+
+test('the pad shows the opening photo\'s own picture, never the last photo\'s, until its frames are in', async () => {
+  const drawn = [], ctx = new Proxy({}, { get: (_, k) => k === 'drawImage' ? (what) => drawn.push(what)
+    : k === 'getImageData' ? (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) })
+    : k === 'createImageData' ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) })
+    : k === 'putImageData' ? () => drawn.push('looks') : () => {}, set: () => true });
+  const el = () => ({ width: 0, height: 0, getContext: () => ctx, getBoundingClientRect: () => ({ width: 30, height: 20 }) });
+  const was = [document.createElement, globalThis.getComputedStyle, globalThis.__made];
+  document.createElement = el;
+  globalThis.getComputedStyle = () => ({ direction: 'ltr' });
+  const canvas = el();
+  globalThis.__made = (type, p) => { if (type === 'canvas') p.ref.current = canvas; };
+  try {
+    const old = photo(), next = photo({ imgid: 8 });
+    mount(pad(old)); render();
+    await until(() => old.sizes.length >= 18 && drawn.includes('looks'), 'the first photo fills the pad');
+    drawn.length = 0;
+    beginPadOpening(old);
+    await sleep(20);
+    assert.deepEqual(drawn, [], 'the last photo is gone at once');
+    showPadOpening({ width: 3000, height: 2000 });
+    await sleep(20);
+    assert.equal(drawn.at(-1).width, 1000, 'the opening picture, made small');
+    assert.ok(!drawn.includes('looks'));
+    const shown = drawn.length;
+    props = { ...props, session: next }; render();
+    await sleep(20);
+    assert.ok(drawn.length > shown && !drawn.includes('looks'), 'still it, for the new photo');
+    await until(() => next.sizes.length && drawn.at(-1) === 'looks', 'then the new photo\'s looks');
+    unmount();
+  } finally { endPadOpening(); [document.createElement, globalThis.getComputedStyle, globalThis.__made] = was; }
 });
 
 test('one set serves both pad and drag when the requested resolutions match', async () => {
@@ -351,11 +401,11 @@ test('each pad knows the edits of every panel, though its panel is given only it
       const made = [];
       globalThis.__made = (type, p) => made.push([type, p]);
       try {
-        slots = hooks; effects = []; at = 0;
+        slots = hooks; takeEffects(); at = 0;
         PanelView({ panel, open: true, session, sessionRevision: 1, values, histograms, lookView, mood, photos: [], pick: null,
           onToggle() {}, onChange() {}, onChangeMany() {}, onPreview() {}, onTurn() {}, onPicked() {}, onAdvancedEdit() {},
           onToneMapperGuard() {}, onJumpAdvanced() {}, onPeek() {}, onOptionPreview() {} });
-        const run = effects; effects = []; run.forEach((f) => f());
+        const run = takeEffects(); run.forEach((f) => f());
         const next = made.find(([type]) => type === PanelWidget)[1];
         const changed = widget ? [...new Set([...Object.keys(widget), ...Object.keys(next)])].filter((k) => !Object.is(widget[k], next[k]) && !PASSED_ON.has(k)) : ['mount'];
         widget = next;
@@ -363,7 +413,7 @@ test('each pad knows the edits of every panel, though its panel is given only it
         if (!changed.length) return changed;
         drawn++; made.length = 0; slots = []; at = 0;
         PanelWidget.type(widget);
-        effects = [];
+        takeEffects();
         pad = made.find(([type]) => type === view)[1];
         return changed;
       } finally { globalThis.__made = null; }

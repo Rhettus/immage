@@ -72,6 +72,12 @@ Improvements
   separate copy. Suggested by @cjoliprsf (#180).
 - **Look pad:** The pad now shows your whole photo, changing smoothly from edge to
   edge, instead of nine tiles. Thanks to @ssarangi.
+- **AI models:** Get every optional model at once with **Agree & Download all
+  models…** in **Preferences › General › AI models**. Immage shows each model's
+  size and license first. When the Smart search or Faces model arrives, Immage
+  asks whether to reindex your library. Thanks to @ssarangi (#204).
+- **Library Index:** Click the icon of an indexed folder and select **Reindex**
+  to read the details of all its photos again. Thanks to @ssarangi (#204).
 - **Auto Cull:** **Apply** can give each set of similar photos its own keyword and
   color label, so you can find the sets later. Suggested by @fourdogslong (#181),
   thanks to @ssarangi.
@@ -128,7 +134,15 @@ Performance
 - **When memory runs low:** Immage frees more of the memory it does not need. On
   a Mac, it now also notices sooner that memory is short.
 - **Opening and switching photos:** Immage no longer draws a new RAW photo twice
-  when you open it, or redraws the photo you are leaving.
+  when you open it, and it stops drawing a photo as soon as you leave it. Thanks
+  to @ssarangi (#204).
+- **Look and Mood on large RAW photos:** The pads' pictures appear sooner, and
+  dragging the dot is ready sooner. When you open a photo, the pads show it
+  at once, and the Look pad fills in before the sharp photo replaces the preview.
+  Thanks to @ssarangi (#204).
+- **Navigator:** It now follows the photo as you drag a slider or a pad's dot,
+  point at a preset or edit while zoomed in. When you open another photo, it no
+  longer keeps showing the last one. Thanks to @ssarangi (#204).
 - **Advanced mode:** More modules show your changes while you drag a slider.
 - **Look and Mood:** The finished photo appears as soon as it is ready when you
   release the dot. The first move of either dot on a photo is faster. Thanks to
@@ -136,6 +150,12 @@ Performance
 
 Bug fixes
 
+- **Filmstrip while a folder loads:** The open photo now keeps its border and
+  stays in view while Immage is still reading the folder. Thanks to @ssarangi
+  (#204).
+- **Zooming while a photo opens:** A zoom level you pick in the **Navigator**
+  before the photo is ready now takes effect as soon as it is. Thanks to
+  @ssarangi (#204).
 - **Photos with damaged metadata:** One such photo no longer stops a folder from
   loading, and you can still edit it. If Immage cannot save the photo, it tells
   you which field to correct. Files that cannot be opened are now listed instead

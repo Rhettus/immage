@@ -43,7 +43,13 @@ check the result.
   (`dt_exif_img_check_additional_tags`) and the preview fallback of sized
   thumbnails also use `_read_metadata`: it grows TIFF prefixes while
   Exiv2 reports missing metadata, ignoring missing pixel strips, then falls
-  back to a heap-backed read that reuses the prefix. For TIFF, ORF and RW2
+  back to a heap-backed read that reuses the prefix. A Fujifilm RAF has its
+  metadata in an embedded JPEG and at the head of the TIFF block that also
+  holds the sensor data, and Exiv2 reads both whole: `_read_raf_prefix` gives
+  it the start of each, with the block's length cut to match, so about 0.6 MB
+  is read instead of the file (`verify/raf-metadata.cc` compares every field
+  with a whole read). `dt_exif_open_metadata` hands the same reader to the
+  engine (`strip.cc`). For TIFF, ORF and RW2
   signatures that whole-file read is done before darktable's global
   `exiv2_threadsafe` lock is taken, so only the parse holds it and one large
   file does not stall other photos' metadata (`verify/exiv2-lock.py`). CRW

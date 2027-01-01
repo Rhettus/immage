@@ -171,6 +171,26 @@ test('when Resume cannot go on, the card, the row and the header give the reason
   assert.equal(M.sourceState(stopped(), { pipeline: true }, scan('offline')), 'indexing');
 });
 
+test('Reindex is offered for a folder that is indexed and answers, never for an empty, stopped or away one', () => {
+  const asked = [];
+  const actions = Object.fromEntries(['onPause', 'onResume', 'onStop', 'onRetry', 'onReindex', 'onOpen', 'onDismiss'].map((k) => [k, () => asked.push(k)]));
+  const whole = (over = {}) => stopped({ photos: 12, state: 'online', ...over });
+  const labels = (source, ended) => nodes(IndexCard({ source, jobs: undefined, ended, actions }))
+    .filter((n) => n.type === 'button' && /^btn/.test(n.props.className)).map((b) => b.props);
+  const done = { scan: { source_id: 1, state: 'done', elapsed_s: 1, found: 12, folders: 1, incomplete_dirs: [], error: null },
+    meta: { source_id: 1, state: 'done', elapsed_s: 1, total: 12, done: 12, failed: 0, unparsed: 0, error: null } };
+  const partial = { scan: { ...done.scan, state: 'done', incomplete_dirs: ['x'] } };
+  for (const ended of [undefined, done, partial]) {
+    const b = labels(whole(), ended).find((p) => p.children === 'Reindex');
+    assert.ok(b, JSON.stringify(ended));
+    b.onClick();
+  }
+  assert.deepEqual(asked, ['onReindex', 'onReindex', 'onReindex']);
+  assert.ok(!labels(whole({ photos: 0 })).some((p) => p.children === 'Reindex'));
+  assert.ok(!labels(whole(), { scan: { ...done.scan, state: 'failed', error: 'x' } }).some((p) => p.children === 'Reindex'));
+  assert.ok(!labels({ ...whole(), availability: { state: 'Offline', detail: { reason: 'unmounted' } } }).some((p) => p.children === 'Reindex'));
+});
+
 test('catalogStore: indexSource failure records ended error, rebuild skips offline/Accelerator, remove clears jobs/ended', async () => {
   const onlineLocal = stopped({ id: 10, name: 'Local' });
   const offlineNas = { ...stopped({ id: 11, name: 'Offline' }), availability: { state: 'Offline', detail: { reason: 'unmounted' } } };

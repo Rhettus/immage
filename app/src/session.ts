@@ -116,6 +116,9 @@ const DRAFT_STEPS = [1, 0.7, 0.5];
 // been left alone before it is read again, at first and at most
 const READ_QUIET_MS = 150;
 const READ_QUIET_MAX_MS = 2400;
+// the pad's turn before a RAW's first sharp frame (Session.padTurn): how long
+// a pad has to ask for its pictures, and the longest the frame waits for them
+const PAD_ASKS_MS = 800, PAD_TURN_MS = 5000;
 const DRAG_PAUSE_MS = 400, DRAG_MIN_FRAMES = 3, DRAG_FAR_OVER = 2;
 const draftSteps = new Map<string, number>();
 export type DraftLimits = { target: number; smallest: number; start?: number };
@@ -269,6 +272,8 @@ export class Session {
   // The editor supplies its current engine epoch only while this session owns it.
   readoutEpoch: () => number | null = () => null;
   private pipeActivity = 0;
+  // unchanged while nothing was asked of the photo: a picture made since is of the edit as it is
+  get activity() { return this.pipeActivity; }
   // edits asked for, whichever queue they take: pipeActivity counts renders too
   private editActivity = 0;
   private stepActivity = 0;              // the part of it that is no drag or slider under way
@@ -561,7 +566,8 @@ export class Session {
   // the engine gives only to a photo already edited (`pipeless`)
   static async open(path: string, imgid: number | null, size: Session["size"], onFrame: Session["onFrame"],
                     onError: Session["onError"], background = false,
-                    editOnly: "decoded" | "any" | null = null, deferFreshRawRender = false): Promise<Session> {
+                    editOnly: "decoded" | "any" | null = null, deferFreshRawRender = false,
+                    padFirst: ((edited: boolean) => boolean) | null = null): Promise<Session> {
     const opened = await traced("open_image", () =>
       commands.openImage(path, imgid !== null && imgid > 0 ? imgid : null, background ? editOnly : null));
     const s = new Session(size, onFrame, onError, background);
@@ -571,6 +577,7 @@ export class Session {
     s.wasEdited = !opened.fresh;
     s.baseline = opened.fresh;
     s.openingRenderHeld = deferFreshRawRender && opened.fresh && opened.raw && !background;
+    if (padFirst && opened.reduced && !background) { s.padFirst = padFirst; s.padTurn = "due"; }
     s.raw = opened.raw;
     s.ldr = opened.ldr ?? !opened.raw;
     s.look = opened.look;
@@ -1518,7 +1525,10 @@ export class Session {
 
   // refuse edits from now on, and take them again (the photo stays open)
   hold() { this.held = true; }
-  release() { this.held = false; }
+  release() { this.held = this.away = false; }
+  // stopSharp() ran: edits still go in, but nothing more is rendered. the one
+  // that releases the photo asks for its frame again
+  private away = false;
 
   // an edit asked for before the hold, whose values were only ready now. the
   // one leaving the photo waits for it before close(). `f` must not wait
@@ -3282,7 +3292,18 @@ export class Session {
   // date. `sent` once the stop has gone. ordinary frames are not stopped: in
   // the fitted view they take a few hundred ms, and a stop made quick clicks
   // slower (notes/perf-cancel-sharp.md)
-  private sharp: { sent: boolean } | null = null;
+  // `leaving`: only leaving the photo stops it (stopSharp), not an edit
+  private sharp: { sent: boolean; leaving: boolean } | null = null;
+  // the photo is being left: its settled frame under way, which can take
+  // seconds, would hold the next photo's open, as would the pad's turn. the
+  // edits sent with it are in the engine either way
+  stopSharp() {
+    this.away = true;
+    this.endPadTurn();
+    if (!this.sharp || this.sharp.sent) return;
+    this.sharp.sent = true;
+    traced("cancel_render", () => commands.cancelRender()).catch(() => {});
+  }
   // a RAW-stage change has reached the engine and no sharp frame has shown it
   // yet: that frame reruns demosaic. a slider's drag sends its value with its
   // drafts, so the frame on release carries no RAW-stage edit of its own
@@ -3419,6 +3440,38 @@ export class Session {
     this.warmedKey = "";
     this.draftTimedAt = -Infinity;
   }
+  // the Look or Mood pad on show still has pictures to render (LookPad.tsx)
+  padFilling: (() => boolean) | null = null;
+  // a RAW opens with a picture of it on screen already, while its first sharp
+  // frame takes seconds. the pad's nine small pictures go first, and put it
+  // off by the time they take (4 to 5 s on a busy Quadro P520, 26 MP): "due" until the photo's settings are in the engine, "on"
+  // while the pump leaves the engine to the pad. it ends with the pad's last
+  // picture, at the user's first edit, at a zoom, at Before, on leaving the
+  // photo, when no pad asks, or after PAD_TURN_MS. without a reduced raw
+  // (`reduced`, or AI Denoise on among the opening's settings) the first of
+  // them needs the full one demosaiced, as the sharp frame does: no turn
+  private padFirst: (edited: boolean) => boolean = () => false;
+  private padTurn: "due" | "on" | null = null;
+  private padTimers: ReturnType<typeof setTimeout>[] = [];
+  get padsTurn() { return this.padTurn === "on" && !this.busy; }
+  endPadTurn() {
+    if (!this.padTurn) return;
+    this.dropPadTurn();
+    void this.pump();
+  }
+  private dropPadTurn() {
+    this.padTurn = null;
+    for (const timer of this.padTimers) clearTimeout(timer);
+    this.padTimers = [];
+  }
+  private beginPadTurn() {
+    this.padTurn = "on";
+    if (this.padTimers.length) return;
+    this.padTimers = [
+      setTimeout(() => { if (!this.padFilling?.()) this.endPadTurn(); }, PAD_ASKS_MS),
+      setTimeout(() => this.endPadTurn(), PAD_TURN_MS),
+    ];
+  }
   private warmTimer: ReturnType<typeof setTimeout> | undefined;
   warmDrafts() {
     clearTimeout(this.warmTimer);
@@ -3429,6 +3482,8 @@ export class Session {
     this.warmTimer = setTimeout(() => {
       if (this.closing || this.dead || this.viewing || this.pipeActivity !== activity
           || !this.idle || this.editFrame !== null || this.size().draft) return;
+      // a pad on show fills in first: the user looks at it
+      if (this.padFilling?.()) { this.warmDrafts(); return; }
       this.needWarm = true;
       void this.pump();
     }, 200);
@@ -3686,6 +3741,7 @@ export class Session {
   // its way here, some 90 ms on Windows, and the edit that stopped it would
   // sit behind that; it is dropped instead
   private async idleRender(view: View, every: boolean, use: (f: Frame) => void, have: Frame[] = []) {
+    if (this.away) return;
     let wake = () => {};
     const woken = new Promise<void>((r) => { wake = r; });
     const run = { stale: false, wake, copy: every ? view.scale ?? null : null, loupe: !!view.loupe };
@@ -3739,6 +3795,15 @@ export class Session {
 
   private async pump() {
     if (this.openingRenderHeld || this.backgroundFailure || this.gone) return;
+    if (this.padTurn === "on") {
+      const over = this.viewing || this.leaving || this.away || this.closing || this.baselineEnd
+        || this.size().scale !== undefined;
+      if (over || (this.imagePending && !this.baseline)) this.dropPadTurn();
+      // the opening's own late settings (the camera JPEG's crop): in, then
+      // the pad goes on with them
+      else if (this.imagePending) this.padTurn = "due";
+      else return;
+    }
     this.pipeActivity++;
     this.yieldMatch();
     if (this.busy) {
@@ -3758,7 +3823,7 @@ export class Session {
         traced("cancel_base", () => commands.cancelBase()).then(() => perf.event("base.cancelSignalSent", { requestIds }))
           .catch(() => perf.event("base.cancelSignalFailed", { requestIds }));
       }
-      if (this.sharp && !this.sharp.sent && this.imagePending) {
+      if (this.sharp && !this.sharp.sent && !this.sharp.leaving && this.imagePending) {
         this.sharp.sent = true;
         perf.event("sharp.cancelRequested");
         traced("cancel_render", () => commands.cancelRender()).catch(() => perf.event("sharp.cancelSignalFailed"));
@@ -4315,6 +4380,33 @@ export class Session {
           job = begin();
           continue;
         }
+        if (this.padTurn === "due" && (drag || this.viewing || this.background || this.leaving || this.closing
+            || this.size().draft || this.size().scale !== undefined || this.values.aidn_on === 1
+            || !this.padFirst(this.wasEdited))) this.dropPadTurn();
+        if (this.padTurn === "due") {
+          const first = [...this.dirty];
+          this.dirty.clear();
+          this.aheadReduced = null;
+          const settings = first.map((op) => {
+            this.draftKeep.add(op.split("#")[0]);
+            this.staleAdvanced(op);
+            return this.mappedEdit(op);
+          });
+          // the frame after shows a quick one first, as if they came with it
+          if (first.some((op) => RAW_STAGE.has(op.split("#")[0]))) this.rawRerun = true;
+          for (const edit of settings) await this.pumpTyped("set_params", () => commands.setParams(edit));
+          if (first.length) { this.changed(); this.markUnsaved(); }
+          this.needRender = true;
+          // ended while they went in (a zoom): the frame is wanted now
+          if (this.padTurn !== "due") continue;
+          // more came meanwhile: the opening's goes in the same way, the user's ends the turn
+          if (this.imagePending || this.baselineEnd || this.viewing || this.leaving || this.closing) {
+            if (!this.baseline) this.dropPadTurn();
+            continue;
+          }
+          this.beginPadTurn();
+          break;
+        }
         const ops = drag ? [drag.op] : [...this.dirty];
         if (drag) this.advancedDirty.delete(instanceKey(drag));
         this.dirty.clear();
@@ -4336,7 +4428,7 @@ export class Session {
         this.aheadReduced = null;
         // Batch edits use the same module maps and mask transport, without
         // rendering previews for photos that are not on screen.
-        if (this.background || this.leaving) {
+        if (this.background || this.leaving || this.away) {
           for (const edit of edits) await this.pumpTyped("set_params", () => commands.setParams(edit));
           continue;
         }
@@ -4380,15 +4472,19 @@ export class Session {
             sent = [];
             // a quick frame drawn puts the drag pipe on the reduced raw too
             if (quick) this.warmedKey = "";
-            const now = this.size();
-            const sameView = requestedKey === this.frameKey(now, !!this.before) && !now.draft;
+            if (this.away) { progress(job); continue; }
+            const sameView = () => {
+              const now = this.size();
+              return requestedKey === this.frameKey(now, !!this.before) && !now.draft;
+            };
             // shown while the view is the one it was drawn for, even when a
             // newer edit waits: steps made faster than a quick frame (arrow
             // keys on a slider) still show each one that is drawn
-            if (quick && sameView) { this.onFrame({ ...quick, before }); quickShown = true; }
+            if (quick && sameView()) { this.onFrame({ ...quick, before }); quickShown = true; }
             // another edit, or the view changed: that one's quick frame comes
-            // next, and this sharp one is not wanted
-            if (this.dirty.size || !sameView) {
+            // next, and this sharp one is not wanted. asked again: showing the
+            // quick one can make a zoom that waited for it
+            if (this.dirty.size || !sameView()) {
               this.needRender = true;
               // the sharp frame was not rendered: the next one, whatever its
               // edit, shows a quick frame first
@@ -4401,17 +4497,21 @@ export class Session {
           // newer edit may stop this one (cancel_render)
           const cancelable = quickShown || (this.rawUnsharp && !view.draft && !drag && !before
             && view.scale === undefined && this.raw && !!this.values.capture);
-          if (cancelable) this.sharp = { sent: false };
+          // and any settled frame is stopped once its photo is left (stopSharp)
+          const stoppable = cancelable || (!view.draft && !drag);
+          if (stoppable) this.sharp = { sent: false, leaving: !cancelable };
           try {
-            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent, undefined, cancelable,
+            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent, undefined, stoppable,
                                       false, reduced);
           } catch (error) {
             // stopped for a newer edit, which renders next with its own
             // quick frame; the photo keeps this edit's quick frame meanwhile
             // the app rejects with the engine's text, the Node harness with an Error of it
-            if (cancelable && String(error).replace(/^Error: /, "") === "canceled" && !this.gone) {
+            if (stoppable && String(error).replace(/^Error: /, "") === "canceled" && !this.gone) {
               perf.count("nativeFramesDiscarded");
-              this.needRender = true;
+              // none for a photo being left; one that stays open after all
+              // is rendered again (App's restoreViewer, closeNow)
+              this.needRender = !this.away;
               // demosaic's output went with the stop, so even an edit after
               // it renders the sharp frame again: a quick frame first, and
               // stoppable in turn
@@ -4423,7 +4523,7 @@ export class Session {
             if (drag && !this.gone) await this.reread(drag.op).catch(() => {});
             throw error;
           } finally {
-            if (cancelable) this.sharp = null;
+            if (stoppable) this.sharp = null;
           }
           if (!view.draft) { this.keepFrame(key, f); this.rawUnsharp = false; }
           else this.draftTimed(f, edits.length);
@@ -4543,6 +4643,7 @@ export class Session {
   // what was not yet saved is lost
   abandon() {
     this.dead = true;
+    this.dropPadTurn();
     this.notifyProgress();
     clearTimeout(this.warmTimer);
     window.clearTimeout(this.saveTimer);
@@ -4585,6 +4686,7 @@ export class Session {
     clearTimeout(this.settleTimer);
     const epoch = this.readoutEpoch;
     this.leaving = true;
+    this.stopSharp();
     // a base or copy of the photo being left would hold the engine from
     // the save and the next photo's open, and one asked for and not yet
     // begun would start during the save
@@ -4598,7 +4700,7 @@ export class Session {
       await this.finish(confirmSave, true);
     } catch (e) {
       // not saved: the photo stays open, and in use
-      this.leaving = false;
+      this.leaving = this.away = false;
       this.readoutEpoch = epoch;
       if (!this.dead) this.requestRender();
       throw e;

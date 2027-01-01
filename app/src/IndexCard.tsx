@@ -12,7 +12,7 @@ import {
 import type { SourceStatus } from "./bindings";
 
 export type IndexActions = {
-  onPause(): void; onResume(): void; onStop(): void; onRetry(): void; onOpen(): void; onDismiss(): void;
+  onPause(): void; onResume(): void; onStop(): void; onRetry(): void; onReindex(): void; onOpen(): void; onDismiss(): void;
 };
 
 const fmt = (n: number) => formatNumber(n);
@@ -116,9 +116,11 @@ export function IndexCard({ source, jobs, ended, actions }: {
         {hasJob && <button className="btn small" onClick={actions.onStop} title={t("catalog.act.stopHint")}>{t("catalog.act.stop")}</button>}
       </>;
     }
-    if (variant === "done") return <button className="btn small primary" onClick={actions.onOpen}>{t("catalog.act.open")}</button>;
-    if (variant === "problem" || offline) return <button className="btn small" disabled={offline} title={offline ? t("catalog.notConnected") : undefined} onClick={actions.onRetry}>{t("catalog.act.tryAgain")}</button>;
-    return <button className="btn small" onClick={actions.onRetry}>{t(src.photos > 0 ? "catalog.act.rescan" : "catalog.act.index")}</button>;
+    // every photo read again, for an index that is there but looks wrong; Try again comes first for one that stopped
+    const reindex = src.photos > 0 && !offline && (variant !== "problem" || problem === "partial") && <button className="btn small" title={t("catalog.act.reindexHint")} onClick={actions.onReindex}>{t("catalog.act.reindex")}</button>;
+    if (variant === "done") return <>{reindex}<button className="btn small primary" onClick={actions.onOpen}>{t("catalog.act.open")}</button></>;
+    if (variant === "problem" || offline) return <>{reindex}<button className="btn small" disabled={offline} title={offline ? t("catalog.notConnected") : undefined} onClick={actions.onRetry}>{t("catalog.act.tryAgain")}</button></>;
+    return <>{reindex}<button className="btn small" onClick={actions.onRetry}>{t(src.photos > 0 ? "catalog.act.rescan" : "catalog.act.index")}</button></>;
   })();
 
   let foot1: string, foot2: string;

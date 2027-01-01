@@ -903,7 +903,7 @@ input.switch:disabled { cursor: default; opacity: 0.4; }
   padding: 4px; border-radius: 4px; color: #fff; background: #000b; pointer-events: none; }
 .thumb.known .thumb-image .video-badge { position: static; }
 
-.thumb.active .thumb-image canvas { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }
+.thumb.active .thumb-image canvas, .thumb.active .thumb-image .placeholder { outline: 2px solid var(--ui-focus-f2f2f2, #f2f2f2); outline-offset: 1px; }
 .thumb.candidate .thumb-image canvas { outline: 2px solid var(--accent); outline-offset: 1px; }
 .thumb .placeholder {
   display: grid; place-items: center; width: 100%; height: 100%; border-radius: 2px; background: var(--inset, #262626);
@@ -1331,9 +1331,8 @@ html.windows .tool, html.windows .tool * { cursor: default; }
 }
 .look-pad-box.disabled .look-pad { opacity: 0.4; cursor: default; }
 
-/* Color Grading > Mood (MoodPanel.tsx): the Look pad's parts on a square pad,
+/* Color Grading > Mood (MoodPanel.tsx): the Look pad's parts, 3:2 as well,
    the photo's colors as balls in one row, then the subject's group */
-.mood .look-pad { aspect-ratio: 1; }
 .mood-pad.flash .look-pad { animation: mood-flash 0.9s ease-out; }
 @keyframes mood-flash { from { outline-color: var(--accent); outline-width: 3px; } }
 /* the rows under the pad line up with the panel's slider rows */

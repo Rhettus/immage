@@ -1122,6 +1122,7 @@ void masks_invalidate_from(const int order, const char *why)
 {
   dt_dev_pixelpipe_cache_invalidate_later(&_s.pipe, order, why);
   if(_s.ppipe_ok) dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, order, why);
+  if(_s.spipe_ok) dt_dev_pixelpipe_cache_invalidate_later(&_s.spipe, order, why);
   if(_s.drag.ok) dt_dev_pixelpipe_cache_invalidate_later(&_s.drag.pipe, order, why);
   if(_s.base.ok) dt_dev_pixelpipe_cache_invalidate_later(&_s.base.pipe, order, why);
 }
@@ -6515,7 +6516,7 @@ gboolean masks_range_map(JsonArray *ranges, const int width, const int height, c
     {
       const gboolean prev_store = _s.ppipe.store_all_raster_masks;
       _s.ppipe.store_all_raster_masks = TRUE;
-      if(!on && off) session_preview_commit(off->module, off->module->params, off->module->blend_params, TRUE);
+      if(!on && off) session_preview_commit(&_s.ppipe, off->module, off->module->params, off->module->blend_params, TRUE);
       int pw = 0, ph = 0;
       dt_dev_pixelpipe_get_dimensions(&_s.ppipe, &_s.dev, _s.ppipe.iwidth, _s.ppipe.iheight, &pw, &ph);
       const double scale = fmin(1.0, 768.0 / MAX(pw, ph));
@@ -6566,7 +6567,7 @@ gboolean masks_range_map(JsonArray *ranges, const int width, const int height, c
         }
         g_free(mpts);
       }
-      if(!on && off) session_preview_commit(off->module, off->module->params, off->module->blend_params, FALSE);
+      if(!on && off) session_preview_commit(&_s.ppipe, off->module, off->module->params, off->module->blend_params, FALSE);
       _s.ppipe.store_all_raster_masks = prev_store;
     }
     else
@@ -6823,7 +6824,7 @@ gboolean masks_mask_map(const char *name, const char *op, const gboolean invert,
     if(!on && off)
     {
       temp_off = off;
-      session_preview_commit(off->module, off->module->params, off->module->blend_params, TRUE);
+      session_preview_commit(&_s.ppipe, off->module, off->module->params, off->module->blend_params, TRUE);
     }
     else if(!on && !off)
     {
@@ -6870,7 +6871,7 @@ gboolean masks_mask_map(const char *name, const char *op, const gboolean invert,
       }
       else if(invert && !mk_inv)
         tmp_blend.mask_combine |= DEVELOP_COMBINE_MASKS_POS;
-      session_preview_commit(cm, carrier_prev_enabled ? cm->params : cm->default_params, &tmp_blend, TRUE);
+      session_preview_commit(&_s.ppipe, cm, carrier_prev_enabled ? cm->params : cm->default_params, &tmp_blend, TRUE);
     }
   }
   int pw = 0, ph = 0;
@@ -6972,7 +6973,7 @@ cleanup:
   {
     int inv_order = carrier->module->iop_order;
     if(carrier->raster_masks) g_hash_table_remove(carrier->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID));
-    session_preview_commit(carrier->module, carrier->module->params, carrier->module->blend_params, carrier_prev_enabled);
+    session_preview_commit(&_s.ppipe, carrier->module, carrier->module->params, carrier->module->blend_params, carrier_prev_enabled);
     for(guint i = 0; muted && i < muted->len; i++)
     {
       dt_dev_pixelpipe_iop_t *pc = g_ptr_array_index(muted, i);
@@ -6985,7 +6986,7 @@ cleanup:
   if(temp_off)
   {
     if(temp_off->raster_masks) g_hash_table_remove(temp_off->raster_masks, GINT_TO_POINTER(BLEND_RASTER_ID));
-    session_preview_commit(temp_off->module, temp_off->module->params, temp_off->module->blend_params, FALSE);
+    session_preview_commit(&_s.ppipe, temp_off->module, temp_off->module->params, temp_off->module->blend_params, FALSE);
     dt_dev_pixelpipe_cache_invalidate_later(&_s.ppipe, temp_off->module->iop_order, "mask map ");
   }
   _s.ppipe.store_all_raster_masks = prev_store;

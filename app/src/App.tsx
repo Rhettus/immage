@@ -76,7 +76,7 @@ import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type Advanced
 import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, truncateRedo, type AsideStep } from "./undoStack";
 import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
 import { AUTO_TONE_IDS, AutoToneRun, autoExposure, autoTone, type SceneKey } from "./autoTone";
-import type { PadPaint } from "./LookPad";
+import { beginPadOpening, endPadOpening, showPadOpening, type PadPaint } from "./LookPad";
 import { lookCentered, lookHeld } from "./lookPadModel";
 import { ownValue, shownControl, shownLayer } from "./filledSliders";
 
@@ -223,7 +223,7 @@ import { preferSearchEntry, preserveSearchEntries, remoteFieldsKnown, searchEntr
 import { immichUrl, isRemote, loadSearch, pathMap, photoUrl, resolve, search as searchImmichPage, searchUrl, storeSearch, type ImmichSearch } from "./immich";
 import { canShowResultsMenu, findTargetEntry, immichMenuState, showInLibraryTarget, type LibraryJumpTarget } from "./fileMenuModel";
 import { hasCaptureTime, hasGeometry, hasTextQuery, needsRead, NO_FILTER, passes, passesSearch, type Filter } from "./filter";
-import { Layout, Library, PanelKey, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
+import { Layout, Library, PanelKey, loadClosedSections, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
 import { onLutFolder } from "./lutFolder";
 import { GridZoomBar, ResetAll, Splitter, Toolbar, ZoomBar } from "./Toolbar";
 import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode } from "./Filmstrip";
@@ -264,7 +264,7 @@ const STATS_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["import", "add-f
 const TEXT_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>(["undo", "redo", "cut", "copy", "paste", "select-all"]);
 import { HistogramView, SCOPE_MODES, loadScope } from "./HistogramView";
 import { Navigator } from "./Navigator";
-import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, presetValues, sampleSpot } from "./PanelView";
+import { PanelView, UPRIGHT_ICONS, UPRIGHT_TITLES, WBTools, isMono, loadBasicView, presetValues, sampleSpot } from "./PanelView";
 import { Choice, OptionPreview, Slider, Toggle } from "./Controls";
 import { commands, type CaptureProgress, type FilmPackIdentity, type CullChange, type CullPlan, type CullScopeItem, type CullSettings, type GphotoDevice, type Instance, type FolderConflict, type FolderMovePlan, type FolderMoveRequest, type MovePlan, type MoveRequest, type MoveSummary, type CameraRef, type PrintReply, type RenameItem, type Value, type HeliconMode, type PhotoCraftEdit, type LamaRemoveMask, type ResetOptions, type InPlaceRemoval } from "./commands";
 const USB_CAMERA_REF: CameraRef = { driver: "Om", connection: { kind: "usb" } };
@@ -2976,6 +2976,33 @@ export default function App() {
   // Presets panel's tiles, or a panel's swatches (the B&W filters, grain)
   const hoverCanvas = useRef<HTMLCanvasElement>(null);
   const [hoverShown, setHoverShown] = useState<"tiles" | "panel" | false>(false);
+  // a hovered or dragged preview is over: the navigator shows the photo
+  // again, unless its overview is out of date and about to be rendered
+  useEffect(() => {
+    const bc = baseCanvas.current;
+    if (!hoverShown && bc?.width && !baseStale.current)
+      navigatorUpdates.submit({ source: bc, owner: session.current, valid: () => bc.width > 0 && hoverFrom.current === null }, false);
+  }, [hoverShown]);
+  // zoomed in, a finished edit shows only part of the photo, and the base
+  // takes seconds: a small frame of the whole image is there in a fraction
+  // of one. once editing pauses, as it cannot be stopped for the next edit
+  const navTimer = useRef(0);
+  const quickNavigator = () => {
+    const s = session.current;
+    window.clearTimeout(navTimer.current);
+    navTimer.current = window.setTimeout(async () => {
+      const wanted = () => isLive(s) && baseStale.current && hoverFrom.current === null;
+      if (!s || !wanted() || !s.idle || s.comparing) return;
+      const activity = s.activity;
+      const f = await s.preview(400, {}).catch(() => null);
+      if (!f || !wanted() || s.activity !== activity) return;
+      const c = document.createElement("canvas");
+      c.width = f.width;
+      c.height = f.height;
+      c.getContext("2d")!.putImageData(new ImageData(f.pixels, f.width, f.height), 0, 0);
+      navigatorUpdates.submit({ source: c, owner: s, valid: wanted }, false);
+    }, 250);
+  };
   const hoverToken = useRef(0);
   const hoverTimer = useRef(0);
   const hoverRendering = useRef<Promise<Frame> | null>(null);
@@ -3018,6 +3045,7 @@ export default function App() {
     }
     if (!c) return;
     paint(c);
+    navigatorUpdates.submit({ source: c, owner: session.current, valid: () => hoverFrom.current !== null }, true);
     if (hoverFrom.current !== "panel") {
       hoverFrom.current = "panel";
       placeLayers();
@@ -3069,6 +3097,7 @@ export default function App() {
         c.width = f.width;
         c.height = f.height;
         perf.time("pixels.canvasUpload", () => c.getContext("2d")!.putImageData(new ImageData(f.pixels, f.width, f.height), 0, 0));
+        navigatorUpdates.submit({ source: c, owner: s, valid: () => token === hoverToken.current }, false);
         placeLayers();
         setHoverShown(from);
         presetHoverBusy.current = false;
@@ -3668,14 +3697,20 @@ export default function App() {
   const pixelsWorker = () => pixelWorker.current ??= new PixelWorker();
   const [frameGenerations] = useState(() => ({ sharp: new FrameGeneration(), base: new FrameGeneration(), histogram: new FrameGeneration() }));
   const [canvasFrames] = useState(() => new CanvasFrames());
-  const [navigatorUpdates] = useState(() => new PixelCadence<{ frame: Frame; owner: Session | null }>(({ frame: f, owner }) => {
-    const t = navThumb.current, bc = baseCanvas.current;
-    if (session.current !== owner || !t || !bc || !canvasFrames.matches(bc, f)) return;
-    resizeCanvas(t, 400, Math.round(400 * f.height / f.width));
+  // the whole image as the viewer shows it, drawn small in the navigator:
+  // every picture of it, not only finished frames (a drag's, a pad's or a
+  // preset's preview, the opening picture), so the two never disagree
+  const drawNavigator = (source: HTMLCanvasElement | ImageBitmap) => {
+    const t = navThumb.current;
+    if (!t || !source.width || !source.height) return;
+    resizeCanvas(t, 400, Math.round(400 * source.height / source.width));
     const ctx = t.getContext("2d")!;
     ctx.clearRect(0, 0, t.width, t.height);
-    ctx.drawImage(bc, 0, 0, t.width, t.height);
-  }));
+    ctx.drawImage(source, 0, 0, t.width, t.height);
+  };
+  // `valid`: the canvas still holds what was to be drawn
+  const [navigatorUpdates] = useState(() => new PixelCadence<{ source: HTMLCanvasElement; owner: Session | null; valid: () => boolean }>(
+    ({ source, owner, valid }) => { if (session.current === owner && valid()) drawNavigator(source); }));
   const resetCanvases = () => {
     navigatorUpdates.cancel(); canvasFrames.clear();
     frameGenerations.sharp.next(); frameGenerations.base.next(); frameGenerations.histogram.next();
@@ -4662,7 +4697,8 @@ export default function App() {
     const scale = f.view.scale ?? f.width / f.fullWidth;
     sharpMeta.current = placed(f);
     // a drag's frame is drawn once and placed; the histogram follows it. the
-    // base, navigator, split view and fade wait for the full frame after
+    // base, split view and fade wait for the full frame after, and the
+    // navigator follows while the frame is the whole image
     if (f.view.draft) {
       if (clipRef.current.low || clipRef.current.high) paintClip("sharp", f);
       if (f.view.scale === undefined && zoomRef.current === "fit" && !anim.current.raf) {
@@ -4670,7 +4706,10 @@ export default function App() {
         center.current = { x: 0.5, y: 0.5 };
       }
       placeLayers();
-      if (f.view.scale === undefined) updateHistogram(f);
+      if (f.view.scale === undefined) {
+        updateHistogram(f);
+        navigatorUpdates.submit({ source: c, owner: session.current, valid: () => canvasFrames.matches(c, f) }, true);
+      }
       return;
     }
     const fit = f.view.scale === undefined;
@@ -4726,6 +4765,7 @@ export default function App() {
       updateHistogram(f);
     } else if (baseStale.current) {
       if (clipRef.current.low || clipRef.current.high) paintClip("sharp", f);
+      quickNavigator();
       scheduleBase(300);
     } else if (clipRef.current.low || clipRef.current.high) {
       paintClip("sharp", f);
@@ -5162,7 +5202,7 @@ export default function App() {
     full.current = { w: f.fullWidth, h: f.fullHeight };
     if (!viewZ.current) viewZ.current = fitScale();
     placeLayers();
-    navigatorUpdates.submit({ frame: f, owner: session.current }, false);
+    if (bc) navigatorUpdates.submit({ source: bc, owner: session.current, valid: () => canvasFrames.matches(bc, f) }, false);
     updateHistogram(f);
   }, []);
 
@@ -5207,7 +5247,10 @@ export default function App() {
     if (printViewRef.current && z !== "fit") return;
     const f = full.current;
     if (!f || !viewZ.current) {
-      zoomRef.current = z; setZoomState(z); session.current?.requestRender();
+      zoomRef.current = z; setZoomState(z);
+      // before the first frame, whose size the view needs: that one is wanted now
+      if (z !== "fit") session.current?.endPadTurn();
+      session.current?.requestRender();
       return;
     }
     const a = anim.current;
@@ -5276,6 +5319,18 @@ export default function App() {
              iy: center.current.y + ((sy - h / 2 / dpr) * dpr) / (f.h * z) };
   };
 
+  // a zoom asked for before the photo's first frame, which comes fitted and
+  // gives the size the zoom needs. `s` is the session just taken on, or the
+  // one whose first frame is in
+  const zoomAskedEarly = (s: Session) => {
+    const z = zoomRef.current;
+    if (z === "fit") return;
+    if (!full.current) { s.endPadTurn(); return; }
+    zoomRef.current = "fit";
+    // a first frame that is a quick one leaves the zoom shown to the next
+    if (!viewZ.current) { viewZ.current = fitScale(); center.current = { x: 0.5, y: 0.5 }; }
+    animateTo(z);
+  };
   const setZoom = (z: Zoom) => animateTo(z);
 
   // the next level in or out from the zoom shown, or being eased to. fit and
@@ -7655,6 +7710,7 @@ export default function App() {
     dropAutoTone();
     await s.close(confirmSave);
     await commands.closeImage().catch(() => {});
+    endPadOpening();
     session.current = null;
     currentRef.current = null;
     setCurrent(null);
@@ -8349,12 +8405,16 @@ export default function App() {
     const sc = canvas.current;
     if (!sc) return;
     sc.width = 0;
+    // the navigator goes with the viewer: never the photo before
+    const nav = navThumb.current;
+    nav?.getContext("2d")?.clearRect(0, 0, nav.width, nav.height);
     const entry: Known | undefined = (id !== null ? imagesRef.current.find((i) => i.imgid === id) : undefined)
       ?? (path ? imagesRef.current.find((i) => i.path === path && !i.copy) ?? knownRef.current.find((k) => k.path === path && !k.copy) : undefined);
     // the filmstrip's thumbnail at once, by id or, before darktable has
     // one (Immage starting), by the cached listing's key
     const thumb = id !== null ? loader.current?.get(id) : entry ? loader.current?.get(knownKey(entry)) : undefined;
     if (thumb?.width) drawOpening(thumb);
+    openingSharp.current = null;
     if (!path) return;
     // then a sharper one, without the engine (seconds from a first frame,
     // more while darktable starts): an unedited RAW's embedded camera
@@ -8378,6 +8438,8 @@ export default function App() {
         leave();
         for (let i = 0; i < 20 && still() && !drawOpening(b); i++) await new Promise((r) => setTimeout(r, 25));
       } else drawOpening(b);
+      // large enough to look at while the pads fill in (Session.padFirst)
+      if (Math.max(b.width, b.height) > 2 * OPENING_THUMB) openingSharp.current = owner;
       b.close();
     })();
   };
@@ -8389,10 +8451,13 @@ export default function App() {
   // what to do once an opening picture shows (the startup restore leaves
   // the grid for it)
   const firstPainted = useRef<object | null>(null);
+  // the open whose own sharp picture shows, not only a small thumbnail
+  const openingSharp = useRef<object | null>(null);
   const knownRef = useRef<Known[]>([]);
   const openingDrawn = useRef<(() => void) | null>(null);
   // false when the viewer has no room yet
   const drawOpening = (thumb: ImageBitmap) => {
+    showPadOpening(thumb);
     const sc = canvas.current;
     const dpr = window.devicePixelRatio || 1, { w, h } = viewport(), m = 2 * MARGIN * dpr;
     if (!sc || !thumb.width || w <= m || h <= m) return false;
@@ -8400,6 +8465,7 @@ export default function App() {
     sc.width = thumb.width;
     sc.height = thumb.height;
     sc.getContext("2d")!.drawImage(thumb, 0, 0);
+    drawNavigator(thumb);
     placeCanvas(sc, thumb.width, thumb.height,
       { x: (w - z * thumb.width) / 2, y: (h - z * thumb.height) / 2, k: z }, dpr);
     return true;
@@ -8457,12 +8523,15 @@ export default function App() {
     frameOwner.current = token;
     if (!reload) {
       lookShow(null, true);
+      beginPadOpening(session.current);
       showOpening(remote?.previewId ?? originalId(path), remote ? undefined : path);
     }
     if (!reload) loader.current?.deferEngine(path);
     // an edit made from here on was meant for the photo being opened
     session.current?.hold();
+    if (!reload) session.current?.stopSharp();
     const restoreViewer = () => {
+      endPadOpening();
       const kept = session.current;
       if (kept && !kept.abandoned) {
         kept.release();
@@ -8477,7 +8546,11 @@ export default function App() {
       // the photo that was open still is: its frames paint again, and the
       // layers cleared above are drawn afresh
       frameOwner.current = previousOwner;
-      if (reload) return;
+      if (reload) {
+        // a frame that came meanwhile was dropped
+        if (kept && !kept.abandoned) kept.requestRender();
+        return;
+      }
       if (session.current && !session.current.abandoned) {
         baseStale.current = true;
         overviewHash.current = null;
@@ -8586,20 +8659,28 @@ export default function App() {
       const s = await timeTunerWork("Photo open", () => track(Session.open(path, id, currentView, (f) => {
         if (frameOwner.current !== token) return;
         drawFrame(f);
+        const first = firstPainted.current !== token;
         firstPainted.current = token;
+        if (first && fresh && session.current === fresh) zoomAskedEarly(fresh);
         loader.current?.deferEngine(null);
         editedPreviews.release();
         const ready = onFirstFrame;
         onFirstFrame = undefined;
         ready?.();
-      }, (e) => setStatus(t("app.status.error", { error: metadataErrorText(e) })), false, null, true)));
+      }, (e) => setStatus(t("app.status.error", { error: metadataErrorText(e) })), false, null, true,
+        // the Look pad's pictures go before the first sharp frame: while it is on
+        // show (a pad that is not asks for nothing, and the frame would wait for
+        // it), and not for a new photo whose edit is about to be worked out,
+        // which would render them again
+        (edited) => openingSharp.current === token && zoomRef.current === "fit" && !gridRef.current && layout.right
+          && loadEditMode() === "simple" && loadBasicView() === "look" && !loadClosedSections().has("basic/Look")
+          && (edited || (!loadAutoToneNew() && loadNewPhotosProfile() !== PROFILE_MATCH)))));
       fresh = s;
       // the engine's id, for a photo opened by its file alone
       const opened = { path, imgid: s.imgid };
       setCurrent(opened);
       currentRef.current = opened;
       const listedEntry = imagesRef.current.find((i) => isOpen(i, opened)) ?? null;
-      if (!listedEntry) s.releaseInitialRender();
       const entry = listedEntry ?? (await commands.meta(s.imgid)).image;
       setOpenCell(entry);
       saveLibrary({ image: path, version: imagesRef.current.find((i) => i.imgid === s.imgid)?.version ?? 0 });
@@ -8750,6 +8831,7 @@ export default function App() {
       const prevSession = session.current;
       wbTarget.current = null;
       session.current = s;
+      zoomAskedEarly(s);
       setRemovalRevision((n) => n + 1);
       if (moduleAreaPick.current) {
         setWbPicking(false);
@@ -8926,6 +9008,7 @@ export default function App() {
       // for one more render of the photo that failed, and nothing was edited
       if (fresh && session.current === fresh) fresh.releaseInitialRender();
       else fresh?.abandon();
+      endPadOpening();
       editedPreviews.release();
       // still open: its frames paint again
       if (!closed && old && session.current === old) restoreViewer();
@@ -14732,7 +14815,8 @@ export default function App() {
                               : reading ? "reading the folder…"
                               : images.length ? "no photos match the filters"
                               : folder ? `no photos in this folder${includeSub ? "" : " (Include subfolders shows its subfolders' photos)"}`
-                              : "add a folder to start"} current={inspectedEntry?.imgid ?? null} currentKey={inspectedEntry ? knownKey(inspectedEntry) : null} loader={loader.current!} onMenu={showFileMenu}
+                              : "add a folder to start"} current={inspectedEntry?.imgid ?? null}
+                       currentKey={inspectedEntry ? knownKey(inspectedEntry) : !grid && current ? `0:${current.path}` : null} loader={loader.current!} onMenu={showFileMenu}
                        height={layout.stripHeight} grid={grid} gridSize={gridSize} onGridZoom={zoomGrid} selection={selection} onPick={pickPhoto}
                        gridViewKey={JSON.stringify([folder, includeSub, immich?.search, filter, statsResult?.id])}
                        gridFolderKey={folder && saveFolderPosition && !immich && !reviewing && !filling

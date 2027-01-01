@@ -693,8 +693,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   }, [more, images, grid, win.last]);
   // the open photo's index, to scroll to: its cell may not be drawn
   const activeIndex = () => {
-    if (current === null) return -1;
-    const index = indices?.get(current) ?? images.findIndex((i) => "imgid" in i && i.imgid === current);
+    const index = current === null ? -1
+      : indices?.get(current) ?? images.findIndex((i) => "imgid" in i && i.imgid === current);
     if (index >= 0 || !currentKey) return index;
     const known = indices?.get(currentKey) ?? images.findIndex((i) => !("imgid" in i) && knownKey(i) === currentKey);
     if (known >= 0) return known;
@@ -710,7 +710,20 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (!root || (grid && (matchingSavedGrid || restoreGrid.current !== null || restoredGrid.current))) return;
     const index = activeIndex();
     if (index >= 0) reveal(root, index, false);
-  }, [current, grid, !!arranged, !!group.geo]);
+    followed.current = index < 0 ? "wanted" : scrollPos(root);
+  }, [current, currentKey, grid, !!arranged, !!group.geo]);
+  // a folder still being read puts photos in before the open one, or has not
+  // listed it yet: the strip goes with it, until the user scrolls away
+  const followed = useRef<number | "wanted" | null>(null);
+  useLayoutEffect(() => {
+    const root = strip.current, at = followed.current;
+    if (!root || grid || at === null) return;
+    if (at !== "wanted" && Math.abs(scrollPos(root) - at) > 1) { followed.current = null; return; }
+    const index = activeIndex();
+    if (index < 0) return;
+    reveal(root, index, false);
+    followed.current = scrollPos(root);
+  }, [images, pending]);
   // explicit jump ("Show in Library"): center the active thumbnail inside the
   // strip even if its numeric imgid did not change across folder reload
   useLayoutEffect(() => {
@@ -936,7 +949,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       {marquee && <div className="cg-marquee" aria-hidden="true" style={{ left: marquee.x0, top: marquee.y0, width: marquee.x1 - marquee.x0, height: marquee.y1 - marquee.y0 }} />}
       {!justified && win.before > 0 && <div className="film-spacer" style={grid ? { height: win.before } : { width: win.before }} />}
       {drawn.map((i, offset) => !("imgid" in i)
-        ? <KnownCell key={`k${knownKey(i)}`} entry={i} loader={loader} cell={tile(first + offset)} open={openKnown} doubleOpens={grid}
+        ? <KnownCell key={`k${knownKey(i)}`} entry={i} loader={loader} cell={tile(first + offset)} open={openKnown} doubleOpens={grid} active={knownKey(i) === currentKey}
                      offline={isOffline(i.path, source)} />
         : (
         (() => {
@@ -955,7 +968,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
         })()
       ))}
       {!arranged && pending.slice(Math.max(0, first - images.length), Math.max(0, last - images.length))
-        .map((p, offset) => <GhostCell key={p} path={p} cell={tile(Math.max(first, images.length) + offset)} />)}
+        .map((p, offset) => <GhostCell key={p} path={p} cell={tile(Math.max(first, images.length) + offset)} active={`0:${p}` === currentKey} />)}
       {!arranged && more && last === count && <div ref={end} className="thumb ghost more" style={tile(count - 1)} />}
       {!justified && win.after > 0 && <div className="film-spacer" style={grid ? { height: win.after } : { width: win.after }} />}
     </div>
@@ -1080,12 +1093,12 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
 
 // a photo known from the folder's last read, not yet read by this one: as
 // it was then, and read-only until it is read, when a FilmCell takes its place
-export const KnownCell = memo(function KnownCell({ entry: i, loader, cell, open, doubleOpens, offline = false }: {
-  entry: Known; loader: ThumbLoader; cell: React.CSSProperties; offline?: boolean;
+export const KnownCell = memo(function KnownCell({ entry: i, loader, cell, open, doubleOpens, offline = false, active = false }: {
+  entry: Known; loader: ThumbLoader; cell: React.CSSProperties; offline?: boolean; active?: boolean;
   open: React.RefObject<(k: Known, double: boolean) => void>; doubleOpens: boolean;
 }) {
   return (
-    <div className={`thumb known${i.rejected ? " rejected" : ""}${i.rating || i.rejected ? " rated" : ""}`} style={cell}
+    <div className={`thumb known${active ? " active" : ""}${i.rejected ? " rejected" : ""}${i.rating || i.rejected ? " rated" : ""}`} style={cell}
          title={i.filename} data-known={knownKey(i)} data-media-kind={isVideo(i) ? "video" : undefined} onClick={() => { if (!doubleOpens) open.current!(i, false); }}
          onDoubleClick={() => { if (doubleOpens) open.current!(i, true); }}>
       <PhotoTileFace entry={i} picture={isVideo(i) ? null : <ThumbCanvas loader={loader} imgid={knownKey(i)} dogEar={!!i.copy} />}
@@ -1095,10 +1108,10 @@ export const KnownCell = memo(function KnownCell({ entry: i, loader, cell, open,
 });
 
 // a file not yet read, shown as an empty cell
-export const GhostCell = memo(function GhostCell({ path, cell }: { path: string; cell: React.CSSProperties }) {
+export const GhostCell = memo(function GhostCell({ path, cell, active = false }: { path: string; cell: React.CSSProperties; active?: boolean }) {
   const name = baseName(path);
   return (
-    <div className="thumb ghost" style={cell} title={name}>
+    <div className={`thumb ghost${active ? " active" : ""}`} style={cell} title={name}>
       <div className="thumb-head">
         <span className="thumb-name">{name.replace(/\.[^.]+$/, "")}</span>
         <span className="thumb-type">{(name.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase()}</span>

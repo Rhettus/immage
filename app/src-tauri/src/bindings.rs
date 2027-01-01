@@ -95,6 +95,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::catalog_cmds::catalog_clear_embeddings,
         crate::catalog_cmds::catalog_tree_children,
         crate::catalog_cmds::catalog_rebuild,
+        crate::catalog_cmds::catalog_reindex,
         crate::catalog_cmds::metadata_start,
         crate::catalog_cmds::metadata_jobs_active,
         crate::catalog_cmds::catalog_stats,

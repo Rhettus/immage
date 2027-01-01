@@ -122,6 +122,12 @@ export async function pauseSource(id: number) { const j = jobOf(id); if (j !== n
 export async function resumeSource(id: number) { const j = jobOf(id); if (j !== null) await commands.jobResume(j); else await indexSource(id); }
 export async function stopSource(id: number) { const j = jobOf(id); if (j !== null) await commands.jobCancel(j); }
 
+/** Every photo of one source read again: a fresh scan, then the details of each photo. */
+export async function reindexSource(id: number): Promise<void> {
+  await commands.catalogReindex(id);
+  await indexSource(id);
+}
+
 /** Rebuild: forget that any photo was read, then index every source that answers again. */
 export async function rebuildCatalog(): Promise<number> {
   const n = await commands.catalogRebuild();

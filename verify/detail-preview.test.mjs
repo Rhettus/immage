@@ -315,7 +315,7 @@ test('draft warm-up only runs for a quiet view and requests no pixel delivery',a
   const runs=[];
   s.draftSize=()=>({...full,draft:true});
   s.renderView=async(v,kind,cycle,every,have,edits,warmup)=>{
-    runs.push([v.draft,warmup]);return singlePixel(v);
+    runs.push([v.draft,warmup||undefined]);return singlePixel(v);
   };
   s.warmDrafts();
   s.requestRender();
@@ -357,6 +357,224 @@ test('an edit received while restoring Before runs before settlement', async () 
   s.abandon();
 });
 
+// a RAW's opening: the Look pad's pictures, then the first sharp frame
+const opening=(more={})=>{
+  const s=new Session(()=>({width:800,height:600}),()=>{},assert.fail), log=[];
+  s.pumpTyped=async(name)=>{log.push(name);};
+  s.mappedEdit=op=>({op});
+  s.markUnsaved=()=>{};
+  s.renderView=async v=>{log.push('sharp');return singlePixel(v);};
+  Object.assign(s,{baseline:true,padTurn:'due',padFirst:()=>true,...more});
+  return {s,log};
+};
+test('a pad on show goes before the first sharp frame, with the settings in the engine',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {s,log}=opening();
+  s.padFilling=()=>true;
+  s.dirty.add('agx'); s.requestRender();
+  for(let i=0;i<20;i++)await Promise.resolve();
+  assert.deepEqual(log,['set_params']);
+  assert.equal(s.padsTurn,true);
+  assert.equal(s.idle,false,'nothing else may start');
+  s.requestThumb(); s.requestRender();
+  for(let i=0;i<20;i++)await Promise.resolve();
+  assert.deepEqual(log,['set_params'],'another frame of the fitted view does not cut in');
+  // the camera JPEG's crop comes late: in, and the pad keeps its turn
+  s.dirty.add('exposure'); s.flushEdits();
+  for(let i=0;i<20;i++)await Promise.resolve();
+  assert.deepEqual(log,['set_params','set_params']);
+  assert.equal(s.padsTurn,true);
+  s.needThumb=false;
+  s.endPadTurn(); await s.settled();
+  assert.deepEqual(log,['set_params','set_params','sharp']);
+  s.abandon();
+});
+test('the first sharp frame does not wait for a pad that asks nothing, hangs, or is cut short by an edit',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const begin=async(more)=>{const o=opening(more);o.s.requestRender();for(let i=0;i<20;i++)await Promise.resolve();return o;};
+  const none=await begin();
+  assert.equal(none.s.padsTurn,true);
+  t.mock.timers.tick(800); await none.s.settled();
+  assert.deepEqual(none.log,['sharp']);
+  const hung=await begin({padFilling:()=>true});
+  t.mock.timers.tick(4999); assert.deepEqual(hung.log,[]);
+  t.mock.timers.tick(1); await hung.s.settled();
+  assert.deepEqual(hung.log,['sharp']);
+  const edited=await begin({padFilling:()=>true,baseline:false});
+  edited.s.dirty.add('exposure'); edited.s.flushEdits(); await edited.s.settled();
+  assert.deepEqual(edited.log,['sharp'],'the edit goes with the frame at once');
+  const hidden=await begin({padFirst:()=>false}); await hidden.s.settled();
+  assert.deepEqual(hidden.log,['sharp']);
+  for(const o of [none,hung,edited,hidden])o.s.abandon();
+});
+test('a zoom or pan ends the pad\'s turn, or keeps it from starting',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const zoomed={width:800,height:600,scale:1,x:900,y:700};
+  const turn=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
+  const {s,log}=opening({padFilling:()=>true});
+  s.requestRender(); await turn();
+  assert.equal(s.padsTurn,true);
+  s.size=()=>zoomed; s.requestRender(); await s.settled();
+  assert.deepEqual(log,['sharp']);
+  assert.equal(s.padsTurn,false);
+  s.abandon();
+  const early=opening({padFilling:()=>true});
+  early.s.size=()=>zoomed;
+  early.s.requestRender(); await early.s.settled();
+  assert.deepEqual(early.log,['sharp']);
+  early.s.abandon();
+  // while the opening's settings go in: the turn must not start after all
+  const during=opening({padFilling:()=>true}), gate=Promise.withResolvers();
+  during.s.pumpTyped=async name=>{during.log.push(name);await gate.promise;};
+  during.s.dirty.add('agx'); during.s.requestRender(); await turn();
+  during.s.endPadTurn(); during.s.requestRender(); gate.resolve();
+  await during.s.settled();
+  assert.deepEqual(during.log,['set_params','sharp']);
+  during.s.abandon();
+});
+test('a zoom asked for before the first frame is made once its size is known',()=>{
+  const app=readFileSync(new URL('../app/src/App.tsx',import.meta.url),'utf8');
+  const start=app.indexOf('  const zoomAskedEarly = '), end=app.indexOf('\n  };',start);
+  assert.ok(start>0&&end>start);
+  const {code}=transformSync('zoom.ts',app.slice(start,end+5));
+  const calls=[], env={zoomRef:{current:1},full:{current:null},viewZ:{current:0},center:{current:null},fitScale:()=>0.25,animateTo:z=>calls.push([z,env.zoomRef.current])};
+  const early=new Function('env',`with(env){${code}; return zoomAskedEarly;}`)(env);
+  const s={endPadTurn:()=>calls.push('end')};
+  early(s);
+  assert.deepEqual([calls,env.zoomRef.current],[['end'],1]);
+  env.full.current={w:10,h:10}; early(s);
+  assert.deepEqual(calls,['end',[1,'fit']],'eased from the fitted view');
+  assert.deepEqual([env.viewZ.current,env.center.current],[0.25,{x:0.5,y:0.5}],'also after a quick frame, which leaves none');
+  env.zoomRef.current='fit'; early(s);
+  assert.equal(calls.length,2);
+});
+// App.tsx's own code for a zoom during an opening, run with stand-ins for the page
+const zooming=()=>{
+  const app=readFileSync(new URL('../app/src/App.tsx',import.meta.url),'utf8');
+  const cut=(from,to)=>{const i=app.indexOf(from),j=app.indexOf(to,i);assert.ok(i>0&&j>i,from);return app.slice(i,j+to.length);};
+  const log=[],ref=v=>({current:v}),token={};
+  const session=()=>({endPadTurn:()=>log.push('end'),requestRender:()=>log.push('render')});
+  const env={zoomRef:ref('fit'),full:ref(null),viewZ:ref(0),center:ref(null),printViewRef:ref(false),setZoomState(){},
+    anim:ref({raf:null,end:null,asked:null,zoom:'fit'}),session:ref(session()),performance,fitScale:()=>0.25,
+    scaleFor:z=>z==='fit'?0.25:z,centeredZoom:z=>z==='fit',clampViewCenter:c=>c,anchoredCenter:()=>null,
+    currentView:()=>({zoom:env.anim.current.zoom}),requestAnimationFrame:()=>7,token,frameOwner:ref(token),firstPainted:ref(null),
+    openingSharp:ref(token),gridRef:ref(false),layout:{right:true},loadClosedSections:()=>new Set(),
+    loadEditMode:()=>'simple',loadBasicView:()=>'look',
+    loadAutoToneNew:()=>false,loadNewPhotosProfile:()=>0,PROFILE_MATCH:1,
+    drawFrame:()=>{env.full.current={w:10,h:10};},loader:ref(null),editedPreviews:{release(){}},onFirstFrame:undefined,fresh:undefined};
+  const first=cut('(f) => {\n        if (frameOwner.current !== token) return;\n        drawFrame(f);','ready?.();\n      }');
+  const pad=cut('(edited) => openingSharp.current === token','!== PROFILE_MATCH))');
+  const {code}=transformSync('open.ts',cut('  const animateTo = ','\n  };')+cut('  const zoomAskedEarly = ','\n  };')
+    +`\nconst firstFrame=${first};const padFirst=${pad};`);
+  return {env,log,session,app,...new Function('env',`with(env){${code}; return {animateTo,zoomAskedEarly,firstFrame,padFirst};}`)(env)};
+};
+test('the first sharp frame waits only for a Look pad that is on show',()=>{
+  const shown=(more)=>{const z=zooming(); Object.assign(z.env,more); return z.padFirst(true);};
+  assert.equal(shown({}),true);
+  assert.equal(shown({loadBasicView:()=>'sliders'}),false,"Basic's Sliders tab, the default");
+  assert.equal(shown({loadEditMode:()=>'advanced'}),false,'Advanced mode');
+  assert.equal(shown({loadClosedSections:()=>new Set(['basic/Look'])}),false,'its section folded');
+  assert.equal(shown({layout:{right:false}}),false,'the side panel hidden');
+});
+test('a zoom before the first frame ends the pad\'s turn, and that frame makes it',()=>{
+  const {env,log,session,app,animateTo,firstFrame,padFirst}=zooming();
+  assert.equal(padFirst(true),true);
+  env.fresh=env.session.current;
+  animateTo(1);
+  assert.deepEqual(log,['end','render']);
+  assert.equal(padFirst(true),false,'a photo that opens after the zoom was asked for');
+  firstFrame({});
+  assert.deepEqual([env.anim.current.zoom,env.anim.current.raf,env.anim.current.asked],[1,7,{zoom:1}],'eased to 100%');
+  // only the first frame does it
+  env.anim.current={raf:null,end:null,asked:null,zoom:'fit'}; env.zoomRef.current=1; firstFrame({});
+  assert.equal(env.anim.current.raf,null);
+  // a frame in before the page has taken the session on leaves it to that
+  const early=zooming();
+  early.env.fresh=session(); early.env.zoomRef.current=1; early.firstFrame({});
+  assert.equal(early.env.anim.current.raf,null);
+  assert.match(app,/\n      session\.current = s;\n      zoomAskedEarly\(s\);/);
+});
+test('the opening\'s settings leave no drag rule behind, and AI Denoise among them means no pad\'s turn',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {s}=opening({padFilling:()=>true,aheadReduced:false});
+  s.requestRender(); for(let i=0;i<20;i++)await Promise.resolve();
+  assert.equal(s.padsTurn,true);
+  assert.equal(s.aheadReduced,null);
+  s.abandon();
+  const denoised=opening({padFilling:()=>true});
+  denoised.s.values.aidn_on=1;
+  denoised.s.requestRender(); await denoised.s.settled();
+  assert.deepEqual(denoised.log,['sharp']);
+  denoised.s.abandon();
+});
+test('a quick frame of a view since left is not shown',async()=>{
+  let view={width:800,height:600}; const shown=[];
+  const s=new Session(()=>view,f=>shown.push(f.view),assert.fail);
+  s.raw=true; s.values.capture=1; s.rawRerun=true;
+  s.renderView=async v=>{if(v.draft)view={width:800,height:600,scale:1,x:9,y:9};return singlePixel(v);};
+  s.requestRender(); await s.settled();
+  assert.deepEqual(shown.map(v=>!!v.draft),[false]);
+  s.abandon();
+});
+test('a zoom made as the quick frame is shown does not wait for the fitted sharp one',async()=>{
+  const log=[]; let view={width:800,height:600};
+  const s=new Session(()=>view,f=>{if(f.view.draft)view={width:800,height:600,scale:1,x:9,y:9};},assert.fail);
+  s.raw=true; s.values.capture=1; s.rawRerun=true;
+  s.renderView=async v=>{log.push(v.draft?'quick':v.scale?'zoomed':'fitted');return singlePixel(v);};
+  s.requestRender(); await s.settled();
+  assert.deepEqual(log,['quick','zoomed']);
+  s.abandon();
+});
+test('leaving a photo stops its settled frame, and asks for no other; an edit does not stop it',async()=>{
+  const {commands}=await import('../app/src/commands.ts');
+  const was=commands.cancelRender, gate=Promise.withResolvers();
+  let runs=0,stops=0;
+  commands.cancelRender=async()=>{stops++;gate.reject('canceled');};
+  try{
+    const s=new Session(()=>full,()=>{},assert.fail);
+    s.renderView=async()=>{runs++;await gate.promise;};
+    s.requestRender();
+    s.needRender=true; await s.pump();
+    assert.equal(stops,0);
+    s.hold(); s.stopSharp(); s.stopSharp();
+    await s.settled();
+    assert.deepEqual([runs,stops],[1,1]);
+    s.abandon();
+  }finally{commands.cancelRender=was;}
+});
+test('leaving a photo during the pad\'s turn or its quick frame asks for no sharp frame, and one that stays gets it',async()=>{
+  const px=v=>({width:1,height:1,fullWidth:1,fullHeight:1,x:0,y:0,view:v,pixels:pixels(1,2,3,255),ms:1,hash:1n});
+  const make=(over)=>{
+    const log=[],s=new Session(()=>({width:1,height:1}),()=>{},assert.fail);
+    s.pumpTyped=async n=>{log.push(n);};
+    s.renderView=async v=>{log.push(v.draft?'quick':'sharp');if(v.draft)await s.gate;return px(v);};
+    Object.assign(s,{baseline:false},over);
+    return {s,log};
+  };
+  {
+    const {s,log}=make({padTurn:'due',padFirst:()=>true});
+    s.padFilling=()=>true;
+    s.requestRender();
+    for(let n=0;n<50&&!s.padsTurn;n++)await new Promise(r=>setTimeout(r,2));
+    assert.ok(s.padsTurn);
+    s.hold(); s.stopSharp();
+    const t=performance.now(); await s.settled();
+    assert.ok(performance.now()-t<500,'the next photo does not wait for the turn to run out');
+    assert.ok(!log.includes('sharp'));
+    s.release(); s.requestRender(); await s.settled();
+    assert.equal(log.at(-1),'sharp','the photo that stays open is drawn');
+    s.abandon();
+  }
+  {
+    const gate=Promise.withResolvers(),{s,log}=make({raw:true,rawRerun:true,gate:gate.promise});
+    s.values.capture=1;
+    s.requestRender();
+    for(let n=0;n<50&&!log.length;n++)await new Promise(r=>setTimeout(r,2));
+    s.hold(); s.stopSharp(); gate.resolve(); await s.settled();
+    assert.deepEqual(log,['quick']);
+    s.abandon();
+  }
+});
 test('with Capture Sharpening, RAW steps faster than the quick frame still show',async()=>{
   // arrow keys on a Hot Pixels slider: each step waits for the engine, and
   // the quick frames drawn meanwhile are shown rather than dropped (PR 203)

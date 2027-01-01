@@ -6,7 +6,7 @@
 // right Crisp, left Soft. the dot is look_x and look_y, two mapped controls
 // (manifest.ts) whose share renders in the pad's own instances, so the
 // user's sliders keep their values. lookPadModel.ts holds the mapping
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { editsOnCpu } from "./Preferences";
 import { PreviewCache } from "./Presets";
 import type { Session } from "./session";
@@ -135,6 +135,32 @@ const SURFACE_AFTER_MS = 250, DRAG_AFTER_MS = 600, DRAG_AFTER_CPU_MS = 4000;
 // Grading's Mood can both be open): one at a time, so two maps never stack
 // two engine previews ahead of an edit
 let mapRenders = 0;
+// the photo being opened, as the viewer first shows it (the embedded JPEG or
+// the filmstrip's thumbnail): every pad shows it, in place of the photo being
+// left, until its own pictures are in. `from` is the session being left
+// (weakly, as it is closed by the time the pads are done), null when none was open
+type PadOpening = { from: WeakRef<Session> | null; picture: HTMLCanvasElement | null };
+let padOpening: PadOpening | null = null;
+const padOpeningHeard = new Set<() => void>();
+const setPadOpening = (next: PadOpening | null) => {
+  if (next === padOpening) return;
+  padOpening = next;
+  for (const heard of padOpeningHeard) heard();
+};
+export const beginPadOpening = (from: Session | null) => setPadOpening({ from: from && new WeakRef(from), picture: null });
+export const endPadOpening = () => setPadOpening(null);
+export function showPadOpening(source: ImageBitmap) {
+  if (!padOpening || !source.width || !source.height) return;
+  const k = Math.min(1, 1000 / Math.max(source.width, source.height));
+  const picture = document.createElement("canvas");
+  picture.width = Math.max(1, Math.round(source.width * k));
+  picture.height = Math.max(1, Math.round(source.height * k));
+  const g = picture.getContext("2d")!;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(source, 0, 0, picture.width, picture.height);
+  setPadOpening({ from: padOpening.from, picture });
+}
+const hearPadOpening = (heard: () => void) => { padOpeningHeard.add(heard); return () => { padOpeningHeard.delete(heard); }; };
 function useLookMap(session: Session | null, mapKey: string, dragKey: string, size: number, aspect: number, visible: boolean,
                     canvas: React.RefObject<HTMLCanvasElement | null>, dot: React.RefObject<{ x: number; y: number }>,
                     resumeBase: () => void, edit: React.RefObject<() => string>,
@@ -153,6 +179,13 @@ function useLookMap(session: Session | null, mapKey: string, dragKey: string, si
   const shape = useRef(aspect);
   shape.current = aspect;
   const [tick, setTick] = useState(0);
+  const opening = useSyncExternalStore(hearPadOpening, () => padOpening);
+  // the opening this pad has its own pictures for. each pad on show ends its
+  // own use of the picture: another may still wait for its first
+  const opened = useRef<PadOpening | null>(null);
+  // the session on show is still the one being left: its pictures are not
+  // those of the photo in the viewer
+  const leavingPhoto = !!opening && (opening.from ? opening.from.deref() : null) === session;
   // Large frames are only used during a drag. Their arrival must not
   // re-blend the small live map on the page's layout path.
   const [dragTick, setDragTick] = useState(0);
@@ -169,7 +202,8 @@ function useLookMap(session: Session | null, mapKey: string, dragKey: string, si
       const first = had.photo !== (s?.imgid ?? null) || had.n < MAP_GRID * MAP_GRID;
       if (s && !s.closing && !s.closed && !s.idle && s.idleButBase && s.baseCanWait && !s.comparing && document.visibilityState === "visible"
           && surface.current!.queued && first) stoppedBase.current = s.stopBase() || stoppedBase.current;
-      return free(s);
+      return free(s) || (!!s?.padsTurn && !s.closing && !s.closed && !s.comparing
+        && document.visibilityState === "visible" && !mapRenders);
     },
     () => {
       const at = live.current?.imgid ?? null;
@@ -180,6 +214,10 @@ function useLookMap(session: Session | null, mapKey: string, dragKey: string, si
     // base stopped for them is asked for again
     () => {
       if (stoppedBase.current && !surface.current?.pending) { stoppedBase.current = false; resume.current(); }
+      // the pad went before the photo's first sharp frame: that one's turn.
+      // not when an invalidation ended the run, as the pad asks again then
+      // one that failed does not hold the photo back either
+      if (surface.current!.failed || frames.every((f) => surface.current!.isFresh(f))) live.current?.endPadTurn();
     });
   const cache = useRef<PreviewCache | null>(null);
   cache.current ??= new PreviewCache(() => !surface.current!.pending && free(live.current),
@@ -188,8 +226,21 @@ function useLookMap(session: Session | null, mapKey: string, dragKey: string, si
   const key = surfaceKey && `${size}|${mapKey}|${dragKey}`;
   const dragKeyNow = useRef(dragKey);
   dragKeyNow.current = dragKey;
-  // a new photo starts a new map
+  // the drag pipe is warmed after the surface is in (Session.warmDrafts)
   useEffect(() => {
+    if (!session || !visible) return;
+    const filling = () => !!surface.current?.pending;
+    session.padFilling = filling;
+    return () => {
+      if (session.padFilling !== filling) return;
+      session.padFilling = null;
+      // folded, or its panel closed: the photo waits for it no longer
+      session.endPadTurn();
+    };
+  }, [session, visible]);
+  // a new photo starts a new map. before the surface is drawn below, or that
+  // would take the last photo's frames for this one's and drop the opening picture
+  useLayoutEffect(() => {
     surface.current!.clear(); cache.current!.clear();
     surfaceEdit.current.clear(); dragEdit.current.clear();
     setTick((n) => n + 1);
@@ -293,7 +344,14 @@ function useLookMap(session: Session | null, mapKey: string, dragKey: string, si
     if (el.width !== w || el.height !== h) { el.width = w; el.height = h; }
     const g = el.getContext("2d")!;
     g.clearRect(0, 0, w, h);
-    if (!center) return;
+    if (leavingPhoto || !center) {
+      const p = (leavingPhoto || session) && opening !== opened.current ? opening?.picture : null;
+      if (!p) return;
+      const s = Math.min(w / p.width, h / p.height);
+      g.imageSmoothingQuality = "high";
+      g.drawImage(p, (w - p.width * s) / 2, (h - p.height * s) / 2, p.width * s, p.height * s);
+      return;
+    }
     const rtl = getComputedStyle(el).direction === "rtl";
     // the whole photo inside the pad, centered, each frame at the pad's
     // pixels: a photo of another shape leaves bars of the pad's own
@@ -350,7 +408,9 @@ function useLookMap(session: Session | null, mapKey: string, dragKey: string, si
       }
     }
     g.putImageData(out, 0, 0);
-  }, [tick, canvas]);
+    // the pad has the new photo's own pictures now
+    opened.current = opening;
+  }, [tick, canvas, opening, leavingPhoto, session]);
   // Select the owner at pointer-down, including for the lifetime hold.
   const dragCache = () => shared() ? surface.current! : cache.current!;
   const ready = (): ImageBitmap[] | null => {
@@ -362,7 +422,7 @@ function useLookMap(session: Session | null, mapKey: string, dragKey: string, si
   };
   // how many of the surface's nine are in for the current edit, null when no
   // map is wanted
-  const done = key ? frames.filter((f) => surface.current!.isFresh(f)).length : null;
+  const done = key && leavingPhoto ? 0 : key ? frames.filter((f) => surface.current!.isFresh(f)).length : null;
   // a drag's frames stay open until it ends, though the map may replace them
   const hold = (bs: ImageBitmap[]) => dragCache().hold(bs);
   // all nine large frames rendered with this edit
