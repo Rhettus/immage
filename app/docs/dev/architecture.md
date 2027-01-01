@@ -1542,9 +1542,11 @@ reduced raw (about 0.5 s) and shows it, then the sharp frame. Another edit
 during the draft drops the sharp frame for that edit's own; the draft is
 still shown if the view has not changed, so steps faster than a draft (arrow
 keys on a slider) show as they go. A new view drops it too. The draft goes
-with `quick`, and `session_drag_ready` declines it ("no reduced
-raw") when the drag pipe would run on the full raw: a RAW under 6144 px on
-its long edge, a zoomed view or the raw overexposure marks. There the draft
+with `quick`. When the view is wider than the reduced raw gives (about 2765
+px), `session_drag_ready` draws it smaller, as a drag's drafts are. It
+declines it ("no reduced raw") when the drag pipe would run on the full raw:
+a RAW under 6144 px on its long edge, a zoomed view or the raw overexposure
+marks. There the draft
 would cost what the sharp frame costs and only delay it (twice the time to
 the sharp frame for 20 MP on a GTX 1080 and on the CPU), so the page goes
 straight to the sharp frame; the edits went to the engine ahead of the

@@ -3765,12 +3765,13 @@ static gboolean _small_input(void)
 // softer than the release's, and a scaled radius made them softer yet.
 // changing input rebuilds the drag pipe and empties its cache. a `quick`
 // frame, shown ahead of a RAW edit's sharp one (session.ts, RAW_STAGE), is
-// declined when it would be on the full raw: it would cost what the sharp
-// frame costs and only delay it
-gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, const int width, const int height,
+// made smaller when the view is too large for the reduced raw, and declined
+// when there is none: on the full raw it would cost what the sharp frame
+// costs and only delay it
+gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, int *width, int *height,
                             const gboolean reduced, const gboolean quick, char **err)
 {
-  gboolean want = (reduced || quick) && !diagnostic && !scaled && width > 0 && height > 0 && !_s.pipeless
+  gboolean want = (reduced || quick) && !diagnostic && !scaled && *width > 0 && *height > 0 && !_s.pipeless
                   && !_s.dev.rawoverexposed.enabled;
   for(const GList *l = want ? _s.dev.iop : NULL; l && want; l = g_list_next(l))
   {
@@ -3781,9 +3782,19 @@ gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, co
   {
     // the frame's scale of the whole image, against the reduced raw's
     const float scale = _small_scale(_s.buf.width, _s.buf.height);
-    const double fit = fmin((double)width / MAX(1, _s.pipe.processed_width),
-                            (double)height / MAX(1, _s.pipe.processed_height));
-    want = scale > 0.0f && fit <= 0.9 * scale && _small_input();
+    const double fit = fmin((double)*width / MAX(1, _s.pipe.processed_width),
+                            (double)*height / MAX(1, _s.pipe.processed_height));
+    if(quick && scale > 0.0f && fit > 0.9 * scale)
+    {
+      // a view wider than the reduced raw gives (about 2765 px): the quick
+      // frame is drawn smaller and scaled up, as a drag's are
+      const double shrink = 0.9 * scale / fit;
+      *width = MAX(1, (int)(*width * shrink));
+      *height = MAX(1, (int)(*height * shrink));
+    }
+    else
+      want = scale > 0.0f && fit <= 0.9 * scale;
+    want = want && _small_input();
   }
   if(quick && !want)
   {
