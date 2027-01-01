@@ -108,7 +108,7 @@ test('slow preset hovers keep only the latest request and never publish a previo
   const end=source.indexOf('\n  };',start);
   assert.ok(start>0 && end>start);
   const {code}=transformSync('hover.ts',source.slice(start,end+5));
-  const draws=[],requests=[],shown=[];
+  const draws=[],requests=[],shown=[],navigator=[];
   let timer;
   const env={
     window:{setTimeout(fn){timer=fn;},clearTimeout(){timer=null;}},
@@ -116,6 +116,7 @@ test('slow preset hovers keep only the latest request and never publish a previo
     session:ref({idle:true}),viewport:()=>({w:1,h:1}),full:ref(null),viewZ:ref(null),
     track:async promise=>await promise,perf:{time(_,fn){fn();}},placeLayers(){},
     ImageData:class {constructor(pixels){this.pixels=pixels;}},
+    navigatorUpdates:{submit(update){navigator.push(update);}},
     hoverCanvas:ref({getContext:()=>({putImageData(image){draws.push(image.pixels);}})}),
     setHoverShown(value){shown.push(value);},
   };
@@ -132,9 +133,15 @@ test('slow preset hovers keep only the latest request and never publish a previo
   assert.deepEqual(requests,[1,3]);
   assert.deepEqual(draws,[3]);
   assert.deepEqual(shown,['tiles']);
+  // the Navigator gets the one picture shown, until another hover replaces it
+  assert.equal(navigator.length,1);
+  assert.equal(navigator[0].source,env.hoverCanvas.current);
+  assert.equal(navigator[0].valid(),true);
   const next=run(4);
+  assert.equal(navigator[0].valid(),false);
   env.session.current={idle:true};
   await next;
   assert.deepEqual(draws,[3]);
+  assert.equal(navigator.length,1);
   assert.equal(env.presetHoverBusy.current,false);
 });
