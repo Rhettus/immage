@@ -101,7 +101,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
-          cache: npm
+          cache: ${{ github.event_name != 'pull_request' && 'npm' || '' }}
           cache-dependency-path: app/package-lock.json
       - name: system packages for tauri
         run: |
@@ -355,6 +355,8 @@ jobs:
       # PR's entries are readable only by that PR, and Dependabot's PRs helped push the
       # repository past its 10 GB, evicting the WebKitGTK build (a multi-hour rebuild).
       # A PR still restores what its base branch and main saved.
+      # setup-node and setup-msys2 cannot restore without saving, and saved up to
+      # 1.3 GB for a PR, so a PR goes without: some 20 s more on Windows, less elsewhere.
       # rust-cache saves nothing after an exact hit, so an entry saved before
       # `cargo test` joined this job (clippy's output only) was restored and
       # kept forever, and the tests compiled from cold every run (~9 min).
@@ -450,7 +452,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
-          cache: npm
+          cache: ${{ github.event_name != 'pull_request' && 'npm' || '' }}
           cache-dependency-path: app/package-lock.json
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -508,6 +510,7 @@ jobs:
         with:
           msystem: ${{ matrix.msystem }}
           update: true
+          cache: ${{ github.event_name != 'pull_request' }}
           install: >-
             git intltool po4a
           # each for the matrix's own toolchain
@@ -528,7 +531,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
-          cache: npm
+          cache: ${{ github.event_name != 'pull_request' && 'npm' || '' }}
           cache-dependency-path: app/package-lock.json
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -661,7 +664,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
-          cache: npm
+          cache: ${{ github.event_name != 'pull_request' && 'npm' || '' }}
           cache-dependency-path: app/package-lock.json
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
