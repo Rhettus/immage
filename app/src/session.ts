@@ -4356,10 +4356,15 @@ export class Session {
                                                 false, [], edits, false, false, true)
               .catch((error) => { if (/no reduced raw/.test(String(error))) return null; throw error; });
             sent = [];
+            const now = this.size();
+            const sameView = requestedKey === this.frameKey(now, !!this.before) && !now.draft;
+            // shown while the view is the one it was drawn for, even when a
+            // newer edit waits: steps made faster than a quick frame (arrow
+            // keys on a slider) still show each one that is drawn
+            if (quick && sameView) { this.onFrame({ ...quick, before }); quickShown = true; }
             // another edit, or the view changed: that one's quick frame comes
             // next, and this sharp one is not wanted
-            const now = this.size();
-            if (this.dirty.size || requestedKey !== this.frameKey(now, !!this.before) || !!now.draft) {
+            if (this.dirty.size || !sameView) {
               this.needRender = true;
               // the sharp frame was not rendered: the next one, whatever its
               // edit, shows a quick frame first
@@ -4367,7 +4372,6 @@ export class Session {
               progress(job);
               continue;
             }
-            if (quick) { this.onFrame({ ...quick, before }); quickShown = true; }
           }
           // the quick frame is on screen and the edit is in the engine: a
           // newer edit may stop this one (cancel_render)
