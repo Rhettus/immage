@@ -645,3 +645,122 @@ test('a quick frame is not shown while a turn waits',async()=>{
   assert.equal(frames.length,runs.length-1,`${runs}: the first quick frame was not shown`);
   s.abandon();
 });
+test('the reduced-raw request is for one render only',async()=>{
+  const {s,runs}=reducedRuns();
+  s.setAdvanced('lowlight',0,{blueness:10},true,true);s.flushEdits();
+  await s.settled();
+  s.dirty.add('temperature');s.needRender=true;s.flushEdits();
+  await s.settled();
+  assert.deepEqual(runs.map(r=>r.reduced),[false,true]);
+  s.abandon();
+});
+
+// Capture Sharpening's quick frame and stoppable sharp frame (session.ts, pump)
+const quickSession=(size=()=>({width:1,height:1}))=>{
+  const frames=[],runs=[];
+  const s=new Session(size,f=>frames.push(f),e=>{throw Error(e);});
+  s.raw=true;s.values.capture=1;
+  s.scheduleSave=()=>{};s.mappedEdit=op=>({op,params:{}});s.pumpTyped=async()=>({});
+  return {s,frames,runs};
+};
+test('a declined quick frame goes straight to the sharp one',async()=>{
+  // a RAW under 6144 px: the engine has no reduced raw
+  const {s,frames,runs}=quickSession();
+  s.renderView=async(v,_k,_c,_e,_h,_ed,_w,_can,quick)=>{runs.push(quick?'quick':'sharp');if(quick)throw 'no reduced raw';return singlePixel(v);};
+  s.dirty.add('temperature');s.needRender=true;s.flushEdits();
+  await s.settled();
+  assert.deepEqual(runs,['quick','sharp']);assert.equal(frames.length,1);
+  s.abandon();
+});
+test('a newer edit stops the sharp frame, and the next edit shows a quick frame first',async()=>{
+  const {s,runs}=quickSession();let cancels=0,gate;
+  const {commands}=await import('../app/src/commands.ts');
+  const was=commands.cancelRender;
+  commands.cancelRender=async()=>{cancels++;gate.reject('canceled');};
+  s.renderView=async(v,_k,_c,_e,_h,_ed,_w,cancelable,quick)=>{
+    runs.push(quick?'quick':cancelable?'sharp*':'sharp');
+    // a slider step while the sharp frame renders; after the stop, an
+    // Exposure step, which is no RAW edit, still reruns demosaic
+    if(!quick&&cancelable&&runs.length===2){gate=Promise.withResolvers();s.set('exposure',0.5);return gate.promise;}
+    return singlePixel(v);
+  };
+  s.dirty.add('temperature');s.needRender=true;s.flushEdits();
+  await s.settled();
+  commands.cancelRender=was;
+  assert.equal(cancels,1);assert.deepEqual(runs,['quick','sharp*','quick','sharp*']);
+  s.abandon();
+});
+test('no quick frame without Capture Sharpening, zoomed, for a non-raw or in Before',async()=>{
+  for(const [what,setup] of [['capture off',s=>{s.values.capture=0;}],['zoomed',null],['not a raw',s=>{s.raw=false;}]]){
+    const {s,runs}=quickSession(what==='zoomed'?()=>({width:1,height:1,scale:1,x:0,y:0}):undefined);
+    setup?.(s);
+    s.renderView=async(v,_k,_c,_e,_h,_ed,_w,_can,quick)=>{runs.push(quick?'quick':'sharp');return singlePixel(v);};
+    s.dirty.add('temperature');s.needRender=true;s.flushEdits();
+    await s.settled();
+    assert.deepEqual(runs,['sharp'],what);
+    s.abandon();
+  }
+});
+test('a quick frame is not shown while a reframing waits or after the view changed',async()=>{
+  for(const what of ['crop','view']){
+    let size={width:1,height:1};
+    const {s,frames,runs}=quickSession(()=>size);
+    // a reframing reads masks and spots again before its render
+    s.loadMasks=async()=>{};s.readSpots=()=>{};
+    s.renderView=async(v,_k,_c,_e,_h,_ed,_w,_can,quick)=>{
+      runs.push(quick?'quick':'sharp');
+      if(quick&&runs.length===1){if(what==='crop')s.dirty.add('crop');else size={width:2,height:1};s.needRender=true;}
+      return singlePixel(v);
+    };
+    s.dirty.add('temperature');s.needRender=true;s.flushEdits();
+    await s.settled();
+    assert.equal(runs[0],'quick',what);
+    assert.equal(frames.length,runs.length-1,`${what}: ${runs}`);
+    if(what==='view')assert.ok(frames.every(f=>f.view.width===2),'a frame for the old view was shown');
+    s.abandon();
+  }
+});
+test('a quick frame with an edit waiting goes on to that edit, not to its own sharp frame',async()=>{
+  const {s,frames,runs}=quickSession();
+  s.renderView=async(v,_k,_c,_e,_h,edits,_w,_can,quick)=>{
+    runs.push(`${quick?'quick':'sharp'}:${edits.length}`);
+    if(quick&&runs.length===1)s.set('hp_strength',7);
+    return singlePixel(v);
+  };
+  s.dirty.add('temperature');s.needRender=true;s.flushEdits();
+  await s.settled();
+  // the edits go with the quick frame, not again with the sharp one
+  assert.deepEqual(runs,['quick:1','quick:1','sharp:0']);
+  assert.equal(frames.length,3);
+  s.abandon();
+});
+test('a turn or reframing written ahead of its render gets a quick frame, and its drag the reduced raw',async()=>{
+  const {s,runs}=quickSession();
+  s.loadMasks=async()=>{};s.readSpots=()=>{};
+  s.renderView=async(v,_k,_c,_e,_h,_ed,_w,_can,quick)=>{runs.push(quick?'quick':'sharp');return singlePixel(v);};
+  s.dirty.add('crop');s.needRender=true;s.flushEdits();
+  await s.settled();
+  assert.deepEqual(runs,['quick','sharp']);
+  s.abandon();
+  for(const [ops,want] of [[['crop'],true],[['crop','exposure'],false]]){
+    const {s,runs}=reducedRuns();
+    s.loadMasks=async()=>{};s.readSpots=()=>{};
+    for(const op of ops)s.dirty.add(op);
+    s.needRender=true;s.flushEdits();
+    await s.settled();
+    assert.equal(runs.at(-1).reduced,want,ops.join('+'));
+    s.abandon();
+  }
+});
+test('once a sharp frame shows a RAW edit, a newer edit does not stop a later one',async()=>{
+  const {s,runs}=quickSession();
+  // every settled frame can be stopped for leaving the photo (`leaving`), only
+  // these for a newer edit
+  s.renderView=async(v,_k,_c,_e,_h,_ed,_w,_can,quick)=>{runs.push(quick?'quick':s.sharp?.leaving===false?'sharp*':'sharp');return singlePixel(v);};
+  s.dirty.add('temperature');s.needRender=true;s.flushEdits();
+  await s.settled();
+  s.set('exposure',0.5);
+  await s.settled();
+  assert.deepEqual(runs,['quick','sharp*','sharp']);
+  s.abandon();
+});
