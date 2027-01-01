@@ -158,10 +158,11 @@ test("a pad's blend stays until the edit it made is drawn, and goes at once when
   const source = app.slice(from, app.indexOf('\n  };\n', from) + 5);
   const tick = () => new Promise((r) => setTimeout(r));
   const viewer = () => {
-    const v = { hidden: null, painted: 0, waits: [], timers: new Map(), next: 0 };
+    const v = { hidden: null, painted: 0, small: 0, waits: [], timers: new Map(), next: 0 };
     v.lookShow = run(source, 'lookShow', {
       hoverCanvas: { current: {} }, hoverToken: { current: 0 }, presetHoverBusy: { current: false },
       lookWait: { current: 0 }, hoverFrom: { current: null }, placeLayers() {},
+      navigatorUpdates: { submit: () => { v.small++; } },
       setHoverShown: (from) => { v.hidden = !from; },
       session: { current: { settled: (foreground) => {
         assert.equal(foreground, true, 'not held up by background copies');
@@ -176,7 +177,7 @@ test("a pad's blend stays until the edit it made is drawn, and goes at once when
   for (const end of ['done', 'failed', 'timeout']) {
     const v = viewer();
     v.paint(); v.paint();
-    assert.deepEqual([v.painted, v.hidden], [2, false]);
+    assert.deepEqual([v.painted, v.small, v.hidden], [2, 2, false], 'the navigator follows the blend');
     v.lookShow(null);
     await tick();
     assert.equal(v.hidden, false, `${end}: the old frame is not shown first`);

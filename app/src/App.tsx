@@ -2879,6 +2879,33 @@ export default function App() {
   // Presets panel's tiles, or a panel's swatches (the B&W filters, grain)
   const hoverCanvas = useRef<HTMLCanvasElement>(null);
   const [hoverShown, setHoverShown] = useState<"tiles" | "panel" | false>(false);
+  // a hovered or dragged preview is over: the navigator shows the photo
+  // again, unless its overview is out of date and about to be rendered
+  useEffect(() => {
+    const bc = baseCanvas.current;
+    if (!hoverShown && bc?.width && !baseStale.current)
+      navigatorUpdates.submit({ source: bc, owner: session.current, valid: () => bc.width > 0 && hoverFrom.current === null }, false);
+  }, [hoverShown]);
+  // zoomed in, a finished edit shows only part of the photo, and the base
+  // takes seconds: a small frame of the whole image is there in a fraction
+  // of one. once editing pauses, as it cannot be stopped for the next edit
+  const navTimer = useRef(0);
+  const quickNavigator = () => {
+    const s = session.current;
+    window.clearTimeout(navTimer.current);
+    navTimer.current = window.setTimeout(async () => {
+      const wanted = () => isLive(s) && baseStale.current && hoverFrom.current === null;
+      if (!s || !wanted() || !s.idle || s.comparing) return;
+      const activity = s.activity;
+      const f = await s.preview(400, {}).catch(() => null);
+      if (!f || !wanted() || s.activity !== activity) return;
+      const c = document.createElement("canvas");
+      c.width = f.width;
+      c.height = f.height;
+      c.getContext("2d")!.putImageData(new ImageData(f.pixels, f.width, f.height), 0, 0);
+      navigatorUpdates.submit({ source: c, owner: s, valid: wanted }, false);
+    }, 250);
+  };
   const hoverToken = useRef(0);
   const hoverTimer = useRef(0);
   const hoverRendering = useRef<Promise<Frame> | null>(null);
@@ -2921,6 +2948,7 @@ export default function App() {
     }
     if (!c) return;
     paint(c);
+    navigatorUpdates.submit({ source: c, owner: session.current, valid: () => hoverFrom.current !== null }, true);
     if (hoverFrom.current !== "panel") {
       hoverFrom.current = "panel";
       placeLayers();
@@ -2972,6 +3000,7 @@ export default function App() {
         c.width = f.width;
         c.height = f.height;
         perf.time("pixels.canvasUpload", () => c.getContext("2d")!.putImageData(new ImageData(f.pixels, f.width, f.height), 0, 0));
+        navigatorUpdates.submit({ source: c, owner: s, valid: () => token === hoverToken.current }, false);
         placeLayers();
         setHoverShown(from);
         presetHoverBusy.current = false;
@@ -3571,14 +3600,20 @@ export default function App() {
   const pixelsWorker = () => pixelWorker.current ??= new PixelWorker();
   const [frameGenerations] = useState(() => ({ sharp: new FrameGeneration(), base: new FrameGeneration(), histogram: new FrameGeneration() }));
   const [canvasFrames] = useState(() => new CanvasFrames());
-  const [navigatorUpdates] = useState(() => new PixelCadence<{ frame: Frame; owner: Session | null }>(({ frame: f, owner }) => {
-    const t = navThumb.current, bc = baseCanvas.current;
-    if (session.current !== owner || !t || !bc || !canvasFrames.matches(bc, f)) return;
-    resizeCanvas(t, 400, Math.round(400 * f.height / f.width));
+  // the whole image as the viewer shows it, drawn small in the navigator:
+  // every picture of it, not only finished frames (a drag's, a pad's or a
+  // preset's preview, the opening picture), so the two never disagree
+  const drawNavigator = (source: HTMLCanvasElement | ImageBitmap) => {
+    const t = navThumb.current;
+    if (!t || !source.width || !source.height) return;
+    resizeCanvas(t, 400, Math.round(400 * source.height / source.width));
     const ctx = t.getContext("2d")!;
     ctx.clearRect(0, 0, t.width, t.height);
-    ctx.drawImage(bc, 0, 0, t.width, t.height);
-  }));
+    ctx.drawImage(source, 0, 0, t.width, t.height);
+  };
+  // `valid`: the canvas still holds what was to be drawn
+  const [navigatorUpdates] = useState(() => new PixelCadence<{ source: HTMLCanvasElement; owner: Session | null; valid: () => boolean }>(
+    ({ source, owner, valid }) => { if (session.current === owner && valid()) drawNavigator(source); }));
   const resetCanvases = () => {
     navigatorUpdates.cancel(); canvasFrames.clear();
     frameGenerations.sharp.next(); frameGenerations.base.next(); frameGenerations.histogram.next();
@@ -4565,7 +4600,8 @@ export default function App() {
     const scale = f.view.scale ?? f.width / f.fullWidth;
     sharpMeta.current = placed(f);
     // a drag's frame is drawn once and placed; the histogram follows it. the
-    // base, navigator, split view and fade wait for the full frame after
+    // base, split view and fade wait for the full frame after, and the
+    // navigator follows while the frame is the whole image
     if (f.view.draft) {
       if (clipRef.current.low || clipRef.current.high) paintClip("sharp", f);
       if (f.view.scale === undefined && zoomRef.current === "fit" && !anim.current.raf) {
@@ -4573,7 +4609,10 @@ export default function App() {
         center.current = { x: 0.5, y: 0.5 };
       }
       placeLayers();
-      if (f.view.scale === undefined) updateHistogram(f);
+      if (f.view.scale === undefined) {
+        updateHistogram(f);
+        navigatorUpdates.submit({ source: c, owner: session.current, valid: () => canvasFrames.matches(c, f) }, true);
+      }
       return;
     }
     const fit = f.view.scale === undefined;
@@ -4629,6 +4668,7 @@ export default function App() {
       updateHistogram(f);
     } else if (baseStale.current) {
       if (clipRef.current.low || clipRef.current.high) paintClip("sharp", f);
+      quickNavigator();
       scheduleBase(300);
     } else if (clipRef.current.low || clipRef.current.high) {
       paintClip("sharp", f);
@@ -5065,7 +5105,7 @@ export default function App() {
     full.current = { w: f.fullWidth, h: f.fullHeight };
     if (!viewZ.current) viewZ.current = fitScale();
     placeLayers();
-    navigatorUpdates.submit({ frame: f, owner: session.current }, false);
+    if (bc) navigatorUpdates.submit({ source: bc, owner: session.current, valid: () => canvasFrames.matches(bc, f) }, false);
     updateHistogram(f);
   }, []);
 
@@ -8253,6 +8293,9 @@ export default function App() {
     const sc = canvas.current;
     if (!sc) return;
     sc.width = 0;
+    // the navigator goes with the viewer: never the photo before
+    const nav = navThumb.current;
+    nav?.getContext("2d")?.clearRect(0, 0, nav.width, nav.height);
     const entry: Known | undefined = (id !== null ? imagesRef.current.find((i) => i.imgid === id) : undefined)
       ?? (path ? imagesRef.current.find((i) => i.path === path && !i.copy) ?? knownRef.current.find((k) => k.path === path && !k.copy) : undefined);
     // the filmstrip's thumbnail at once, by id or, before darktable has
@@ -8304,6 +8347,7 @@ export default function App() {
     sc.width = thumb.width;
     sc.height = thumb.height;
     sc.getContext("2d")!.drawImage(thumb, 0, 0);
+    drawNavigator(thumb);
     placeCanvas(sc, thumb.width, thumb.height,
       { x: (w - z * thumb.width) / 2, y: (h - z * thumb.height) / 2, k: z }, dpr);
     return true;

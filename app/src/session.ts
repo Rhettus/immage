@@ -263,6 +263,8 @@ export class Session {
   // The editor supplies its current engine epoch only while this session owns it.
   readoutEpoch: () => number | null = () => null;
   private pipeActivity = 0;
+  // unchanged while nothing was asked of the photo: a picture made since is of the edit as it is
+  get activity() { return this.pipeActivity; }
   // edits asked for, whichever queue they take: pipeActivity counts renders too
   private editActivity = 0;
   private stepActivity = 0;              // the part of it that is no drag or slider under way

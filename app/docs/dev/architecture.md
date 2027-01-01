@@ -1911,7 +1911,7 @@ darktable is, and it has AI features when darktable is configured with
 3. **Drag and release.**
    1. While a control is held, `currentView` asks for half-size drafts.
    2. On release, one full frame is rendered.
-   3. After 500 ms of quiet (300 ms zoomed in), `scheduleBase` asks for the whole image at up to 3072 px, which becomes the base layer, the navigator and the histogram.
+   3. After 500 ms of quiet (300 ms zoomed in), `scheduleBase` asks for the whole image at up to 3072 px, which becomes the base layer, the navigator and the histogram. The navigator does not wait for it: it is drawn from every whole image the viewer shows (`drawNavigator`: the opening picture, a fitted drag's drafts, a pad's blend, a hovered preview), and zoomed in from a 400 px `preview` once editing pauses (`quickNavigator`).
    4. An edit made while that base renders sends `cancel_base` (`Session.pump`). Rust writes it to the engine's stdin without the engine lock, the engine's reader thread stops the base pipe at its next module, and the base comes back "canceled". `scheduleBase` asks again once editing pauses.
 4. **Masks.**
    1. A shape goes into the session's mask list, and `pump()` sends `mask_shapes` (the engine's `mask`: a darktable mask group).
