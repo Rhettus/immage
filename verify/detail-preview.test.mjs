@@ -315,7 +315,7 @@ test('draft warm-up only runs for a quiet view and requests no pixel delivery',a
   const runs=[];
   s.draftSize=()=>({...full,draft:true});
   s.renderView=async(v,kind,cycle,every,have,edits,warmup)=>{
-    runs.push([v.draft,warmup]);return singlePixel(v);
+    runs.push([v.draft,warmup||undefined]);return singlePixel(v);
   };
   s.warmDrafts();
   s.requestRender();
@@ -355,4 +355,105 @@ test('an edit received while restoring Before runs before settlement', async () 
   assert.equal(writes.length,1);
   assert.equal(writes[0].params.exposure,1.75);
   s.abandon();
+});
+
+// a RAW's opening: the Look pad's pictures, then the first sharp frame
+const opening=(more={})=>{
+  const s=new Session(()=>full,()=>{},assert.fail), log=[];
+  s.pumpTyped=async(name)=>{log.push(name);};
+  s.mappedEdit=op=>({op});
+  s.markUnsaved=()=>{};
+  s.renderView=async v=>{log.push('sharp');return singlePixel(v);};
+  Object.assign(s,{baseline:true,padTurn:'due',padFirst:()=>true,...more});
+  return {s,log};
+};
+test('a pad on show goes before the first sharp frame, with the settings in the engine',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {s,log}=opening();
+  s.padFilling=()=>true;
+  s.dirty.add('agx'); s.requestRender();
+  for(let i=0;i<20;i++)await Promise.resolve();
+  assert.deepEqual(log,['set_params']);
+  assert.equal(s.padsTurn,true);
+  assert.equal(s.idle,false,'nothing else may start');
+  s.requestThumb(); s.requestRender();
+  for(let i=0;i<20;i++)await Promise.resolve();
+  assert.deepEqual(log,['set_params'],'a view change does not cut in');
+  // the camera JPEG's crop comes late: in, and the pad keeps its turn
+  s.dirty.add('exposure'); s.flushEdits();
+  for(let i=0;i<20;i++)await Promise.resolve();
+  assert.deepEqual(log,['set_params','set_params']);
+  assert.equal(s.padsTurn,true);
+  s.needThumb=false;
+  s.endPadTurn(); await s.settled();
+  assert.deepEqual(log,['set_params','set_params','sharp']);
+  s.abandon();
+});
+test('the first sharp frame does not wait for a pad that asks nothing, hangs, or is cut short by an edit',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const begin=async(more)=>{const o=opening(more);o.s.requestRender();for(let i=0;i<20;i++)await Promise.resolve();return o;};
+  const none=await begin();
+  assert.equal(none.s.padsTurn,true);
+  t.mock.timers.tick(800); await none.s.settled();
+  assert.deepEqual(none.log,['sharp']);
+  const hung=await begin({padFilling:()=>true});
+  t.mock.timers.tick(4999); assert.deepEqual(hung.log,[]);
+  t.mock.timers.tick(1); await hung.s.settled();
+  assert.deepEqual(hung.log,['sharp']);
+  const edited=await begin({padFilling:()=>true,baseline:false});
+  edited.s.dirty.add('exposure'); edited.s.flushEdits(); await edited.s.settled();
+  assert.deepEqual(edited.log,['sharp'],'the edit goes with the frame at once');
+  const hidden=await begin({padFirst:()=>false}); await hidden.s.settled();
+  assert.deepEqual(hidden.log,['sharp']);
+  for(const o of [none,hung,edited,hidden])o.s.abandon();
+});
+test('leaving a photo stops its settled frame, and asks for no other; an edit does not stop it',async()=>{
+  const {commands}=await import('../app/src/commands.ts');
+  const was=commands.cancelRender, gate=Promise.withResolvers();
+  let runs=0,stops=0;
+  commands.cancelRender=async()=>{stops++;gate.reject('canceled');};
+  try{
+    const s=new Session(()=>full,()=>{},assert.fail);
+    s.renderView=async()=>{runs++;await gate.promise;};
+    s.requestRender();
+    s.needRender=true; await s.pump();
+    assert.equal(stops,0);
+    s.hold(); s.stopSharp(); s.stopSharp();
+    await s.settled();
+    assert.deepEqual([runs,stops],[1,1]);
+    s.abandon();
+  }finally{commands.cancelRender=was;}
+});
+test('leaving a photo during the pad\'s turn or its quick frame asks for no sharp frame, and one that stays gets it',async()=>{
+  const px=v=>({width:1,height:1,fullWidth:1,fullHeight:1,x:0,y:0,view:v,pixels:pixels(1,2,3,255),ms:1,hash:1n});
+  const make=(over)=>{
+    const log=[],s=new Session(()=>({width:1,height:1}),()=>{},assert.fail);
+    s.pumpTyped=async n=>{log.push(n);};
+    s.renderView=async v=>{log.push(v.draft?'quick':'sharp');if(v.draft)await s.gate;return px(v);};
+    Object.assign(s,{baseline:false},over);
+    return {s,log};
+  };
+  {
+    const {s,log}=make({padTurn:'due',padFirst:()=>true});
+    s.padFilling=()=>true;
+    s.requestRender();
+    for(let n=0;n<50&&!s.padsTurn;n++)await new Promise(r=>setTimeout(r,2));
+    assert.ok(s.padsTurn);
+    s.hold(); s.stopSharp();
+    const t=performance.now(); await s.settled();
+    assert.ok(performance.now()-t<500,'the next photo does not wait for the turn to run out');
+    assert.ok(!log.includes('sharp'));
+    s.release(); s.requestRender(); await s.settled();
+    assert.equal(log.at(-1),'sharp','the photo that stays open is drawn');
+    s.abandon();
+  }
+  {
+    const gate=Promise.withResolvers(),{s,log}=make({raw:true,rawRerun:true,gate:gate.promise});
+    s.values.capture=1;
+    s.requestRender();
+    for(let n=0;n<50&&!log.length;n++)await new Promise(r=>setTimeout(r,2));
+    s.hold(); s.stopSharp(); gate.resolve(); await s.settled();
+    assert.deepEqual(log,['quick']);
+    s.abandon();
+  }
 });

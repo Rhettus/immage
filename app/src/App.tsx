@@ -76,7 +76,7 @@ import { Session, colorProfiles, framePlace, instanceKey, mapOpOf, type Advanced
 import { editGroup, finishAside, pushAside, pushBatchStep, startsEditStep, truncateRedo, type AsideStep } from "./undoStack";
 import { startAssistantLive, type Bridge as AssistantBridge, type BusyReason } from "./assistantLive";
 import { AUTO_TONE_IDS, AutoToneRun, autoExposure, autoTone, type SceneKey } from "./autoTone";
-import type { PadPaint } from "./LookPad";
+import { beginPadOpening, endPadOpening, showPadOpening, type PadPaint } from "./LookPad";
 import { lookCentered, lookHeld } from "./lookPadModel";
 import { ownValue, shownControl, shownLayer } from "./filledSliders";
 
@@ -219,7 +219,7 @@ import { preferSearchEntry, preserveSearchEntries, remoteFieldsKnown, searchEntr
 import { immichUrl, isRemote, loadSearch, pathMap, photoUrl, resolve, search as searchImmichPage, searchUrl, storeSearch, type ImmichSearch } from "./immich";
 import { canShowResultsMenu, findTargetEntry, immichMenuState, showInLibraryTarget, type LibraryJumpTarget } from "./fileMenuModel";
 import { hasCaptureTime, hasGeometry, hasTextQuery, needsRead, NO_FILTER, passes, passesSearch, type Filter } from "./filter";
-import { Layout, Library, PanelKey, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
+import { Layout, Library, PanelKey, loadClosedSections, loadLayout, loadLibrary, saveLayout, saveLibrary } from "./layoutPrefs";
 import { onLutFolder } from "./lutFolder";
 import { GridZoomBar, ResetAll, Splitter, Toolbar, ZoomBar } from "./Toolbar";
 import { CellCanvas, Filmstrip, INFO_MODE_KEY, InfoOverlay, ThumbCanvas, ThumbProgress, copyName, loadInfoMode } from "./Filmstrip";
@@ -7599,6 +7599,7 @@ export default function App() {
     dropAutoTone();
     await s.close(confirmSave);
     await commands.closeImage().catch(() => {});
+    endPadOpening();
     session.current = null;
     currentRef.current = null;
     setCurrent(null);
@@ -8302,6 +8303,7 @@ export default function App() {
     // one (Immage starting), by the cached listing's key
     const thumb = id !== null ? loader.current?.get(id) : entry ? loader.current?.get(knownKey(entry)) : undefined;
     if (thumb?.width) drawOpening(thumb);
+    openingSharp.current = null;
     if (!path) return;
     // then a sharper one, without the engine (seconds from a first frame,
     // more while darktable starts): an unedited RAW's embedded camera
@@ -8325,6 +8327,8 @@ export default function App() {
         leave();
         for (let i = 0; i < 20 && still() && !drawOpening(b); i++) await new Promise((r) => setTimeout(r, 25));
       } else drawOpening(b);
+      // large enough to look at while the pads fill in (Session.padFirst)
+      if (Math.max(b.width, b.height) > 2 * OPENING_THUMB) openingSharp.current = owner;
       b.close();
     })();
   };
@@ -8336,10 +8340,13 @@ export default function App() {
   // what to do once an opening picture shows (the startup restore leaves
   // the grid for it)
   const firstPainted = useRef<object | null>(null);
+  // the open whose own sharp picture shows, not only a small thumbnail
+  const openingSharp = useRef<object | null>(null);
   const knownRef = useRef<Known[]>([]);
   const openingDrawn = useRef<(() => void) | null>(null);
   // false when the viewer has no room yet
   const drawOpening = (thumb: ImageBitmap) => {
+    showPadOpening(thumb);
     const sc = canvas.current;
     const dpr = window.devicePixelRatio || 1, { w, h } = viewport(), m = 2 * MARGIN * dpr;
     if (!sc || !thumb.width || w <= m || h <= m) return false;
@@ -8405,12 +8412,15 @@ export default function App() {
     frameOwner.current = token;
     if (!reload) {
       lookShow(null, true);
+      beginPadOpening(session.current);
       showOpening(remote?.previewId ?? originalId(path), remote ? undefined : path);
     }
     if (!reload) loader.current?.deferEngine(path);
     // an edit made from here on was meant for the photo being opened
     session.current?.hold();
+    if (!reload) session.current?.stopSharp();
     const restoreViewer = () => {
+      endPadOpening();
       const kept = session.current;
       if (kept && !kept.abandoned) {
         kept.release();
@@ -8425,7 +8435,11 @@ export default function App() {
       // the photo that was open still is: its frames paint again, and the
       // layers cleared above are drawn afresh
       frameOwner.current = previousOwner;
-      if (reload) return;
+      if (reload) {
+        // a frame that came meanwhile was dropped
+        if (kept && !kept.abandoned) kept.requestRender();
+        return;
+      }
       if (session.current && !session.current.abandoned) {
         baseStale.current = true;
         overviewHash.current = null;
@@ -8540,14 +8554,18 @@ export default function App() {
         const ready = onFirstFrame;
         onFirstFrame = undefined;
         ready?.();
-      }, (e) => setStatus(t("app.status.error", { error: metadataErrorText(e) })), false, null, true)));
+      }, (e) => setStatus(t("app.status.error", { error: metadataErrorText(e) })), false, null, true,
+        // the Look pad's pictures go before the first sharp frame: while it is on
+        // show, and not for a new photo whose edit is about to be worked out,
+        // which would render them again
+        (edited) => openingSharp.current === token && !gridRef.current && layout.right && !loadClosedSections().has("basic/Look")
+          && (edited || (!loadAutoToneNew() && loadNewPhotosProfile() !== PROFILE_MATCH)))));
       fresh = s;
       // the engine's id, for a photo opened by its file alone
       const opened = { path, imgid: s.imgid };
       setCurrent(opened);
       currentRef.current = opened;
       const listedEntry = imagesRef.current.find((i) => isOpen(i, opened)) ?? null;
-      if (!listedEntry) s.releaseInitialRender();
       const entry = listedEntry ?? (await commands.meta(s.imgid)).image;
       setOpenCell(entry);
       saveLibrary({ image: path, version: imagesRef.current.find((i) => i.imgid === s.imgid)?.version ?? 0 });
@@ -8874,6 +8892,7 @@ export default function App() {
       // for one more render of the photo that failed, and nothing was edited
       if (fresh && session.current === fresh) fresh.releaseInitialRender();
       else fresh?.abandon();
+      endPadOpening();
       editedPreviews.release();
       // still open: its frames paint again
       if (!closed && old && session.current === old) restoreViewer();
