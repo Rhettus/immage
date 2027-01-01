@@ -115,14 +115,10 @@ Performance
 - **When memory runs low:** Immage frees more of the memory it does not need. On
   a Mac, it now also notices sooner that memory is short.
 - **Opening and switching photos:** Immage no longer draws a new RAW photo twice
-  when you open it, or redraws the photo you are leaving.
-- **Fujifilm RAW photos on a NAS:** These open and import faster, because Immage
-  reads much less of each file over the network.
+  when you open it, and it stops drawing a photo as soon as you leave it.
 - **Look and Mood on large RAW photos:** The pads' pictures appear much sooner,
   and dragging the dot is ready sooner. When you open a photo, the pads show it
   at once, and the Look pad fills in before the sharp photo replaces the preview.
-- **Switching photos:** The next photo opens sooner when you leave a photo that
-  is still being drawn.
 - **Navigator:** It now follows the photo as you drag a slider or a pad's dot,
   point at a preset or edit while zoomed in. When you open another photo, it no
   longer keeps showing the last one.
