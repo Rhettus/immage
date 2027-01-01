@@ -64,6 +64,12 @@ Improvements
   separate copy. Suggested by @cjoliprsf (#180).
 - **Look pad:** The pad now shows your whole photo, changing smoothly from edge to
   edge, instead of nine tiles. Thanks to @ssarangi.
+- **AI models:** Get every optional model at once with **Agree & Download all
+  models…** in **Preferences › General › AI models**. Immage shows each model's
+  size and license first. When the Smart search or Faces model arrives, Immage
+  asks whether to reindex your library.
+- **Library Index:** Click the icon of an indexed folder and select **Reindex**
+  to read the details of all its photos again.
 - **Auto Cull:** **Apply** can give each set of similar photos its own keyword and
   color label, so you can find the sets later. Suggested by @fourdogslong (#181),
   thanks to @ssarangi.

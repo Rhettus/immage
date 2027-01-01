@@ -14,9 +14,7 @@ import { PillIconSvg } from "./PackCard";
 import { sizeLabel, uiFmt } from "./aiPacks";
 import { t } from "./i18n";
 import { FACE_MODEL } from "./aiModel";
-
-export const SUBJECT_MODEL = "mask-subject-birefnet-lite";
-export const LAMA_MODEL = "lama";
+import { LAMA_MODEL, SUBJECT_MODEL } from "./modelInstall";
 
 type Phase = "idle" | "confirm" | "downloading" | "removing";
 
@@ -103,6 +101,8 @@ export function EyesModel() {
   const [error, setError] = useState("");
   const refresh = useCallback(() => commands.eyesModelStatus().then((r) => { setDetector(r.detector); setStatus({ installed: r.installed, bytes: r.bytes, download_bytes: 0 }); }).catch((e) => setError(String(e))), []);
   useEffect(() => { void refresh(); }, [refresh]);
+  // downloaded with the others, from the top of the page
+  useEffect(() => { window.addEventListener("ai-models-changed", refresh); return () => window.removeEventListener("ai-models-changed", refresh); }, [refresh]);
   const done = () => {
     setPhase("idle");
     void refresh();

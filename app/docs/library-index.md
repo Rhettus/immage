@@ -48,6 +48,7 @@ Hidden folders (starting with `.`) and system directories (`lost+found`, `System
 You can continue using Immage during indexing. Click a folder icon to view speed, time remaining, and controls:
 - **Pause** / **Resume**: Pause or continue indexing.
 - **Stop**: Cancel the task. If Immage has not found all photos yet, the folder shows as paused. Select **Resume** to scan the folder again.
+- **Reindex**: Read the details of every photo in the folder again, for example when filters show wrong or missing details. Your files, ratings, and edits do not change. On a NAS, this can take a long time.
 - **Check for changes**: Manually scan for new, modified, or deleted files. Immage does not auto-check.
 
 Errors appear in plain text without marking files missing. Click **Try again** to retry.

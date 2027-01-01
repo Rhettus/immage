@@ -180,6 +180,12 @@ export const commands = {
 	 */
 	catalogRebuild: () => __TAURI_INVOKE<number>("catalog_rebuild"),
 	/**
+	 *  Marks the metadata of one source's photos as not read, so the page can index it again (scan,
+	 *  then metadata). Refused while a job of the source runs, and for a folder the Accelerator serves.
+	 *  Never opens or changes a photo file.
+	 */
+	catalogReindex: (sourceId: number) => __TAURI_INVOKE<number>("catalog_reindex", { sourceId }),
+	/**
 	 *  Reads the headers and sidecars of every photo of the sources that a scan found new or
 	 *  changed (and retries earlier failures), then relinks renamed and moved photos. Progress comes as
 	 *  `catalog://metadata-progress`, the end as `catalog://metadata-finished`. Pause, resume and

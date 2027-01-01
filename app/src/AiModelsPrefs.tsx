@@ -14,6 +14,7 @@ import { commands } from "./commands";
 import type { PackId, PackInfo } from "./bindings";
 import { PackCard } from "./PackCard";
 import { EyesModel, FaceModel, LamaModel, SubjectModel } from "./ModelCard";
+import { AllModels } from "./AllModels";
 import { PackConsentDialog, PackRemoveDialog } from "./PackDialogs";
 import { packView, summaryOf, uiFmt, usePacks, sizeLabel, type ActionId } from "./aiPacks";
 import { t } from "./i18n";
@@ -33,6 +34,8 @@ export type ViewProps = {
   onRemove: (id: PackId) => void;
   onClose: () => void;
   license: (id: PackId) => Promise<string>;
+  /** the panel above the summary (the connected page adds the download of every model) */
+  top?: ReactNode;
   /** more cards below the packs (the connected page adds the single-file models) */
   extra?: ReactNode;
 };
@@ -51,6 +54,7 @@ export function AiModelsView(p: ViewProps) {
     <div className="ai-models" data-pref-card="ai-models">
       <div className="ai-head"><h3>{t("aimodels.title")}</h3></div>
       <p className="ai-lead">{t("aimodels.lead")}</p>
+      {p.top}
       <div className="ai-sum" role="group" aria-label={t("aimodels.title")}>
         <div>
           <span className="k">{t("aimodels.sum.installed")}</span>
@@ -121,5 +125,6 @@ export function AiModelsPrefs() {
     onRemove={(id) => { setDialog(null); void guard(async () => { await commands.packRemove(id, false); }); }}
     onClose={() => setDialog(null)}
     license={(id) => commands.packLicense(id)}
+    top={<AllModels />}
     extra={<><SubjectModel /><LamaModel /><FaceModel /><EyesModel /></>} />;
 }

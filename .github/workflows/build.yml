@@ -176,6 +176,7 @@ jobs:
             verify/keyword-ranking.test.mjs \
             verify/keyword-suggestions.test.mjs \
             verify/library-index-ui.test.mjs \
+            verify/model-install.test.mjs \
             verify/editing-presets.test.mjs \
             verify/editing-presets-state.test.mjs \
             verify/prefs-search.test.mjs \

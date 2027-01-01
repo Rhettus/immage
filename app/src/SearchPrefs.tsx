@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { commands, type SearchStatus } from "./commands";
 import { PrefCard, PrefRow } from "./PrefsUI";
+import { offerReindex } from "./modelInstall";
 import { t } from "./i18n";
 
 export function useSearchStatus() {
@@ -83,7 +84,12 @@ export function ClipPrefs() {
   return <PrefCard title={t("library.clip.title")} card="local-search">
     <PrefRow label={t("library.cache.model")} summary={downloading ? t("library.cache.downloading") : model?.verified ? t("library.cache.verified") : t("library.cache.notVerified")}
       hint={t("library.cache.modelHint", { size })}>
-      <button className="btn small" disabled={busy || downloading || !model} onClick={() => void run(() => commands.searchModelDownload(true))}>{t("library.cache.download", { size })}</button>
+      <button className="btn small" disabled={busy || downloading || !model} onClick={() => void run(async () => {
+        const had = status!.model_installed;
+        await commands.searchModelDownload(true);
+        window.dispatchEvent(new Event("ai-models-changed"));
+        if (!had) void offerReindex(["clip"]);
+      })}>{t("library.cache.download", { size })}</button>
       {downloading && <button className="btn small" onClick={() => void commands.searchModelCancel().catch(e => setError(String(e)))}>{t("library.cache.cancel")}</button>}
     </PrefRow>
     <PrefRow label={t("library.cache.modelCheck")} summary={probe || t("library.cache.modelCheckHint")}>

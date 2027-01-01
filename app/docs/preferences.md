@@ -93,7 +93,14 @@ To pause local analysis or clear saved embeddings, open **General › Library In
 
 ### Set up optional models
 
-Download optional models as needed:
+To get every model at once:
+
+1. Open **Preferences › General** and find **AI models**.
+2. Select **Agree & Download all models…**. A list shows the size and license of
+   each missing model. Select a license to read it.
+3. Select **Agree & Download**. You can keep working while the models download.
+
+To get one model, use the download button on its card:
 
 | Model | Download size | What it does |
 | --- | --- | --- |
@@ -105,6 +112,14 @@ Download optional models as needed:
 
 Use **Check files**, **Repair**, or **Show folder** as needed. Removing packs keeps cull results.
 All downloaded models are kept in the `models` folder inside Immage's data folder.
+
+### Reindex after a model download
+
+When the **Smart search** or **Faces** model finishes downloading, Immage asks
+whether to reindex your library. Select **Reindex** to check your indexed folders
+for new and changed photos and use the model on them. Select **Not now** to do it
+later from the folder icon: see [Library Index](library-index.md#what-indexing-does).
+The other models work on a photo when you ask for them, so Immage does not ask.
 
 ### Auto Cull merge confirmation
 
