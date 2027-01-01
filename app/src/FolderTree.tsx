@@ -4,6 +4,7 @@
 // the library panel's folders as a tree, as Lightroom's: each folder added
 // opens into its subfolders, read from disk when first opened and again
 // whenever it is reopened, so folders made since (by an import) show.
+// folding the whole card away and back reads nothing again (`held`).
 // with folders on more than one drive, each drive is a heading over its
 // folders, so a 2026 on the Mac and a 2026 on a NAS are told apart
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -28,13 +29,17 @@ const countShown = (n: number) => formatNumber(n, n > 99_999 ? { notation: "comp
 // the drive a folder is on (folder_volumes, volumes.rs)
 export type { Volume };
 
+// subfolders as last read, by folder, each with the `refresh` it was read at.
+// the card's fold unmounts the tree, so its parent keeps them
+export type HeldFolders = Map<string, { refresh: number; list: SubFolder[] }>;
+
 // points right, and turns down when what it opens opens
 const chevron = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6"
        strokeLinecap="round" strokeLinejoin="round"><path d="m9 5 7 7-7 7" /></svg>
 );
 
-export function FolderTree({ roots, volumes, hostNames, folded, current, photo, expanded, hidden, refresh, revealKey = 0, icon, driveIcon, networkIcon, index,
+export function FolderTree({ roots, volumes, hostNames, folded, current, photo, expanded, hidden, refresh, held, revealKey = 0, icon, driveIcon, networkIcon, index,
                              onToggle, onFold, onOpen, onRemove, onRemoveDrive, onDropFolder, transfer, onRenameHost, onError, onStats, offlineOpens }: {
   roots: string[];
   volumes: Map<string, Volume>;        // by root
@@ -45,6 +50,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   expanded: Set<string>;
   hidden: Set<string>;                 // subfolders taken off the tree
   refresh: number;                     // bumped to read every open folder again
+  held: HeldFolders;                   // kept by the parent while the card is folded
   revealKey?: number;
   icon: React.ReactNode;
   driveIcon: React.ReactNode;
@@ -68,7 +74,7 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
   const rings = unfinishedRings(useUnfinished());
   const [editingHost, setEditingHost] = useState<string | null>(null);
   const [removeDrive, setRemoveDrive] = useState<{ name: string; roots: string[] } | null>(null);
-  const [children, setChildren] = useState<Map<string, SubFolder[]>>(new Map());
+  const [children, setChildren] = useState<Map<string, SubFolder[]>>(() => new Map([...held].map(([p, h]) => [p, h.list])));
   // a folder's right-click menu, and the folder a new subfolder is being
   // named in (its row, first among the subfolders, until Enter or Esc)
   const [menu, setMenu] = useState<{ x: number; y: number; path: string; listed: boolean; offline: boolean } | null>(null);
@@ -103,15 +109,24 @@ export function FolderTree({ roots, volumes, hostNames, folded, current, photo, 
     const t = window.setTimeout(() => toggle.current(rest), 500);
     return () => window.clearTimeout(t);
   }, [rest, expanded]);
-  // the open folders' subfolders, read when a folder opens or on refresh
+  // the open folders' subfolders, read when a folder opens or on refresh.
+  // a tree mounted again as its card unfolds reads only what it does not hold.
+  // an empty list is read again: a drive that did not answer gives one too
+  const mounted = useRef(false);
   useEffect(() => {
     let stale = false;
+    const unfolding = !mounted.current;
+    mounted.current = true;
     // Publish each folder as it arrives: a slow or unavailable drive must
     // not hold back the children of another folder the user just expanded.
     for (const p of expanded) {
       if (index.kids(p) !== null) continue;
+      const kept = held.get(p);
+      if (unfolding && kept?.refresh === refresh && kept.list.length > 0) continue;
+      held.delete(p);   // folded before the answer: read at the next unfold
       void commands.listSubfolders(p).then((list) => {
         if (stale) return;
+        held.set(p, { refresh, list });
         setChildren((old) => {
           const next = new Map(old);
           next.set(p, list);

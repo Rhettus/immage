@@ -248,6 +248,7 @@ test('FolderTree: lazy subfolders, hidden filtering, compact counts, transfer bu
     expanded: new Set(['/photos']),
     hidden: new Set(['/photos/hidden']),
     refresh: 0,
+    held: new Map(),
     icon: null,
     driveIcon: null,
     networkIcon: null,
@@ -302,6 +303,59 @@ test('FolderTree: lazy subfolders, hidden filtering, compact counts, transfer bu
   assert.deepEqual(opened, ['/offline-root']);
 });
 
+test('FolderTree: folding the card away and back reads only what changed or is missing', async () => {
+  const reads = [];
+  const answers = {
+    '/photos': [{ path: '/photos/2026', name: '2026', has_children: true }],
+    '/photos/2026': [{ path: '/photos/2026/may', name: 'may', has_children: false }],
+    '/away': [],
+  };
+  mockCommands.listSubfolders = async (p) => { reads.push(p); return answers[p]; };
+  const props = {
+    roots: ['/photos', '/away'], volumes: new Map(), hostNames: {}, folded: new Set(),
+    current: null, photo: null, expanded: new Set(['/photos', '/photos/2026', '/away']), hidden: new Set(),
+    refresh: 0, held: new Map(), icon: null, driveIcon: null, networkIcon: null, index: makeIndex(),
+    onToggle: () => {}, onFold: () => {}, onOpen: () => {}, onRemove: () => {}, onRemoveDrive: () => {},
+    onDropFolder: () => {}, transfer: null, onRenameHost: () => {}, onError: () => {}, onStats: () => {},
+    offlineOpens: false,
+  };
+  const paths = (tree) => collect(tree, (n) => n.props?.['data-folder-path']).map((n) => n.props['data-folder-path']);
+  // a new store is a new mount; folding cleans up the old one's effects
+  const fold = (store) => { for (const slots of store.values()) for (const s of slots) s?.clean?.(); };
+
+  let store = new Map();
+  render(store, props);
+  await flush();
+  assert.deepEqual(reads.splice(0), ['/photos', '/photos/2026', '/away']);
+  fold(store);
+
+  // unfolded: every row at once, and only the folder with no list is asked about
+  store = new Map();
+  assert.deepEqual(paths(render(store, props)), ['/photos', '/photos/2026', '/photos/2026/may', '/away']);
+  await flush();
+  assert.deepEqual(reads.splice(0), ['/away']);
+  fold(store);
+
+  // refreshed while folded: all are read again
+  store = new Map();
+  const refreshed = { ...props, refresh: 1 };
+  render(store, refreshed);
+  await flush();
+  assert.deepEqual(reads.splice(0), ['/photos', '/photos/2026', '/away']);
+
+  // folded before a refresh answers: read at the next unfold
+  const late = { ...props, refresh: 2 };
+  render(store, late);
+  fold(store);
+  await flush();
+  reads.length = 0;
+  store = new Map();
+  render(store, late);
+  await flush();
+  assert.deepEqual(reads.splice(0), ['/photos', '/photos/2026', '/away']);
+  fold(store);
+});
+
 test('FolderTree: multi-drive grouping, host rename, remove-drive dialog, context menu, and new folder', async () => {
   const store = new Map();
   const created = [];
@@ -329,6 +383,7 @@ test('FolderTree: multi-drive grouping, host rename, remove-drive dialog, contex
     expanded: new Set(),
     hidden: new Set(),
     refresh: 0,
+    held: new Map(),
     icon: null,
     driveIcon: null,
     networkIcon: null,

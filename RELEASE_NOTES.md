@@ -117,6 +117,8 @@ Bug fixes
   on a Mac. Thanks to @ssarangi (#200).
 - **Immage Accelerator:** Editing a photo no longer makes Immage read the whole
   folder again after each change.
+- **Folders:** Closing and reopening the **Folders** card no longer reads all your
+  open folders again.
 - **Keywords added by an export:** Filters now find them on every exported photo
   at once, not only after you open the folder again.
 - **Linux:** Opening a photo from your file manager while Immage is running now

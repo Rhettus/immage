@@ -145,7 +145,7 @@ import { loadFrameCacheMb, loadThumbMemoryMb, refreshMemoryBudget } from "./memo
 import { setCpuEdits, editsOnCpu, loadOpenGenerated, storeOpenGenerated, loadLoupe, storeLoupe, loadAutoHide, loadAutoToneNew, loadExposureCompNew, loadUndoCameraBias, storeUndoCameraBias, loadCanvas, loadEditedKeywords, loadEditedMeta, editedMetaFor, loadFocusMode, loadEditMode, storeEditMode, loadNewPhotosNonRaw, loadNewPhotosProfile, loadNewPhotosLensMethod, loadOverlayColor, loadGuideColor, guideRgb, loadPins, maskOverlayRgb, loadPreview, loadBalancedPreviewSize, loadDraftTarget, loadDraftSmallest, loadSliderScroll, loadStackPairs, loadGridSize, storeGridSize, clampGridSize, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_DEFAULT, PreferencesDialog, storeOverlayColor, storeGuideColor, storeStackPairs, storeAutoHide, storeCanvas, CANVASES, storeFocusMode, storePins, type AccelProvider, type Canvas, loadNegWarn, loadNegProfiles, storeNegProfile, loadNegativeExportFormat, loadReadAhead, storeNegWarn, storeNegativeExportFormat, type PanelPins, type Pins, type PrefsTab, type EditMode } from "./Preferences";
 import { addPlugin, isZereneStacker, kindOf, pluginHandoff, loadPlugins, loadReturns, pendingPluginWrite, returnValues, storePlugins, unfit, type PluginConfig,
          type PluginReturn, type EditInAction } from "./plugins";
-import { FolderTree, type Volume } from "./FolderTree";
+import { FolderTree, type HeldFolders, type Volume } from "./FolderTree";
 import { baseName, parentDir, within } from "./paths";
 import { masksSkippedText } from "./pasteMessages";
 import { engineText, isEngineExit, reopenPlan, reopening, START as ENGINE_START, step as engineStep, wait as engineWait,
@@ -387,6 +387,7 @@ export default function App() {
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
   const [folderRefresh, setFolderRefresh] = useState(0);
+  const heldFolders = useRef<HeldFolders>(new Map());   // the folder tree's subfolders, kept while its card is folded
   const [folderRevealKey, setFolderRevealKey] = useState(0);
   // the Folders list shows only the folders in the Library Index; and the line over an unindexed folder's grid, until closed
   const [indexOnly, setIndexOnly] = useState(() => loadLibrary().indexOnly ?? false);
@@ -14017,7 +14018,7 @@ export default function App() {
               {indexUi.roots.length === 0 && <p className="idx-empty">{t("catalog.empty")}</p>}
               <FolderTree roots={indexUi.roots} volumes={volumes} hostNames={hostNames} folded={foldedVolumes}
                           current={statsOpen ? statsFolder : immich ? null : folder} photo={photoDir} expanded={expanded} hidden={hidden}
-                          refresh={folderRefresh} revealKey={folderRevealKey} transfer={folderTransfer}
+                          refresh={folderRefresh} held={heldFolders.current} revealKey={folderRevealKey} transfer={folderTransfer}
                           onDropFolder={(source, dest, copy) => {
                             if (!folderMoveDialog && !moveDialog && !folderTransfer) askFolderMove(source, dest, copy);
                           }}
