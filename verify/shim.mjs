@@ -84,6 +84,8 @@ export const enginePid = () => engine?.pid ?? null;
 
 // one request at a time, as the Rust layer's Mutex<Engine> serializes them
 let chain = Promise.resolve();
+// the sharp renders numbered so far (session_cmds.rs, render)
+let sharpRenders = 0;
 export function request(req) {
   const run = () => new Promise((resolve, reject) => {
     // an engine that has exited has already failed what it was waiting on,
@@ -283,11 +285,16 @@ const COMMANDS = {
   combine: ({ name, members, ranges }) => request({ cmd: "combine", name, members, ranges: ranges ?? null }),
   set_params: ({ edit }) => request(setRequest(edit)),
   // a move's module edits go first, as set_params sends them
-  render: async ({ request: { width, height, scale, x, y, skip, draft, warmup, have, edits } }) => {
+  render: async ({ request: { width, height, scale, x, y, skip, draft, reduced, quick, warmup, have, edits, cancelable } }) => {
+    // numbered before it waits, as session_cmds.rs does, so cancel_render reaches it
+    const id = cancelable && !draft ? ++sharpRenders : 0;
     for (const e of edits ?? []) await request(setRequest(e));
     const req = { cmd: "render", width, height, ...(warmup ? { warmup } : { rgba: frame }) };
+    if (id) req.id = id;
     if (skip) req.skip = skip;
     if (draft) req.draft = true;
+    if (draft && reduced) req.reduced = true;
+    if (draft && quick) req.quick = true;
     if (have) req.have = have;
     if (scale != null) Object.assign(req, { scale, x: x ?? 0, y: y ?? 0 });
     const reply = await request(req);
@@ -330,6 +337,10 @@ const COMMANDS = {
   ai_model_status: async ({ id }) => ({ installed: !!models.dir && existsSync(join(models.dir, id, "config.json")), bytes: 0, download_bytes: 0 }),
   // the tests that need the Subject model run it whatever is free
   subject_model_fits: async () => true,
+  // written past the queue, as engine.rs does: the render it stops holds the engine
+  cancel_render: async () => {
+    if (sharpRenders) engine.stdin.write(JSON.stringify({ cmd: "cancel_render", id: sharpRenders }) + "\n");
+  },
   // a model is copied from models.source in place of the download
   ai_model_ensure: async ({ id }) => {
     if (!existsSync(join(models.dir, id, "config.json"))) cpSync(join(models.source, id), join(models.dir, id), { recursive: true });

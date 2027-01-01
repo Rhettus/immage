@@ -133,6 +133,14 @@ photo's pipes, invalidates the cache from Flip on when Flip's processed scale
 is not the run's, so Flip runs again. Drop it once upstream keeps Flip's
 scale current.
 
+The patch also carries changes that leave every pixel as upstream renders it
+and only make the engine faster or stoppable. One is in `capture.c`: capture
+sharpening checks the pipe's `shutdown` between passes and stops for
+`DT_DEV_PIXELPIPE_STOP_NODES`, so a sharp frame a newer edit has made out of
+date stops within one pass (`cancel_render`, architecture.md). With no stop,
+the loop is unchanged; check that a pin move keeps `_module_pipe_stop`
+dropping the module's output for that stopper.
+
 Inspect upstream GUI changes alongside parameter declarations, defaults and
 conversions. Update exposed controls' mappings, ranges, choices and visibility
 where needed. A new upstream module does not automatically require an Immage UI.

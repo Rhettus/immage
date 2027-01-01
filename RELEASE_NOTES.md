@@ -95,6 +95,17 @@ Performance
 - **Edit on the GPU:** With this on, the photo appears faster, both while you
   drag a slider and when the sharp view follows. The last step of drawing it now
   also runs on your graphics card. Thanks to @ssarangi (#202).
+- **Transform and other early-stage sliders on large RAW photos:** Dragging
+  **Rotate**, **Vertical**, **Horizontal** and other sliders that change the
+  RAW's early processing follows the mouse several times faster. The photo is
+  slightly softer while you drag and sharp again when you let go. Thanks to
+  @ssarangi (#203).
+- **Capture Sharpening on large RAW photos:** When you turn it on, or change
+  **Transform** or **Hot Pixels** while it is on, the photo shows your change
+  right away, slightly softer, and becomes sharp when the full render is
+  ready. A further change made while the photo is sharpening shows at once,
+  without waiting for the sharpening of the earlier change to finish. Thanks to
+  @ssarangi (#203).
 - **Thumbnails and recent views:** These now have a lower memory limit. With the
   **Memory** preference at **Default** it is 768 MB, at **Small** 384 MB and at
   **Large** 1.5 GB. Before, they could use over 2 GB on a computer with a lot of memory.
@@ -114,7 +125,8 @@ Performance
   when you open it, or redraws the photo you are leaving.
 - **Advanced mode:** More modules show your changes while you drag a slider.
 - **Look and Mood:** The finished photo appears as soon as it is ready when you
-  release the dot.
+  release the dot. The first move of either dot on a photo is faster. Thanks to
+  @ssarangi (#203).
 
 Bug fixes
 

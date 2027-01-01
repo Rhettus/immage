@@ -67,11 +67,14 @@ void engine_lock_dropping(const eng_lock_rank_t rank)
 }
 #endif
 
-// the base render a `cancel_base` can stop, by its client id, and the
-// latest id canceled: a cancel can come in before its base has started.
-// the request reader (_read_requests) and the main thread share them
+// a render a cancel can stop, by its client id, and the latest id
+// canceled: a cancel can come in before its render has started. the base
+// (`cancel_base`) and the full pipe's sharp frame (`cancel_render`, a frame
+// a newer edit has made out of date) each have one. the request reader
+// (_read_requests) and the main thread share them, under engine_cancel_lock
 GMutex engine_cancel_lock;
-static gint64 _base_running, _base_canceled;
+typedef struct { gint64 running, canceled; } _stoppable_t;
+static _stoppable_t _base_stop, _render_stop;
 // a match_camera under way, numbered with the bases, and its pipe while it renders
 static gint64 _match_running;
 static dt_dev_pixelpipe_t *_match_pipe;
@@ -268,26 +271,26 @@ static void _reply_error(FILE *out, const char *fmt, ...)
 }
 
 
-// FALSE when base `id` was canceled before it could start. a stop request
+// FALSE when `id` was canceled before it could start. a stop request
 // made before the run is kept by dt_dev_pixelpipe_process
 // (pixelpipe_hb.c), so only one left from an earlier run is cleared here
-static gboolean _base_start(const gint64 id)
+static gboolean _stoppable_start(_stoppable_t *s, dt_dev_pixelpipe_t *pipe, const gint64 id)
 {
   eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
-  dt_atomic_set_int(&_s.base.pipe.shutdown, DT_DEV_PIXELPIPE_STOP_NO);
-  const gboolean go = id > _base_canceled;
-  _base_running = go ? id : 0;
+  dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NO);
+  const gboolean go = id > s->canceled;
+  s->running = go ? id : 0;
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
   return go;
 }
 
-// whether the base just rendered was canceled meanwhile
-static gboolean _base_end(void)
+// whether the render just finished was canceled meanwhile
+static gboolean _stoppable_end(_stoppable_t *s, dt_dev_pixelpipe_t *pipe)
 {
   eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
-  const gboolean canceled = _base_running && _base_running <= _base_canceled;
-  _base_running = 0;
-  dt_atomic_set_int(&_s.base.pipe.shutdown, DT_DEV_PIXELPIPE_STOP_NO);
+  const gboolean canceled = s->running && s->running <= s->canceled;
+  s->running = 0;
+  dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NO);
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
   return canceled;
 }
@@ -297,22 +300,37 @@ static gboolean _base_end(void)
 gboolean engine_match_wanted(const gint64 id, dt_dev_pixelpipe_t *pipe)
 {
   eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
-  const gboolean wanted = !id || id > _base_canceled;
+  const gboolean wanted = !id || id > _base_stop.canceled;
   _match_running = wanted ? id : 0;
   _match_pipe = wanted ? pipe : NULL;
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
   return wanted;
 }
 
-// every base up to `id`: the one rendering stops at its next module, as the
-// darkroom's pipes do for a new edit. a module late in the pipe finishes
-// all the same (pixelpipe_hb.c, _module_pipe_stop)
+// every render up to `id`: the one running stops at its next module, as the
+// darkroom's pipes do for a new edit, and capture sharpening between its
+// passes (the darktable patch, capture.c). a module late in the pipe
+// finishes all the same (pixelpipe_hb.c, _module_pipe_stop). the caller
+// holds engine_cancel_lock
+static void _stoppable_cancel_locked(_stoppable_t *s, dt_dev_pixelpipe_t *pipe, const gint64 id)
+{
+  s->canceled = MAX(s->canceled, id);
+  if(s->running && s->running <= id)
+    dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
+}
+
+static void _cancel_render(const gint64 id)
+{
+  eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  _stoppable_cancel_locked(&_render_stop, &_s.pipe, id);
+  eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+}
+
+// every base up to `id`, and a match_camera numbered with them
 static void _cancel_base(const gint64 id)
 {
   eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
-  _base_canceled = MAX(_base_canceled, id);
-  if(_base_running && _base_running <= id)
-    dt_atomic_set_int(&_s.base.pipe.shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
+  _stoppable_cancel_locked(&_base_stop, &_s.base.pipe, id);
   if(_match_pipe && _match_running && _match_running <= id)
     dt_atomic_set_int(&_match_pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
@@ -976,10 +994,11 @@ static gboolean _cmd_set(JsonObject *req, JsonBuilder *b, char **err)
   JsonObject *refine = json_object_has_member(req, "refine")
     ? json_object_get_object_member(req, "refine") : NULL;
   const int priority = json_object_get_int_member_with_default(req, "priority", 0);
-  if(!op || !session_set(op, field, value, params, has_enabled, enabled, after, before, instance, mask, anchored, invert, opacity,
-                  refine, priority, err))
-    return FALSE;
-  return TRUE;
+  _s.in_set = TRUE;
+  const gboolean ok = op && session_set(op, field, value, params, has_enabled, enabled, after, before, instance, mask,
+                                        anchored, invert, opacity, refine, priority, err);
+  _s.in_set = FALSE;
+  return ok;
 }
 
 static gboolean _cmd_color_profiles(JsonObject *req, JsonBuilder *b, char **err)
@@ -1188,7 +1207,15 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 // the idle whole-image render, on the base pipe and a GPU if one is free
   dt_engine_follower_t *f = diagnostic || json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
     : json_object_get_boolean_member_with_default(req, "base", FALSE) ? &_s.base : NULL;
-  if(f && !session_follower_ready(f, err)) return FALSE;
+  // a quick frame may come back smaller than asked (session_drag_ready)
+  int width = json_object_get_int_member_with_default(req, "width", 2048);
+  int height = json_object_get_int_member_with_default(req, "height", 2048);
+  if(f == &_s.drag
+     && !session_drag_ready(diagnostic, json_object_has_member(req, "scale"), &width, &height,
+                            json_object_get_boolean_member_with_default(req, "reduced", FALSE),
+                            json_object_get_boolean_member_with_default(req, "quick", FALSE), err))
+    return FALSE;
+  if(f && f != &_s.drag && !session_follower_ready(f, err)) return FALSE;
   if(!f) session_pipe_ready();
   dt_dev_pixelpipe_t *pipe = f ? &f->pipe : &_s.pipe;
   dt_dev_pixelpipe_iop_t *wavelet_piece = NULL;
@@ -1335,9 +1362,11 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     }
     wavelet_scale = requested;
   }
-// a base's id, which `cancel_base` names; without one it runs to the end
-  const gint64 base_id = f == &_s.base ? json_object_get_int_member_with_default(req, "id", 0) : 0;
-  if(base_id && !_base_start(base_id))
+// a base's id, which `cancel_base` names, or the full pipe's, which
+// `cancel_render` names; without one it runs to the end
+  const gint64 stop_id = f == &_s.base || !f ? json_object_get_int_member_with_default(req, "id", 0) : 0;
+  _stoppable_t *const stop = !stop_id ? NULL : f ? &_base_stop : &_render_stop;
+  if(stop && !_stoppable_start(stop, pipe, stop_id))
   {
     *err = g_strdup("canceled");
     return FALSE;
@@ -1454,8 +1483,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     balance_piece->hash = dt_hash(hash, checker_2, sizeof(checker_2));
     display_balance_mask(balance_piece, balance_mode, checker_size, checker_1, checker_2);
   }
-  const gboolean ok = session_render(pipe, devid, json_object_get_int_member_with_default(req, "width", 2048),
-                              json_object_get_int_member_with_default(req, "height", 2048),
+  const gboolean ok = session_render(pipe, devid, width, height,
                               json_object_get_double_member_with_default(req, "scale", 0.0),
                               json_object_get_int_member_with_default(req, "x", 0),
                               json_object_get_int_member_with_default(req, "y", 0),
@@ -1502,15 +1530,18 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     pipe->mask_display = saved_display;
     pipe->bypass_blendif = saved_bypass;
   }
-  if(base_id && _base_end() && !ok)
+  if(stop && _stoppable_end(stop, pipe) && !ok)
   {
     // a stop on the GPU leaves the previous module's cacheline holding a
     // hash but no pixels: its data was on the device only, and the early
     // shutdown test releases it without invalidating the line
     // (pixelpipe_hb.c, _pipe_has_shutdown in _dev_pixelpipe_process_rec).
     // the darkroom rebuilds its pipes after such a stop; this one is kept.
-    // a CPU's lines are written whole, so they stay
-    if(devid > DT_DEVICE_CPU) dt_dev_pixelpipe_cache_flush(pipe);
+    // a CPU's lines are written whole, so they stay. the full pipe gets no
+    // device here but darktable locks one itself when OpenCL runs
+    // (dt_dev_pixelpipe_process), and pipe->devid is back to the CPU by now
+    if(devid > DT_DEVICE_CPU || (devid == DT_DEVICE_NONE && dt_opencl_running()))
+      dt_dev_pixelpipe_cache_flush(pipe);
     g_free(*err);
     *err = g_strdup("canceled");
   }
@@ -1528,10 +1559,13 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 // a pipe that failed on its device and was rerun on the CPU
 // (pixelpipe_hb.c, dt_dev_pixelpipe_process); the GPU check reads it
   engine_add_int(b, "cl_errors", darktable.opencl->error_count - cl_errors);
+  // the drag pipe on the reduced raw measures the reduced image; the page
+  // places every frame by the full raw's size (session_drag_ready)
+  const float full = f == &_s.drag && _s.drag.small ? _s.small_iscale : 1.0f;
   json_builder_set_member_name(b, "full_width");
-  json_builder_add_int_value(b, pipe->processed_width);
+  json_builder_add_int_value(b, lroundf(pipe->processed_width * full));
   json_builder_set_member_name(b, "full_height");
-  json_builder_add_int_value(b, pipe->processed_height);
+  json_builder_add_int_value(b, lroundf(pipe->processed_height * full));
   json_builder_set_member_name(b, "x");
   json_builder_add_int_value(b, ox);
   json_builder_set_member_name(b, "y");
@@ -2570,6 +2604,7 @@ static const eng_cmd_t _commands[] =
   { "close", _cmd_close, _CMD_NEEDS_OPEN },
   { "quit", _cmd_quit, 0 },
   { "cancel_base", _cmd_reader_only, _CMD_NEEDS_OPEN },
+  { "cancel_render", _cmd_reader_only, _CMD_NEEDS_OPEN },
   { "export_release", _cmd_reader_only, _CMD_NEEDS_OPEN },
   { "merge_cancel", _cmd_reader_only, _CMD_NEEDS_OPEN },
 };
@@ -2633,6 +2668,9 @@ static void _handle(JsonObject *req, FILE *out)
     err = g_strdup_printf("'%s' needs the photo opened with its pipe", cmd);
     goto fail;
   }
+  // nodes a run of `set`s left to rebuild (in_set) are rebuilt before any
+  // other command, which may read the main pipe's nodes or size
+  if(g_strcmp0(cmd, "set") && (_s.pipe_pending & DT_DEV_PIPE_REMOVE)) session_pipe_ready();
   if(!entry->fn(req, b, &err)) goto fail;
 
   if(_s.open && (entry->flags & _CMD_EDITS)) _s.unsaved = TRUE;
@@ -2935,8 +2973,9 @@ static void _trim(const gboolean pressure)
 }
 
 // stdin is read on a thread of its own, so a `cancel_base` (written by the
-// client while it waits on a base's reply) stops that base at once, and a
-// `merge_cancel` a merge before its next photo. neither gets a reply. a
+// client while it waits on a base's reply) stops that base at once, a
+// `cancel_render` the full pipe's sharp frame a newer edit has made out of
+// date, and a `merge_cancel` a merge before its next photo. none gets a reply. a
 // tagged `thumb` and `meta` go to the thumbnail threads (library_thumb_run), a tagged
 // `export`, `export_release`, `hdr_merge`, `pano_merge`, `pano_preview`,
 // `enhance_check`, `enhance_apply` or `roundtrip_test` to the export thread (export_run), a tagged `import` to
@@ -2961,7 +3000,8 @@ static gpointer _read_requests(gpointer data)
   {
     gboolean taken = FALSE;
     if(strstr(line->str, "\"tag\"")
-       || (line->len < 1024 && (strstr(line->str, "\"cancel_base\"") || strstr(line->str, "\"merge_cancel\""))))
+       || (line->len < 1024 && (strstr(line->str, "\"cancel_base\"") || strstr(line->str, "\"cancel_render\"")
+                                || strstr(line->str, "\"merge_cancel\""))))
     {
       JsonParser *parser = json_parser_new();
       if(json_parser_load_from_data(parser, line->str, line->len, NULL)
@@ -2973,6 +3013,12 @@ static gpointer _read_requests(gpointer data)
         {
           fprintf(stderr, "[engine] > %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
           _cancel_base(json_object_get_int_member_with_default(req, "id", 0));
+          taken = TRUE;
+        }
+        else if(!g_strcmp0(cmd, "cancel_render"))
+        {
+          fprintf(stderr, "[engine] > %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
+          _cancel_render(json_object_get_int_member_with_default(req, "id", 0));
           taken = TRUE;
         }
         else if(!g_strcmp0(cmd, "merge_cancel"))

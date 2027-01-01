@@ -163,7 +163,7 @@ mod video_metadata;
 mod video_transport;
 
 use cache::Caches;
-use engine::{BaseCancel, Engine, RequestError, RequestPhase, Tagged, Timing};
+use engine::{BaseCancel, Engine, RenderCancel, RequestError, RequestPhase, Tagged, Timing};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -195,6 +195,7 @@ struct AppState {
     engine: perf_trace::TracedMutex<Engine>,
     // reaches the engine while a request holds it
     base_cancel: BaseCancel,
+    render_cancel: RenderCancel,
     frame_path: PathBuf,
     // thumbnails, folder imports and background exports, which go to the
     // engine without engine()
@@ -782,6 +783,7 @@ fn main() {
                 clip_models,
                 clip_providers,
                 base_cancel: engine.base_cancel(),
+                render_cancel: engine.render_cancel(),
                 tagged: engine.tagged(),
                 export_cancels: Mutex::new(HashMap::new()),
                 export_claims: Default::default(),

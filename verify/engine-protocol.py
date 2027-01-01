@@ -56,7 +56,7 @@ ROOT = background.ROOT
 # every command the engine answers; keep in step with engine/main.c
 COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask aidenoise_cache aidenoise_cancel aidenoise_prepare aidenoise_status
-ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles enhance_apply enhance_check enhance_recipe
+ai_object analysis_preview baseline_end borders_pick before cancel_base cancel_render capture_times clip_embed close color_profiles enhance_apply enhance_check enhance_recipe
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
 hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set location_set look lut_files lut_folder look_amount mask match_camera
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
@@ -476,6 +476,7 @@ def tagged(img):
         T('import', files=['{tmp}/photos/a.tif'], job=3),
         T('import', files=['{tmp}/no-such.tif'], job=4, label='import tagged missing'),
         Req('cancel_base', {'cmd': 'cancel_base', 'id': 1}, silent=True),
+        Req('cancel_render', {'cmd': 'cancel_render', 'id': 1}, silent=True),
         Req('merge_cancel', {'cmd': 'merge_cancel', 'job': 1}, silent=True),
     ]
 
@@ -1469,6 +1470,9 @@ class Run:
         mask_l = render(colorzones_mask=target | {'mode': 0})
         assert mask_h != before and mask_l != before and mask_h != mask_l
         assert render(draft=True) == before and render(draft=False) == before
+        # a quick frame (session.ts, RAW_STAGE) only from a reduced raw, which a small TIFF has none of
+        quick = ask('render', width=64, height=48, draft=True, quick=True, rgba=str(frame), label='quick declined')
+        assert not quick['ok'] and 'no reduced raw' in quick['error'], quick
         assert ask('module_state', op='colorzones', priority=target['priority'])['now'] == params
         assert not ask('render', colorzones_mask=target | {'mode': 3}, label='bad channel')['ok']
         assert not ask('render', colorzones_mask=target | {'name': 'wrong', 'mode': 2}, label='stale target')['ok']

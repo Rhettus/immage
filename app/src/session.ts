@@ -131,6 +131,18 @@ const BASE_SKIP: Record<Preview, string[]> = {
 // the modules besides flip that move pixels: an edit to one moves the
 // shown frame that masks and spots are kept in (flip is turn()'s)
 const FRAMING = new Set(["crop", "ashift", "lens"]);
+// an edit to one of these, or to a module that moves pixels, has the main pipe
+// demosaic the whole raw again. with Capture Sharpening on that is seconds on
+// the CPU (5.8 s for a 105 MP raw on an i7-9750H), so the photo first shows a
+// frame from the drag pipe's reduced raw (0.5 s), then the sharp one (pump)
+const RAW_STAGE = new Set(["rawprepare", "temperature", "highlights", "cacorrect", "hotpixels", "rawdenoise",
+                           "demosaic", "flip", "liquify", ...FRAMING]);
+// a drag of one of these may draw its frames from the engine's reduced raw
+// (session_drag_ready): on the full raw each move demosaics all of it again.
+// Hot pixels and RAW denoise read single pixels and noise, which the reduced
+// raw has averaged, so their drags stay on the full raw to match the release.
+// other modules' drags find the full raw's demosaic in the drag pipe's cache
+const REDUCED_DRAG = new Set([...RAW_STAGE].filter((op) => op !== "hotpixels" && op !== "rawdenoise"));
 // mask tools whose color balance rgb option is the slider in the mask's
 // shared instance, with no choice map of its own (manifest.ts,
 // MASK_MODULE_CHOICES): the slider says whether the tool is used, and a mask
@@ -3261,6 +3273,23 @@ export class Session {
   draftLimits: () => DraftLimits = () => ({ target: 60, smallest: 0.7 });
   // the modules the drag's edits are for, and the size of its last draft
   private draftKey = "";
+  // a turn or reframing was written ahead of the render it waits for, which
+  // then shows a quick frame first (RAW_STAGE)
+  private rawRerun = false;
+  // the sharp frame after a RAW edit's quick frame is rendering: with
+  // Capture Sharpening on a large RAW it runs for seconds, so a newer edit
+  // stops it (cancel_render) rather than waiting for a frame already out of
+  // date. `sent` once the stop has gone. ordinary frames are not stopped: in
+  // the fitted view they take a few hundred ms, and a stop made quick clicks
+  // slower (notes/perf-cancel-sharp.md)
+  private sharp: { sent: boolean } | null = null;
+  // a RAW-stage change has reached the engine and no sharp frame has shown it
+  // yet: that frame reruns demosaic. a slider's drag sends its value with its
+  // drafts, so the frame on release carries no RAW-stage edit of its own
+  private rawUnsharp = false;
+  // whether the edits written ahead of the next render (rawRerun) may all
+  // be drawn from the reduced raw (REDUCED_DRAG); null when none were
+  private aheadReduced: boolean | null = null;
   private draftWas = "";
   private needWarm = false;
 
@@ -3434,7 +3463,8 @@ export class Session {
   // render again (a frame of no size, with its hash)
   private async renderView(view: View, kind: Trace["kind"],
                            cycle?: Pick<Trace, "inputAt" | "latestInputAt" | "edits" | "setStart" | "diagnostic">, every = false,
-                           have: Frame[] = [], edits: ReturnType<Session["moduleEdit"]>[] = [], warmup = false): Promise<Frame> {
+                           have: Frame[] = [], edits: ReturnType<Session["moduleEdit"]>[] = [], warmup = false,
+                           cancelable = false, quick = false, reduced = false): Promise<Frame> {
     perf.count("nativeFramesRequested");
     const t0 = performance.now();
     const measurement = perf.measurement;
@@ -3450,6 +3480,8 @@ export class Session {
     let buf: ArrayBuffer;
     try { buf = await renderFrame({ width, height, scale, x, y, skip, draft: !!view.draft,
                                     base: kind === "base" && !view.draft, warmup: warmup || undefined,
+                                    cancelable: cancelable || undefined, quick: quick || undefined,
+                                    reduced: reduced || undefined,
                                     have: have.length ? have.map(hex) : null,
                                     edits: edits.length ? edits : null, diagnosticRequest: requestId });
       perf.finish(requestId);
@@ -3726,6 +3758,11 @@ export class Session {
         traced("cancel_base", () => commands.cancelBase()).then(() => perf.event("base.cancelSignalSent", { requestIds }))
           .catch(() => perf.event("base.cancelSignalFailed", { requestIds }));
       }
+      if (this.sharp && !this.sharp.sent && this.imagePending) {
+        this.sharp.sent = true;
+        perf.event("sharp.cancelRequested");
+        traced("cancel_render", () => commands.cancelRender()).catch(() => perf.event("sharp.cancelSignalFailed"));
+      }
       return;
     }
     if (this.editFrame !== null) return;
@@ -3807,6 +3844,9 @@ export class Session {
           const edits = ops.map((op) => this.mappedEdit(op));
           for (const edit of edits) await this.pumpTyped("set_params", () => commands.setParams(edit));
           this.changed();
+          this.rawRerun = true;
+          // a drag's draft after these may come from the reduced raw
+          this.aheadReduced = this.aheadReduced !== false && ops.every((op) => REDUCED_DRAG.has(op.split("#")[0]));
           // a background paste reads no shapes: a pipeless session has none to map
           if (framing && !this.pipeless) this.reshape = true;
           if (!this.before) this.markUnsaved();
@@ -4291,6 +4331,9 @@ export class Session {
         // the Before view and a peek are only for looking: nothing of it reaches the sidecar
         if (ops.length && !this.viewing) this.markUnsaved();
         this.needRender = false;
+        // taken here, so a render that takes another branch leaves none behind
+        const ahead = this.aheadReduced;
+        this.aheadReduced = null;
         // Batch edits use the same module maps and mask transport, without
         // rendering previews for photos that are not on screen.
         if (this.background || this.leaving) {
@@ -4314,14 +4357,75 @@ export class Session {
           const have = view.draft ? [] : this.heldFor(key);
           if (drag) this.dragReadbackIds = new Set(mapsFor(drag.op).flatMap(m => m.controls));
           let f: Frame;
+          let sent = edits, quickShown = false;
+          // geometry's own writes went ahead of the render (rawRerun)
+          const rawEdit = this.rawRerun || ops.some((op) => RAW_STAGE.has(op.split("#")[0]));
+          this.rawRerun = false;
+          // a drag of such a module asks for the reduced raw (session_drag_ready)
+          const reduced = !!view.draft && (ops.length > 0 || ahead !== null) && ahead !== false
+            && ops.every((op) => REDUCED_DRAG.has(op.split("#")[0]));
+          // the drag pipe now holds the reduced raw: the idle warm-up fills it
+          // with the full raw again for the next other drag, whose first move
+          // would otherwise demosaic all of it (1 s for 61 MP on an i7-9750H)
+          if (reduced) this.warmedKey = "";
+          if (rawEdit) this.rawUnsharp = true;
+          if (rawEdit && !view.draft && !drag && !before && view.scale === undefined && this.raw && this.values.capture) {
+            // the engine declines the quick frame when it would come from the
+            // full raw (a RAW under 6144 px, raw overexposure marks): it would
+            // take as long as the sharp one and only delay it. the edits are
+            // in the engine either way (session_cmds.rs, render)
+            const quick = await this.renderView({ width: view.width, height: view.height, draft: true }, "edit", cycle,
+                                                false, [], edits, false, false, true)
+              .catch((error) => { if (/no reduced raw/.test(String(error))) return null; throw error; });
+            sent = [];
+            // a quick frame drawn puts the drag pipe on the reduced raw too
+            if (quick) this.warmedKey = "";
+            const now = this.size();
+            const sameView = requestedKey === this.frameKey(now, !!this.before) && !now.draft;
+            // shown while the view is the one it was drawn for, even when a
+            // newer edit waits: steps made faster than a quick frame (arrow
+            // keys on a slider) still show each one that is drawn
+            if (quick && sameView) { this.onFrame({ ...quick, before }); quickShown = true; }
+            // another edit, or the view changed: that one's quick frame comes
+            // next, and this sharp one is not wanted
+            if (this.dirty.size || !sameView) {
+              this.needRender = true;
+              // the sharp frame was not rendered: the next one, whatever its
+              // edit, shows a quick frame first
+              this.rawRerun = true;
+              progress(job);
+              continue;
+            }
+          }
+          // the quick frame is on screen and the edit is in the engine: a
+          // newer edit may stop this one (cancel_render)
+          const cancelable = quickShown || (this.rawUnsharp && !view.draft && !drag && !before
+            && view.scale === undefined && this.raw && !!this.values.capture);
+          if (cancelable) this.sharp = { sent: false };
           try {
-            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, edits);
+            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent, undefined, cancelable,
+                                      false, reduced);
           } catch (error) {
+            // stopped for a newer edit, which renders next with its own
+            // quick frame; the photo keeps this edit's quick frame meanwhile
+            // the app rejects with the engine's text, the Node harness with an Error of it
+            if (cancelable && String(error).replace(/^Error: /, "") === "canceled" && !this.gone) {
+              perf.count("nativeFramesDiscarded");
+              this.needRender = true;
+              // demosaic's output went with the stop, so even an edit after
+              // it renders the sharp frame again: a quick frame first, and
+              // stoppable in turn
+              this.rawRerun = true;
+              progress(job);
+              continue;
+            }
             // The engine may have committed the settings before the frame failed.
             if (drag && !this.gone) await this.reread(drag.op).catch(() => {});
             throw error;
+          } finally {
+            if (cancelable) this.sharp = null;
           }
-          if (!view.draft) this.keepFrame(key, f);
+          if (!view.draft) { this.keepFrame(key, f); this.rawUnsharp = false; }
           else this.draftTimed(f, edits.length);
           if (!before && !have.some((h) => h.hash === f.hash)) this.putAside = null;
           const now = this.size();

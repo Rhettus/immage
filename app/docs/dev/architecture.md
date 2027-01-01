@@ -639,7 +639,7 @@ identity before drawing, so replacement frames cancel obsolete work.
 |---|---|
 | [main.rs](../../src-tauri/src/main.rs) | `AppState` (the engine, scratch file paths, looks and models folders, the folder-read token, perf state) and its `engine(op)` helper, `main()` and its setup. Every command lives in one of the `*_cmds.rs` files below, which `bindings.rs` lists in `collect_commands!`. |
 | [frame_output.rs](../../src-tauri/src/frame_output.rs) | Where the engine writes pixel output (`frame.rgba`, `preview.rgba`, `range.bin`, `denoise-preview.f32`, thumbnails), kept apart from the runtime folder's persistent data. `FrameOutput::new` makes the store (`AppState._frame_output`), `path(name)` names an output for the engine, `read` / `append` read it back, `remove` drops it. Linux: a private 0700 folder in `/dev/shm` (`immage-engine-XXXXXX`, an `owner.lock` held while the app runs, and `sweep` removing folders no running app holds after a 60 s grace), falling back to the runtime folder. macOS and Windows: named shared-memory objects (`shm:` paths, `shm_open` on macOS), read through `shared_read`. Callers: session_cmds.rs, export_cmds.rs, edit_cmds.rs, ai_cmds.rs, library_cmds.rs, cull_cmds.rs. |
-| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `match_camera`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `save`, `paste_batch`, `snapshot`, `history_discard`, `baseline_end`, `before_view`, `rawoverexposed` and `preview`. |
+| [session_cmds.rs](../../src-tauri/src/session_cmds.rs) | The open photo: `open_image`, `history`, `module_state`, `get_params`, `set_params`, `sample`, `color_profiles`, `agx_auto`, `match_camera`, `points`, `render` and its frame reply (`shm_frame` on Linux, `shared_frame` on Windows), `cancel_base`, `cancel_render`, `save`, `paste_batch`, `snapshot`, `history_discard`, `baseline_end`, `before_view`, `rawoverexposed` and `preview`. |
 | [library_cmds.rs](../../src-tauri/src/library_cmds.rs) | Folders and their import (`open_folder`, snapshots, the folder-read token), `list_subfolders`, `create_folder` (the tree's New Folder: one new folder, the name checked as a single, visible folder), `folder_volumes`, thumbnails and their caches (`thumb_known_current`: whether the thumbnail shown from the folder's snapshot is the file the fresh listing names, so the page keeps it instead of reading and decoding it again), the opening preview (`opening_preview` and `opening_preview_put`: a photo's last sharp frame, kept in the thumbnail cache at up to 2048 px, shown with the camera's embedded preview as the fallback while the photo opens and at the next start), `photo_id` (a listed photo's handle from the cache alone, so the early open at start matches the filmstrip's cell), `meta` and `meta_set`, keywords, `capture_times`, `location_set`/`location_get` (exact path+version identity, drive check before import/engine, applied-only index/mirror refresh), trash and virtual copies, `path_exists`, `path_kind`, `sample_folder` and launch-file handling (`Launch`, `launch_path`). |
 | [export_cmds.rs](../../src-tauri/src/export_cmds.rs) | Export (naming conflicts, `export_images` and `export_cancel`), HDR and Panorama merges, `positive_export`, `export_preview`, `shared_import`, the export and look presets files, and the file pickers (`pick_files`, `pick_save`) with `path_inside`. |
 | [immich_cmds.rs](../../src-tauri/src/immich_cmds.rs) | The `immich_*` commands: albums, the browse and export checks, search, libraries, suggestions, people, tags, thumbnails and path resolving, over `immich_call`. |
@@ -717,7 +717,7 @@ Commands by what they reach:
 
 | Reaches | Commands |
 |---|---|
-| The open photo, through the engine | `open_image`, `get_params`, `set_params`, `module_state`, `render`, `cancel_base`, `preview`, `save`, `before_view`, `rawoverexposed`, `history`, `masks`, `mask_shapes`, `combine`, `mask_delete`, `mask_rename`, `mask_map`, `range_map`, `sample`, `zones`, `lenses`, `agx_auto`, `spots`, `spots_enable`, `spot_source`, `look_apply`, `look_amount`, `positive_export`, `ai_object`, `ai_mask`, `ai_depth`, `ai_denoise`, `ai_denoise_preview` |
+| The open photo, through the engine | `open_image`, `get_params`, `set_params`, `module_state`, `render`, `cancel_base`, `cancel_render`, `preview`, `save`, `before_view`, `rawoverexposed`, `history`, `masks`, `mask_shapes`, `combine`, `mask_delete`, `mask_rename`, `mask_map`, `range_map`, `sample`, `zones`, `lenses`, `agx_auto`, `spots`, `spots_enable`, `spot_source`, `look_apply`, `look_amount`, `positive_export`, `ai_object`, `ai_mask`, `ai_depth`, `ai_denoise`, `ai_denoise_preview` |
 | The library, through the engine | `open_folder` (engine `import` in batches), `thumb`, `thumb_cached`, `thumb_known`, `thumbs_saved`, `prefetch`, `rest_photo`, `meta`, `meta_set`, `location_set`, `location_get`, `capture_times`, `keywords`, `keywords_set`, `create_virtual_copy`, `remove_virtual_copy`, `hdr_merge`, `hdr_can_align`, `pano_merge`, `pano_can_merge`, `trash_files`, `export_images`, `export_cancel`, `export_preview`, `export_formats`, `fonts`, `print_photo`, `print_profiles`, `printers`, `printer_info`, `softproof`, `spektra_stocks`, `spektra_fetch`, `ai_accel`, `about` |
 | Files only | `list_subfolders`, `create_folder`, `folder_volumes`, `path_exists`, `path_kind`, `export_existing`, `presets_load`, `presets_save`, `export_presets_load`, `export_presets_save`, `looks_list`, `sample_folder`, `launch_file` |
 | Files the user picks (the dialog opens in Rust, so the page never names the path; each returns null or false on cancel) | `export_presets_export`, `export_presets_import`, `shared_import` (presets and looks), `look_export`, `print_profile_add`, `agx_presets_pick`, and the PDF of `print_photo` and `print_sheet` (the page sends only a suggested `pdf_name`, any `pdf` in the request is dropped by `without_pdf`, and the reply carries the chosen path as `pdf`; the capability grants `dialog:allow-open` and `allow-message` but not `allow-save`) (and `agx_presets` for darktable's own data.db). `look_apply`, `look_export` and `look_delete` accept only a path inside the looks folders (`path_inside`) |
@@ -1482,7 +1482,7 @@ Printing, Upright, HDR Merge, Panorama Merge, the DNG writer, the metadata
 stripper and the lens database keep their own files (below).
 
 A request flows through `_read_requests` (the stdin reader thread), which
-routes the tagged pool commands and `cancel_base` and `merge_cancel` itself and
+routes the tagged pool commands and `cancel_base`, `cancel_render` and `merge_cancel` itself and
 queues the rest; `_handle` times it, finds its entry in `_commands[]` (an
 `eng_cmd_t`: name, `_cmd_<name>` handler and flags), answers "no image open"
 for an entry flagged `_CMD_NEEDS_OPEN` when none is, marks the photo unsaved
@@ -1499,13 +1499,87 @@ holds one session, `_s` (`dt_engine_session_t`): the open image, its develop
 
 | Pipe | Built by | Input | Used for |
 |---|---|---|---|
-| `pipe` | `session_open_image` | the full raw (`DT_MIPMAP_FULL`) | every frame (`render`); `full_width` / `full_height`. `render`'s `skip` leaves ops out of one frame (drag drafts skip grain and diffuse) |
+| `pipe` | `session_open_image` | the full raw (`DT_MIPMAP_FULL`) | every frame (`render`); `full_width` / `full_height`. `render`'s `skip` leaves ops out of one frame (drag drafts skip grain and diffuse). A `render` with an `id` can be stopped by `cancel_render` (`_stoppable_cancel` on `_render_stop`) |
 | `ppipe` | `session_ppipe_ready` | the full raw | `preview`, AI input, sampling, mask maps |
-| `drag` | `session_follower_ready` | the full raw | `render` with `draft`: a drag's frames, kept off the main pipe's cache so the release finds its earlier modules there |
-| `base` | `session_follower_ready` | the full raw | `render` with `base`: the idle whole-image render, on the GPU when there is one. `cancel_base` stops it (`_cancel_base`, from the stdin reader thread `_read_requests`) |
+| `drag` | `session_drag_ready` | a reduced copy of a mosaic raw (`_small_input`, 3072 px on the long edge) for a `reduced` or `quick` fitted frame well inside it; else the full raw | `render` with `draft`: a drag's frames, kept off the main pipe's cache so the release finds its earlier modules there |
+| `base` | `session_follower_ready` | the full raw | `render` with `base`: the idle whole-image render, on the GPU when there is one. `cancel_base` stops it (`_stoppable_cancel` on `_base_stop`, from the stdin reader thread `_read_requests`) |
 
 The preview pipe exists so trying a setting never touches the edit or the
 main pipe's cache.
+
+The drag pipe's reduced raw is made as darktable makes its own preview pipe's
+input (`mipmap_cache.c`, `_init_f`): the mosaic is kept and shrunk, so every
+module from rawprepare on runs as on the full raw, at a reduced scale. On the
+full raw each move of a module before demosaic, or one that moves pixels
+(Transform, lens), demosaicked the whole sensor again however small the frame:
+470 to 570 ms a Rotate move for a 105 MP raw on an i7-9750H, 100 to 165 ms
+with the reduced raw. The page asks for it with `reduced` on those drags only
+(`REDUCED_DRAG` in `session.ts`: `RAW_STAGE` without Hot Pixels and RAW
+denoise, which read single pixels and noise that the reduced raw has
+averaged). Other drags stay on the full raw, whose demosaic the drag pipe
+keeps cached; after a reduced drag or a quick frame (below) the idle warm-up
+draft (`warmDrafts`) fills it with the full raw again, or the next such
+drag's first move would demosaic all of it (1 s for 61 MP on an i7-9750H).
+The reduced raw is made at the first drag that can use it and freed with the
+photo. A frame at a set scale (zoomed in, a loupe), a diagnostic, an
+edit with AI denoise or in-place removals, whose data is the full sensor's
+(`_plane_acquire`), and the raw overexposure marks, which `rawoverexposed.c`
+maps onto the full raw through the frame's own pipe, keep the full raw.
+Changing input rebuilds the drag pipe and empties its cache. A frame from the
+reduced raw reports the full raw's size (`full_width`, scaled by
+`small_iscale`, within a few pixels), as the page places every frame by it. A
+drag's frames are slightly softer than the release's; their colors match.
+Capture sharpening keeps its radius, which counts input pixels (`capture.c`),
+on the reduced raw. Measured at a fitted 1350 px frame of a 61 MP raw, such a
+frame is still softer than the release (mean Laplacian 21.6 against 26.8),
+with no halos; the radius divided by `small_iscale` gave 19.8, further from
+the release.
+
+With Capture Sharpening on, the main pipe's demosaic sharpens the whole raw
+for any frame (5.8 s for 105 MP on an i7-9750H), as darktable's own darkroom
+does. A fitted render after an edit to a module at or before demosaic, or one
+that moves pixels (`RAW_STAGE` in `session.ts`; a turn or reframing written
+ahead of its render sets `rawRerun`), first renders a draft on the drag pipe's
+reduced raw (about 0.5 s) and shows it, then the sharp frame. Another edit
+during the draft drops the sharp frame for that edit's own; the draft is
+still shown if the view has not changed, so steps faster than a draft (arrow
+keys on a slider) show as they go. A new view drops it too. The draft goes
+with `quick`. When the view is wider than the reduced raw gives (about 2765
+px), `session_drag_ready` draws it smaller, as a drag's drafts are. It
+declines it ("no reduced raw") when the drag pipe would run on the full raw:
+a RAW under 6144 px on its long edge, a zoomed view or the raw overexposure
+marks. There the draft
+would cost what the sharp frame costs and only delay it (twice the time to
+the sharp frame for 20 MP on a GTX 1080 and on the CPU), so the page goes
+straight to the sharp frame; the edits went to the engine ahead of the
+declined draft.
+
+An edit made while that sharp frame renders stops it rather than waiting for a
+frame already out of date. The page asks for that frame with `cancelable`
+(`Session.sharp`), and for the frame on a slider's release when its drag sent
+a RAW-stage value with its drafts (`Session.rawUnsharp`); Rust numbers it from `renders` (`RenderCancel`, beside the
+base's `BaseCancel`) and sends the id. A newer edit in `Session.pump` sends
+`cancel_render`, which Rust writes to the engine's stdin without the engine
+lock; the engine's reader thread sets the main pipe's `shutdown` to
+`DT_DEV_PIXELPIPE_STOP_NODES` (`_stoppable_cancel`, `_render_stop`). The
+pipe stops at its next module, and capture sharpening between its passes
+(the darktable patch, `capture.c`), so the stop comes within about 0.5 s
+rather than at the end of demosaic. The frame comes back "canceled" and the
+pump renders the newer edit, quick frame first. `STOP_NODES` alone is
+checked in `capture.c`: `_module_pipe_stop` (`pixelpipe_hb.c`) never ignores
+it before colorout and always drops the module's output, so a partly
+sharpened demosaic is never kept. Mask readouts and other full-pipe frames
+carry no id and run to the end. `verify/sharp-cancel.py` checks the stop and
+that the next frame matches one from an engine never stopped.
+
+An edit does not bring the main pipe up to date at once: `session_changed`
+adds it to `pipe_pending`, and `session_pipe_ready` applies it when the pipe
+next renders or is read. A new, moved or deleted instance means new nodes, a
+rebuild of the whole pipe (65 to 135 ms each on an i7-9750H). That is
+deferred only while a `set` runs (`_s.in_set`), and `_handle` applies it
+before any other command, so a tool that adds several instances with one
+`set` each (Mood seven, a Look five) rebuilds once, before its render, and
+every other command finds the nodes as they would have been.
 
 The base renders the whole raw, so each module's output is large (760 MB at
 50 megapixels). darktable holds a pipe's cache to its share of memory only
@@ -2426,6 +2500,7 @@ whether it belongs in `COMPONENTS` ([backup.rs](../../src-tauri/src/backup.rs)).
 | `npm run build` in `app/` | Type checking (`tsc --noEmit`) and the production bundle; there is no front-end unit test runner (the release checks run the front end's `Session`). |
 | `scripts/check_web_sinks.sh` | CI `checks` job and locally: fails on `innerHTML`, `dangerouslySetInnerHTML`, `eval(`, `new Function` and `document.write` in `app/src` and `immporter/src`. |
 | [verify/](../../../verify/README.md) | The release checks: the app's `Session` run under Node against the engine (`harness.mjs`, with `shim.mjs` for Tauri's invoke), every slider and mask slider measured, an edit saved and opened again, old edits rendered, a check per bug fixed and per decision about Immage's behavior, and the benchmark's main timings against the last run. |
+| [verify/sharp-cancel.py](../../../verify/sharp-cancel.py) | A sharp frame stopped by `cancel_render` with Capture Sharpening on: a cancel sent first fails its render, one sent mid-demosaic stops it, and the next frame matches one from an engine never stopped. Needs a RAW (`--raw` or `IMMAGE_TEST_RAW`), copied to a temporary folder. |
 | [verify/print.py](../../../verify/print.py), [verify/print.test.mjs](../../../verify/print.test.mjs) | Print and soft proof: printer profiles, the proof's and gamut warning's pixels and frame hashes, PDF output and refused requests against the engine; the page layout and `Session.redraw()` after a proof through the app's code ([print.md](print.md)). |
 | [verify/command-line.py](../../../verify/command-line.py) | `immage process` with a real engine and no display: the photos folder unchanged, looks, sidecars, conflicts, a damaged photo, beside a running engine, after a kill, `--save-edits` runs excluding each other, `presets list`, built-in and user presets (an ambiguous name), and the new-photo defaults; presets and defaults pixel-identical to the page's code under Node (`command-line-parity.mjs`). Needs the bundle (`npm run build:cli`). |
 | [verify/command-line-parity.mjs](../../../verify/command-line-parity.mjs) | The app's half of that parity check: `runPaste` and `preparePastePhoto` through verify/shim.mjs, exported as `process` exports. |

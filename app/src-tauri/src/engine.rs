@@ -72,6 +72,7 @@ pub struct Link {
     changed: Condvar,
     tags: AtomicU64,
     bases: AtomicU64,
+    renders: AtomicU64,
     quitting: AtomicBool,
     // a restart the user asked for: not a crash, and not counted against the limit
     manual: AtomicBool,
@@ -284,6 +285,7 @@ impl Link {
             changed: Condvar::new(),
             tags: AtomicU64::new(0),
             bases: AtomicU64::new(0),
+            renders: AtomicU64::new(0),
             quitting: AtomicBool::new(false),
             manual: AtomicBool::new(false),
             cpu_only: AtomicBool::new(false),
@@ -989,6 +991,25 @@ pub struct BaseCancel {
     link: Arc<Link>,
 }
 
+// the same for the full pipe's sharp frame, which a newer edit makes out of
+// date: with Capture Sharpening on a large RAW it runs for seconds, and the
+// edit's own first frame would wait for it (main.c, cancel_render)
+#[derive(Clone)]
+pub struct RenderCancel {
+    link: Arc<Link>,
+}
+
+// one cancel line, written past the engine lock the render holds
+fn write_cancel(link: &Link, cmd: &str, id: u64) -> Result<(), String> {
+    if id == 0 {
+        return Ok(());
+    }
+    let conn = link.current();
+    let mut stdin = conn.stdin.lock().unwrap();
+    writeln!(stdin, "{}", json!({ "cmd": cmd, "id": id })).map_err(|e| format!("engine write: {e}"))?;
+    stdin.flush().map_err(|e| format!("engine write: {e}"))
+}
+
 // darktable's resource level, from Preferences: how much memory its caches
 // and pipes may take (darktable.c, dt_get_available_mem). darktable reads
 // it once, as it starts (dt_init sizes the mipmap cache from it), so a new
@@ -1057,14 +1078,19 @@ impl BaseCancel {
     }
 
     pub fn cancel(&self) -> Result<(), String> {
-        let id = self.link.bases.load(Ordering::SeqCst);
-        if id == 0 {
-            return Ok(());
-        }
-        let conn = self.link.current();
-        let mut stdin = conn.stdin.lock().unwrap();
-        writeln!(stdin, "{}", json!({ "cmd": "cancel_base", "id": id })).map_err(|e| format!("engine write: {e}"))?;
-        stdin.flush().map_err(|e| format!("engine write: {e}"))
+        write_cancel(&self.link, "cancel_base", self.link.bases.load(Ordering::SeqCst))
+    }
+}
+
+impl RenderCancel {
+    // the id of a sharp render about to be sent
+    pub fn next_id(&self) -> u64 {
+        self.link.renders.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    // every sharp render sent so far
+    pub fn cancel(&self) -> Result<(), String> {
+        write_cancel(&self.link, "cancel_render", self.link.renders.load(Ordering::SeqCst))
     }
 }
 
@@ -1542,6 +1568,10 @@ impl Engine {
 
     pub fn base_cancel(&self) -> BaseCancel {
         BaseCancel { link: self.link.clone() }
+    }
+
+    pub fn render_cancel(&self) -> RenderCancel {
+        RenderCancel { link: self.link.clone() }
     }
 
     pub fn tagged(&self) -> Tagged {
@@ -2066,11 +2096,14 @@ done
 
     #[cfg(unix)]
     #[test]
-    fn tagged_and_base_cancel_follow_a_respawn() {
+    fn tagged_base_and_render_cancel_follow_a_respawn() {
         // the first run holds still until killed; later runs log what they read
         let (root, bin) = script_engine("follow", "d=$(dirname \"$0\")\necho x >> \"$d/runs\"\nif [ $(wc -l < \"$d/runs\") -eq 1 ]; then exec sleep 60; fi\nwhile read line; do echo \"$line\" >> \"$d/seen\"; case \"$line\" in *'\"tag\":'*) echo '{\"ok\":true,\"tag\":'$(echo \"$line\" | sed 's/.*\"tag\":\\([0-9]*\\).*/\\1/')'}';; esac; done");
         let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
         let (tagged, base, link) = (engine.tagged(), engine.base_cancel(), engine.link());
+        let render = engine.render_cancel();
+        // nothing numbered yet: nothing to stop, and nothing written
+        render.cancel().unwrap();
         let tag = tagged.tag();
         let answer = tagged.expect(tag).unwrap();
         // the first run counts itself before it is killed
@@ -2090,6 +2123,15 @@ done
         let deadline = Instant::now() + Duration::from_secs(5);
         while !std::fs::read_to_string(root.join("seen")).is_ok_and(|s| s.contains("cancel_base")) {
             assert!(Instant::now() < deadline, "cancel never reached the new engine");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // a sharp render's cancel names the latest render numbered
+        assert_eq!(render.next_id(), 1);
+        assert_eq!(render.next_id(), 2);
+        render.cancel().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !std::fs::read_to_string(root.join("seen")).is_ok_and(|s| s.contains(r#""cmd":"cancel_render","id":2"#)) {
+            assert!(Instant::now() < deadline, "cancel_render never reached the new engine");
             std::thread::sleep(Duration::from_millis(20));
         }
         engine.quit();
