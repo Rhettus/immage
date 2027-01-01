@@ -328,6 +328,8 @@ const COMMANDS = {
   cancel_base: () => Promise.resolve(),
   // installed: in startEngine's models folder
   ai_model_status: async ({ id }) => ({ installed: !!models.dir && existsSync(join(models.dir, id, "config.json")), bytes: 0, download_bytes: 0 }),
+  // the tests that need the Subject model run it whatever is free
+  subject_model_fits: async () => true,
   // a model is copied from models.source in place of the download
   ai_model_ensure: async ({ id }) => {
     if (!existsSync(join(models.dir, id, "config.json"))) cpSync(join(models.source, id), join(models.dir, id), { recursive: true });

@@ -6275,6 +6275,7 @@
   "fields.copy.none.strays": "{name}: tem traços fora de {what}, por isso é copiada para o mesmo lugar",
   "fields.copy.none.noAreas": "{name}: nenhuma área foi encontrada nesta foto, por isso é copiada para o mesmo lugar",
   "fields.copy.modelsMissing": "Para encontrar áreas como o céu, instale os modelos de Assunto e de Paisagem em Preferências › Geral › Modelos de IA.",
+  "fields.copy.lowMemory": "Os assuntos não foram procurados: o modelo de Assunto precisa de mais memória livre. Para tentar novamente, feche outros aplicativos e abra Copiar configurações de novo.",
   "fields.copy.byMeaning": "{name}: encontrar {what} em cada foto",
   "fields.copy.strokesByMeaning": "{name}: alterações de pincel pelo que cobrem ({what})",
   "fields.copy.meaning.shadows": "as sombras",

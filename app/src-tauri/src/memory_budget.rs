@@ -101,6 +101,31 @@ fn short_of_memory() -> bool {
     low(sys.available_memory(), sys.total_memory())
 }
 
+/// what the Subject model needs free: a run peaks at about 6.5 GB (engine/ai.c,
+/// _mask_run), and the rest is left to the computer
+const SUBJECT_ROOM: u64 = 7 << 30;
+
+/// memory that could not be read (a total of 0) holds nothing back
+fn subject_fits(available: u64, total: u64, short: bool) -> bool {
+    total == 0 || (!short && available >= SUBJECT_ROOM)
+}
+
+/// whether the Subject model can run without taking the computer's last
+/// memory, for work that runs it unasked (maskScene.ts). on macOS the
+/// pressure level says more than the available figure (short_of_memory)
+#[tauri::command]
+#[specta::specta]
+pub async fn subject_model_fits() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+        let sys =
+            System::new_with_specifics(RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()));
+        subject_fits(sys.available_memory(), sys.total_memory(), short_of_memory())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// whether to tell the page the computer is short of memory: not within 30 s
 /// of the last notice, so a lasting shortage trims again but not in a loop
 pub fn should_emit(short: bool, last_emit: Option<Instant>, now: Instant) -> bool {
@@ -162,6 +187,15 @@ mod tests {
         let b = compute(1 << 20, "large");
         assert_eq!((b.frame_cache_mb, b.thumb_memory_mb), (512, 1024));
         assert_eq!(compute(16384, "bogus"), compute(16384, "default"));
+    }
+
+    #[test]
+    fn subject_model_needs_room() {
+        const GIB: u64 = 1 << 30;
+        assert!(!subject_fits(5 * GIB, 12 * GIB, false));
+        assert!(subject_fits(9 * GIB, 12 * GIB, false));
+        assert!(!subject_fits(9 * GIB, 12 * GIB, true));
+        assert!(subject_fits(0, 0, false));
     }
 
     #[test]

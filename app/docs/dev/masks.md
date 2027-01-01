@@ -526,7 +526,11 @@ over the two EV below its level, so a point inside a fade gives its exact
 level), and each shape's coverage (`shapeCoverage`). The readings run in
 `maskReading.worker.ts` (inline under Node). The Subject model, several times
 slower than the landscape model, runs only when a reading is `unsure` (under
-`SURE`, 0.8), and those masks are read again with it.
+`SURE`, 0.8), and those masks are read again with it. Its run peaks at about
+6.5 GB and nobody asked for it by name, so `subject_model_fits`
+(memory_budget.rs) is asked first: with under 7 GiB available, or under memory
+pressure, the first readings stand and `lowMemory` makes the dialog say so.
+Pasting a mask that is itself a Subject selection still runs the model.
 
 `maskReading.ts` does the rest without the engine:
 

@@ -6544,6 +6544,7 @@
   "fields.copy.none.strays": "{name}: has strokes away from {what}, so it is copied in place",
   "fields.copy.none.noAreas": "{name}: no areas could be found on this photo, so it is copied in place",
   "fields.copy.modelsMissing": "To match areas such as Sky, install the Subject and landscape models in Preferences › General › AI models.",
+  "fields.copy.lowMemory": "Subjects were not looked for: the Subject model needs more free memory. To try again, close other apps and open Copy Settings again.",
   "fields.copy.byMeaning": "{name}: find {what} on each photo",
   "fields.copy.strokesByMeaning": "{name}: brush changes by what they cover ({what})",
   "fields.copy.meaning.shadows": "the shadows",

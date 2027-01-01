@@ -6542,6 +6542,7 @@
   "fields.copy.none.strays": "{name}: hat Pinselstriche abseits von {what}, daher wird sie an dieselbe Stelle kopiert",
   "fields.copy.none.noAreas": "{name}: auf diesem Foto wurden keine Bereiche gefunden, daher wird sie an dieselbe Stelle kopiert",
   "fields.copy.modelsMissing": "Um Bereiche wie den Himmel zuzuordnen, installieren Sie die Modelle für Motiv und Landschaft unter Einstellungen › Allgemein › KI-Modelle.",
+  "fields.copy.lowMemory": "Nach Motiven wurde nicht gesucht: Das Motivmodell benötigt mehr freien Arbeitsspeicher. Schließen Sie andere Apps und öffnen Sie „Einstellungen kopieren“ erneut, um es noch einmal zu versuchen.",
   "fields.copy.byMeaning": "{name}: {what} auf jedem Foto finden",
   "fields.copy.strokesByMeaning": "{name}: Pinseländerungen nach ihrem Inhalt ({what})",
   "fields.copy.meaning.shadows": "die Schatten",

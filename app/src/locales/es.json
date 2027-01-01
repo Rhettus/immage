@@ -6542,6 +6542,7 @@
   "fields.copy.none.strays": "{name}: tiene trazos fuera de {what}, así que se copia en el mismo lugar",
   "fields.copy.none.noAreas": "{name}: no se encontró ninguna zona en esta foto, así que se copia en el mismo lugar",
   "fields.copy.modelsMissing": "Para buscar zonas como el cielo, instala los modelos de sujeto y de paisaje en Preferencias › General › Modelos de IA.",
+  "fields.copy.lowMemory": "No se han buscado sujetos: el modelo de sujeto necesita más memoria libre. Para volver a intentarlo, cierra otras aplicaciones y abre de nuevo Copiar ajustes.",
   "fields.copy.byMeaning": "{name}: buscar {what} en cada foto",
   "fields.copy.strokesByMeaning": "{name}: cambios de pincel según lo que cubren ({what})",
   "fields.copy.meaning.shadows": "las sombras",

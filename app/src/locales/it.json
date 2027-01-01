@@ -6275,6 +6275,7 @@
   "fields.copy.none.strays": "{name}: ha tratti fuori da {what}, quindi viene copiata nello stesso punto",
   "fields.copy.none.noAreas": "{name}: in questa foto non è stata trovata nessuna area, quindi viene copiata nello stesso punto",
   "fields.copy.modelsMissing": "Per ritrovare aree come il cielo, installa i modelli Soggetto e Paesaggio in Preferenze › Generali › Modelli IA.",
+  "fields.copy.lowMemory": "I soggetti non sono stati cercati: il modello Soggetto richiede più memoria libera. Per riprovare, chiudi altre app e riapri Copia impostazioni.",
   "fields.copy.byMeaning": "{name}: trova {what} in ogni foto",
   "fields.copy.strokesByMeaning": "{name}: modifiche a pennello in base a ciò che coprono ({what})",
   "fields.copy.meaning.shadows": "le ombre",

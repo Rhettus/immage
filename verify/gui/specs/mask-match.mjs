@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copy Settings' masks matched on each photo, in the window with the real
-// landscape model (without the Subject model, which the dialog notes): a brushed sky is read as Sky, pasted onto a
+// Subject and landscape models: a brushed sky is read as Sky, pasted onto a
 // mirrored copy of the photo (where its strokes would land on a summit) and
-// onto a crop without sky. The runner stages the model and both photos.
+// onto a crop without sky. The runner stages the models and both photos.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { click, reveal, openTool, inspect, rangeSelector, undoRedo } from '../support/controls.mjs';
@@ -64,8 +64,8 @@ async function brush(t, from, to, n) {
 // a mask that changes nothing is not kept once a photo is left, so each has an adjustment
 async function lift(t, steps) {
   await openMaskGroup(t, 'Tone');
-  const slider = await reveal(t, rangeSelector('l_exposure'));
-  await t.driver.point(slider.x, slider.y); await t.driver.keys(...Array(steps).fill('\uE014'));
+  // click waits for the group to stop sliding: without the slider's focus the arrows change the photo
+  await click(t, rangeSelector('l_exposure')); await t.driver.keys(...Array(steps).fill('\uE014'));
   await until(async () => +(await t.driver.observe(inspect, rangeSelector('l_exposure'))).value > .05, 'the mask is lifted');
 }
 
@@ -112,7 +112,11 @@ export async function maskMatch(t) {
   const line = read.masks.find(m => m.name === sky).line;
   t.measure({ name: 'sky-line', line });
   assert.match(line, /Sky/, 'the brushed sky is read as Sky');
-  assert(await t.driver.observe(() => !!document.querySelector('.copy-settings [role="note"]')), 'the missing Subject model is noted');
+  // the app leaves the Subject model out, and says so, where memory is short
+  const notes = await t.driver.observe(() => [...document.querySelectorAll('.copy-settings [role="note"]')].map(e => e.textContent));
+  const ran = /"cmd":"ai_mask","kind":"subject"/.test(await t.engineLog());
+  t.measure({ name: 'subject-model', ran, notes });
+  assert.deepEqual(notes.map(n => /more free memory/.test(n)), ran ? [] : [true], 'the dialog says the Subject model was left out, and only then');
   await t.evidence('mask-match-dialog');
   await textButton(t, '.copy-settings .modal-foot', 'Copy');
 

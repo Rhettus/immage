@@ -350,8 +350,8 @@ redo.
 ## Photo switch and grid cases
 
 Run `--case mask-match` on its own, with `app/sample/stairs-to-mountain.jpg`.
-It needs ImageMagick and the model `mask-scene-segformer-b2` in
-`build/ai-models/`, and `DT_ORT_LIBRARY` set to
+It needs ImageMagick and the models `mask-subject-birefnet-lite` and
+`mask-scene-segformer-b2` in `build/ai-models/`, and `DT_ORT_LIBRARY` set to
 `build/_deps/onnxruntime/lib/libonnxruntime.so` for a development engine. It
 paints a sky and matches it in Copy Settings on a mirrored copy and on a crop
 without sky.

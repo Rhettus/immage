@@ -358,6 +358,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::app_cmds::darktable_resources,
         crate::app_cmds::darktable_resources_set,
         crate::memory_budget::memory_budget,
+        crate::memory_budget::subject_model_fits,
         crate::app_cmds::gpu_edits,
         crate::app_cmds::gpu_edits_set,
         crate::app_cmds::opencl_status,

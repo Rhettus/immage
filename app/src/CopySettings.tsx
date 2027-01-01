@@ -289,7 +289,7 @@ export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }:
   const [leaveOut, setLeaveOut] = useState<Set<string>>(new Set());
   // what each mask set to match was read as, gathered as masks are checked:
   // only the checked ones are read, as an unclear one runs the Subject model
-  const [readings, setReadings] = useState<MaskReadings>({ results: {}, models: { subject: true, scene: true } });
+  const [readings, setReadings] = useState<MaskReadings>({ results: {}, models: { subject: true, scene: true }, lowMemory: false });
   // the masks being read, and those that could not be: copied in place
   const [reading, setReading] = useState<string[]>([]);
   const [failed, setFailed] = useState<Set<string>>(new Set());
@@ -314,7 +314,7 @@ export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }:
     readMasks(names, wanted).then((r) => {
       if (!opened.current) return;
       setReading([]);
-      if (r) setReadings((old) => ({ results: { ...old.results, ...r.results }, models: r.models }));
+      if (r) setReadings((old) => ({ results: { ...old.results, ...r.results }, models: r.models, lowMemory: old.lowMemory || r.lowMemory }));
       // stopped part way is asked again when a mask is set to match again; a
       // read that gave nothing while still wanted would only fail again
       else if (wanted()) fail();
@@ -416,6 +416,9 @@ export function CopyDialog({ onCopy, onClose, readModules, readMasks, inPlace }:
               )}
               {g.id === "masks" && masksOn && match.size > 0 && !(readings.models.subject && readings.models.scene) && (
                 <div className="row copy-module" role="note">{t("fields.copy.modelsMissing")}</div>
+              )}
+              {g.id === "masks" && masksOn && match.size > 0 && readings.lowMemory && (
+                <div className="row copy-module" role="note">{t("fields.copy.lowMemory")}</div>
               )}
               {g.id === "advanced" && (modules
                 ? modules.map((m) => {

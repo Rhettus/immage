@@ -44,7 +44,9 @@ async function luminance(w: number, h: number, wanted: () => boolean): Promise<F
 export const matchable = (s: Session) =>
   s.masks.filter((m) => !isMoodMask(m.name) && planOf(m)).map((m) => m.name);
 
-export type MaskReadings = { results: Record<string, MaskResult>; models: { subject: boolean; scene: boolean } };
+// `lowMemory`: an unsure reading went without the Subject model, for want of
+// free memory
+export type MaskReadings = { results: Record<string, MaskResult>; models: { subject: boolean; scene: boolean }; lowMemory: boolean };
 
 // the readings, in a worker so the page keeps painting; inline where there
 // is none (under Node) or it fails to start
@@ -73,7 +75,7 @@ export async function readMaskMeanings(s: Session, names: string[], wanted: () =
     return p ? [{ name: m.name, plan: p }] : [];
   });
   if (!wanted()) return null;
-  if (!plans.length) return { results: {}, models };
+  if (!plans.length) return { results: {}, models, lowMemory: false };
   await s.settled();
   const frame = await s.preview(GRID, {});
   const w = frame.width, h = frame.height;
@@ -106,10 +108,13 @@ export async function readMaskMeanings(s: Session, names: string[], wanted: () =
   // rest could not read surely, and read again with it
   // (an AI mask of the subject is never read against it)
   const unsure = masks.filter((m) => results[m.name]?.unsure && !(m.plan.kind === "ai" && m.plan.base.includes("subject")));
-  if (!models.subject || !unsure.length) return { results, models };
+  if (!models.subject || !unsure.length) return { results, models, lowMemory: false };
+  // nobody asked for this model by name, and a run takes several GB: the
+  // first readings stand where that would leave the computer short
+  if (!await commands.subjectModelFits().catch(() => true)) return { results, models, lowMemory: true };
   if (!await area("subject")) return null;
-  if (!scene.areas.subject) return { results, models };
+  if (!scene.areas.subject) return { results, models, lowMemory: false };
   // a new scene: the readings keep their candidates by scene (candidates())
   const again = await readOffThread({ scene: { ...scene, areas: { ...scene.areas } }, masks: unsure }, wanted);
-  return again && { results: { ...results, ...again }, models };
+  return again && { results: { ...results, ...again }, models, lowMemory: false };
 }

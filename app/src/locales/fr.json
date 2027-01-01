@@ -6544,6 +6544,7 @@
   "fields.copy.none.strays": "{name} : a des traits en dehors de {what}, il est donc copié au même endroit",
   "fields.copy.none.noAreas": "{name} : aucune zone n'a été trouvée sur cette photo, il est donc copié au même endroit",
   "fields.copy.modelsMissing": "Pour retrouver des zones comme le ciel, installez les modèles Sujet et Paysage dans Préférences › Général › Modèles d’IA.",
+  "fields.copy.lowMemory": "Les sujets n’ont pas été recherchés : le modèle Sujet a besoin de plus de mémoire libre. Pour réessayer, fermez d’autres applications et rouvrez Copier les réglages.",
   "fields.copy.byMeaning": "{name} : trouver {what} sur chaque photo",
   "fields.copy.strokesByMeaning": "{name} : retouches au pinceau selon ce qu'elles couvrent ({what})",
   "fields.copy.meaning.shadows": "les ombres",

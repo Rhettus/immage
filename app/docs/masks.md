@@ -160,8 +160,12 @@ AI mask is.
 Areas are matched with the AI models installed in **Preferences > General >
 AI models**. Without the Subject or landscape models, only brightness ranges
 can be matched, and the dialog says so. The Subject model is the slowest and
-runs only for masks the others cannot read clearly. Brightness ranges are
-matched by scene brightness, so photos exposed very differently can get a
+runs only for masks the others cannot read clearly. It needs about 7 GB of free
+memory. With less, Immage skips it and the dialog says so: those masks are
+matched from the other areas and brightness ranges, or copied in place. Close
+other apps and open **Copy Settings** again to try once more.
+
+Brightness ranges are matched by scene brightness, so photos exposed very differently can get a
 different share of shadows or highlights.
 
 ## Soft edges and the .dtdata file

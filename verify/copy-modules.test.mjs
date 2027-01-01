@@ -105,8 +105,9 @@ test('Copy waits for a checked mask that is still behind the read of one uncheck
   const settle = async () => { for (let n = 0; n < 8; n++) await Promise.resolve(); render(); };
   const flip = (name) => { tree.find((n) => n.props?.['data-copy-mask'] === name).props.onChange(); render(); };
   const held = () => tree.find((n) => n.type === 'button' && String(n.props.className).includes('primary')).props.disabled;
+  const note = () => tree.some((n) => n.props?.role === 'note');
   const busy = () => tree.some((n) => n.props?.role === 'status');
-  const answer = async (k) => { asked[k].done({ results: Object.fromEntries(asked[k].names.map((n) => [n, { none: 'nothing', unsure: false }])), models: { subject: true, scene: true } }); await settle(); };
+  const answer = async (k, low = false) => { asked[k].done({ results: Object.fromEntries(asked[k].names.map((n) => [n, { none: 'nothing', unsure: false }])), models: { subject: true, scene: true }, lowMemory: low }); await settle(); };
   try {
     render(); await settle();
     assert.ok(tree.some((n) => n.props?.['data-copy-mask'] === 'B'), 'the masks are listed');
@@ -119,7 +120,31 @@ test('Copy waits for a checked mask that is still behind the read of one uncheck
     assert.deepEqual([asked.length, held(), busy()], [1, true, true], 'B waits behind the read of A');
     await answer(0);
     assert.deepEqual([asked[1].names, held()], [['B'], true]);
-    await answer(1);
-    assert.deepEqual([held(), busy()], [false, false]);
+    assert.equal(note(), false);
+    await answer(1, true);
+    assert.deepEqual([held(), busy(), note()], [false, false, true], 'the Subject model left out is said');
   } finally { [globalThis.window, globalThis.addEventListener, globalThis.removeEventListener] = kept; }
+});
+
+test('the Subject model runs for an unsure mask only where there is memory for it', async () => {
+  const { commands } = await import('../app/src/commands.ts');
+  const { readMaskMeanings } = await import('../app/src/maskScene.ts');
+  const own = ['aiModelStatus', 'aiMask', 'rangeMap', 'subjectModelFits'], kept = own.map((k) => commands[k]);
+  const s = { masks: [{ name: 'A', shapes: [{ type: 'brush', points: [[0.3, 0.5], [0.6, 0.5]], size: 0.2, hardness: 1, density: 1 }] }],
+              settled: async () => {}, preview: async () => ({ width: 96, height: 64 }) };
+  let asked;
+  commands.aiModelStatus = async () => ({ installed: true });
+  commands.aiMask = async (kind) => { asked.push(kind); return []; };
+  commands.rangeMap = async (_r, w, h) => new ArrayBuffer(8 + w * h);
+  try {
+    for (const [fits, runs] of [[async () => true, true], [async () => false, false], [async () => { throw Error('unread'); }, true]]) {
+      asked = [];
+      commands.subjectModelFits = fits;
+      const read = await readMaskMeanings(s, ['A'], () => true);
+      assert.ok(asked.includes('sky'), 'the landscape model always runs');
+      assert.equal(asked.includes('subject'), runs);
+      assert.equal(read.lowMemory, !runs);
+      assert.ok(read.results.A, 'the mask is read either way');
+    }
+  } finally { own.forEach((k, n) => { commands[k] = kept[n]; }); }
 });

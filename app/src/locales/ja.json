@@ -6548,6 +6548,7 @@
   "fields.copy.none.strays": "{name}：{what}の外にストロークがあるため、同じ位置にコピーします",
   "fields.copy.none.noAreas": "{name}：この写真で領域が見つからなかったため、同じ位置にコピーします",
   "fields.copy.modelsMissing": "空などの領域を検出するには、環境設定 › 一般 › AIモデルで被写体モデルと風景モデルをインストールしてください。",
+  "fields.copy.lowMemory": "被写体は検索されませんでした。被写体モデルにはさらに空きメモリが必要です。もう一度試すには、ほかのアプリを終了してから「設定のコピー」を開き直してください。",
   "fields.copy.byMeaning": "{name}：各写真で{what}を検出",
   "fields.copy.strokesByMeaning": "{name}：ブラシの変更を対象に合わせて再現（{what}）",
   "fields.copy.meaning.shadows": "シャドウ",

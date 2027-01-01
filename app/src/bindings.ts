@@ -494,6 +494,12 @@ export const commands = {
 	darktableResources: () => __TAURI_INVOKE<ResourceLevels>("darktable_resources"),
 	darktableResourcesSet: (level: string) => __TAURI_INVOKE<null>("darktable_resources_set", { level }),
 	memoryBudget: () => __TAURI_INVOKE<MemoryBudget>("memory_budget"),
+	/**
+	 *  whether the Subject model can run without taking the computer's last
+	 *  memory, for work that runs it unasked (maskScene.ts). on macOS the
+	 *  pressure level says more than the available figure (short_of_memory)
+	 */
+	subjectModelFits: () => __TAURI_INVOKE<boolean>("subject_model_fits"),
 	gpuEdits: () => __TAURI_INVOKE<GpuEditState>("gpu_edits"),
 	gpuEditsSet: (on: boolean) => __TAURI_INVOKE<null>("gpu_edits_set", { on }),
 	openclStatus: () => __TAURI_INVOKE<OpenclStatus>("opencl_status"),
