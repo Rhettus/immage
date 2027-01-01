@@ -81,6 +81,11 @@ Performance
   photos, especially on Linux, and settles to the sharp view as soon as you
   release. Holding Option (Alt) on **Masking** or **Detail** updates the mask
   preview immediately. Thanks to @ssarangi (#202, #203).
+- **White Balance and Highlight Reconstruction on large RAW photos:** With GPU
+  editing on, dragging the **White Balance** and **Highlight Reconstruction**
+  modules follows your pointer about three to five times faster. The photo also
+  shows a change to **Hot Pixels** sooner while Capture Sharpening is on.
+  Thanks to @ssarangi (#206).
 - **Edit on the GPU:** With GPU editing on, photos update faster both while
   dragging sliders and when the sharp view finishes, with the final display step
   now running on your graphics card too. Thanks to @ssarangi (#202).

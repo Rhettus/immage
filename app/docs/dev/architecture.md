@@ -1532,7 +1532,21 @@ photo. A frame at a set scale (zoomed in, a loupe), a diagnostic, an
 edit with AI denoise or in-place removals, whose data is the full sensor's
 (`_plane_acquire`), and the raw overexposure marks, which `rawoverexposed.c`
 maps onto the full raw through the frame's own pipe, keep the full raw.
-Changing input rebuilds the drag pipe and empties its cache. A frame from the
+Changing input rebuilds the drag pipe and empties its cache. On the reduced
+raw the drag pipe runs demosaic on the CPU while its input is unchanged
+(`_small_demosaic_follow`): the output then stays in the pipe's cache, and a
+turn or keystone drag, which changes the frame's size each move, starts from
+it. A frame after a change before demosaic (a White Balance or Highlight
+Reconstruction drag, the quick frame after a Hot Pixels change, Capture
+Sharpening turned on or off) runs demosaic anyway, and there it may run on
+the GPU. On a GTX 1080 beside an i7-7700K (53 MP, 1500x1000 view), a White
+Balance move took 64 ms rather than 188 with demosaic on the GPU, 125 rather
+than 702 with Capture Sharpening. A Rotate move with Capture Sharpening took
+66 ms with demosaic from the cache, and 132 ms when the GPU ran it each move. The GPU's output is not kept in the cache, so the first such move after a
+change before demosaic finds none and demosaics once on the CPU: 650 ms
+rather than 60 to 100 with Capture Sharpening there, 96 rather than 55
+without. A slow GPU may demosaic more slowly than its CPU (0.9 s
+against 0.2 s on a Quadro P520): it was not measured. A frame from the
 reduced raw reports the full raw's size (`full_width`, scaled by
 `small_iscale`, within a few pixels), as the page places every frame by it. A
 drag's frames are slightly softer than the release's; their colors match.

@@ -3671,6 +3671,50 @@ static void _small_demosaic_kept(dt_dev_pixelpipe_t *pipe)
   }
 }
 
+// what demosaic's output depends on: the pieces up to it, and its own
+static dt_hash_t _raw_stage_hash(const dt_dev_pixelpipe_t *pipe)
+{
+  dt_hash_t h = DT_INITHASH;
+  for(const GList *n = pipe->nodes; n; n = g_list_next(n))
+  {
+    const dt_dev_pixelpipe_iop_t *piece = n->data;
+    h = dt_hash(h, &piece->enabled, sizeof(piece->enabled));
+    h = dt_hash(h, &piece->hash, sizeof(piece->hash));
+    if(dt_iop_module_is(piece->module, "demosaic")) break;
+  }
+  return h;
+}
+
+// the drag pipe keeps demosaic on the CPU only while the cached output can
+// serve the next frame: a turn or keystone drag changes the frame's size but
+// not demosaic's input. a drag of a module before demosaic (white balance,
+// highlight reconstruction) and the quick frame after a Hot Pixels change
+// run demosaic on every frame, where the GPU is the faster: 64 ms a move
+// rather than 188, and 125 rather than 702 with capture sharpening (53 MP,
+// GTX 1080 against the i7-7700K beside it). the GPU's output is not kept,
+// so the first frame after such a change that could start from the cache
+// demosaics once on the CPU: a turn's first move took 650 ms rather than 60
+// to 100 with capture sharpening, 96 rather than 55 without, on that
+// machine. demosaic's own commit says
+// whether its method has a GPU path (demosaic.c, commit_params); a commit
+// changes the piece's hash, and the same settings give the same answer
+static void _small_demosaic_follow(dt_engine_follower_t *f, const gboolean made)
+{
+  dt_dev_pixelpipe_iop_t *dm = NULL;
+  for(GList *n = f->pipe.nodes; n && !dm; n = g_list_next(n))
+    if(dt_iop_module_is(((dt_dev_pixelpipe_iop_t *)n->data)->module, "demosaic")) dm = n->data;
+  if(!dm) return;
+  const dt_hash_t h = _raw_stage_hash(&f->pipe);
+  const gboolean keep = made || h == f->raw_hash;
+  if(made || dm->hash != f->demosaic_hash)
+  {
+    f->demosaic_cl = dm->process_cl_ready;
+    f->demosaic_hash = dm->hash;
+  }
+  f->raw_hash = h;
+  dm->process_cl_ready = keep ? FALSE : f->demosaic_cl;
+}
+
 // a preview pipe, made on first use, with nodes for every instance and the
 // edit as it stands
 static gboolean _preview_pipe_ready(dt_dev_pixelpipe_t *pipe, gboolean *made, int *gen, const gboolean small,
@@ -3729,7 +3773,7 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
     f->gen = _s.iop_gen;
     f->pipe.changed = f->pending;
     dt_dev_pixelpipe_change(&f->pipe, &_s.dev);
-    if(f->small) _small_demosaic_kept(&f->pipe);
+    if(f->small) _small_demosaic_follow(f, FALSE);
     f->pending = DT_DEV_PIPE_UNCHANGED;
     return TRUE;
   }
@@ -3750,7 +3794,7 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
   if(f != &_s.drag) _limit_lines(&f->pipe);
   dt_dev_pixelpipe_create_nodes(&f->pipe, &_s.dev);
   dt_dev_pixelpipe_synch_all(&f->pipe, &_s.dev);
-  if(f->small) _small_demosaic_kept(&f->pipe);
+  if(f->small) _small_demosaic_follow(f, TRUE);
   dt_dev_pixelpipe_get_dimensions(&f->pipe, &_s.dev, f->pipe.iwidth, f->pipe.iheight,
                                   &f->pipe.processed_width, &f->pipe.processed_height);
   f->gen = _s.iop_gen;
