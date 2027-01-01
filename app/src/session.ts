@@ -4375,7 +4375,7 @@ export class Session {
             && view.scale === undefined && this.raw && !!this.values.capture);
           if (cancelable) this.sharp = { sent: false };
           try {
-            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent, false, cancelable);
+            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent, undefined, cancelable);
           } catch (error) {
             // stopped for a newer edit, which renders next with its own
             // quick frame; the photo keeps this edit's quick frame meanwhile
