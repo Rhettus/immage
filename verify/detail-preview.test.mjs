@@ -628,3 +628,20 @@ test('an Advanced card drag of an early-stage module asks for the reduced raw',a
     s.abandon();
   }
 });
+test('a quick frame is not shown while a turn waits',async()=>{
+  // the turn moves what overlays, masks and spots are drawn in
+  const frames=[],runs=[];
+  const s=new Session(()=>({width:1,height:1}),f=>frames.push(f),e=>{throw Error(e);});
+  s.raw=true;s.values.capture=1;
+  s.scheduleSave=()=>{};s.mappedEdit=op=>({op,params:{}});s.pumpTyped=async()=>({});
+  s.renderView=async(v,_kind,_cycle,_every,_have,_edits,_warmup,_cancelable,quick)=>{
+    runs.push(quick?'quick':'sharp');
+    if(quick&&runs.length===1){s.dirty.add('flip');s.needRender=true;}
+    return singlePixel(v);
+  };
+  s.dirty.add('hotpixels');s.needRender=true;s.flushEdits();
+  await s.settled();
+  assert.equal(runs[0],'quick');
+  assert.equal(frames.length,runs.length-1,`${runs}: the first quick frame was not shown`);
+  s.abandon();
+});

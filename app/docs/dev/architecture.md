@@ -1548,9 +1548,11 @@ does. A fitted render after an edit to a module at or before demosaic, or one
 that moves pixels (`RAW_STAGE` in `session.ts`; a turn or reframing written
 ahead of its render sets `rawRerun`), first renders a draft on the drag pipe's
 reduced raw (about 0.5 s) and shows it, then the sharp frame. Another edit
-during the draft drops the sharp frame for that edit's own; the draft is
-still shown if the view has not changed, so steps faster than a draft (arrow
-keys on a slider) show as they go. A new view drops it too. The draft goes
+during the draft drops the sharp frame for that edit's own. The draft is
+still shown if the view has not changed and no turn or reframing waits, so
+steps faster than a draft (arrow keys on a slider) show as they go; a new
+view, or a turn that moves what overlays, masks and spots are drawn in,
+drops it. The draft goes
 with `quick`. When the view is wider than the reduced raw gives (about 2765
 px), `session_drag_ready` draws it smaller, as a drag's drafts are. It
 declines it ("no reduced raw") when the drag pipe would run on the full raw:

@@ -4476,9 +4476,12 @@ export class Session {
             // a quick frame drawn puts the drag pipe on the reduced raw too
             if (quick) this.warmedKey = "";
             if (this.away) { progress(job); continue; }
+            // a turn or reframing waiting moves what overlays, masks and
+            // spots are drawn in: this frame would show the old one under them
             const sameView = () => {
               const now = this.size();
-              return requestedKey === this.frameKey(now, !!this.before) && !now.draft;
+              return requestedKey === this.frameKey(now, !!this.before) && !now.draft && !this.reshapeDue
+                && ![...this.dirty].some((op) => op === "flip" || FRAMING.has(op.split("#")[0]));
             };
             // shown while the view is the one it was drawn for, even when a
             // newer edit waits: steps made faster than a quick frame (arrow
