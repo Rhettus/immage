@@ -3679,6 +3679,44 @@ gint library_thumbs_queued(void)
   return g_atomic_int_get(&_thumbs_queued);
 }
 
+// whether the edit in the library is the one in the photo's sidecar, by the
+// hash darktable keeps of it (history, module order and masks) in both. an
+// import takes the sidecar's and a save writes it, so they differ only while
+// another program's or computer's save has not been read here, or a save of
+// this one's is still to come. `differs`: both have one, and not the same
+static gboolean _edit_in_sidecar(const dt_imgid_t imgid, gboolean *differs)
+{
+  *differs = FALSE;
+  char path[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
+  if(!*path) return FALSE;
+  dt_image_path_append_version(imgid, path, sizeof(path));
+  gchar *sidecar = g_strconcat(path, ".xmp", NULL), *xmp = NULL;
+  const gboolean read = g_file_get_contents(sidecar, &xmp, NULL, NULL);
+  g_free(sidecar);
+  if(!read) return FALSE;
+
+  dt_history_hash_values_t hash = { 0 };
+  dt_history_hash_read(imgid, &hash);
+  const char *name = "darktable:history_current_hash=\"";
+  const char *theirs = strstr(xmp, name);
+  gboolean same = FALSE;
+  if(theirs && hash.current && hash.current_len > 0)
+  {
+    theirs += strlen(name);
+    GString *ours = g_string_new(NULL);
+    for(int i = 0; i < hash.current_len; i++) g_string_append_printf(ours, "%02x", hash.current[i]);
+    g_string_append_c(ours, '"');
+    same = g_str_has_prefix(theirs, ours->str);
+    *differs = !same;
+    g_string_free(ours, TRUE);
+  }
+  dt_history_hash_free(&hash);
+  g_free(xmp);
+  return same;
+}
+
 void library_thumb_run(gpointer data, gpointer user_data)
 {
   JsonParser *parser = data;
@@ -3724,8 +3762,23 @@ void library_thumb_run(gpointer data, gpointer user_data)
     // the old pixels still in use (the photo open or exporting): the app
     // shows this thumbnail but does not keep it,
     // or served from memory unchecked, after a recheck its drive did not answer
-    if(answered ? !library_refresh_changed(imgid)
-                : json_object_get_boolean_member_with_default(req, "recheck", FALSE))
+    gboolean stale = answered ? !library_refresh_changed(imgid)
+                              : json_object_get_boolean_member_with_default(req, "recheck", FALSE);
+    // asked when the thumbnail may be shared with other computers: it has to
+    // be of the edit in the sidecar. looked at before the render; the app
+    // drops it when the sidecar changes from then on
+    const gboolean shareable = json_object_get_boolean_member_with_default(req, "shareable", FALSE);
+    gboolean differs = FALSE;
+    const gboolean saved = shareable && _edit_in_sidecar(imgid, &differs);
+    stale |= differs;
+    if(shareable && !dt_history_hash_is_mipmap_synced(imgid))
+    {
+      // an import that reads a sidecar again leaves the pixels of the edit
+      // before it. marked before the render, so an edit during it unmarks it
+      dt_mipmap_cache_remove(imgid);
+      dt_history_hash_set_mipmap(imgid);
+    }
+    if(stale)
     {
       json_builder_set_member_name(b, "stale");
       json_builder_add_boolean_value(b, TRUE);
@@ -3737,6 +3790,7 @@ void library_thumb_run(gpointer data, gpointer user_data)
                          json_object_get_boolean_member_with_default(req, "proof", FALSE),
                          json_object_get_boolean_member_with_default(req, "prefer_source", FALSE),
                          json_object_get_boolean_member_with_default(req, "camera_preview", FALSE), dest, b, &err);
+    if(ok && shareable) engine_add_bool(b, "shareable", saved && !stale && !files_edit_needs_file(imgid));
   }
   json_builder_set_member_name(b, "ok");
   json_builder_add_boolean_value(b, ok);

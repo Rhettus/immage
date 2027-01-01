@@ -27,6 +27,12 @@ Improvements
   have a location are skipped unless you choose to replace it. See
   [Map](app/docs/map.md#add-locations-to-selected-photos). Thanks to Astra for
   the review.
+- **Edited thumbnails on all your computers:** With Immage Accelerator, the
+  thumbnail of an edited photo or virtual copy is made once and shared with your
+  other computers. When you change the edit, a new thumbnail replaces it. This
+  needs an updated Accelerator. To turn it off, use **Share thumbnails of edited
+  photos** in **Preferences › Immage Accelerator**. See
+  [Immage Accelerator](app/docs/immage-accelerator.md#share-edited-thumbnails).
 - **Mood:** Set a photo's mood with one dot in **Color Grading**'s new **Mood**
   tab, from muted to rich and from airy to deep. You can also adjust the photo's
   main colors, light the subject, and pick colors that go together. Skin tones

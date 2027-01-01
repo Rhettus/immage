@@ -266,6 +266,73 @@ gboolean files_set_lut_folder(const char *folder)
   return TRUE;
 }
 
+// whether a module's settings name a file that only this computer may have, or
+// one it lacks, so that another computer could render the edit otherwise
+static gboolean _params_need_file(const char *op, void *params, const int size, const int version)
+{
+  // a picture, a mark or a mask in a file of its own: where it is, and what
+  // is in it, is this computer's alone
+  if(!strcmp(op, "watermark") || !strcmp(op, "overlay") || !strcmp(op, "rasterfile")) return TRUE;
+  const gboolean color = !strcmp(op, "colorin") || !strcmp(op, "colorout");
+  const gboolean lut = !strcmp(op, "lut3d"), film = !strcmp(op, "spektrafilm");
+  if(!color && !lut && !film) return FALSE;
+  const dt_iop_module_so_t *so = dt_iop_get_module_so(op);
+  // settings of another version of the module cannot be read by name here
+  if(!so || !so->get_p || !params || version != so->version()) return TRUE;
+  const dt_introspection_t *in = so->get_introspection ? so->get_introspection() : NULL;
+  if(!in || (size_t)size < in->size) return TRUE;
+  if(color)
+  {
+    const dt_colorspaces_color_profile_type_t *type = so->get_p(params, "type");
+    return !type || *type == DT_COLORSPACE_FILE;
+  }
+  if(film)
+  {
+    const uint32_t *pack = so->get_p(params, "pack_hash");
+    char dir[PATH_MAX] = { 0 };
+    // an edit from before packs had an identity is rendered with what is installed
+    return !pack || !*pack || !sf_fetch_pack_dir_for_pack_hash(*pack, dir, sizeof dir);
+  }
+  const int *inside = so->get_p(params, "nb_keypoints");
+  if(inside && *inside > 0) return FALSE; // the LUT is in the settings
+  const char *name = so->get_p(params, "filepath");
+  if(!name) return TRUE;
+  if(!*name) return FALSE;
+  gchar *root = dt_conf_get_string(LUT_DEF_PATH);
+  gchar *full = root && *root ? g_build_filename(root, name, NULL) : NULL;
+  const gboolean there = full && g_file_test(full, G_FILE_TEST_EXISTS);
+  g_free(full);
+  g_free(root);
+  return !there;
+}
+
+// whether the photo's edit, as its history renders, needs such a file. the
+// database alone is read, on any thread
+gboolean files_edit_needs_file(const dt_imgid_t imgid)
+{
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT operation, op_params, module, enabled, MAX(num) FROM main.history"
+                              " WHERE imgid = ?1 AND num < (SELECT history_end FROM main.images WHERE id = ?1)"
+                              " GROUP BY operation, multi_priority",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  gboolean needs = FALSE;
+  while(!needs && sqlite3_step(stmt) == SQLITE_ROW)
+  {
+    const char *op = (const char *)sqlite3_column_text(stmt, 0);
+    if(!op || !sqlite3_column_int(stmt, 3)) continue;
+    const int size = sqlite3_column_bytes(stmt, 1);
+    // a copy: get_p takes settings it may write
+    void *params = size > 0 ? g_malloc(size) : NULL;
+    if(params) memcpy(params, sqlite3_column_blob(stmt, 1), size);
+    needs = _params_need_file(op, params, size, sqlite3_column_int(stmt, 2));
+    g_free(params);
+  }
+  sqlite3_finalize(stmt);
+  return needs;
+}
+
 // the LUT folder is in no params: a frame that uses a LUT takes it into its
 // identity (session_frame_hash)
 dt_hash_t files_frame_hash(dt_hash_t hash)

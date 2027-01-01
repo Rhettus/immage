@@ -575,6 +575,7 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
     // morfPhoto
     { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.enable"), rowId: "Use morfPhoto", keywords: "accelerator" },
     { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.syncThumbnails"), summary: t("morfphoto.syncThumbnailsHint"), rowId: t("morfphoto.syncThumbnails"), keywords: "accelerator" },
+    { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.shareEdited"), summary: t("morfphoto.shareEditedHint"), rowId: t("morfphoto.shareEdited"), keywords: "accelerator" },
     { tab: "morfphoto", cardTitle: t("morfphoto.mapping"), label: t("morfphoto.serverPath"), summary: t("morfphoto.serverPathHint"), rowId: t("morfphoto.serverPath") },
 
     // Tethering

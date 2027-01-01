@@ -497,6 +497,8 @@ gboolean files_read(dt_iop_module_t *mod, const char *name, const gboolean from_
 gboolean files_write(dt_iop_module_t *mod, const char *name, const double num, char **err);
 gboolean files_set_lut_folder(const char *folder);
 dt_hash_t files_frame_hash(dt_hash_t hash);
+// whether the edit uses a file another computer may not have (any thread)
+gboolean files_edit_needs_file(const dt_imgid_t imgid);
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err);
 gboolean files_watermarks(JsonBuilder *b, char **err);
 gboolean files_rasterfile_info(const int priority, JsonBuilder *b, char **err);

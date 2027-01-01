@@ -317,6 +317,12 @@ These break silently, and are the reason this page has a checklist:
   arithmetic of its `process` with airemove.c's. Run
   `verify/aidenoise-inplace.py` and `verify/removal-inplace.py`. Then open a photo, turn AI Denoise on, prepare, save, close and reopen it, and check
   the render changes and the edit is still there.
+- **Shared thumbnails show the old look.** Thumbnails of edits are shared
+  through the Immage Accelerator with a renderer number, `RENDERER` in
+  `app/src-tauri/src/edited_thumbs.rs`. Raise it by one when a pin move or an
+  engine change alters how existing edits render, or other computers keep the
+  thumbnails made before. A module that newly reads a file from the user's
+  disk also needs its name in `_params_need_file` (`engine/files.c`).
 - **Old edits load differently.** A newer darktable reads older params
   through each module's `legacy_params()`, so this direction is usually
   safe. Check migrations and compare with target upstream; investigate old/new

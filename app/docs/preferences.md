@@ -282,7 +282,7 @@ In **Advanced modules**, hide/pin modules, save workspace presets, or set **3D L
 
 ## Immage Accelerator
 
-Set server address, key, and matching folder. Enable **Sync thumbnails for offline browsing** as needed. Use **Rescan library now** and **NAS activity**. See [Immage Accelerator](immage-accelerator.md).
+Set server address, key, and matching folder. Enable **Sync thumbnails for offline browsing** as needed. **Share thumbnails of edited photos** is on by default. Use **Rescan library now** and **NAS activity**. See [Immage Accelerator](immage-accelerator.md).
 
 ## Tethering
 

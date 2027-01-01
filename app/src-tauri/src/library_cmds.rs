@@ -1781,6 +1781,8 @@ pub(crate) struct PreviewKinds {
     edited_preview: Option<bool>,
     // only into the disk cache: the reply is the size alone, no pixels (culling's read-ahead)
     cache_only: Option<bool>,
+    // an edited photo the Accelerator serves: its thumbnail is uploaded there
+    shared: Option<bool>,
 }
 
 // the lighttable thumbnail of an image: little-endian u32 width and height,
@@ -1793,7 +1795,7 @@ pub(crate) struct PreviewKinds {
 pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>, imgid: i64, size: u32,
                path: Option<String>, version: Option<i64>, proof: Option<bool>,
                foreground: Option<bool>, preview: Option<PreviewKinds>, background: Option<bool>) -> Result<bindings::Frame, String> {
-    let PreviewKinds { prefer_source, camera_preview, edited_preview, cache_only } = preview.unwrap_or_default();
+    let PreviewKinds { prefer_source, camera_preview, edited_preview, cache_only, shared } = preview.unwrap_or_default();
     let cache_only = cache_only.unwrap_or(false);
     // named before the render: a sidecar written during it makes the next
     // look a miss, never a stale hit. a proofed one is not the photo's
@@ -1802,6 +1804,9 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     let prefer_source = size > 0 && !proof && prefer_source.unwrap_or(false);
     let camera_preview = size > 0 && !proof && camera_preview.unwrap_or(false);
     let edited_preview = size > 0 && !proof && edited_preview.unwrap_or(false);
+    let edited_thumbs = state.edited_thumbs.clone();
+    let shared = shared.unwrap_or(false) && size > 0 && !proof && !prefer_source && !camera_preview && !edited_preview;
+    let sharing = edited_thumbs.clone();
     // browsing: Smart search leaves network drives until it stops
     state.tagged.mark_active();
     // the photo's file, so the engine can refuse a stuck drive's at once
@@ -1821,7 +1826,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     let out = storage.path(&format!("thumb-{tag}.rgba"));
     let listed = caches.listed.clone();
     let known = caches.thumbs.clone();
-    let (name, standard, stale, embedded, width, height, pixels, source_jpeg) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+    let (name, standard, stale, embedded, shareable, width, height, pixels, source_jpeg) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         // the cache name stats the photo and its sidecar: here, off the async
         // runtime, as a stuck drive's stat would hold its worker
         let name = path.filter(|_| !proof).and_then(|p| cache::refresh_sizes(&listed, Path::new(&p), version.unwrap_or(0), [size, STANDARD_THUMB]).map(|n| (p, n)));
@@ -1841,6 +1846,8 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
         let mut req = json!({ "cmd": "thumb", "imgid": imgid, "size": size, "proof": proof, "foreground": foreground.unwrap_or(false), "prefer_source": prefer_source, "camera_preview": camera_preview, "out": out });
         if let Some(file) = file { req["path"] = json!(file); }
         if recheck { req["recheck"] = json!(true); }
+        let shared = shared && name.as_ref().is_some_and(|(photo, ..)| sharing.shares(Path::new(photo)));
+        if shared { req["shareable"] = json!(true); }
         // off screen or rendered ahead: its import waits behind the user's
         if background == Some(true) { req["background"] = json!(true); }
         let got = thumbs.request(tag, req)
@@ -1852,6 +1859,8 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
         // exporting), or were served unchecked: shown, not kept
         let stale = reply.get("stale").and_then(|v| v.as_bool()).unwrap_or(false);
         let embedded = reply.get("source").and_then(|v| v.as_str()) == Some("embedded");
+        // None: not a thumbnail to share
+        let shareable = shared.then(|| reply.get("shareable").and_then(|v| v.as_bool()).unwrap_or(false));
         // Native-resolution previews may come from the independent export pipe.
         // Decode off the async runtime and keep the original JPEG bytes for disk caching.
         let (width, height, source_jpeg) = if reply.get("encoding").and_then(|v| v.as_str()) == Some("jpeg") {
@@ -1879,7 +1888,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
             let ThumbReply { width, height } = serde_json::from_value(reply).map_err(|e| format!("thumb: unexpected reply: {e}"))?;
             (width, height, None)
         };
-        Ok((name, standard, stale, embedded, width, height, pixels, source_jpeg))
+        Ok((name, standard, stale, embedded, shareable, width, height, pixels, source_jpeg))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -1899,6 +1908,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
                 if thumbs.write(&name, &jpeg).is_ok() && size > 0 && !prefer_source && !camera_preview && !edited_preview {
                     let photo = Path::new(&photo);
                     thumbs.set_known(photo, version.unwrap_or(0), size, &name);
+                    if let Some(shareable) = shareable { edited_thumbs.rendered(photo, version.unwrap_or(0), size, &name, shareable); }
                     // a larger one makes the standard one too, for the rows and
                     // the next time the folder is opened
                     if let Some(standard) = standard.filter(|_| size > STANDARD_THUMB) {
@@ -2038,15 +2048,20 @@ pub(crate) async fn opening_preview_put(caches: State<'_, Caches>, path: String,
 // checkOwn). an error when the photo cannot be looked at now
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn thumb_known_current(caches: State<'_, Caches>, path: String, version: i64, size: u32) -> Result<bool, String> {
+pub(crate) async fn thumb_known_current(state: State<'_, AppState>, caches: State<'_, Caches>, path: String, version: i64, size: u32,
+                                        shared: Option<bool>) -> Result<bool, String> {
     let (thumbs, listed) = (caches.thumbs.clone(), caches.listed.clone());
+    let edited = shared.unwrap_or(false).then(|| state.edited_thumbs.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let photo = Path::new(&path);
         // the listing may not stamp it, and then the photo is looked at: not
         // on a share that does not answer (the page reads it again instead)
         if !volumes::answering(photo) { return Err("the photo's drive does not answer".to_string()); }
         let name = cache::listed_thumb_name(&listed, photo, version, size).ok_or("the photo cannot be read")?;
-        Ok(thumbs.read(&cache::known_name(photo, version, size)).as_deref() == Some(name.as_bytes()))
+        let current = thumbs.read(&cache::known_name(photo, version, size)).as_deref() == Some(name.as_bytes());
+        // the Accelerator was asked first and had none (library.ts)
+        if let Some(edited) = edited.filter(|_| current) { edited.found_current(photo, version, size); }
+        Ok(current)
     }).await.map_err(|e| e.to_string())?
 }
 
