@@ -101,6 +101,9 @@ export function request(req) {
   return p;
 }
 
+// a line the engine's reader takes at once, with no reply (cancel_base)
+export const sendAtOnce = (req) => { engine.stdin.write(JSON.stringify(req) + "\n"); };
+
 // a request the engine serves off its main loop (main.rs, Tagged): sent at
 // once, beside whatever request() waits on, and answered by its tag
 export function requestTagged(req) {
@@ -232,6 +235,15 @@ const COMMANDS = {
     ...(editOnly ? { pipe: "none", needs_decoded: editOnly === "decoded" } : {}) }),
   close_image: () => request({ cmd: "close" }).catch((e) => { if (e?.message !== "no image open") throw e; }),
   module_schema: ({ op }) => request({ cmd: "module_schema", op }),
+  // the size, the reply's statistics, then the map, as edit_cmds.rs frames them
+  zones: async ({ width, height, transition, stage }) => {
+    const stats = Buffer.from(JSON.stringify(await request({ cmd: "zones", width, height, transition, stage, out: range })));
+    const head = Buffer.alloc(12);
+    [width, height, stats.length].forEach((v, k) => head.writeUInt32LE(v, 4 * k));
+    return new Uint8Array(Buffer.concat([head, stats, readFileSync(range)])).buffer;
+  },
+  agx_auto: () => request({ cmd: "agx_auto" }),
+  match_camera: ({ imgid, exposure, fields }) => request({ cmd: "match_camera", imgid, exposure, fields }),
   get_params: ({ modules }) => request({ cmd: "get", modules }),
   color_profiles: () => request({ cmd: "color_profiles" }),
   history: async ({ saved } = {}) => (await request({ cmd: "history", saved: saved ?? false })).items,

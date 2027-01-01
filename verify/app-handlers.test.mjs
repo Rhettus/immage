@@ -723,3 +723,44 @@ test("a color range's preview waits for a panel slider's release", () => {
   const at = app.indexOf('async function readRange()', app.indexOf('const hslRangeSize ='));
   assert.match(app.slice(at, at + 500), /!s\.idle \|\| \(panelDrag\.current && dragging\.current\)/);
 });
+
+// Match Camera on a new photo, with Auto after it: `during` is what the user does while it runs
+async function newMatch(during, answer = async () => ({ profile: 20 })) {
+  const at = app.indexOf('  const matchNewPhoto = async'), source = app.slice(at, app.indexOf('\n  };\n', at) + 5);
+  const log = [], profilePick = { current: 0 }, userEdits = { current: 0 };
+  let base = [{ op: 'autotone' }], live = true;
+  const s = { isBaseline: true, values: {}, matchCamera: async () => { during?.({ profilePick, userEdits, s, leave: () => { live = false; } }); return answer(); },
+              setMany: () => log.push('match') };
+  const matchNewPhoto = run(source, 'matchNewPhoto', {
+    profilePick, userEdits, isLive: () => live, setValues: () => {}, setHistoryBase: (f) => { base = f(base); }, profileLabel: () => 'Match Camera',
+    PROFILE_MATCH: 20, controlById, change: () => log.push('step'), setStatus: (m) => log.push(m), cameraMatchError: () => 'error',
+    matchCanceled: (e) => /canceled/.test(String(e)), runAutoTone: () => log.push('auto'),
+  });
+  await matchNewPhoto(s, true);
+  return { log, base: base.map((i) => i.op) };
+}
+
+test("a new photo's match and Auto never write over what the user did meanwhile", async () => {
+  assert.deepEqual(await newMatch(), { log: ['match', 'auto'], base: ['autotone', 'profile'] });
+  // a slider: the match is a step of its own, and Auto stays away
+  assert.deepEqual(await newMatch(({ userEdits, s }) => { userEdits.current++; s.isBaseline = false; }), { log: ['step'], base: [] });
+  // an undo, a reset or another look: neither
+  assert.deepEqual(await newMatch(({ userEdits, profilePick }) => { userEdits.current++; profilePick.current++; }), { log: [], base: [] });
+  assert.deepEqual((await newMatch(({ leave }) => leave())).log, []);
+  assert.deepEqual((await newMatch(null, async () => { throw new Error('no camera JPEG'); })).log, ['error', 'auto']);
+  assert.deepEqual((await newMatch(({ leave }) => leave(), async () => { throw new Error('canceled'); })).log, []);
+});
+
+test('an undo, a reset, a preset and a tone mapper drop a match still under way', () => {
+  for (const [name, call] of [['restore', (f) => f({ values: {} })], ['resetAll', (f) => f()], ['stepHistory', (f) => f(true)],
+    ['changeMany', (f) => f([['tm_mode', 1]])], ['changeMany', (f) => f([['profile', 3]])]]) {
+    const at = app.indexOf(`  const ${name} = `), source = app.slice(at, app.indexOf('\n  };\n', at) + 5), profilePick = { current: 0 };
+    const stop = () => { throw new Error('far enough'); };
+    try {
+      const out = call(run(source, name, { profilePick, userEdits: { current: 0 }, wbTarget: { current: null }, session: { current: { closing: false, values: {} } },
+        isLive: () => true, pastingRef: { current: false }, undo: { current: { past: [1], future: [] } }, record: stop, leaveBefore: stop, baseStale: { current: false }, setValues: stop }));
+      out?.catch?.(() => {});
+    } catch (e) { assert.match(String(e), /far enough/, name); }
+    assert.equal(profilePick.current, 1, name);
+  }
+});

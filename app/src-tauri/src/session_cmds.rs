@@ -2,9 +2,11 @@
 // Copyright (C) 2026 the Immage authors
 
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
-use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, DiscardReply, SnapshotReply, PreviewReply, RawOverexposedReply, RenderReply, RenderRequest, ResetOptions, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
+use crate::typed_session::{ExposurePickReply, ExposureInfoReply, AgxAutoReply, MatchCameraReply, MonochromePickReply, ProfilegammaAutoReply, ColorProfiles, GetReply, PasteBatchReply, DiscardReply, SnapshotReply, PreviewReply, RawOverexposedReply, RenderReply, RenderRequest, ResetOptions, SampleReply, SaveReply, HistoryItem, HistoryReply, ModuleEdit, ModuleStateReply, OpenReply, Restore};
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use crate::AppState;
 use crate::bindings;
@@ -148,6 +150,28 @@ pub(crate) async fn color_profiles(state: State<'_, AppState>) -> Result<ColorPr
 pub(crate) async fn agx_auto(state: State<'_, AppState>) -> Result<AgxAutoReply, String> {
     let reply = state.request("agx_auto", json!({ "cmd": "agx_auto" }))?;
     serde_json::from_value(reply).map_err(|e| format!("agx_auto: unexpected reply: {e}"))
+}
+
+// AgX's settings `fields` fitted to the open photo's camera JPEG, the file
+// beside it or its embedded preview. `exposure` is the exposure module as the
+// app starts a photo. a second or two: the engine reads the raw once more
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn match_camera(state: State<'_, AppState>, imgid: i64, path: String, exposure: BTreeMap<String, serde_json::Number>,
+                                 fields: Vec<String>, epoch: Option<u64>) -> Result<MatchCameraReply, String> {
+    // numbered with the bases, so cancel_base stops it when the photo is left:
+    // before the wait for the drive, or one made meanwhile would miss it
+    let id = state.base_cancel.next_id();
+    let check = path.clone();
+    let answering = tauri::async_runtime::spawn_blocking(move || crate::volumes::answering(Path::new(&check)))
+        .await
+        .map_err(|e| e.to_string())?;
+    if !answering {
+        return Err(format!("the folder for {path} is not answering"));
+    }
+    let req = json!({ "cmd": "match_camera", "imgid": imgid, "exposure": exposure, "fields": fields, "id": id });
+    state.request_in_epoch("match_camera", req, epoch, |reply|
+        serde_json::from_value(reply).map_err(|e| format!("match_camera: unexpected reply: {e}")))
 }
 
 // Sample the enabled AgX instance in the current editor's pipe.

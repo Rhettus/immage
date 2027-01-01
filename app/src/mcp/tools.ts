@@ -15,7 +15,7 @@ import { presetHasHsl, presetValues } from "../Presets";
 import { all, findPreset } from "./presets";
 import { applyClip } from "../batchPaste";
 import type { Session } from "../session";
-import { TM_AGX, TONE_MAPPER_ALL_OPS, agxRuns, isAgxProfile, profileSelection } from "../manifest";
+import { PROFILE_MATCH, TM_AGX, TONE_MAPPER_ALL_OPS, agxRuns, cameraRange, isAgxProfile, profileSelection } from "../manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "../autoTone";
 import { lookCentered, lookHeld } from "../lookPadModel";
 import { DEFAULT_TRANSITION, parseZones } from "../zones";
@@ -109,8 +109,11 @@ export async function setAdjustments(ctx: Ctx, request: Request) {
   // tone mapper; what the call sets itself stands
   const agx = profile !== undefined && s.toneMappable && !checked.entries.some(([id]) => id === "tm_mode")
     && (isAgxProfile(profile) || (profile === 0 && s.values.tm_mode !== TM_AGX));
+  // fitted to the photo's camera JPEG; throws, changing nothing, without one
+  const look = !agx ? {} : profile === PROFILE_MATCH ? await s.matchCamera() : profileSelection(profile);
+  await ctx.step();
   if (agx) ctx.mutate(() => s.disableOtherToneMappers({ op: "agx", priority: 0 }));
-  setValues(ctx, agx ? Object.entries({ ...profileSelection(profile), tm_mode: TM_AGX, ...Object.fromEntries(checked.entries) }) : checked.entries);
+  setValues(ctx, agx ? Object.entries({ ...look, tm_mode: TM_AGX, ...Object.fromEntries(checked.entries) }) : checked.entries);
   await ctx.step();
   if (Object.keys(s.values).some((id) => before[id] !== undefined && Math.abs(before[id] - s.values[id]) > 1e-9)) ctx.touched();
   const now = listed(s), given = new Set(checked.entries.map(([id]) => id));
@@ -155,8 +158,11 @@ async function measureTone(ctx: Ctx): Promise<[string, number][]> {
   await ctx.step();
   const z = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
   const { exposure, ...key } = autoExposure(s.values.exposure, z);
-  if (exposure !== s.values.exposure) setValues(ctx, [["exposure", exposure]]);
-  if (agxRuns(s.values)) {
+  const camera = cameraRange(s.values);
+  const lit = exposure - (camera?.shift ?? 0);
+  if (lit !== s.values.exposure) setValues(ctx, [["exposure", lit]]);
+  if (camera) setValues(ctx, camera.range);
+  else if (agxRuns(s.values)) {
     await ctx.step();
     const r = await commands.agxAuto();
     const range = ([["agx_black", r.black_ev], ["agx_white", r.white_ev]] as [string, number][])
@@ -259,7 +265,9 @@ export async function applyPreset(ctx: Ctx, request: Request) {
   const before = { ...s.values };
   // a module preset is applied again whether or not it changes the photo
   if (preset.modulePresets?.length) ctx.touched();
-  ctx.mutate(() => applyClip(s, { values: presetValues(preset), ...(presetHasHsl(preset) ? { customHsl: preset.customHsl ?? [] } : {}) }, true));
+  const values = await s.withCameraMatch(presetValues(preset));
+  await ctx.step();
+  ctx.mutate(() => applyClip(s, { values, ...(presetHasHsl(preset) ? { customHsl: preset.customHsl ?? [] } : {}) }, true));
   await ctx.step();
   if (Object.keys(changes(s, before)).length) ctx.touched();
   for (const module of preset.modulePresets ?? []) {

@@ -97,6 +97,7 @@ const COMMANDS: Record<string, (a: any) => unknown> = {
   meta_set: ({ imgid, fields }) => engine({ cmd: "meta_set", imgid, ...fields }),
   spektra_stocks: () => without(engine({ cmd: "spektra_stocks" })),
   agx_auto: () => without(engine({ cmd: "agx_auto" })),
+  match_camera: ({ imgid, exposure, fields }) => without(engine({ cmd: "match_camera", imgid, exposure, fields })),
   // read-only for `immage mcp`: a module's field layout, and the tone equalizer's measured boost
   module_schema: ({ op }) => without(engine({ cmd: "module_schema", op })),
   toneequal_auto: ({ imgid, priority, name, action }) => engine({ cmd: "toneequal_auto", imgid, priority, name, action }).value,

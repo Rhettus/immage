@@ -3451,6 +3451,51 @@ static gboolean _thumb_to_srgb(uint8_t *rgba, const int width, const int height,
   return TRUE;
 }
 
+// the camera's JPEG of a raw as sRGB, 4 bytes a pixel, for dt_free_align():
+// the file `beside` it, or with NULL the largest preview inside it, neither
+// turned. NULL when there is none, or its color is of a space not known here
+uint8_t *library_camera_jpeg(const char *raw, const char *beside, int *width, int *height)
+{
+  uint8_t *pixels = NULL;
+  dt_colorspaces_color_profile_type_t space = DT_COLORSPACE_NONE;
+  if(beside)
+  {
+    dt_imageio_jpeg_t jpg;
+    if(dt_imageio_jpeg_read_header(beside, &jpg)) return NULL;
+    space = dt_imageio_jpeg_read_color_space(&jpg);
+    pixels = dt_alloc_align_uint8((size_t)4 * jpg.width * jpg.height);
+    if(!pixels)
+    {
+      jpeg_destroy_decompress(&jpg.dinfo);
+      fclose(jpg.f);
+      return NULL;
+    }
+    *width = jpg.width;
+    *height = jpg.height;
+    if(dt_imageio_jpeg_read(&jpg, pixels))
+    {
+      dt_free_align(pixels);
+      return NULL;
+    }
+  }
+  else
+  {
+    int32_t w = 0, h = 0;
+    if(dt_imageio_large_thumbnail(raw, &pixels, &w, &h, &space))
+    {
+      dt_free_align(pixels);
+      return NULL;
+    }
+    *width = w;
+    *height = h;
+  }
+  // untagged is sRGB
+  if(space == DT_COLORSPACE_SRGB || space == DT_COLORSPACE_DISPLAY || space == DT_COLORSPACE_NONE) return pixels;
+  if(space == DT_COLORSPACE_ADOBERGB && _thumb_to_srgb(pixels, *width, *height, space)) return pixels;
+  dt_free_align(pixels);
+  return NULL;
+}
+
 // The thumbnail buffer is 8-bit RGBA; report its color space.
 gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean proof,
                        const gboolean prefer_source, const gboolean camera_preview, const char *out,
@@ -3626,6 +3671,14 @@ gint library_thumb_order(gconstpointer a, gconstpointer b, gpointer user_data)
   return _thumb_rank((JsonParser *)a) - _thumb_rank((JsonParser *)b);
 }
 
+// from a job's push to its end; the main loop reads it (_give_back_after_work)
+static gint _thumbs_queued = 0;
+
+gint library_thumbs_queued(void)
+{
+  return g_atomic_int_get(&_thumbs_queued);
+}
+
 void library_thumb_run(gpointer data, gpointer user_data)
 {
   JsonParser *parser = data;
@@ -3642,6 +3695,7 @@ void library_thumb_run(gpointer data, gpointer user_data)
   const char *cmd = json_object_get_string_member_with_default(req, "cmd", "");
   const gboolean analysis = !g_strcmp0(cmd, "analysis_preview");
   const gboolean metadata = !g_strcmp0(cmd, "meta");
+  const gboolean rendered = analysis || !g_strcmp0(cmd, "thumb");
   const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
   gboolean ok = FALSE;
   gboolean answered = FALSE;
@@ -3696,6 +3750,8 @@ void library_thumb_run(gpointer data, gpointer user_data)
   g_object_unref(b);
   g_free(err);
   g_object_unref(parser);
+  if(rendered) engine_trim_later();
+  g_atomic_int_dec_and_test(&_thumbs_queued);
 }
 
 // FALSE once the pool has stopped; the request then gets no reply
@@ -3703,7 +3759,11 @@ gboolean library_thumb_queue(JsonParser *parser)
 {
   eng_lock(&_thumb_lock, ENG_LOCK_POOL);
   const gboolean queued = library_thumb_pool != NULL;
-  if(queued) g_thread_pool_push(library_thumb_pool, parser, NULL);
+  if(queued)
+  {
+    g_atomic_int_inc(&_thumbs_queued);
+    g_thread_pool_push(library_thumb_pool, parser, NULL);
+  }
   eng_unlock(&_thumb_lock, ENG_LOCK_POOL);
   return queued;
 }

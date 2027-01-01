@@ -72,6 +72,9 @@ void engine_lock_dropping(const eng_lock_rank_t rank)
 // the request reader (_read_requests) and the main thread share them
 GMutex engine_cancel_lock;
 static gint64 _base_running, _base_canceled;
+// a match_camera under way, numbered with the bases, and its pipe while it renders
+static gint64 _match_running;
+static dt_dev_pixelpipe_t *_match_pipe;
 
 // foreground work comes first: the main loop's requests (renders, edits,
 // zoom) are what the user waits on, so the import and thumbnail threads
@@ -289,6 +292,18 @@ static gboolean _base_end(void)
   return canceled;
 }
 
+// match_camera's part of it: whether the page still wants match `id` (0: one
+// that nothing stops), with the pipe it is about to render, or NULL
+gboolean engine_match_wanted(const gint64 id, dt_dev_pixelpipe_t *pipe)
+{
+  eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  const gboolean wanted = !id || id > _base_canceled;
+  _match_running = wanted ? id : 0;
+  _match_pipe = wanted ? pipe : NULL;
+  eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  return wanted;
+}
+
 // every base up to `id`: the one rendering stops at its next module, as the
 // darkroom's pipes do for a new edit. a module late in the pipe finishes
 // all the same (pixelpipe_hb.c, _module_pipe_stop)
@@ -298,6 +313,8 @@ static void _cancel_base(const gint64 id)
   _base_canceled = MAX(_base_canceled, id);
   if(_base_running && _base_running <= id)
     dt_atomic_set_int(&_s.base.pipe.shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
+  if(_match_pipe && _match_running && _match_running <= id)
+    dt_atomic_set_int(&_match_pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
 }
 
@@ -483,6 +500,8 @@ static gboolean _cmd_thumb(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static void _rest(void);
+
 static gboolean _cmd_prefetch(JsonObject *req, JsonBuilder *b, char **err)
 {
 // the reply does not wait for the decode. `imgids` in the order to
@@ -495,6 +514,14 @@ static gboolean _cmd_prefetch(JsonObject *req, JsonBuilder *b, char **err)
   for(guint k = 0; k < n; k++)
     list[k] = ids ? json_array_get_int_element(ids, k) : json_object_get_int_member_with_default(req, "imgid", 0);
   library_prefetch(list, n);
+  return TRUE;
+}
+
+// the open photo is out of sight (the grid is up): its render caches are cut
+// now rather than after _REST_US
+static gboolean _cmd_rest(JsonObject *req, JsonBuilder *b, char **err)
+{
+  _rest();
   return TRUE;
 }
 
@@ -1718,6 +1745,14 @@ static dt_iop_module_t *_auto_target(JsonObject *req, const char *op, char **err
   return module;
 }
 
+// AgX's settings `fields` as they bring the open photo closest to its
+// camera's JPEG: the file beside it, or else its embedded preview.
+// `exposure` is the exposure module as the app starts a photo
+static gboolean _cmd_match_camera(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return match_camera(req, b, err);
+}
+
 static gboolean _cmd_agx_auto(JsonObject *req, JsonBuilder *b, char **err)
 {
   if(!json_object_has_member(req, "priority")) return masks_agx_auto(NULL, NULL, FALSE, b, err);
@@ -2392,6 +2427,7 @@ static const eng_cmd_t _commands[] =
   { "thumb", _cmd_thumb, 0 },
   { "analysis_preview", _cmd_analysis_preview, 0 },
   { "prefetch", _cmd_prefetch, 0 },
+  { "rest", _cmd_rest, 0 },
   { "meta", _cmd_meta, 0 },
   { "keywords", _cmd_keywords, 0 },
   { "data_backup", _cmd_data_backup, 0 },
@@ -2501,6 +2537,7 @@ static const eng_cmd_t _commands[] =
   { "toneequal_auto", _cmd_toneequal_auto, _CMD_NEEDS_OPEN },
   { "tone_key", _cmd_tone_key, _CMD_NEEDS_OPEN },
   { "agx_auto", _cmd_agx_auto, _CMD_NEEDS_OPEN },
+  { "match_camera", _cmd_match_camera, _CMD_NEEDS_OPEN },
   { "exposure_pick", _cmd_exposure_pick, _CMD_NEEDS_OPEN },
   { "exposure_info", _cmd_exposure_info, _CMD_NEEDS_OPEN },
   { "rgblevels_pick", _cmd_rgblevels_pick, _CMD_NEEDS_OPEN },
@@ -2750,6 +2787,47 @@ void engine_trim_memory(void)
 #endif
 }
 
+// background jobs done, which freed memory: macOS counts what the C library
+// keeps of it as the engine's, gigabytes after a few full renders. a worker
+// adds one as its last step; the rest is the main loop's own
+static gint _work_done = 0;
+static gint _work_given = 0;     // _work_done at the last give-back
+static gint64 _work_since = 0;   // when the main loop first saw more than that
+#define _WORK_TRIM_US (10 * G_USEC_PER_SEC)
+
+void engine_trim_later(void)
+{
+  g_atomic_int_inc(&_work_done);
+}
+
+// on the main loop. a job ending meanwhile counts for the next time
+static void _give_back(void)
+{
+  _work_given = g_atomic_int_get(&_work_done);
+  _work_since = 0;
+  engine_trim_memory();
+}
+
+// each quiet tick of the main loop: gives back once no job is left and none
+// has ended since the tick before, so that a run of jobs (a thumbnail burst,
+// photos analyzed one by one) costs one, and a long run one in _WORK_TRIM_US
+static void _give_back_after_work(const gint64 now)
+{
+  static gint before = 0;
+  // the jobs left first: one adds to _work_done before it stops counting there
+  const gboolean busy = library_thumbs_queued() > 0 || g_atomic_int_get(&export_jobs) > 0;
+  const gint done = g_atomic_int_get(&_work_done);
+  const gboolean settled = !busy && done == before;
+  before = done;
+  if(done == _work_given) return;
+  if(!_work_since) _work_since = now;
+  if(!settled && now - _work_since < _WORK_TRIM_US) return;
+  const gint64 start = g_get_monotonic_time();
+  _give_back();
+  fprintf(stderr, "[engine] gave back memory after background work %.1f ms\n",
+          (g_get_monotonic_time() - start) / 1000.0);
+}
+
 // test only (IMMAGE_TEST_REST_MS): a shorter _REST_US
 static gint64 _rest_us(void)
 {
@@ -2771,17 +2849,20 @@ static size_t _rest_pipe(dt_dev_pixelpipe_t *pipe)
   return before - MIN(before, cache->allmem);
 }
 
-// a long pause: called on the main loop, so no pipe of the session runs
+// a long pause: called on the main loop, so no pipe of the session runs. the
+// C library gives back its freed pages even when no line went
 static void _rest(void)
 {
-  if(!_s.open || _s.pipeless) return;
-  size_t freed = _rest_pipe(&_s.pipe);
-  if(_s.ppipe_ok) freed += _rest_pipe(&_s.ppipe);
-  if(_s.drag.ok) freed += _rest_pipe(&_s.drag.pipe);
-  if(_s.base.ok) freed += _rest_pipe(&_s.base.pipe);
-  if(_s.check.ok) freed += _rest_pipe(&_s.check.pipe);
-  if(!freed) return;
-  engine_trim_memory();
+  size_t freed = 0;
+  if(_s.open && !_s.pipeless)
+  {
+    freed += _rest_pipe(&_s.pipe);
+    if(_s.ppipe_ok) freed += _rest_pipe(&_s.ppipe);
+    if(_s.drag.ok) freed += _rest_pipe(&_s.drag.pipe);
+    if(_s.base.ok) freed += _rest_pipe(&_s.base.pipe);
+    if(_s.check.ok) freed += _rest_pipe(&_s.check.pipe);
+  }
+  _give_back();
   fprintf(stderr, "[engine] idle: freed %zu MB of the open photo's render caches\n", freed >> 20);
 }
 
@@ -2796,7 +2877,7 @@ static void _trim(const gboolean pressure)
     if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure);
   }
   if(pressure) library_pixels_release(TRUE);
-  engine_trim_memory();
+  _give_back();
 }
 
 // stdin is read on a thread of its own, so a `cancel_base` (written by the
@@ -3080,6 +3161,7 @@ int main(int argc, char **argv)
         _rest();
         rested = TRUE;
       }
+      _give_back_after_work(now);
 #ifdef HAVE_AI
       ai_denoise_idle_release();
       export_upscale_idle_release();

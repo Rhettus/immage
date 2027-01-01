@@ -306,6 +306,21 @@ fail:
   return NULL;
 }
 
+typedef struct
+{
+  _ort_lama_context_t *ctx;
+  OrtValue **inputs, **outputs;
+  OrtStatus *status;
+} _ort_lama_own_t;
+
+static void _ort_lama_own(gpointer data)
+{
+  _ort_lama_own_t *own = data;
+  own->status = _ort.api->Run(own->ctx->session, NULL, (const char **)own->ctx->input_names,
+                              (const OrtValue *const *)own->inputs, 2,
+                              (const char **)own->ctx->output_names, 1, own->outputs);
+}
+
 int ort_lama_run(ort_lama_context_t *context, const float *image,
                  const float *mask, float *output)
 {
@@ -331,12 +346,9 @@ int ort_lama_run(ort_lama_context_t *context, const float *image,
     output_shape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &outputs[0]);
   if(!_ort_lama_status("CreateTensor output", status)) { result = -4; goto done; }
 
-  const char **input_names = (const char **)ctx->input_names;
-  const char **output_names = (const char **)ctx->output_names;
-  status = _ort.api->Run(ctx->session, NULL, input_names,
-                         (const OrtValue *const *)inputs, 2,
-                         output_names, 1, outputs);
-  if(!_ort_lama_status("Run", status)) result = -3;
+  _ort_lama_own_t own = { .ctx = ctx, .inputs = inputs, .outputs = outputs };
+  engine_on_own_thread(_ort_lama_own, &own);
+  if(!_ort_lama_status("Run", own.status)) result = -3;
 
 done:
   for(size_t i = 0; i < 2; i++) if(inputs[i]) _ort.api->ReleaseValue(inputs[i]);

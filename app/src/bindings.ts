@@ -268,6 +268,7 @@ export const commands = {
 	sample: (x: number, y: number, area: number[] | null, stage: string | null, layer: number | null, mask: string | null) => __TAURI_INVOKE<SampleReply>("sample", { x, y, area, stage, layer, mask }),
 	colorProfiles: () => __TAURI_INVOKE<ColorProfiles>("color_profiles"),
 	agxAuto: () => __TAURI_INVOKE<AgxAutoReply>("agx_auto"),
+	matchCamera: (imgid: number, path: string, exposure: { [key in string]: number }, fields: string[], epoch: number | null) => __TAURI_INVOKE<MatchCameraReply>("match_camera", { imgid, path, exposure, fields, epoch }),
 	agxAutoInstance: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_auto_instance", { imgid, priority, name, epoch }),
 	exposurePick: (imgid: number, priority: number, name: string, targetLightness: number, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<ExposurePickReply>("exposure_pick", { imgid, priority, name, targetLightness, area, epoch }),
 	exposureInfo: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<ExposureInfoReply>("exposure_info", { imgid, priority, name, epoch }),
@@ -351,6 +352,7 @@ export const commands = {
 	thumbKnown: (path: string, version: number, size: number, morfphoto: boolean | null) => __TAURI_INVOKE<ArrayBuffer>("thumb_known", { path, version, size, morfphoto }),
 	thumbsSaved: (photos: SavedThumbAsk[], size: number) => __TAURI_INVOKE<([number, number] | null)[]>("thumbs_saved", { photos, size }),
 	prefetch: (imgids: number[]) => __TAURI_INVOKE<null>("prefetch", { imgids }),
+	restPhoto: () => __TAURI_INVOKE<null>("rest_photo"),
 	keywords: () => __TAURI_INVOKE<string[]>("keywords"),
 	keywordsSet: (imgid: number, add: string[], remove: string[]) => __TAURI_INVOKE<string[]>("keywords_set", { imgid, add, remove }),
 	/**
@@ -3093,6 +3095,14 @@ export type MaskInstance = {
 	extra?: boolean,
 	state: ModuleState,
 	params: { [key in string]: number },
+};
+
+export type MatchCameraReply = {
+	params: { [key in string]: number },
+	source: string,
+	gray: boolean,
+	before: number,
+	after: number,
 };
 
 export type Matches = {

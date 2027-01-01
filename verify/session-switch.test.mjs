@@ -91,7 +91,7 @@ const IDLE_HERE = ['addNamedModule', 'commitBaseline', 'disableOtherToneMappers'
 const NOT_EDITS = new Set([
   'startingCrop', 'uncropped', 'adjustedModules', 'skipToneMapper', 'resolveModuleChoice', 'syncNoTmChoices',
   'activeToneMappers', 'inheritUndo', 'chooseModules', 'preferredModules', 'snap', 'submitEdits', 'flushEdits',
-  'conversionChanged', 'orient', 'turned', 'turnedTo', 'markUnsaved', 'settled', 'agxAutoLevels',
+  'conversionChanged', 'orient', 'turned', 'turnedTo', 'markUnsaved', 'settled', 'agxAutoLevels', 'matchCamera', 'withCameraMatch', 'stopMatch', 'yieldMatch',
   'trialEdits', 'releaseInitialRender', 'waitForProgress', 'notifyProgress',
   'filmicDiagnostics', 'filmicMask', 'rgbLevelsAuto', 'rgbLevelsPick', 'filmicAuto', 'filmicPick',
   'agxDiagnostics', 'toneequalAuto', 'toneequalHistogram', 'satcurvergbHistogram', 'toneequalMask',

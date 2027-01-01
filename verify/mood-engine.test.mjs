@@ -31,16 +31,18 @@ const apart = (a, b) => {
   for (let k = 0; k < a.length; k++) { if ((k & 3) === 3) continue; const d = Math.abs(a[k] - b[k]); most = Math.max(most, d); sum += d; }
   return { most, mean: sum / (a.length * 0.75) };
 };
-// mean luma inside and outside an ellipse given in 0..1 of the frame
-const luma = (f, e) => {
+// a measure of the pixels, its mean inside and outside an ellipse given in 0..1 of the frame
+const within = (of) => (f, e) => {
   let si = 0, ni = 0, so = 0, no = 0;
   for (let y = 0; y < f.height; y++) for (let x = 0; x < f.width; x++) {
-    const o = (y * f.width + x) * 4, l = 0.2126 * f.pixels[o] + 0.7152 * f.pixels[o + 1] + 0.0722 * f.pixels[o + 2];
+    const o = (y * f.width + x) * 4, l = of(f.pixels[o], f.pixels[o + 1], f.pixels[o + 2]);
     const dx = (x / f.width - e.x) / e.rx, dy = (y / f.height - e.y) / e.ry;
     if (dx * dx + dy * dy < 0.6) { si += l; ni++; } else if (dx * dx + dy * dy > 1.6) { so += l; no++; }
   }
   return { inside: si / ni, outside: so / no };
 };
+const luma = within((r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b);
+const chroma = within((r, g, b) => Math.max(r, g, b) - Math.min(r, g, b));
 const png = (f, path) => {
   if (!OUT) return;
   const raw = path + '.rgba';
@@ -52,9 +54,7 @@ Image.frombytes('RGBA', (${f.width}, ${f.height}), open(sys.argv[1], 'rb').read(
 };
 // an exported PNG's pixels, scaled to the preview's size, as RGBA
 const exported = (path, w, h) => {
-  const raw = execFileSync('python3', ['-I', '-c', `import sys
-from PIL import Image
-sys.stdout.buffer.write(Image.open(sys.argv[1]).convert('RGBA').resize((${w}, ${h}), Image.BILINEAR).tobytes())`, path], { maxBuffer: 1 << 26 });
+  const raw = execFileSync('magick', [path, '-filter', 'Triangle', '-resize', `${w}x${h}!`, '-depth', '8', 'rgba:-'], { maxBuffer: 1 << 26 });
   return new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.length);
 };
 
@@ -143,6 +143,17 @@ test('Mood on the real engine: center, wheels and HSL, subject, reopen, export a
         const a = luma(unlit, oval), b = luma(lit, oval);
         row.light = { subject: +(b.inside - a.inside).toFixed(1), surround: +(b.outside - a.outside).toFixed(1) };
         assert.ok(b.inside - a.inside > b.outside - a.outside + 2, `${name}: the light favors the subject`);
+        // Keeps own color: muted, the subject has more color with it than without
+        s.setMany([[M.MOOD_X, 100], [M.MOOD_OWN, 1]]); await settle();
+        const own = await shot();
+        s.set(M.MOOD_OWN, 0); await settle();
+        const muted = await shot();
+        const keeps = { inside: chroma(own, oval).inside - chroma(muted, oval).inside,
+                        outside: chroma(own, oval).outside - chroma(muted, oval).outside };
+        row.own = keeps;
+        assert.ok(keeps.inside > 0.3 && keeps.inside > 3 * Math.abs(keeps.outside),
+                  `${name}: Keeps own color spares the subject alone ${JSON.stringify(keeps)}`);
+        s.setMany([[M.MOOD_X, 50], [M.MOOD_OWN, 1]]); await settle();
         for (const move of [[[M.MOOD_X, -70]], [[M.MOOD_Y, 60]], [[M.strId(0), 60], [M.tintId(0), -30]], [[M.MOOD_LIGHT, 90]], [[M.MOOD_OWN, 0]]]) {
           s.setMany(move); await settle();
           assert.deepEqual([shapes(), await engineShapes()], before, `${name}: ${move[0][0]} leaves the subject where it was`);

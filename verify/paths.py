@@ -289,6 +289,9 @@ def long_dir_chain(total):
     return '/'.join(segs)
 
 
+LONG = ('open', 'export', SIDECARS)
+
+
 def cases(root_len):
     out = [
         Case('ascii', 'plain', 'photo.tif', 160, 120),
@@ -321,9 +324,13 @@ def cases(root_len):
         Case('255-byte name of 3-byte characters', 'n3byte', ('日' * 83 + '.tif'), 183, 143, known=('save',)),
         Case('folder 255 bytes', 'f' * 255, 'photo.tif', 184, 144),
         Case('path about 450 bytes', long_dir_chain(450 - root_len), 'photo.tif', 184, 144),
-        Case('path about 1500 bytes', long_dir_chain(1500 - root_len), 'photo.tif', 185, 145, known=('import returns the path as given',)),
-        Case('path about 3000 bytes', long_dir_chain(3000 - root_len), 'photo.tif', 186, 146, known=('import returns the path as given',)),
-        Case('path about 4000 bytes', long_dir_chain(4000 - root_len - 20), 'photo.tif', 187, 147, known=('import returns the path as given',)),
+        # darktable keeps a folder's path in 512 bytes (film.h, dirname) and cuts
+        # a longer one: the photo is listed under its full path, but its file is
+        # not found. two such folders cut alike are one to darktable, so the
+        # later cases get the first one's pixel size
+        Case('path about 1500 bytes', long_dir_chain(1500 - root_len), 'photo.tif', 185, 145, known=LONG),
+        Case('path about 3000 bytes', long_dir_chain(3000 - root_len), 'photo.tif', 186, 146, known=LONG + ('import reads the pixel size',)),
+        Case('path about 4000 bytes', long_dir_chain(4000 - root_len - 20), 'photo.tif', 187, 147, known=LONG + ('import reads the pixel size',)),
         Case('symlinked folder', 'real folder', 'photo.tif', 188, 148, link='dir'),
         Case('symlinked photo', 'folder of a link', 'link.tif', 189, 149, link='file'),
     ]

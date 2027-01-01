@@ -1138,6 +1138,27 @@ static bool _sidecar_content(const char *path, std::map<std::string, std::string
   return true;
 }
 
+gboolean metadata_same_shot(const char *raw, const char *jpeg)
+{
+  try
+  {
+    _lock lock;
+    auto a = Exiv2::ImageFactory::open(raw), b = Exiv2::ImageFactory::open(jpeg);
+    a->readMetadata();
+    b->readMetadata();
+    for(const char *name : { "Exif.Image.Model", "Exif.Photo.DateTimeOriginal", "Exif.Image.Software" })
+    {
+      const auto x = a->exifData().findKey(Exiv2::ExifKey(name)), y = b->exifData().findKey(Exiv2::ExifKey(name));
+      const std::string p = x == a->exifData().end() ? "" : x->toString(), q = y == b->exifData().end() ? "" : y->toString();
+      // some cameras pad their names with spaces or NULs, in one of the two
+      const auto end = [](const std::string &s) { return s.find_last_not_of(std::string(" \0", 2)) + 1; };
+      if(p.substr(0, end(p)) != q.substr(0, end(q))) return FALSE;
+    }
+    return TRUE;
+  }
+  catch(const std::exception &) { return FALSE; }
+}
+
 gboolean sidecar_adds_nothing(const char *path, const char *fresh)
 {
   try

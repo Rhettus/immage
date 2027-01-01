@@ -4,7 +4,7 @@ import { inPlaceAllowed, withoutInPlace } from "./denoiseMode";
 import { commands } from "./commands";
 import type { CustomHslColor } from "./bindings";
 import type { Session } from "./session";
-import { agxRuns, controlById, isColorBalanceProfile, MODULE_CHOICES, preferredChoice, profileSelection, TM_AGX, type Values } from "./manifest";
+import { agxRuns, cameraRange, controlById, isColorBalanceProfile, MODULE_CHOICES, preferredChoice, PROFILE_MATCH, profileSelection, TM_AGX, type Values } from "./manifest";
 import { AUTO_TONE_IDS, autoExposure, autoTone } from "./autoTone";
 import { lookCentered, lookHeld } from "./lookPadModel";
 import { DEFAULT_TRANSITION, parseZones } from "./zones";
@@ -117,8 +117,10 @@ export async function preparePastePhoto(s: Session, defaults: PasteDefaults, pat
     ? newPhotoPresetValues(defaults.preset.values, s.raw, !!defaults.preset.nonRaw, s.toneMappable) : null;
   if (preset) Object.assign(values, withModuleChoices(preset, s.values));
   // Preferences' profile wins over a preset's, AgX Default (0) included
+  // the camera's JPEG is matched from the exposure the photo starts with
+  if (s.toneMappable && defaults.profile === PROFILE_MATCH) { s.setMany(Object.entries(values)); await s.settled(); }
   if (s.toneMappable && (defaults.profile || values.profile !== undefined))
-    Object.assign(values, profileSelection(defaults.profile, s.toneMappable));
+    Object.assign(values, await s.withCameraMatch(profileSelection(defaults.profile, s.toneMappable)));
   if (Object.keys(values).length) {
     s.setMany(Object.entries(values));
     await s.settled();
@@ -140,9 +142,10 @@ export async function preparePastePhoto(s: Session, defaults: PasteDefaults, pat
     await s.settled();
     const zones = parseZones(await commands.zones(320, 320, DEFAULT_TRANSITION, "after"));
     const { exposure, ...key } = autoExposure(s.values.exposure, zones);
-    s.setMany([["exposure", exposure]]);
+    const camera = cameraRange(s.values);
+    s.setMany([["exposure", exposure - (camera?.shift ?? 0)], ...(camera?.range ?? [])]);
     await s.settled();
-    if (agxRuns(s.values)) {
+    if (agxRuns(s.values) && !camera) {
       const range = await commands.agxAuto();
       s.setMany([["agx_black", range.black_ev], ["agx_white", range.white_ev]]);
       await s.settled();

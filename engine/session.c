@@ -309,6 +309,8 @@ static gboolean _holds_named_instance(const char *op, const char *multi_name)
     { "channelmixerrgb", "negative" }, { "hazeremoval", "negative" }, { "colorbalancergb", "negative" },
     // Mood's record (app/src/moodModel.ts) is kept while its curve is off
     { "rgbcurve", "mood" },
+    // Match Camera's settings (app/src/manifest.ts), never on themselves
+    { "agx", "match" },
   };
   for(size_t k = 0; k < G_N_ELEMENTS(held); k++)
     if(!g_strcmp0(op, held[k].op) && !g_strcmp0(multi_name, held[k].name)) return TRUE;

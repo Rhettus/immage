@@ -43,7 +43,7 @@ const TOOL_STUBS = {
   '../Presets': 'export const presetHasHsl = () => false; export const presetValues = () => ({});',
   './presets': 'export const all = async () => []; export const findPreset = () => null;',
   '../batchPaste': 'export const applyClip = () => {};',
-  '../manifest': 'export const TM_AGX = 1; export const TONE_MAPPER_ALL_OPS = new Set(); export const agxRuns = () => true; '
+  '../manifest': 'export const TM_AGX = 1; export const PROFILE_MATCH = 20; export const cameraRange = () => null; export const TONE_MAPPER_ALL_OPS = new Set(); export const agxRuns = () => true; '
     + 'export const isAgxProfile = () => false; export const profileSelection = (profile) => ({ profile });',
   '../autoTone': 'export const AUTO_TONE_IDS = ["contrast"]; export const autoExposure = (exposure) => ({ exposure }); export const autoTone = () => globalThis.live.measured;',
   '../zones': 'export const DEFAULT_TRANSITION = 0; export const parseZones = () => ({});',
@@ -83,6 +83,7 @@ function fakeSession(values = { exposure: 0, contrast: 0.2, highlights: -0.1, sh
   return {
     imgid: 7, values: { ...values }, closed: false, closing: false, sendError: null, editsSent: true, baseline: 0,
     setMany(entries) { for (const [id, v] of entries) this.values[id] = v; },
+    async withCameraMatch(values) { return values; },
     endBaseline() { this.baseline++; },
   };
 }
@@ -889,6 +890,7 @@ const MUTATOR = new RegExp(`(?:\\bs|session\\.current|\\bsess)\\s*\\??!?\\s*\\.\
 const REVIEWED = {
   // a new photo's defaults as it opens (openFile): a call on the previous photo stops on the session change
   'openFileNow:setMany': 'new-photo defaults', 'openFileNow:setCustomHsl': 'new-photo defaults',
+  'matchNewPhoto:setMany': 'new-photo defaults, while nothing is edited',
   // a roll calibration's background sessions, during a paste (busy: paste)
   'convert:setMany': 'background session',
   // follows a recorded drag (onDragParams records)

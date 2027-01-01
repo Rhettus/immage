@@ -122,7 +122,33 @@ export function filmSpecs(fields, stocks) {
   return out;
 }
 
+// Mood (moodModel.ts). a color's Strength and Tint act on the hue measured for
+// it: here five around the wheel, so every photo has some near one of them. a
+// kept color only matters while Mood mutes; harmony needs a rule, a primary
+// color and an amount
+const MOOD_MEASURED = "a measurement of the photo, not a slider: covered by mood-model.test.mjs";
+const MOOD_SUBJECT = "needs a picked subject: covered by mood-engine.test.mjs";
+const HARMONY = { mood_harm_rule: 2, mood_harm_hue: 40, mood_harm_amt: 90 };
+const MOOD = {
+  ...Object.fromEntries(["mood_l22", "mood_l50", "mood_c985"].map((id) => [id, { skip: MOOD_MEASURED }])),
+  ...Object.fromEntries([40, 110, 180, 250, 320].flatMap((hue, k) => [
+    [`mood_hue${k}`, { skip: MOOD_MEASURED }],
+    [`mood_str${k}`, { with: { [`mood_hue${k}`]: hue }, values: [120, -100], anyPhoto: true }],
+    [`mood_tint${k}`, { with: { [`mood_hue${k}`]: hue }, values: [60, -60], anyPhoto: true }],
+  ])),
+  mood_keep0: { with: { mood_x: 100 }, values: [40, 250], anyPhoto: true },
+  mood_keep1: { with: { mood_x: 100 }, values: [40, 250], anyPhoto: true },
+  mood_light: { skip: MOOD_SUBJECT }, mood_own: { skip: MOOD_SUBJECT }, mood_subject: { skip: MOOD_SUBJECT },
+  mood_harm_rule: { with: { mood_harm_hue: 40, mood_harm_amt: 90 }, values: [1, 2, 3] },
+  mood_harm_hue: { with: HARMONY, values: [220] },
+  mood_harm_spread: { with: HARMONY, values: [60, -25] },
+  mood_harm_shift: { with: HARMONY, values: [60, -60] },
+  mood_harm_bal: { with: HARMONY, values: [100, -100] },
+  mood_harm_amt: { with: { mood_harm_rule: 2, mood_harm_hue: 40 }, values: [90] },
+};
+
 export const GLOBAL = {
+  ...MOOD,
   bw_mode: { values: [1], mono: true },
   temp: { delta: [1500, -1500], expect: { warm: 1 } },
   tint: { delta: [40, -40], expect: { magenta: 1 } },

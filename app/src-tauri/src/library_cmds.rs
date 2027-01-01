@@ -2177,6 +2177,14 @@ pub(crate) async fn prefetch(state: State<'_, AppState>, imgids: Vec<i64>) -> Re
     state.request("prefetch", json!({ "cmd": "prefetch", "imgids": imgids })).map(|_| ())
 }
 
+// the grid covers the open photo: the engine keeps it open, with small render
+// caches
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rest_photo(state: State<'_, AppState>) -> Result<(), String> {
+    state.request("rest", json!({ "cmd": "rest" })).map(|_| ())
+}
+
 // every keyword ever used, for the Keywording panel's suggestions
 #[tauri::command]
 #[specta::specta]

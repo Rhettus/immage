@@ -50,6 +50,10 @@
                   16
                 ],
                 [
+                  "Match Camera",
+                  20
+                ],
+                [
                   "Standard",
                   1
                 ],
@@ -2481,6 +2485,396 @@
               "status": "pending"
             }
           ]
+        },
+        {
+          "title": "Mood",
+          "controls": [
+            {
+              "id": "mood_x",
+              "label": "Mood Rich / Muted",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_y",
+              "label": "Mood Airy / Deep",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_l22",
+              "label": "mood_l22",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 1,
+              "step": 0.0001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_l50",
+              "label": "mood_l50",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 1,
+              "step": 0.0001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_c985",
+              "label": "mood_c985",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 1,
+              "step": 0.0001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_hue0",
+              "label": "mood_hue0",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 360,
+              "step": 0.1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_hue1",
+              "label": "mood_hue1",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 360,
+              "step": 0.1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_hue2",
+              "label": "mood_hue2",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 360,
+              "step": 0.1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_hue3",
+              "label": "mood_hue3",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 360,
+              "step": 0.1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_hue4",
+              "label": "mood_hue4",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 360,
+              "step": 0.1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_str0",
+              "label": "Mood color 1 strength",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 120,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_str1",
+              "label": "Mood color 2 strength",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 120,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_str2",
+              "label": "Mood color 3 strength",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 120,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_str3",
+              "label": "Mood color 4 strength",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 120,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_str4",
+              "label": "Mood color 5 strength",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 120,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_tint0",
+              "label": "Mood color 1 tint",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -60,
+              "max": 60,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_tint1",
+              "label": "Mood color 2 tint",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -60,
+              "max": 60,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_tint2",
+              "label": "Mood color 3 tint",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -60,
+              "max": 60,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_tint3",
+              "label": "Mood color 4 tint",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -60,
+              "max": 60,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_tint4",
+              "label": "Mood color 5 tint",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -60,
+              "max": 60,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_black",
+              "label": "Mood Black",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_white",
+              "label": "Mood White",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_black_warm",
+              "label": "Mood Black warmth",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_white_warm",
+              "label": "Mood White warmth",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_keep0",
+              "label": "Mood kept color 1",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 360,
+              "step": 0.1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_keep1",
+              "label": "Mood kept color 2",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 360,
+              "step": 0.1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_light",
+              "label": "Light on subject",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_own",
+              "label": "Subject keeps its own color",
+              "kind": "toggle",
+              "rawOnly": false,
+              "min": 0,
+              "max": 1,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_subject",
+              "label": "Mood subject",
+              "kind": "toggle",
+              "rawOnly": false,
+              "min": 0,
+              "max": 1,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_harm_rule",
+              "label": "Mood harmony rule",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 3,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_harm_hue",
+              "label": "Mood harmony primary color",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -1,
+              "max": 360,
+              "step": 0.1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_harm_spread",
+              "label": "Mood harmony spread",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -25,
+              "max": 60,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_harm_shift",
+              "label": "Mood harmony partner turn",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -60,
+              "max": 60,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_harm_bal",
+              "label": "Mood harmony balance",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "mood_harm_amt",
+              "label": "Mood harmony amount",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            }
+          ]
         }
       ]
     },
@@ -2491,6 +2885,93 @@
       "conditional": false,
       "tabs": false,
       "sections": [
+        {
+          "title": "AI Denoise",
+          "controls": [
+            {
+              "id": "aidn_on",
+              "label": "Enable",
+              "kind": "toggle",
+              "rawOnly": false,
+              "min": 0,
+              "max": 1,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "aidn_amount",
+              "label": "Amount",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "aidn_detail",
+              "label": "Detail",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cn_amount",
+              "label": "Color noise",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            }
+          ]
+        },
+        {
+          "title": "Profiled Denoise",
+          "controls": [
+            {
+              "id": "nr_luminance",
+              "label": "Luminance",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "nr_color",
+              "label": "Color",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "nr_detail",
+              "label": "Detail",
+              "kind": "slider",
+              "rawOnly": true,
+              "min": 0,
+              "max": 100,
+              "step": 1,
+              "nonlinear": false,
+              "status": "pending"
+            }
+          ]
+        },
         {
           "title": "Capture Sharpening",
           "controls": [
@@ -2579,82 +3060,6 @@
             {
               "id": "sharp_masking",
               "label": "Masking",
-              "kind": "slider",
-              "rawOnly": true,
-              "min": 0,
-              "max": 100,
-              "step": 1,
-              "nonlinear": false,
-              "status": "pending"
-            }
-          ]
-        },
-        {
-          "title": "AI Denoise",
-          "controls": [
-            {
-              "id": "aidn_on",
-              "label": "Enable",
-              "kind": "toggle",
-              "rawOnly": false,
-              "min": 0,
-              "max": 1,
-              "step": 1,
-              "nonlinear": false,
-              "status": "pending"
-            },
-            {
-              "id": "aidn_amount",
-              "label": "Amount",
-              "kind": "slider",
-              "rawOnly": false,
-              "min": 0,
-              "max": 100,
-              "step": 1,
-              "nonlinear": false,
-              "status": "pending"
-            },
-            {
-              "id": "aidn_detail",
-              "label": "Detail",
-              "kind": "slider",
-              "rawOnly": false,
-              "min": 0,
-              "max": 100,
-              "step": 1,
-              "nonlinear": false,
-              "status": "pending"
-            }
-          ]
-        },
-        {
-          "title": "Profiled Denoise",
-          "controls": [
-            {
-              "id": "nr_luminance",
-              "label": "Luminance",
-              "kind": "slider",
-              "rawOnly": false,
-              "min": 0,
-              "max": 100,
-              "step": 1,
-              "nonlinear": false,
-              "status": "pending"
-            },
-            {
-              "id": "nr_color",
-              "label": "Color",
-              "kind": "slider",
-              "rawOnly": false,
-              "min": 0,
-              "max": 100,
-              "step": 1,
-              "nonlinear": false,
-              "status": "pending"
-            },
-            {
-              "id": "nr_detail",
-              "label": "Detail",
               "kind": "slider",
               "rawOnly": true,
               "min": 0,
@@ -5309,6 +5714,427 @@
               "min": 0.1,
               "max": 20,
               "step": 0.01,
+              "nonlinear": false,
+              "status": "pending"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "camera-match",
+      "title": "Match Camera",
+      "hidden": true,
+      "conditional": false,
+      "tabs": false,
+      "sections": [
+        {
+          "title": "Match Camera",
+          "controls": [
+            {
+              "id": "cam_base_primaries",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_disable_primaries_adjustments",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_completely_reverse_primaries",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_red_inset",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_green_inset",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_blue_inset",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_red_rotation",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_green_rotation",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_blue_rotation",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_master_outset_ratio",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_master_unrotation_ratio",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_red_outset",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_green_outset",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_blue_outset",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_red_unrotation",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_green_unrotation",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_blue_unrotation",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_look_brightness",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_look_original_hue_mix_ratio",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_gamma",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_toe_power",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_contrast_around_pivot",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_shoulder_power",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_look_saturation",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_look_slope",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_dynamic_range_scaling",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_range_black_relative_ev",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_range_white_relative_ev",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_pivot_x",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_pivot_y_linear_output",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_linear_ratio_below_pivot",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_linear_ratio_above_pivot",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_auto_gamma",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_target_display_black_ratio",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_curve_target_display_white_ratio",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_target_white_from_output",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
+              "nonlinear": false,
+              "status": "pending"
+            },
+            {
+              "id": "cam_hdr_purity",
+              "label": "Match Camera",
+              "kind": "slider",
+              "rawOnly": false,
+              "min": -100,
+              "max": 100,
+              "step": 0.000001,
               "nonlinear": false,
               "status": "pending"
             }

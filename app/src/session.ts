@@ -7,7 +7,7 @@
 
 import { AGX_FIELDS, boundFields, choiceCovers, choiceOn, controlById, isModuleSetting, localControlById, localFields, localMaps, mapOf, mapsFor,
          mapsWith, MASK_MODULE_CHOICES, MODULE_CHOICES, modules, CONVERSIONS, conversionsOn, forcedChoice, moduleName, NO_TM_CHOICES, REMOVAL_OP,
-         TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnPath, turnRect, type ImageContext,
+         CAMERA_IDS, isExposureStart, noCameraMatch, cameraLook, heldCameraLook, PROFILE_MATCH, TM_AGX, TM_NONE, TM_SIGMOID, TONE_MAPPER_ALL_OPS, TONE_MAPPER_OPS, turnOrientation, turnPath, turnRect, type ImageContext,
          MASK_MODULES, type ModuleChoice, type ModuleMap, type Params, type Turn, type Values } from "./manifest";
 import { loadModuleChoice } from "./moduleChoice";
 import { isPixel, isRefined, neutralLocal, type Mask, type Refine, type Shape } from "./masks";
@@ -514,6 +514,9 @@ export class Session {
     this.onModules?.();
   }
 
+  // the photo's file
+  private path = "";
+
   constructor(
     private size: () => View,
     private onFrame: (f: Frame) => void,
@@ -531,6 +534,7 @@ export class Session {
       commands.openImage(path, imgid !== null && imgid > 0 ? imgid : null, background ? editOnly : null));
     const s = new Session(size, onFrame, onError, background);
     s.imgid = opened.imgid;
+    s.path = path;
     s.pipeless = opened.pipeless ?? false;
     s.wasEdited = !opened.fresh;
     s.baseline = opened.fresh;
@@ -873,6 +877,79 @@ export class Session {
       await this.waitForProgress();
     }
     if (this.backgroundFailure) throw Error(this.backgroundFailure);
+  }
+
+  // fits under way in the engine, which leaving the photo or an edit stops
+  private matching = 0;
+  // raised by stopMatch: one asked for before is not asked for again
+  private matchStops = 0;
+
+  // the photo is about to be left: no fit may hold the engine from what comes
+  // first, nor be asked for again. closeNow does the same for itself
+  stopMatch() {
+    this.matchStops++;
+    if (this.matching) commands.cancelBase().catch(() => {});
+  }
+
+  // an edit goes before a fit, which is asked for again once editing pauses. a
+  // base in flight is pump's to stop, and the fit behind it stops with it
+  private yieldMatch() {
+    if (!this.matching || this.matchYielded || !this.editPending || this.base) return;
+    this.matchYielded = true;
+    commands.cancelBase().catch(() => {});
+  }
+  private matchYielded = false;
+
+  // Profile > Match Camera: what picking it sets on this photo. the fit is of
+  // the photo as a new one, so the sliders do not change it, and it is made once: after
+  // that the photo holds it. throws when there is no camera JPEG to match
+  async matchCamera(): Promise<Values> {
+    const held = heldCameraLook(this.values);
+    if (held) return held;
+    if (!this.toneMappable) throw new Error("no camera JPEG");
+    const stops = this.matchStops;
+    const left = () => this.gone || this.leaving || this.held || this.matchStops !== stops;
+    const maps = mapsFor("exposure").flatMap((m) => m.controls);
+    for (let quiet = READ_QUIET_MS; ; quiet = Math.min(2 * quiet, READ_QUIET_MAX_MS)) {
+      await this.settled();
+      // left during that wait, when there was no fit yet to stop
+      if (left()) throw new Error("canceled");
+      const fresh = { ...this.values, ...Object.fromEntries(maps.filter((id) => !isExposureStart(id) && !isModuleSetting(id))
+        .map((id) => [id, this.neutral[id]])) };
+      const exposure = this.moduleEdit("exposure", fresh, () => false).params;
+      // Preferences' starting exposure is an instance of its own, over this one
+      if (fresh.exp_comp) exposure.exposure = (exposure.exposure ?? 0) + fresh.exp_comp;
+      this.matching++;
+      this.matchYielded = false;
+      try {
+        const r = await commands.matchCamera(this.imgid, this.path, exposure, AGX_FIELDS, this.readoutEpoch());
+        return cameraLook(r.params, r.gray);
+      } catch (e) {
+        // stopped by an edit: asked for again after it, unless the photo is left
+        if (left() || !/canceled/.test(String(e))) throw e;
+      } finally { this.matching--; }
+      // a drag goes first, not one of its steps: each fit reads the raw again
+      for (let seen = -1; seen !== this.pipeActivity && !left();) {
+        seen = this.pipeActivity;
+        await new Promise((r) => setTimeout(r, quiet));
+      }
+    }
+  }
+
+  // values with Match Camera's profile, made this photo's own: a preset or a
+  // clip names the profile, and the photo it lands on is fitted to its own
+  // JPEG. without one to match, the photo keeps its tone mapper and profile,
+  // and `failed` is told; any other error is thrown
+  async withCameraMatch(values: Values, failed?: (error: unknown) => void): Promise<Values> {
+    if (values.profile !== PROFILE_MATCH || CAMERA_IDS.some((id) => id in values)) return values;
+    try {
+      return { ...values, ...await this.matchCamera() };
+    } catch (e) {
+      if (!noCameraMatch(e)) throw e;
+      failed?.(e);
+      const { profile: _profile, tm_mode: _mapper, agx_black: _black, agx_white: _white, ...rest } = values;
+      return rest;
+    }
   }
 
   agxAutoLevels(instance: Pick<Instance, "priority" | "name">) {
@@ -2941,7 +3018,12 @@ export class Session {
     await this.settled();
     if (this.gone || !this.toneMappable || this.values.tm_mode !== TM_AGX) return undefined;
     const { params } = (await commands.getParams({ agx: AGX_FIELDS })).modules.agx;
-    return this.agxBeyondBasic(params) ? params : undefined;
+    if (!this.agxBeyondBasic(params)) return undefined;
+    // Match Camera is fitted again on each photo: only what was changed on top of it goes along
+    if (this.values.profile !== PROFILE_MATCH || this.hasUnmappedAgxProfile()) return params;
+    const said = this.moduleEdit("agx", this.values, () => false).params;
+    return Object.fromEntries(AGX_FIELDS.filter((f) => Math.abs(params[f] - said[f]) > 5e-3 * Math.max(1, Math.abs(params[f])))
+      .map((f) => [f, params[f]]));
   }
 
   // a pasted Profile replaces AgX settings Basic does not show: without this,
@@ -3552,6 +3634,7 @@ export class Session {
   private async pump() {
     if (this.openingRenderHeld || this.backgroundFailure || this.gone) return;
     this.pipeActivity++;
+    this.yieldMatch();
     if (this.busy) {
       perf.event("pump.busy", { base: !!this.base, editPending: this.editPending });
       // the base can take seconds and would be stale: stopped, it is
@@ -3578,6 +3661,7 @@ export class Session {
     let job = begin();
     try {
       while (this.editFrame === null && !this.gone) {
+        this.yieldMatch();
         if (!this.pumpPending) {
           if (this.viewing || !this.engineBefore) break;
           // Restore only after all edits have reached the engine. Recheck
@@ -4326,7 +4410,7 @@ export class Session {
     // a base or copy of the photo being left would hold the engine from
     // the save and the next photo's open, and one asked for and not yet
     // begun would start during the save
-    this.stopBase();
+    if (!this.stopBase() && this.matching) commands.cancelBase().catch(() => {});
     this.needWarm = this.needLoupe = this.needThumb = false;
     this.needCopy = false;
     this.copyScale = null;

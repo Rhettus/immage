@@ -376,6 +376,8 @@ gboolean engine_memory_pressure(void);
 // Platform C-library trim only: no pixelpipe or other session state. Safe to
 // call outside engine locks from the main or export thread.
 void engine_trim_memory(void);
+// the main loop does it once quiet: for a worker, after its last free
+void engine_trim_later(void);
 
 // session.c
 void session_changed(const dt_dev_pixelpipe_change_t flags);
@@ -762,6 +764,12 @@ void library_snapshot_remove(const dt_imgid_t snap);
 // a snapshot with no edit, which darktable opens with the file's own defaults
 // and no automatic preset; and dropping a snapshot with its cached pixels
 dt_imgid_t library_snapshot_neutral(const dt_imgid_t imgid);
+uint8_t *library_camera_jpeg(const char *raw, const char *beside, int *width, int *height);
+
+// match.c
+// FALSE once a `cancel_base` stopped match `id`; `pipe`: the one it renders next
+gboolean engine_match_wanted(gint64 id, dt_dev_pixelpipe_t *pipe);
+gboolean match_camera(JsonObject *req, JsonBuilder *b, char **err);
 void library_snapshot_drop(const dt_imgid_t snap);
 gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped);
 void library_harmony_copy(const dt_imgid_t from, const dt_imgid_t to);
@@ -800,6 +808,8 @@ gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean pr
 extern GThreadPool *library_thumb_pool;
 void library_thumb_run(gpointer data, gpointer user_data);
 gboolean library_thumb_queue(JsonParser *parser);
+// thumbnail and analysis jobs not yet done, those waiting included
+gint library_thumbs_queued(void);
 gint library_thumb_order(gconstpointer a, gconstpointer b, gpointer user_data);
 void library_thumb_wait(void);
 void library_thumb_threads(gint n);
@@ -856,6 +866,7 @@ gchar *enhance_mask_png(const uint8_t *mask, const int stride, const int x, cons
 void removals_init(void);
 // this thread's pipes see the photo with nothing removed
 void removals_hide(const gboolean hide);
+gboolean removals_hidden(void);
 const dt_airemove_patch_t *removals_acquire(const dt_imgid_t imgid, const dt_airemove_params_t *p);
 void removals_release(const dt_airemove_patch_t *patch);
 const dt_airemove_params_t *removals_of_pipe(const dt_dev_pixelpipe_t *pipe);
@@ -915,6 +926,24 @@ void ai_denoise_forget(void);
 void ai_denoise_idle_release(void);
 // how long an AI model may go unused before it is let go
 gint64 ai_idle_us(void);
+// run(data) on a thread that then ends, and with it what ONNX Runtime keeps
+// for each thread that runs a model. the caller waits, and holds no lock
+// that `run` takes
+void engine_on_own_thread(void (*run)(gpointer), gpointer data);
+// dt_ai_run() on such a thread
+int engine_ai_run(dt_ai_context_t *ctx, dt_ai_tensor_t *in, const int nin, dt_ai_tensor_t *out, const int nout);
+// the same for a model run many times in a row on small inputs: the thread
+// takes a few runs before it ends. one caller at a time for each `kept`,
+// which is static and starts as zeros; its lock is held for no other
+typedef struct
+{
+  GMutex lock;
+  GCond asked, answered;
+  gpointer ask;
+  gboolean done, alive;
+} engine_ai_kept_t;
+int engine_ai_run_kept(engine_ai_kept_t *kept, dt_ai_context_t *ctx, dt_ai_tensor_t *in, const int nin,
+                       dt_ai_tensor_t *out, const int nout);
 // main loop, between requests: the upscale and CLIP models go once idle
 void export_upscale_idle_release(void);
 void clip_idle_release(void);
