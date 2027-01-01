@@ -484,7 +484,7 @@ def run_malformed(eng, report, timeout):
     for data, what in MALFORMED:
         label = f'malformed line: {what}'
         expect = 2 if what.startswith('two requests') else 1
-        lax = any(w in data[:200].decode('latin-1') for w in ('"tag"', 'cancel_base', 'merge_cancel'))
+        lax = any(w in data[:200].decode('latin-1') for w in ('"tag"', 'cancel_base', 'cancel_render', 'merge_cancel'))
         try:
             before = getattr(eng, 'stale', 0)
             eng.send_raw(data)

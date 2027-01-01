@@ -1210,10 +1210,12 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 // the idle whole-image render, on the base pipe and a GPU if one is free
   dt_engine_follower_t *f = diagnostic || json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
     : json_object_get_boolean_member_with_default(req, "base", FALSE) ? &_s.base : NULL;
+  // a quick frame may come back smaller than asked (session_drag_ready)
+  int width = json_object_get_int_member_with_default(req, "width", 2048);
+  int height = json_object_get_int_member_with_default(req, "height", 2048);
   if(f == &_s.drag
-     && !session_drag_ready(diagnostic, json_object_has_member(req, "scale"),
-                            json_object_get_int_member_with_default(req, "width", 2048),
-                            json_object_get_int_member_with_default(req, "height", 2048),
+     && !session_drag_ready(diagnostic, json_object_has_member(req, "scale"), &width, &height,
+                            json_object_get_boolean_member_with_default(req, "reduced", FALSE),
                             json_object_get_boolean_member_with_default(req, "quick", FALSE), err))
     return FALSE;
   if(f && f != &_s.drag && !session_follower_ready(f, err)) return FALSE;
@@ -1484,8 +1486,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     balance_piece->hash = dt_hash(hash, checker_2, sizeof(checker_2));
     display_balance_mask(balance_piece, balance_mode, checker_size, checker_1, checker_2);
   }
-  const gboolean ok = session_render(pipe, devid, json_object_get_int_member_with_default(req, "width", 2048),
-                              json_object_get_int_member_with_default(req, "height", 2048),
+  const gboolean ok = session_render(pipe, devid, width, height,
                               json_object_get_double_member_with_default(req, "scale", 0.0),
                               json_object_get_int_member_with_default(req, "x", 0),
                               json_object_get_int_member_with_default(req, "y", 0),

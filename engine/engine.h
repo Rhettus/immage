@@ -615,8 +615,8 @@ gboolean session_color_profiles(JsonBuilder *b, char **err);
 dt_dev_pixelpipe_iop_t *session_piece(dt_dev_pixelpipe_t *pipe, const dt_iop_module_t *m);
 gboolean session_ppipe_ready(char **err);
 gboolean session_follower_ready(dt_engine_follower_t *f, char **err);
-gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, const int width, const int height,
-                            const gboolean quick, char **err);
+gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, int *width, int *height,
+                            const gboolean reduced, const gboolean quick, char **err);
 // on one of the two preview pipes
 void session_preview_commit(dt_dev_pixelpipe_t *pipe, dt_iop_module_t *m, void *params, dt_develop_blend_params_t *blend,
                             const gboolean enabled);

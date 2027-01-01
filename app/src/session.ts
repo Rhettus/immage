@@ -140,6 +140,12 @@ const FRAMING = new Set(["crop", "ashift", "lens"]);
 // frame from the drag pipe's reduced raw (0.5 s), then the sharp one (pump)
 const RAW_STAGE = new Set(["rawprepare", "temperature", "highlights", "cacorrect", "hotpixels", "rawdenoise",
                            "demosaic", "flip", "liquify", ...FRAMING]);
+// a drag of one of these may draw its frames from the engine's reduced raw
+// (session_drag_ready): on the full raw each move demosaics all of it again.
+// Hot pixels and RAW denoise read single pixels and noise, which the reduced
+// raw has averaged, so their drags stay on the full raw to match the release.
+// other modules' drags find the full raw's demosaic in the drag pipe's cache
+const REDUCED_DRAG = new Set([...RAW_STAGE].filter((op) => op !== "hotpixels" && op !== "rawdenoise"));
 // mask tools whose color balance rgb option is the slider in the mask's
 // shared instance, with no choice map of its own (manifest.ts,
 // MASK_MODULE_CHOICES): the slider says whether the tool is used, and a mask
@@ -3302,6 +3308,9 @@ export class Session {
   // yet: that frame reruns demosaic. a slider's drag sends its value with its
   // drafts, so the frame on release carries no RAW-stage edit of its own
   private rawUnsharp = false;
+  // whether the edits written ahead of the next render (rawRerun) may all
+  // be drawn from the reduced raw (REDUCED_DRAG); null when none were
+  private aheadReduced: boolean | null = null;
   private draftWas = "";
   private needWarm = false;
 
@@ -3510,7 +3519,7 @@ export class Session {
   private async renderView(view: View, kind: Trace["kind"],
                            cycle?: Pick<Trace, "inputAt" | "latestInputAt" | "edits" | "setStart" | "diagnostic">, every = false,
                            have: Frame[] = [], edits: ReturnType<Session["moduleEdit"]>[] = [], warmup = false,
-                           cancelable = false, quick = false): Promise<Frame> {
+                           cancelable = false, quick = false, reduced = false): Promise<Frame> {
     perf.count("nativeFramesRequested");
     const t0 = performance.now();
     const measurement = perf.measurement;
@@ -3527,6 +3536,7 @@ export class Session {
     try { buf = await renderFrame({ width, height, scale, x, y, skip, draft: !!view.draft,
                                     base: kind === "base" && !view.draft, warmup: warmup || undefined,
                                     cancelable: cancelable || undefined, quick: quick || undefined,
+                                    reduced: reduced || undefined,
                                     have: have.length ? have.map(hex) : null,
                                     edits: edits.length ? edits : null, diagnosticRequest: requestId });
       perf.finish(requestId);
@@ -3900,6 +3910,8 @@ export class Session {
           for (const edit of edits) await this.pumpTyped("set_params", () => commands.setParams(edit));
           this.changed();
           this.rawRerun = true;
+          // a drag's draft after these may come from the reduced raw
+          this.aheadReduced = this.aheadReduced !== false && ops.every((op) => REDUCED_DRAG.has(op.split("#")[0]));
           // a background paste reads no shapes: a pipeless session has none to map
           if (framing && !this.pipeless) this.reshape = true;
           if (!this.before) this.markUnsaved();
@@ -4409,6 +4421,9 @@ export class Session {
         // the Before view and a peek are only for looking: nothing of it reaches the sidecar
         if (ops.length && !this.viewing) this.markUnsaved();
         this.needRender = false;
+        // taken here, so a render that takes another branch leaves none behind
+        const ahead = this.aheadReduced;
+        this.aheadReduced = null;
         // Batch edits use the same module maps and mask transport, without
         // rendering previews for photos that are not on screen.
         if (this.background || this.leaving || this.away) {
@@ -4436,6 +4451,13 @@ export class Session {
           // geometry's own writes went ahead of the render (rawRerun)
           const rawEdit = this.rawRerun || ops.some((op) => RAW_STAGE.has(op.split("#")[0]));
           this.rawRerun = false;
+          // a drag of such a module asks for the reduced raw (session_drag_ready)
+          const reduced = !!view.draft && (ops.length > 0 || ahead !== null) && ahead !== false
+            && ops.every((op) => REDUCED_DRAG.has(op.split("#")[0]));
+          // the drag pipe now holds the reduced raw: the idle warm-up fills it
+          // with the full raw again for the next other drag, whose first move
+          // would otherwise demosaic all of it (1 s for 61 MP on an i7-9750H)
+          if (reduced) this.warmedKey = "";
           if (rawEdit) this.rawUnsharp = true;
           if (rawEdit && !view.draft && !drag && !before && view.scale === undefined && this.raw && this.values.capture) {
             // the engine declines the quick frame when it would come from the
@@ -4446,11 +4468,18 @@ export class Session {
                                                 false, [], edits, false, false, true)
               .catch((error) => { if (/no reduced raw/.test(String(error))) return null; throw error; });
             sent = [];
+            // a quick frame drawn puts the drag pipe on the reduced raw too
+            if (quick) this.warmedKey = "";
             if (this.away) { progress(job); continue; }
+            const now = this.size();
+            const sameView = requestedKey === this.frameKey(now, !!this.before) && !now.draft;
+            // shown while the view is the one it was drawn for, even when a
+            // newer edit waits: steps made faster than a quick frame (arrow
+            // keys on a slider) still show each one that is drawn
+            if (quick && sameView) { this.onFrame({ ...quick, before }); quickShown = true; }
             // another edit, or the view changed: that one's quick frame comes
             // next, and this sharp one is not wanted
-            const now = this.size();
-            if (this.dirty.size || requestedKey !== this.frameKey(now, !!this.before) || !!now.draft) {
+            if (this.dirty.size || !sameView) {
               this.needRender = true;
               // the sharp frame was not rendered: the next one, whatever its
               // edit, shows a quick frame first
@@ -4458,7 +4487,6 @@ export class Session {
               progress(job);
               continue;
             }
-            if (quick) { this.onFrame({ ...quick, before }); quickShown = true; }
           }
           // the quick frame is on screen and the edit is in the engine: a
           // newer edit may stop this one (cancel_render)
@@ -4468,7 +4496,8 @@ export class Session {
           const stoppable = cancelable || (!view.draft && !drag);
           if (stoppable) this.sharp = { sent: false, leaving: !cancelable };
           try {
-            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent, false, stoppable);
+            f = await this.renderView(view, ops.length ? "edit" : "view", cycle, false, have, sent, undefined, stoppable,
+                                      false, reduced);
           } catch (error) {
             // stopped for a newer edit, which renders next with its own
             // quick frame; the photo keeps this edit's quick frame meanwhile

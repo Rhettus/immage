@@ -497,3 +497,26 @@ test('leaving a photo during the pad\'s turn or its quick frame asks for no shar
     s.abandon();
   }
 });
+test('with Capture Sharpening, RAW steps faster than the quick frame still show',async()=>{
+  // arrow keys on a Hot Pixels slider: each step waits for the engine, and
+  // the quick frames drawn meanwhile are shown rather than dropped (PR 203)
+  const frames=[],runs=[];
+  const s=new Session(()=>({width:1,height:1}),f=>frames.push(f),e=>{throw Error(e);});
+  s.raw=true;s.values.capture=1;
+  s.scheduleSave=()=>{};
+  s.mappedEdit=op=>({op,params:{}});
+  s.renderView=async(v,_kind,_cycle,_every,_have,_edits,_warmup,_cancelable,quick)=>{
+    runs.push(quick?'quick':v.draft?'draft':'sharp');
+    await new Promise(r=>setTimeout(r,quick?15:80));
+    return singlePixel(v);
+  };
+  let step=0;
+  const keys=setInterval(()=>s.set('hp_strength',++step),4);
+  await new Promise(r=>setTimeout(r,200));
+  clearInterval(keys);
+  const during=frames.length;
+  await s.settled();
+  assert.ok(during>=3,`${during} frames while the steps came: ${runs}`);
+  assert.equal(runs.at(-1),'sharp');
+  s.abandon();
+});

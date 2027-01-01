@@ -4147,6 +4147,7 @@ export type RenderRequest = {
 	draft?: boolean | null,
 	warmup?: boolean | null,
 	base?: boolean | null,
+	reduced?: boolean | null,
 	quick?: boolean | null,
 	cancelable?: boolean | null,
 	shared?: number | null,
