@@ -2136,7 +2136,11 @@ uses it instead of fitting again.
 **Where it runs.** `Session.matchCamera` returns what picking it sets. The profile
 menu and presets apply that as one step (`change`, `applyPreset` in App.tsx). A new
 photo shows first and is fitted after (`matchNewPhoto`), as its starting point
-while nothing is edited. A clip or a preset names only the profile, and
+while nothing is edited. That fit waits until the photo has been open for
+`MATCH_DWELL_MS`, and is kept in the page for the next visit this run
+(`openingMatches`, by the raw, the JPEGs beside it (`match_stamp`: size and
+time) and the starting exposure), as an unedited photo stores
+nothing. A clip or a preset names only the profile, and
 `Session.withCameraMatch` fits each photo it lands on (`runPaste`,
 `preparePastePhoto`, the assistant's tools). A photo with no JPEG to match keeps its
 tone mapper and profile, and the paste counts it (`unmatched`). `copyAgx` carries

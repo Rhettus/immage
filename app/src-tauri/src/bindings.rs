@@ -141,6 +141,7 @@ pub fn commands() -> Commands<tauri::Wry> {
         crate::session_cmds::color_profiles,
         crate::session_cmds::agx_auto,
         crate::session_cmds::match_camera,
+        crate::session_cmds::match_stamp,
         crate::session_cmds::agx_auto_instance,
         crate::session_cmds::exposure_pick,
         crate::session_cmds::exposure_info,

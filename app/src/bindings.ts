@@ -269,6 +269,7 @@ export const commands = {
 	colorProfiles: () => __TAURI_INVOKE<ColorProfiles>("color_profiles"),
 	agxAuto: () => __TAURI_INVOKE<AgxAutoReply>("agx_auto"),
 	matchCamera: (imgid: number, path: string, exposure: { [key in string]: number }, fields: string[], epoch: number | null) => __TAURI_INVOKE<MatchCameraReply>("match_camera", { imgid, path, exposure, fields, epoch }),
+	matchStamp: (path: string) => __TAURI_INVOKE<string | null>("match_stamp", { path }),
 	agxAutoInstance: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<AgxAutoReply>("agx_auto_instance", { imgid, priority, name, epoch }),
 	exposurePick: (imgid: number, priority: number, name: string, targetLightness: number, area: [number, number, number, number], epoch: number) => __TAURI_INVOKE<ExposurePickReply>("exposure_pick", { imgid, priority, name, targetLightness, area, epoch }),
 	exposureInfo: (imgid: number, priority: number, name: string, epoch: number) => __TAURI_INVOKE<ExposureInfoReply>("exposure_info", { imgid, priority, name, epoch }),

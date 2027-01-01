@@ -8,7 +8,7 @@
 // below does the same
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -245,6 +245,11 @@ const COMMANDS = {
   agx_auto: () => request({ cmd: "agx_auto" }),
   match_camera: ({ imgid, exposure, fields }) => request({ cmd: "match_camera", imgid, exposure, fields }),
   get_params: ({ modules }) => request({ cmd: "get", modules }),
+  // session_cmds.rs match_stamp
+  match_stamp: ({ path }) => ["", "JPG", "jpg", "JPEG", "jpeg", "Jpg"].map((ext) => {
+    const m = statSync(ext ? path.replace(/[^.]*$/, ext) : path, { throwIfNoEntry: false });
+    return m ? `${m.size}:${m.mtimeMs}` : "";
+  }).join("|"),
   color_profiles: () => request({ cmd: "color_profiles" }),
   history: async ({ saved } = {}) => (await request({ cmd: "history", saved: saved ?? false })).items,
   presets: ({ op, priority, action, name, version, imgid }) => request({ cmd: "presets", op, priority, action, name, version, imgid }),

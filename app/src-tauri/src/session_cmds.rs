@@ -174,6 +174,34 @@ pub(crate) async fn match_camera(state: State<'_, AppState>, imgid: i64, path: S
         serde_json::from_value(reply).map_err(|e| format!("match_camera: unexpected reply: {e}")))
 }
 
+// what a match is made from, to tell later whether it changed: the size and
+// time of the raw and of each JPEG beside it (match.c, _beside). none when the
+// drive is not answering or the raw is gone
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn match_stamp(path: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let raw = Path::new(&path);
+        if !crate::volumes::answering(raw) {
+            return None;
+        }
+        let stamp = |p: &Path| {
+            let m = std::fs::metadata(p).ok()?;
+            let at = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+            Some(format!("{}:{}", m.len(), at.as_nanos()))
+        };
+        let mut all = stamp(raw)?;
+        for ext in ["JPG", "jpg", "JPEG", "jpeg", "Jpg"] {
+            all.push('|');
+            all.push_str(&stamp(&raw.with_extension(ext)).unwrap_or_default());
+        }
+        Some(all)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 // Sample the enabled AgX instance in the current editor's pipe.
 #[tauri::command]
 #[specta::specta]

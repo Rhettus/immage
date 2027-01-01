@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readdirSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { AGX_FIELDS, commands, fixture, makeClip, open, profileSelection, rawPhoto, request, restorePaste, runPaste, TM_AGX, root } from './paste-fixture.mjs';
 const { CAMERA_IDS, PROFILE_MATCH, AGX_PROFILES } = await import('../app/src/manifest.ts');
@@ -271,6 +271,50 @@ test('a paste fits each photo to its own JPEG', { timeout: 300000 }, async () =>
   s = await open(flat);
   near((await commands.getParams({ agx: AGX_FIELDS })).modules.agx.params, held[flat.path], 'undone');
   await s.close();
+}));
+
+test('a new photo passed by is not fitted, and one seen before is not fitted again', { timeout: 300000 }, async () => fixture(async ({ dir }) => {
+  const i = await shot(dir, 'seen', WARM), other = await shot(dir, 'differs');
+  // a picture of something else
+  execFileSync('magick', ['-size', '1024x576', 'plasma:red-blue', '-seed', '4', '-quality', '95', join(dir, 'differs.JPG')]);
+  execFileSync('exiv2', ['-M', 'set Exif.Image.Model Known hot sensor sites', join(dir, 'differs.JPG')]);
+  const { matchCamera } = commands;
+  let asked = 0;
+  try {
+    commands.matchCamera = (...args) => { asked++; return matchCamera(...args); };
+    let s = await start(i);
+    const passed = assert.rejects(s.matchCamera(() => true), /canceled/);
+    await new Promise((r) => setTimeout(r, 150));
+    await s.close();
+    await passed;
+    assert.equal(asked, 0);
+    s = await start(i);
+    let wanted = true;
+    const dropped = assert.rejects(s.matchCamera(() => wanted), /canceled/);
+    wanted = false;
+    await dropped;
+    assert.equal(asked, 0, 'another look was picked before it began');
+    const look = await s.matchCamera(() => true);
+    await s.close();
+    s = await start(i);
+    assert.deepEqual(await s.matchCamera(() => true), look);
+    assert.equal(asked, 1);
+    await s.matchCamera();
+    assert.equal(asked, 2, 'a match the user picks is made anew');
+    await s.close();
+    for (let visit = 0; visit < 2; visit++) {
+      s = await start(other);
+      await assert.rejects(s.matchCamera(() => true), /does not match/);
+      await s.close();
+    }
+    assert.equal(asked, 3);
+    // another JPEG in its place
+    utimesSync(join(dir, 'differs.JPG'), new Date(), new Date(Date.now() + 5000));
+    s = await start(other);
+    await assert.rejects(s.matchCamera(() => true), /does not match/);
+    await s.close();
+    assert.equal(asked, 4, 'a changed JPEG is matched anew');
+  } finally { commands.matchCamera = matchCamera; }
 }));
 
 test('new raws can start with it', { timeout: 300000 }, async () => fixture(async ({ dir }) => {

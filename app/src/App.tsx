@@ -9927,11 +9927,12 @@ export default function App() {
   // point while nothing was edited, else a step of its own
   const matchNewPhoto = async (s: Session, thenAuto: boolean) => {
     const pick = ++profilePick.current, edits = userEdits.current;
+    // a look picked by hand counts before it lands: Auto would not know it yet
     let edited = false;
     try {
-      const look = await s.matchCamera();
+      const look = await s.matchCamera(() => profilePick.current === pick);
       if (!isLive(s)) return;
-      edited = userEdits.current !== edits;
+      edited = userEdits.current !== edits || profilePick.current !== pick;
       if (profilePick.current !== pick) { /* another look was picked meanwhile */ }
       else if (s.isBaseline) {
         s.setMany(Object.entries(look));
@@ -9940,7 +9941,7 @@ export default function App() {
       } else change(controlById.get("profile")!, PROFILE_MATCH, undefined, look);
     } catch (e) {
       if (!isLive(s)) return;
-      edited = userEdits.current !== edits;
+      edited = userEdits.current !== edits || profilePick.current !== pick;
       if (profilePick.current === pick && !matchCanceled(e)) setStatus(cameraMatchError(e));
     }
     if (!thenAuto) return;

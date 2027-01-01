@@ -171,6 +171,18 @@ export function framePlace(f: Pick<Frame, "x" | "y" | "view" | "fullWidth" | "fu
 // adjustment
 const REFINE_CARRIER = "exposure";
 
+// what Match Camera found for photos this run, by files and starting exposure, or
+// why it found nothing (Session.matchCamera). a match the user picks is made anew
+const openingMatches = new Map<string, Values | string>();
+const keepMatch = (key: string | null, found: Values | string) => {
+  if (key === null) return;
+  openingMatches.delete(key);
+  openingMatches.set(key, found);
+  if (openingMatches.size > 500) openingMatches.delete(openingMatches.keys().next().value!);
+};
+// a new photo is on show this long before it is matched: reading the raw again
+// cannot be stopped, and the next photo would wait for it
+const MATCH_DWELL_MS = 600;
 // a draft this long after the last may run from the raw (engine/main.c, _REST_US)
 const DRAFT_COLD_MS = 55_000;
 // Copy Settings' Profile, where Basic's values do not say all of it
@@ -910,14 +922,19 @@ export class Session {
 
   // Profile > Match Camera: what picking it sets on this photo. the fit is of
   // the photo as a new one, so the sliders do not change it, and it is made once: after
-  // that the photo holds it. throws when there is no camera JPEG to match
-  async matchCamera(): Promise<Values> {
+  // that the photo holds it. throws when there is no camera JPEG to match.
+  // `opening`: Preferences' start for a new photo, not one the user asked for,
+  // and whether it is still wanted (no other look was picked meanwhile).
+  // an unedited photo holds nothing when it is left, so its fit is kept here
+  // for the next visit, and a photo only passed by is not fitted at all
+  async matchCamera(opening?: () => boolean): Promise<Values> {
     const held = heldCameraLook(this.values);
     if (held) return held;
     if (!this.toneMappable) throw new Error("no camera JPEG");
     const stops = this.matchStops;
     const left = () => this.gone || this.leaving || this.held || this.matchStops !== stops;
     const maps = mapsFor("exposure").flatMap((m) => m.controls);
+    let dwelt = false;
     for (let quiet = READ_QUIET_MS; ; quiet = Math.min(2 * quiet, READ_QUIET_MAX_MS)) {
       await this.settled();
       // left during that wait, when there was no fit yet to stop
@@ -927,12 +944,32 @@ export class Session {
       const exposure = this.moduleEdit("exposure", fresh, () => false).params;
       // Preferences' starting exposure is an instance of its own, over this one
       if (fresh.exp_comp) exposure.exposure = (exposure.exposure ?? 0) + fresh.exp_comp;
+      // null: the files cannot be told from changed ones, so nothing is kept
+      const stamp = await commands.matchStamp(this.path).catch(() => null);
+      if (left()) throw new Error("canceled");
+      const key = stamp === null ? null : JSON.stringify([this.path, stamp, exposure]);
+      if (opening) {
+        if (!opening()) throw new Error("canceled");
+        const seen = key === null ? undefined : openingMatches.get(key);
+        if (typeof seen === "string") throw new Error(seen);
+        if (seen) return { ...seen };
+        if (!dwelt) {
+          dwelt = true;
+          await new Promise((r) => setTimeout(r, MATCH_DWELL_MS));
+          // from the top: an edit made meanwhile goes first
+          continue;
+        }
+      }
       this.matching++;
       this.matchYielded = false;
       try {
         const r = await commands.matchCamera(this.imgid, this.path, exposure, AGX_FIELDS, this.readoutEpoch());
-        return cameraLook(r.params, r.gray);
+        const look = cameraLook(r.params, r.gray);
+        keepMatch(key, look);
+        return look;
       } catch (e) {
+        // found only after the raw was read. one without a JPEG is told at once
+        if (/the camera JPEG does not match/.test(String(e))) keepMatch(key, String((e as Error)?.message ?? e));
         // stopped by an edit: asked for again after it, unless the photo is left
         if (left() || !/canceled/.test(String(e))) throw e;
       } finally { this.matching--; }
