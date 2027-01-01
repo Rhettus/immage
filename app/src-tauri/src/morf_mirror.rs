@@ -833,6 +833,10 @@ impl Mirror {
         }
     }
 
+    // Returns the directories where a photo looks different to readers: our own
+    // writes come back from the server too, and re-reading the open folder for
+    // them would follow every saved edit.
+    //
     // One page in one write transaction: whole-file replace of versions and
     // keywords, tombstones remove rows, the cursor is committed with the page.
     // The generation is checked again just before COMMIT.
@@ -847,15 +851,33 @@ impl Mirror {
         complete: bool,
         generation: u64,
     ) -> Result<BTreeSet<String>, Fail> {
+        // a copy, so no lock is held across the page's SQLite work
+        let ours = self.snapshot();
+        let now = Instant::now();
         let tx = conn.transaction()?;
         let mut changed = BTreeSet::new();
         for item in items {
-            changed.insert(item.path.rsplit_once('/').map_or("", |(dir, _)| dir).to_owned());
+            let dir = server_dir(&item.path);
+            // one changed photo is enough to report its directory
+            let before = if changed.contains(&dir) { None } else { Some(shown_photo(&tx, &ours, &item.path)?) };
             if item.state == "present" && under_root(root, &item.path) {
                 upsert_file(&tx, item.id, &item.path, &item.fields, &item.versions, item.seq, 0)?;
             } else {
                 tx.prepare_cached("DELETE FROM photos WHERE id = ?1")?
                     .execute(params![item.id])?;
+            }
+            if let Some((row, sidecar)) = before {
+                // what readers see once this page has retired our changes
+                // (expire_for): one the server answers with another value, more
+                // than NEWER_AFTER on, gives way to it
+                let mut left = ours.restrict(&[&item.path]);
+                left.expire_path(&item.path, read_photo(&tx, &item.path)?.as_ref(), now);
+                let (row_now, sidecar_now) = shown_photo(&tx, &left, &item.path)?;
+                // a sidecar Immage did not write holds an edit from elsewhere,
+                // which no field of the row tells
+                if row != row_now || (sidecar != sidecar_now && !ours.wrote(&item.path, now)) {
+                    changed.insert(dir);
+                }
             }
         }
         meta_set(&tx, "cursor_seq", &cursor.0.to_string())?;
@@ -1561,6 +1583,23 @@ pub(crate) fn read_photo(conn: &Connection, path: &str) -> Result<Option<PhotoRo
     Ok(Some(PhotoRow { exif, versions }))
 }
 
+// The photo at a path as readers see it, with our changes laid over, and its
+// sidecar fingerprint.
+fn shown_photo(
+    conn: &Connection, ours: &Overrides, path: &str,
+) -> Result<(Option<PhotoRow>, Option<String>), rusqlite::Error> {
+    let sidecar = conn
+        .prepare_cached("SELECT sidecar_fp FROM photos WHERE server_path = ?1")?
+        .query_row(params![path], |r| r.get(0))
+        .optional()?
+        .flatten();
+    let mut row = ours.effective(path, read_photo(conn, path)?);
+    for version in row.iter_mut().flat_map(|r| &mut r.versions) {
+        version.keywords.sort_unstable();
+    }
+    Ok((row, sidecar))
+}
+
 impl Mirror {
     /// A copy of every override, for a reader to lay over its rows. Constant
     /// time apart from the copy; takes `overrides` alone.
@@ -1608,11 +1647,12 @@ impl Mirror {
 
     // ---- the callers' side: local paths, after their file work succeeded ----
 
-    /// A sidecar's fields changed on one version of the photo at `path`.
+    /// A sidecar's fields changed on one version of the photo at `path`. The
+    /// page made the change and shows it already, as in a folder outside the
+    /// mapping, so no event: it would re-read the open folder after every save.
     pub(crate) fn fields_changed(&self, config: &Config, path: &Path, version: u32, patch: FieldOverride) {
         let Some(server) = server_path(config, path) else { return };
         self.note_fields(&server, version, patch);
-        self.announce_paths(config, &[&server]);
     }
 
     /// The photo at `path` was deleted or trashed, with every version.
@@ -3108,6 +3148,49 @@ mod tests {
         assert_eq!(*heard, vec![(vec!["/mnt/photos".to_owned(), "/mnt/photos/2024".to_owned()], false)]);
     }
 
+    #[test]
+    fn our_own_saves_coming_back_do_not_report_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = worker(dir.path());
+        let m = mirror();
+        let cfg = reader_config();
+        let row = |id: i64, seq: i64, name: &str, sidecar: &str, edited: bool, rating: u8| {
+            let mut v = version(0, rating, &["b", "a"]);
+            v["edited"] = json!(edited);
+            let mut i = item(id, seq, &format!("/photos/{name}"), vec![v]);
+            i["sidecars"] = json!(sidecar);
+            i
+        };
+        let mut seq = 0;
+        let mut page = |values: Vec<Value>| {
+            seq += 1;
+            m.apply_delta(&mut w.conn, "/photos", &items(values), (seq, 1), 10, true, 0).ok().unwrap().len()
+        };
+        let edited = || FieldOverride { edited: Some(true), ..Default::default() };
+        assert_eq!(page(vec![row(1, 1, "a.ARW", "1", false, 1), row(2, 1, "b.ARW", "1", false, 1)]), 1);
+        // a save, reported twice: the second time its override has gone
+        m.fields_changed(&cfg, Path::new("/mnt/photos/a.ARW"), 0, edited());
+        assert_eq!(page(vec![row(1, 2, "a.ARW", "2", true, 1)]), 0);
+        assert!(m.snapshot().is_empty());
+        assert_eq!(page(vec![row(1, 3, "a.ARW", "3", true, 1)]), 0);
+        // a rating from elsewhere shows, on that photo too
+        assert_eq!(page(vec![row(1, 4, "a.ARW", "4", true, 5)]), 1);
+        // an edit from elsewhere changes only the sidecar
+        assert_eq!(page(vec![row(2, 5, "b.ARW", "2", false, 1)]), 1);
+        // a rating of ours the server never took: another's, reported long
+        // after it, shows once ours gives way
+        m.with_overrides(|o| o.note_fields("/photos/a.ARW", 0, rated(3), Instant::now() - Duration::from_secs(90)));
+        assert_eq!(page(vec![row(1, 6, "a.ARW", "5", true, 2)]), 1);
+        assert!(m.snapshot().is_empty());
+        // ours still stands over a stale report, and a change of another field shows beside it
+        m.fields_changed(&cfg, Path::new("/mnt/photos/a.ARW"), 0, rated(4));
+        assert_eq!(page(vec![row(1, 7, "a.ARW", "6", true, 2)]), 0);
+        assert_eq!(page(vec![row(1, 8, "a.ARW", "7", false, 2)]), 1);
+        // the same row again, and a photo that went
+        assert_eq!(page(vec![row(2, 9, "b.ARW", "2", false, 1)]), 0);
+        assert_eq!(page(vec![tombstone(2, 10, "deleted", "/photos/b.ARW")]), 1);
+    }
+
     // ---- local overrides ----
 
     fn mirror_in(dir: &Path) -> Arc<Mirror> {
@@ -3240,10 +3323,12 @@ mod tests {
             ("c.ARW", 0, 3),
         ]);
         let heard = heard.lock().unwrap();
-        // every call that changed something told the open folders where
-        assert_eq!(heard.len(), 7);
-        assert_eq!(heard[0], (vec!["/mnt/photos".to_owned()], false));
-        assert_eq!(heard[1].0, vec!["/mnt/photos".to_owned(), "/mnt/photos/2025".to_owned()]);
+        // every call that added or removed a photo told the open folders where;
+        // the rating, which the page shows already, did not
+        assert_eq!(heard.len(), 6);
+        assert_eq!(heard[0], (vec!["/mnt/photos".to_owned(), "/mnt/photos/2025".to_owned()], false));
+        // a copy adds a photo only where it lands
+        assert_eq!(heard[1].0, vec!["/mnt/photos/2025".to_owned()]);
     }
 
     #[test]

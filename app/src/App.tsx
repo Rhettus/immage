@@ -13323,10 +13323,13 @@ export default function App() {
   // keywords added by something other than the Keywording card: an export
   // that adds its keywords to the originals
   const reloadKeywords = () => {
-    if (inspectedId !== undefined && inspectedEntry && localPhoto(inspectedEntry))
-      commands.meta(inspectedId).then((r) => {
+    // the photo inspected now: an export that ends may have begun on another
+    const id = inspectedIdRef.current, entry = id === undefined || id === null ? null : currentEntryOf(id);
+    if (id && entry && localPhoto(entry))
+      commands.meta(id).then((r) => {
+        if (inspectedIdRef.current !== id) return;
         setKeywords(r.image.keywords);
-        patchImage(inspectedId, {
+        patchImage(id, {
           metadata_incomplete: r.image.metadata_incomplete,
           metadata_incomplete_fields: r.image.metadata_incomplete_fields,
         });
@@ -15747,7 +15750,11 @@ export default function App() {
                                   imgid: current.imgid, name: baseName(current.path), update: !!removalCopy?.update,
                                   onSave: generativeApply && !generativeBusy && !aiBusy ? () => void runGenerativeApply() : null,
                                 } : null}
-                                onClose={() => setExporting(false)} onKeywordsChanged={reloadKeywords} />}
+                                onClose={() => setExporting(false)} onKeywordsChanged={(tagged) => {
+                                  patchImages(new Map(tagged.map(({ imgid, keywords }) =>
+                                    [imgid, { keywords, ...clearedMetadataFields(currentEntryOf(imgid) ?? {}, ["keywords"]) }])));
+                                  reloadKeywords();
+                                }} />}
     </div>
     </CheckerViewer.Provider>
   );

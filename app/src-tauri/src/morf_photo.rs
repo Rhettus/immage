@@ -2062,7 +2062,7 @@ pub(crate) struct Photo {
     pub(crate) exif: serde_json::Map<String, Value>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub(crate) struct Version {
     pub(crate) version: u32,
     pub(crate) copy: bool,
@@ -2079,7 +2079,7 @@ pub(crate) struct Version {
 }
 
 // the listing fields of a photo that every one of its versions shares
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ExifFields {
     pub(crate) maker: String,
     pub(crate) model: String,

@@ -115,6 +115,10 @@ Bug fixes
 - **External drives:** A drive in the **Library Index** comes back online when you
   plug it in again. Before, some drives stayed disconnected, such as an exFAT SSD
   on a Mac. Thanks to @ssarangi (#200).
+- **Immage Accelerator:** Editing a photo no longer makes Immage read the whole
+  folder again after each change.
+- **Keywords added by an export:** Filters now find them on every exported photo
+  at once, not only after you open the folder again.
 - **Linux:** Opening a photo from your file manager while Immage is running now
   shows it in the open window, instead of the message "Immage is already open".
   Thanks to @ssarangi.

@@ -2250,6 +2250,7 @@ export type ExportReply = {
 	uploaded?: number | null,
 	duplicates?: number | null,
 	album?: string | null,
+	tagged?: TaggedOriginal[],
 };
 
 export type Exposure = {
@@ -4671,6 +4672,11 @@ export type SubjectFocus =
 "rescue" | 
 /**  every photo is checked: a sharp subject is kept, a soft one rejected, whatever the rest of the frame shows */
 "all";
+
+export type TaggedOriginal = {
+	imgid: number,
+	keywords: string[],
+};
 
 export type ThumbRef = { kind: "cache"; id: string } | { kind: "none" };
 
