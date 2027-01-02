@@ -722,10 +722,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.diagnostic_x64 && '[{"arch":"x64","runner":"ubuntu-22.04","cc":"gcc-14","cxx":"g++-14"}]' || '[{"arch":"x64","runner":"ubuntu-22.04","cc":"gcc-14","cxx":"g++-14"},{"arch":"arm64","runner":"ubuntu-22.04-arm","cc":"gcc-14","cxx":"g++-14"}]') }}
-    # Build the bundled WebKit on glibc 2.35, including for Mint 22.x.
+        include: ${{ fromJSON(inputs.diagnostic_x64 && '[{"arch":"x64","runner":"ubuntu-24.04","cc":"gcc-14","cxx":"g++-14"}]' || '[{"arch":"x64","runner":"ubuntu-24.04","cc":"gcc-14","cxx":"g++-14"},{"arch":"arm64","runner":"ubuntu-24.04-arm","cc":"gcc-14","cxx":"g++-14"}]') }}
+    # Build inside our Ubuntu 22.04 (glibc 2.35) CI image, including for Mint 22.x.
+    # Built by .github/workflows/ci-image.yml (tag ubuntu22-df98a0d07d0b).
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 360
+    container:
+      image: ghcr.io/rhettus/immage/linux-ci@sha256:bb30f8102ecfb41e2586d42285111fd835cb65f505cee02260ecdfc5e3560af4
+    timeout-minutes: 120
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
@@ -734,69 +737,27 @@ jobs:
       # Tauri bundles with linuxdeploy, itself an AppImage, which otherwise
       # needs FUSE
       APPIMAGE_EXTRACT_AND_RUN: 1
-      CMAKE_BUILD_PARALLEL_LEVEL: 2
-      CARGO_BUILD_JOBS: 2
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      CARGO_BUILD_JOBS: 4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: system packages and WebKitGTK build dependencies
+      - name: verify prebuilt container toolchain and WebKitGTK 2.54.2
         run: |
-          # Launchpad's PPAs can answer 503 for long stretches. apt keeps the
-          # packages it has fetched, so each new attempt asks only for the rest.
-          retry() {
-            attempt=1
-            until "$@"; do
-              [ "$attempt" -lt 20 ] || return 1
-              echo "attempt $attempt failed, trying again in 60 seconds: $*"
-              attempt=$((attempt + 1))
-              sleep 60
-            done
-          }
-          retry sudo add-apt-repository -y -n ppa:savoury1/graphics
-          retry sudo add-apt-repository -y -n ppa:savoury1/ffmpeg4
-          retry sudo add-apt-repository -y -n ppa:savoury1/display
-          retry sudo add-apt-repository -y -n ppa:ubuntu-toolchain-r/test
-          # Without --error-on=any a PPA index that failed is only a warning,
-          # and the install then picks the wrong package versions.
-          retry sudo apt-get update --error-on=any
-          packages=$(grep -v '^#' .github/ubuntu-packages.txt)
-          # Jammy ARM64 lacks these PPA libraries; build_linux_deps supplies
-          # them before WebKit is configured (including its JPEG XL dependency).
-          if [ "$(uname -m)" = aarch64 ]; then
-            packages=$(printf '%s\n' "$packages" | grep -Ev '^(libjxl-dev|libsharpyuv-dev|libopenexr-dev)$')
-          fi
-          # The runner can have LLVM's conflicting libunwind development files.
-          # Keep libunwind's runtime and headers on the same Ubuntu version.
-          printf '%s\n' 'Package: libunwind8 libunwind-dev' 'Pin: release o=Ubuntu' 'Pin-Priority: 1001' | sudo tee /etc/apt/preferences.d/immage-libunwind
-          # apt's own delayed retries flooded the log with hundreds of thousands
-          # of warnings during an outage; the loop above does the retrying here.
-          retry sudo apt-get install -y --allow-downgrades -o Acquire::Retries=0 $packages libunwind-dev libunwind-14-dev-
+          node --version
+          rustc --version
+          pkg-config --modversion webkit2gtk-4.1 javascriptcoregtk-4.1 webkit2gtk-web-extension-4.1
+          [ "$(pkg-config --modversion webkit2gtk-4.1)" = "2.54.2" ]
+          test -f /usr/share/doc/immage-webkitgtk/NOTICE
+      # No-op when the image's /usr/local libs already match; rebuilds only a
+      # library whose version was bumped before the image is rebuilt.
       - run: sh app/scripts/build_linux_deps.sh
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: webkit-cache
-        with:
-          path: build/webkitgtk/install
-          key: webkitgtk-2.54.2-ubuntu22-${{ matrix.arch }}-${{ matrix.cc }}-${{ hashFiles('app/scripts/build_webkitgtk.sh', 'patches/webkitgtk-*.patch') }}
-      - name: build WebKitGTK 2.54.2
-        run: sh app/scripts/build_webkitgtk.sh
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        # a pull request still saves its WebKitGTK build: a release PR cannot read its
-        # branch's entry, and a rerun after a fix would rebuild it for hours
-        if: ${{ steps.webkit-cache.outputs.cache-hit != 'true' }}
-        with:
-          path: build/webkitgtk/install
-          key: webkitgtk-2.54.2-ubuntu22-${{ matrix.arch }}-${{ matrix.cc }}-${{ hashFiles('app/scripts/build_webkitgtk.sh', 'patches/webkitgtk-*.patch') }}
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
           save: ${{ github.event_name != 'pull_request' && !inputs.release }}
           key: linux-ubuntu22-webkit254-${{ matrix.arch }}
           max-size: 2G
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: lts/*
-          cache: ${{ github.event_name != 'pull_request' && 'npm' || '' }}
-          cache-dependency-path: app/package-lock.json
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
