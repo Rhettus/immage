@@ -3,6 +3,135 @@
 The section for each version is the text of its release on GitHub, and
 what Immage's update banner shows under Release Notes.
 
+## 0.55.0
+
+Improvements
+
+- **Map, geotagging, and trip videos:** Explore your photos on a globe or flat
+  map using **Map** in the tool rail. Hover a place to see its best photos,
+  filter by area or date, rename places, fly along your route with **Play
+  trip**, and export trip videos in up to 4K. In the **Geotag** tab, click the
+  map, drag photos onto it, or enter coordinates to add locations to many photos
+  at once, with **Apply** and undo. See [Map](app/docs/map.md). Thanks to Astra
+  for the review.
+- **Match Camera:** Give a RAW photo the look of your camera's own JPEG with
+  **Profile › Match Camera** in **Basic**, then keep editing with your sliders.
+  Copy the profile to other photos to match each one to its own JPEG, or make it
+  the default for new RAW photos in **Preferences › New Photos › Profile**. See
+  [Match the camera's JPEG](app/docs/adjustments.md#match-the-cameras-jpeg).
+- **Mood:** Shape a photo's overall feel with one dot in **Color Grading**'s new
+  **Mood** tab—from muted to rich and airy to deep—while adjusting main colors,
+  subject lighting, and color harmony. Skin tones stay natural and your existing
+  color grading is kept. Thanks to @ssarangi.
+- **Smart mask pasting:** In **Copy Settings**, set any drawn mask to **match on
+  each photo** so a brushed sky, shadow, or subject adapts to each target photo
+  instead of pasting in the same spot. When an AI area mask (such as Sky) is
+  pasted onto a photo without that area, it is skipped cleanly with a summary
+  instead of stopping the paste. Thanks to @ssarangi (#184).
+- **Edited thumbnails on all your computers:** With Immage Accelerator, edited
+  photo and virtual-copy thumbnails are rendered once and shared across your
+  computers, with options to sync them for offline browsing and fill in older
+  edits while idle. See
+  [Immage Accelerator](app/docs/immage-accelerator.md#share-edited-thumbnails).
+- **Generative remove in place for JPEGs:** Use **Generative remove** in place
+  on JPEGs without saving a separate copy. Suggested by @cjoliprsf (#180).
+- **AI Denoise preview:** Compare before and after side by side with **Split**.
+  **Detail** now sits beside **Amount**, **More controls** is renamed to
+  **Sharpening**, and the **Enable** switch stays visible when turned off in
+  place. Suggested by @cjoliprsf (#195).
+- **AI models:** Download every optional model at once with **Agree & Download
+  all models…** in **Preferences › General › AI models**, with sizes and
+  licenses shown up front. **Smart search (CLIP)** now lives first under **AI
+  models**, and Immage offers to reindex your library once the Smart search or
+  Faces model finishes downloading. Thanks to @ssarangi (#204).
+- **Look pad:** Shows your whole photo changing smoothly from edge to edge
+  instead of nine separate tiles. Thanks to @ssarangi.
+- **Auto Cull:** **Apply** can give each set of similar photos its own keyword
+  and color label so sets are easy to find later. Suggested by @fourdogslong
+  (#181), thanks to @ssarangi.
+- **Photo books and AI assistants:** Make a photo book from selected photos with
+  **Photo › New Book from Selection…**, arrange spreads or use **Pick the best
+  photos for me**, and export print-ready files for Blurb, Lulu, Prodigi, Canon
+  SELPHY, Dirty Little Zine, or any custom printer. **Chat in Books** lets a
+  local AI model help build books on your own computer, and desktop AI apps
+  (Claude, ChatGPT Codex, Gemini CLI, LM Studio) can connect with one click in
+  **Preferences › General › AI assistant**. See [Books](app/docs/books.md).
+  Thanks to @ssarangi (#191).
+- **Library, Stacks, and Library Index:** Edited photos stand out more clearly
+  with a solid file type tag and bolder icon. The Library toolbar's
+  stack/unstack button is remembered across restarts and applies in the editor
+  too. Click an indexed folder's icon and choose **Reindex** to refresh its
+  photos. Thanks to @ssarangi (#199, #204).
+- **Customize the tool rail:** Right-click optional tools on the rail
+  (**People**, **Map**, **Zone System**, **Film Simulation**, **Film Negative**,
+  **Presets**, or **Print**) to hide them, or right-click empty rail space to
+  bring them back. See
+  [Hide optional rail tools](app/docs/workspace.md#hide-optional-rail-tools).
+- **Preferences and recovery:** Setting descriptions across Preferences now use
+  the **?** help icon consistently, and **Edit on the GPU** shows more clearly
+  how your graphics card is used. If something goes wrong, Immage shows a
+  recovery message with a **Reload** button that keeps your edits instead of a
+  blank window. Thanks to @ssarangi.
+
+Performance
+
+- **Faster sliders, Rotate, and Transform:** Dragging sliders—including
+  **Rotate**, **Vertical**, **Horizontal**, **Shear**, **Aspect**, **Capture
+  Sharpening**, and lens adjustments—follows your pointer smoothly on large RAW
+  photos, especially on Linux, and settles to the sharp view as soon as you
+  release. Holding Option (Alt) on **Masking** or **Detail** updates the mask
+  preview immediately. Thanks to @ssarangi (#202, #203).
+- **Edit on the GPU:** With GPU editing on, photos update faster both while
+  dragging sliders and when the sharp view finishes, with the final display step
+  now running on your graphics card too. Thanks to @ssarangi (#202).
+- **Much lower memory use:** Open photos, thumbnails, exported files, and AI
+  models (**AI Denoise**, **AI upscaling**, and **Smart search**) now release
+  memory automatically when idle or when you move on, freeing gigabytes during
+  long sessions—especially on Macs and large libraries—and responding sooner
+  when memory runs low.
+- **Opening and switching photos:** New RAW photos open faster without drawing
+  twice, and Immage stops rendering a photo as soon as you move to another.
+  Thanks to @ssarangi (#204).
+- **Look, Mood, and Navigator:** The **Look** and **Mood** pads appear and
+  respond faster on large RAW photos, and the **Navigator** stays live while you
+  drag sliders, move pad dots, or preview presets. Thanks to @ssarangi (#203,
+  #204).
+- **Advanced mode:** More modules now show live updates while you drag a slider.
+
+Bug fixes
+
+- **Filmstrip and zoom while loading:** The open photo keeps its highlight and
+  stays in view while a folder loads, and a zoom level chosen in **Navigator**
+  while a photo opens now applies as soon as the photo is ready. Thanks to
+  @ssarangi (#204).
+- **Photos with damaged metadata:** A single damaged file no longer stops a
+  folder from loading, unreadable files are listed clearly, and save errors name
+  the field that needs fixing. Thanks to @mtomcal (#198).
+- **External drives and folders:** Reconnecting an external drive (such as an
+  exFAT SSD on Mac) brings it back online in the **Library Index**. Reopening
+  the **Folders** card opens at your current folder without re-reading all open
+  folders, and editing a photo with **Immage Accelerator** no longer re-reads
+  the whole folder. Thanks to @ssarangi (#200).
+- **Grid, menus, and navigation:** In **Justified** view, stacked photos no
+  longer cover stars, flags, or color labels; selected buttons stay readable on
+  hover; **View** shows **Show Panels** when panels are hidden; and Left/Right
+  arrows step through every unstacked photo including JPEGs. Thanks to
+  @ssarangi.
+- **Export keywords, Look pad, and Masks:** Keywords added during export are
+  searchable right away without reopening the folder. Switching photos while
+  dragging the **Look** dot no longer edits the new photo, and the pad updates
+  when you change **Profile**. Soft mask edges on rotated or flipped photos now
+  match the exported file.
+- **Keywording panel:** Switching between photos keeps the **Keywording** panel
+  in place instead of hiding and reopening it, so the **Folders** panel below it
+  no longer jumps up and down.
+- **AI models:** While **Agree & Download all models…** is running, individual
+  model download and remove buttons are disabled until the batch finishes or is
+  stopped.
+- **Linux:** Opening a photo from your file manager while Immage is already
+  running opens it in the existing window instead of showing an "already open"
+  message. Thanks to @ssarangi.
+
 ## 0.54.0
 
 **Some RAW photos will open darker or brighter than before.** Immage now keeps

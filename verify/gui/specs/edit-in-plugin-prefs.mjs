@@ -116,8 +116,18 @@ async function recorder(t, rel) {
 
 const pills = (t, card) => t.driver.observe(s =>
   [...document.querySelectorAll(`${s} .plugin-card-head .plugin-pill`)].map(e => e.textContent.trim()), card);
-const rowHint = (t, card, label) => t.driver.observe((s, l) =>
-  document.querySelector(`${s} .pref-row[data-pref-label=${JSON.stringify(l)}] .pref-hint`)?.textContent.trim(), card, label);
+const rowHint = async (t, card, label) => {
+  const inline = await t.driver.observe((s, l) =>
+    document.querySelector(`${s} .pref-row[data-pref-label=${JSON.stringify(l)}] .pref-hint`)?.textContent.trim() ?? null, card, label);
+  if (inline !== null) return inline;
+  const sel = `${card} .pref-row[data-pref-label=${JSON.stringify(label)}] .pref-help`;
+  await click(t, sel);
+  await until(() => t.driver.observe(() => !!document.querySelector('.pref-help-tip[role="tooltip"]')), `help tip for ${label}`);
+  const tip = await t.driver.observe(() => document.querySelector('.pref-help-tip[role="tooltip"]')?.textContent.trim() ?? '');
+  await t.driver.observe(s => document.querySelector(s)?.blur(), sel);
+  await until(() => t.driver.observe(() => !document.querySelector('.pref-help-tip[role="tooltip"]')), `help tip closed for ${label}`);
+  return tip;
+};
 const defaultMenu = (t, card, name) => t.driver.observe(inspect,
   `${card} select[aria-label=${JSON.stringify(`Default action for ${name}`)}]`);
 
@@ -388,12 +398,12 @@ export async function editInPluginPrefs(t) {
   const results = await t.driver.observe(s => {
     const row = document.querySelector(`${s} .pref-row[data-pref-label="Results folder"]`);
     const input = row.querySelector('input.field');
-    return { value: input.value, placeholder: input.placeholder, hint: row.querySelector('.pref-hint')?.textContent.trim(),
+    return { value: input.value, placeholder: input.placeholder,
       choose: !!row.querySelector('.pref-inline button') };
   }, pr);
   assert.equal(results.value, '');
   assert.equal(results.placeholder, 'Usual place');
-  assert.equal(results.hint, 'When empty, Immage looks for results beside each RAW and in its DxO subfolder.');
+  assert.equal(await rowHint(t, pr, 'Results folder'), 'When empty, Immage looks for results beside each RAW and in its DxO subfolder.');
   assert(results.choose, 'Results folder Choose opens a native directory picker (not driven)');
   assert.deepEqual(await t.driver.observe(s => ['Turn off lens corrections', 'Turn off noise reduction', 'Turn off sharpening']
     .map(label => document.querySelector(`${s} .pref-row[data-pref-label=${JSON.stringify(label)}] input.switch`)?.checked), pr),

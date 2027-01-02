@@ -186,9 +186,9 @@ gboolean lama_baseline_working_info(const lama_baseline_t *b,
                                     int *work_width, int *work_height,
                                     int *work_crop_x, int *work_crop_y);
 
-// Replace the native sensor data a RAW baseline was opened with by another
-// grid of the same size (a denoised one, or an enhanced DNG's), which the
-// next apply then works from. FALSE for a JPEG baseline
+// Replace the native pixel data a baseline was opened with by another
+// grid of the same size (a denoised one, or an enhanced DNG's, or prior
+// in-place removals), which the next apply then works from.
 gboolean lama_baseline_set_native(lama_baseline_t *b, const void *pixels);
 
 // Native pixel access for the Apply writer. For RAW: uint16_t*, row-major,

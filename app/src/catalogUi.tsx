@@ -12,7 +12,8 @@ import type { FolderIndex } from "./FolderMenu";
 import { catalogSummary, folderCatalog, isAccelerator, sourceRoot, sourceState } from "./catalogModel";
 import { folderPath, keysFor, listedFolders, nodeAt, relUnder, rowIndex } from "./catalogTree";
 import { useCatalogTreeState, useCatalogTreeSync } from "./catalogTreeStore";
-import { addToCatalog, dismissEnded, getCatalog, indexSource, pauseSource, refresh, removeFromCatalog, resumeSource, setExcluded, stopSource, useCatalog } from "./catalogStore";
+import { ReindexPrompt } from "./ReindexPrompt";
+import { addToCatalog, dismissEnded, getCatalog, indexSource, pauseSource, refresh, reindexSource, removeFromCatalog, resumeSource, setExcluded, stopSource, useCatalog } from "./catalogStore";
 import type { SectionStatusProps } from "./SectionStatus";
 import type { SourceStatus } from "./bindings";
 import { within } from "./paths";
@@ -118,13 +119,15 @@ export function useCatalogUi(env: {
   const id = shown?.id ?? 0;
   const parts = partly && rowIndex(partly.path, true, sources, jobs, ended);
   const overlays = <>
+    <ReindexPrompt onMessage={onMessage} />
     {partly && parts?.kind === "holds" && <PartlyPopover key={partly.path} at={partly.at} path={partly.path} row={parts} jobs={jobs} ended={ended} accelerator={part} offline={partly.offline}
       onPick={(s, at) => { if (index.away(sourceRoot(s))) index.show(s, at); else env.openFolder(sourceRoot(s)); }}
       onWhole={() => index.add(partly.path, partly.at, true)} onClose={closePartly} />}
     {shown && source && <IndexPopover key={id} at={shown.at} source={source} jobs={jobs[id]} ended={ended[id]} accelerator={part}
       actions={{
         onPause: () => run(pauseSource(id)), onResume: () => run(resumeSource(id)), onStop: () => run(stopSource(id)),
-        onRetry: () => run(indexSource(id)), onOpen: () => { dismissEnded(id); env.openFolder(sourceRoot(source)); },
+        onRetry: () => run(indexSource(id)), onReindex: () => run(reindexSource(id)),
+        onOpen: () => { dismissEnded(id); env.openFolder(sourceRoot(source)); },
       }}
       onCheck={() => run(refresh())} onRemove={() => index.remove(source)} onClose={close} />}
     {removing && <RemoveSourceDialog source={removing.source} andList={removing.andList} onClose={() => setRemoving(null)}

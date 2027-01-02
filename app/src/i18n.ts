@@ -50,6 +50,10 @@ export const formatNumber = (value: number, options?: Intl.NumberFormatOptions) 
   if (!f) numberFormats.set(key, f = new Intl.NumberFormat(language, options));
   return f.format(value);
 };
+let lists: Intl.ListFormat | null = null;
+// "a, b and c"
+export const formatList = (items: string[]) =>
+  (lists ??= new Intl.ListFormat(language, { type: "conjunction" })).format(items);
 let relativeDays: Intl.RelativeTimeFormat | null = null;
 // "today", "yesterday"
 export const formatRelativeDay = (days: number) =>

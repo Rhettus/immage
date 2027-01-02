@@ -8,6 +8,7 @@
 import { useEffect, useRef } from "react";
 import { displayHue } from "./colorgrading";
 import { SegmentedControl } from "./SegmentedControl";
+import { t } from "./i18n";
 
 const RES = 256; // pixels the disc is painted at; CSS scales it
 
@@ -99,13 +100,15 @@ export function ColorWheel({ hue, sat, size, disabled, onChange }: {
   );
 }
 
-export type WheelMode = "3way" | "global" | "sliders";
+export type WheelMode = "mood" | "3way" | "global" | "sliders";
 
 // Color Grading's 3-Way / Global / Sliders switch and its wheels, for the
 // main panel ("cg") and a mask's ("l_cg"). in Sliders the caller draws the
 // sliders itself
-export function GradingWheels({ prefix, mode, onMode, values, disabled, onChange, lum }: {
+export function GradingWheels({ prefix, mode, onMode, values, disabled, onChange, lum, mood }: {
   prefix: string;
+  // the Mood tab first (Color Grading's own panel, not a mask's): `on` dots it while Mood is in use
+  mood?: { on: boolean };
   mode: WheelMode;
   onMode: (mode: WheelMode) => void;
   values: Record<string, number>;
@@ -137,6 +140,9 @@ export function GradingWheels({ prefix, mode, onMode, values, disabled, onChange
           { value: "3way", label: "3-Way", ariaControls: "wheel-3way" },
           { value: "global", label: "Global", ariaControls: "wheel-global" },
           { value: "sliders", label: "Sliders", ariaControls: "wheel-sliders" },
+          // Mood last: the wheels' own tabs keep their places
+          ...(mood ? [{ value: "mood" as const, ariaControls: "wheel-mood",
+                        label: <>{t("fields.mood.tab")}{mood.on && <span className="tab-dot" aria-label={t("fields.mood.inUse")} />}</> }] : []),
         ]}
       />
       {mode === "3way" && (

@@ -22,6 +22,9 @@ pub struct OpenReply {
     pub look_amount: Number,
     pub edited: bool,
     pub raw: bool,
+    // small pictures of it come from a reduced copy of the raw
+    #[serde(default)]
+    pub reduced: bool,
     // display-referred, already tone-mapped file (JPEG, SDR PNG/TIFF/WebP/HEIC)
     #[serde(default)]
     pub ldr: bool,
@@ -174,9 +177,10 @@ pub struct ModuleEdit {
 
 impl ModuleEdit {
     // the engine's `set` request. a mask's adjustments (`invert`, `opacity`,
-    // `refine`) go only with a mask; `module_only` leaves them out, as a
-    // render's or preview's edits do
-    pub fn request(&self, module_only: bool) -> Value {
+    // `refine`) go only with a mask. a render's edits carry it too: Mood's
+    // light names its subject's mask in the edit (manifest.ts, moodMaps), and
+    // without it the light would run on the whole photo in the editor
+    pub fn request(&self) -> Value {
         let mut req = json!({ "cmd": "set", "op": self.op, "params": self.params, "enabled": self.enabled });
         for (key, value) in [("after", &self.after), ("before", &self.before), ("instance", &self.instance)] {
             if let Some(v) = value {
@@ -189,7 +193,7 @@ impl ModuleEdit {
         if let Some(p) = self.priority {
             req["priority"] = json!(p);
         }
-        if let (false, Some(mask)) = (module_only, &self.mask) {
+        if let Some(mask) = &self.mask {
             req["mask"] = json!(mask);
             req["invert"] = json!(self.invert.unwrap_or(false));
             if let Some(o) = &self.opacity {
@@ -260,6 +264,17 @@ pub struct ExposurePickReply {
 pub struct ExposureInfoReply {
     pub highlight_bias: Number,
     pub computed_ec: Option<Number>,
+}
+
+#[derive(Serialize, Deserialize, Type)]
+pub struct MatchCameraReply {
+    pub params: BTreeMap<String, Number>,
+    // "jpeg", the file beside the raw, or "preview", the one inside it
+    pub source: String,
+    pub gray: bool,
+    // the mean difference from the JPEG in Lab, under AgX's defaults and as fitted
+    pub before: Number,
+    pub after: Number,
 }
 
 #[derive(Serialize, Deserialize, Type)]
@@ -481,9 +496,24 @@ pub struct RenderRequest {
     // a drag's frame, on the engine's drag pipe
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft: Option<bool>,
+    // Populate the drag pipe without exporting a display frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warmup: Option<bool>,
     // the idle whole-image base, on the engine's base pipe and the GPU
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<bool>,
+    // a drag of a module before demosaic or one that moves pixels: the
+    // engine may draw it from its reduced raw (session_drag_ready)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reduced: Option<bool>,
+    // a RAW edit's quick frame, ahead of its sharp one: the engine declines
+    // it ("no reduced raw") when the drag pipe would demosaic the full raw
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick: Option<bool>,
+    // a sharp frame on the full pipe that a newer edit may stop
+    // (cancel_render): the one after a RAW edit's quick frame
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancelable: Option<bool>,
     // the frame goes by shared memory under this id, with `token` naming the
     // file on Linux (sharedFrames.ts)
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -541,7 +571,7 @@ mod tests {
 
     #[test]
     fn module_edit_request_includes_mask_and_placement_keys() {
-        let req = sample_edit().request(false);
+        let req = sample_edit().request();
         assert_eq!(req["cmd"], "set");
         assert_eq!(req["op"], "exposure");
         assert_eq!(req["enabled"], true);
@@ -561,24 +591,10 @@ mod tests {
     }
 
     #[test]
-    fn module_edit_request_drops_mask_fields_under_module_only() {
-        let req = sample_edit().request(true);
-        assert_eq!(req["after"], "colorin");
-        assert_eq!(req["before"], "filmicrgb");
-        assert_eq!(req["anchored"], true);
-        assert_eq!(req["instance"], "sky");
-        assert_eq!(req["priority"], 3);
-        assert!(req.get("mask").is_none());
-        assert!(req.get("invert").is_none());
-        assert!(req.get("opacity").is_none());
-        assert!(req.get("refine").is_none());
-    }
-
-    #[test]
     fn module_edit_request_drops_mask_adjustments_without_mask_and_defaults_invert() {
         let mut without_mask = sample_edit();
         without_mask.mask = None;
-        let req = without_mask.request(false);
+        let req = without_mask.request();
         assert!(req.get("mask").is_none());
         assert!(req.get("invert").is_none());
         assert!(req.get("opacity").is_none());
@@ -593,7 +609,7 @@ mod tests {
         default_invert.invert = None;
         default_invert.opacity = None;
         default_invert.refine = None;
-        let req = default_invert.request(false);
+        let req = default_invert.request();
         assert!(req.get("after").is_none());
         assert!(req.get("before").is_none());
         assert!(req.get("anchored").is_none());

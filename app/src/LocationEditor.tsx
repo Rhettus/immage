@@ -6,10 +6,12 @@ import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { ImageEntry } from "./library";
+import { metadataErrorText, type ImageEntry } from "./library";
 import { formatNumber, t } from "./i18n";
 import { batchLocation } from "./metaBatch";
+import { parseCoordinates } from "./geotagModel";
 import { commands, type Place } from "./commands";
+import { needsPlaceKey } from "./placeSearch";
 
 type Location = NonNullable<ImageEntry["location"]>;
 const osmCopyright = "https://www.openstreetmap.org/copyright";
@@ -47,11 +49,7 @@ export function LocationEditor({ image, onSaved, batch = [], onBatchSave }: {
   const focusAfterCollapse = useRef(false);
   const [portalRoot] = useState(() => document.createElement("div"));
   const choose = useRef((location: Location) => setDraft(`${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`));
-  const parts = draft.trim().split(/[\s,;]+/);
-  const latitude = Number(parts[0]), longitude = Number(parts[1]);
-  const valid = parts.length === 2 && parts.every((part) => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(part))
-    && Number.isFinite(latitude) && Number.isFinite(longitude)
-    && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+  const { latitude, longitude, valid } = parseCoordinates(draft);
 
   useEffect(() => {
     portalRoot.className = "location-map-portal";
@@ -181,7 +179,7 @@ export function LocationEditor({ image, onSaved, batch = [], onBatchSave }: {
       await commands.metaSet(image.imgid, { location });
       setSaved(location); setDraft(location ? `${location.latitude}, ${location.longitude}` : "");
       onSaved(location);
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(metadataErrorText(e)); }
     finally { setBusy(false); }
   };
   const search = async () => {
@@ -197,9 +195,9 @@ export function LocationEditor({ image, onSaved, batch = [], onBatchSave }: {
     } catch (e) {
       if (request !== placeRequest.current) return;
       const message = String(e);
-      setError(/(?:missing|required|add).*(?:geoapify|api.?key)|(?:geoapify|api.?key).*(?:missing|required|settings)/i.test(message)
+      setError(needsPlaceKey(message)
         ? t("library.location.apiKey")
-        : `Place search failed: ${message}`);
+        : t("map.search.failed", { error: message }));
     } finally { if (request === placeRequest.current) setSearching(false); }
   };
 

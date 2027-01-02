@@ -14,9 +14,7 @@ import { PillIconSvg } from "./PackCard";
 import { sizeLabel, uiFmt } from "./aiPacks";
 import { t } from "./i18n";
 import { FACE_MODEL } from "./aiModel";
-
-export const SUBJECT_MODEL = "mask-subject-birefnet-lite";
-export const LAMA_MODEL = "lama";
+import { LAMA_MODEL, SUBJECT_MODEL, useInstall } from "./modelInstall";
 
 type Phase = "idle" | "confirm" | "downloading" | "removing";
 
@@ -29,7 +27,7 @@ const KINDS: Record<Kind, { size: number; repo: string; licence?: string; licenc
   face: { size: 55_793_492, repo: "https://github.com/yakhyo/face-parsing", licenceKey: "aimodels.face.chip" },
 };
 
-export function SubjectModelCard({ kind = "subject", detector = true, status, phase, error, license, onDownload, onConfirm, onCancel, onRemove }: {
+export function SubjectModelCard({ kind = "subject", detector = true, status, phase, busy = false, error, license, onDownload, onConfirm, onCancel, onRemove }: {
   kind?: Kind;
   /** the eye model reads the eyes of the faces the Faces model finds; without that model it has nothing to read */
   detector?: boolean;
@@ -37,6 +35,8 @@ export function SubjectModelCard({ kind = "subject", detector = true, status, ph
   license?: () => Promise<string>;
   status: AiModelStatus | null;
   phase: Phase;
+  /** true while a batch download of all models is running */
+  busy?: boolean;
   error: string;
   onDownload: () => void; onConfirm: () => void; onCancel: () => void; onRemove: () => void;
 }) {
@@ -87,28 +87,32 @@ export function SubjectModelCard({ kind = "subject", detector = true, status, ph
         <span className="pack-acts-grow" />
         {phase === "confirm" && <>
           <button className="btn small pack-btn" onClick={onCancel}>{t(`aimodels.${kind}.cancel`)}</button>
-          <button className="btn small pack-btn primary" onClick={onConfirm}>{t(`aimodels.${kind}.confirmButton`, { size })}</button>
+          <button className="btn small pack-btn primary" disabled={busy} onClick={onConfirm}>{t(`aimodels.${kind}.confirmButton`, { size })}</button>
         </>}
-        {phase !== "confirm" && !installed && <button className="btn small pack-btn primary" disabled={downloading} onClick={onDownload}>{t(`aimodels.${kind}.download`, { size })}</button>}
-        {phase !== "confirm" && installed && <button className="btn small pack-btn" disabled={phase === "removing"} onClick={onRemove}>{t(`aimodels.${kind}.remove`)}</button>}
+        {phase !== "confirm" && !installed && <button className="btn small pack-btn primary" disabled={downloading || busy} onClick={onDownload}>{t(`aimodels.${kind}.download`, { size })}</button>}
+        {phase !== "confirm" && installed && <button className="btn small pack-btn" disabled={phase === "removing" || busy} onClick={onRemove}>{t(`aimodels.${kind}.remove`)}</button>}
       </div>
     </section>
   );
 }
 
 export function EyesModel() {
+  const { all } = useInstall();
   const [status, setStatus] = useState<AiModelStatus | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [detector, setDetector] = useState(true);
   const [error, setError] = useState("");
   const refresh = useCallback(() => commands.eyesModelStatus().then((r) => { setDetector(r.detector); setStatus({ installed: r.installed, bytes: r.bytes, download_bytes: 0 }); }).catch((e) => setError(String(e))), []);
   useEffect(() => { void refresh(); }, [refresh]);
+  // downloaded with the others, from the top of the page
+  useEffect(() => { window.addEventListener("ai-models-changed", refresh); return () => window.removeEventListener("ai-models-changed", refresh); }, [refresh]);
   const done = () => {
     setPhase("idle");
     void refresh();
     window.dispatchEvent(new Event("ai-models-changed"));
   };
-  return <SubjectModelCard kind="eyes" detector={detector} status={status} phase={phase} error={error} license={() => commands.eyesModelLicense()}
+  const effectivePhase: Phase = all.running && all.at?.key === "eyes" ? "downloading" : phase;
+  return <SubjectModelCard kind="eyes" detector={detector} status={status} phase={effectivePhase} busy={all.running} error={error} license={() => commands.eyesModelLicense()}
     onDownload={() => { setError(""); setPhase("confirm"); }}
     onCancel={() => setPhase("idle")}
     onConfirm={() => { setPhase("downloading"); setError(""); void commands.eyesModelDownload().catch((e) => setError(String(e))).finally(done); }}
@@ -116,6 +120,7 @@ export function EyesModel() {
 }
 
 export function SubjectModel() {
+  const { all } = useInstall();
   const [status, setStatus] = useState<AiModelStatus | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
@@ -124,14 +129,16 @@ export function SubjectModel() {
     void refresh();
     // the editor's masks can install it too: follow that
     const un = listen<{ id: string; stage: string }>("ai-model", (e) => { if (e.payload.id === SUBJECT_MODEL && e.payload.stage === "ready") void refresh(); });
-    return () => { void un.then((f) => f()); };
+    window.addEventListener("ai-models-changed", refresh);
+    return () => { void un.then((f) => f()); window.removeEventListener("ai-models-changed", refresh); };
   }, [refresh]);
   const done = () => {
     setPhase("idle");
     void refresh();
     window.dispatchEvent(new Event("ai-models-changed"));
   };
-  return <SubjectModelCard status={status} phase={phase} error={error}
+  const effectivePhase: Phase = all.running && all.at?.key === "subject" ? "downloading" : phase;
+  return <SubjectModelCard status={status} phase={effectivePhase} busy={all.running} error={error}
     onDownload={() => { setError(""); setPhase("confirm"); }}
     onCancel={() => setPhase("idle")}
     onConfirm={() => { setPhase("downloading"); setError(""); void commands.aiModelEnsure(SUBJECT_MODEL).catch((e) => setError(String(e))).finally(done); }}
@@ -142,6 +149,7 @@ export function SubjectModel() {
 // after this card's confirmation, never by the tool that uses it (Heal's
 // generative removal, the mask menu's Face)
 function ConsentModel({ kind, id }: { kind: "lama" | "face"; id: string }) {
+  const { all } = useInstall();
   const [status, setStatus] = useState<AiModelStatus | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
@@ -149,14 +157,16 @@ function ConsentModel({ kind, id }: { kind: "lama" | "face"; id: string }) {
   useEffect(() => {
     void refresh();
     const un = listen<{ id: string; stage: string }>("ai-model", (e) => { if (e.payload.id === id && e.payload.stage === "ready") void refresh(); });
-    return () => { void un.then((f) => f()); };
+    window.addEventListener("ai-models-changed", refresh);
+    return () => { void un.then((f) => f()); window.removeEventListener("ai-models-changed", refresh); };
   }, [refresh, id]);
   const done = () => {
     setPhase("idle");
     void refresh();
     window.dispatchEvent(new Event("ai-models-changed"));
   };
-  return <SubjectModelCard kind={kind} status={status} phase={phase} error={error}
+  const effectivePhase: Phase = all.running && all.at?.key === kind ? "downloading" : phase;
+  return <SubjectModelCard kind={kind} status={status} phase={effectivePhase} busy={all.running} error={error}
     license={() => Promise.resolve(t(`aimodels.${kind}.licenseText`))}
     onDownload={() => { setError(""); setPhase("confirm"); }}
     onCancel={() => setPhase("idle")}

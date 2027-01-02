@@ -7,6 +7,7 @@ import { commands } from "./commands";
 import { listen } from "@tauri-apps/api/event";
 import { fetchImmichThumb } from "./immich";
 import { settings } from "./settings";
+import { t } from "./i18n";
 import type { FolderSource } from "./folderSource";
 import { bitmapAspectRatio } from "./aspectRatio";
 
@@ -34,14 +35,82 @@ export function usableLensLabel(value?: string | null): string {
 // modified time when the camera recorded none. "YYYY:MM:DD HH:MM:SS", or ""
 export const takenAt = (i: Known) => i.exif.datetime || i.exif.file_datetime || "";
 
-export type ImageEntry = {
+export type MetadataIncomplete = {
+  metadata_incomplete?: boolean | null;
+  metadata_incomplete_fields?: string[] | null;
+};
+
+// An older engine reports only the boolean. Automatic writes fail closed for
+// that reply; a new reply's field IDs let unrelated valid fields keep working.
+export function metadataFieldIncomplete(image: MetadataIncomplete, ...fields: string[]): boolean {
+  const listed = image.metadata_incomplete_fields;
+  if (listed?.some((field) => fields.includes(field))) return true;
+  return image.metadata_incomplete === true && !listed?.length;
+}
+
+// The engine's ID for a value the Metadata panel or a preset can replace.
+export function metadataFieldId(field: string): string | null {
+  if (["title", "description", "creator", "publisher", "rights", "notes", "lens_override"].includes(field))
+    return `metadata.${field}`;
+  if (field === "capture_time" || field === "captureTime") return "exif.datetime";
+  if (field === "rejected") return "rating";
+  return ["rating", "labels", "location", "keywords"].includes(field) ? field : null;
+}
+
+// A successful explicit edit replaces that field, not the other unreadable
+// ones. Without field IDs the old boolean stays, so automatic writes still
+// fail closed until a fresh meta reply arrives.
+export function clearedMetadataFields(image: MetadataIncomplete, writes: string[]): Partial<MetadataIncomplete> {
+  const listed = image.metadata_incomplete_fields;
+  if (!listed?.length) return {};
+  const replaced = new Set(writes.map(metadataFieldId).filter((field): field is string => !!field));
+  const remaining = listed.filter((field) => !replaced.has(field));
+  if (remaining.length === listed.length) return {};
+  return {
+    metadata_incomplete: remaining.length ? true : null,
+    metadata_incomplete_fields: remaining.length ? remaining : null,
+  };
+}
+
+const METADATA_ERROR_LABELS: Record<string, string> = {
+  "metadata.title": "dialogs.metadata.field.title",
+  "metadata.description": "dialogs.metadata.field.caption",
+  "metadata.creator": "dialogs.metadata.field.creator",
+  "metadata.publisher": "dialogs.metadata.field.publisher",
+  "metadata.rights": "dialogs.metadata.field.copyright",
+  "metadata.notes": "dialogs.metadata.field.notes",
+  "metadata.lens_override": "dialogs.metadata.exif.lens",
+};
+
+// The engine keeps this error stable and machine-readable. Only its field IDs
+// are translated; a rollback/recovery suffix stays attached. Other errors and
+// their text are returned unchanged.
+export function metadataErrorText(error: unknown): string {
+  const text = String(error);
+  const suffixFrom = (at: number) => {
+    const rest = text.slice(at), semicolon = rest.indexOf(";");
+    return semicolon < 0 ? "" : rest.slice(semicolon).trimEnd();
+  };
+  const encoding = /engine reply was not valid UTF-8/.exec(text);
+  if (encoding) return t("app.status.engineReplyEncoding")
+    + suffixFrom(encoding.index + encoding[0].length);
+  const match = /unreadable metadata fields: ([a-z0-9_., -]+?)(?=\s*(?:;|$))/i.exec(text);
+  if (!match) return text;
+  const fields = match[1].split(", ").map((id) => {
+    const label = METADATA_ERROR_LABELS[id];
+    return label ? t(label) : id;
+  }).join(", ");
+  return t("app.status.metadataSaveError", { fields }) + suffixFrom(match.index + match[0].length);
+}
+
+export type ImageEntry = MetadataIncomplete & {
   localIndex?: { assetId: string; variantId: string; subject: string };
   // a search result known from the Library Index alone, whose drive may be away
   indexOnly?: boolean;
   imgid: number;
   media_kind?: "photo" | "video" | null;
   video_fingerprint?: string | null;
-  location?: { latitude: number; longitude: number } | null;
+  location?: { latitude: number; longitude: number; elevation?: number | null } | null;
   path: string;
   filename: string;
   derived_from?: string | null;
@@ -95,6 +164,7 @@ export async function openFolder(path: string, recursive = false, skip: string[]
                                  onBatch?: (images: ImageEntry[], done: number, total: number, files?: string[],
                                             known?: Known[], syncedThumbnails?: boolean) => void,
                                  onSource?: (source: FolderSource) => void,
+                                 onSkipped?: (names: string[]) => void,
 ): Promise<ImageEntry[]> {
   const token = ++folderToken;
   type Progress = { token: number; done: number; total: number; images: ImageEntry[]; files?: string[]; known?: Known[]; syncedThumbnails?: boolean };
@@ -112,6 +182,7 @@ export async function openFolder(path: string, recursive = false, skip: string[]
     if (token !== folderToken) throw "superseded";
     const reply = await commands.openFolder(path, recursive, skip, token);
     if (token !== folderToken) throw "superseded";
+    onSkipped?.(reply.skipped ?? []);
     return reply.images;
   } catch (e) {
     if (token !== folderToken) throw "superseded";
@@ -394,10 +465,11 @@ const THUMB_SIZE = 240; // device pixels; the engine picks the next cached size 
 // kept on disk for fetchCachedThumb(). `background`: no one waits on it (off
 // screen, rendered ahead), so a photo it must import first waits behind the
 // imports the user waits on
-export async function fetchThumb(imgid: number, size: number, entry?: Pick<ImageEntry, "path" | "version">, proof = false,
+export async function fetchThumb(imgid: number, size: number, entry?: Pick<ImageEntry, "path" | "version"> & Partial<Known>, proof = false,
   foreground = false, preferSource = false, cameraPreview = false, editedPreview = false,
   background = false): Promise<ImageBitmap> {
-  const buf = await commands.thumb(imgid, size, entry?.path ?? null, entry?.version ?? 0, proof, foreground, { preferSource, cameraPreview, editedPreview }, background);
+  const buf = await commands.thumb(imgid, size, entry?.path ?? null, entry?.version ?? 0, proof, foreground,
+    { preferSource, cameraPreview, editedPreview, shared: !!entry && sharedThumb(entry) }, background);
   const head = new DataView(buf, 0, 8);
   const w = head.getUint32(0, true), h = head.getUint32(4, true);
   return createImageBitmap(new ImageData(new Uint8ClampedArray(buf, 8), w, h));
@@ -424,6 +496,39 @@ export async function warmThumb(entry: ImageEntry, size: number, preferSource: b
 // reads it. edits and virtual copies are Immage's to render
 const serverThumb = (entry: Known) =>
   !!entry.morfphotoPreview && !entry.edited && !entry.copy && (entry.version ?? 0) === 0;
+
+// an edited photo or virtual copy: the Accelerator may have the thumbnail
+// another Immage, or this one, rendered and uploaded. it looks at the photo and
+// sidecar on its own disk, so what it has is the edit's as it is now, and
+// nothing is read on the share. Rust knows which folders it serves; one it does
+// not is not asked about again for a while
+const UNSHARED_MS = 60_000;
+const unshared = new Map<string, number>(); // folder: when to ask again
+const folderOf = (path: string) => path.replace(/[\\/][^\\/]*$/, "");
+const sharedThumb = (entry: Pick<ImageEntry, "path"> & Partial<Known>) =>
+  (!!entry.edited || !!entry.copy || (entry.version ?? 0) > 0) && !((unshared.get(folderOf(entry.path)) ?? 0) > Date.now());
+
+// "current": the copy saved here (`known`) is the edit's as it is now. null:
+// the server has none, or is not asked
+async function askSharedThumb(entry: Known, size: number, known: boolean): Promise<ImageBitmap | "current" | null> {
+  if (!sharedThumb(entry)) return null;
+  try {
+    const reply = await commands.editedThumbnail(entry.path, entry.version ?? 0, size, known);
+    if (reply.byteLength === 1) {
+      if (new Uint8Array(reply)[0] === 1) return "current";
+      unshared.set(folderOf(entry.path), Date.now() + UNSHARED_MS);
+      return null;
+    }
+    return reply.byteLength ? await createImageBitmap(new Blob([reply], { type: "image/jpeg" })) : null;
+  } catch {
+    return null;
+  }
+}
+// one to show where there is none yet
+const fetchSharedThumb = async (entry: Known, size: number) => {
+  const got = await askSharedThumb(entry, size, false);
+  return got === "current" ? null : got;
+};
 
 // Prefer the offline copy, then the server thumbnail or its on-demand cache.
 // `ask` "saved": the copy on this computer or nothing, without the server;
@@ -492,6 +597,9 @@ export class ThumbLoader {
   private bytes = 0;
   // on screen now (show), and when each was last
   private visible = new Set<Id>();
+  // Independent owners such as the large-map target strip retain a bitmap
+  // without being able to hide the grid's own visibility (or vice versa).
+  private retained = new Map<Id, number>();
   private visibleSizes = new Map<number, { size: number; pixels: number }>();
   private attemptedSizes = new Map<number, number>();
   private seen = new Map<Id, number>();
@@ -591,6 +699,27 @@ export class ThumbLoader {
               private fetchKnown?: (key: string) => Promise<ImageBitmap | null>) {}
 
   get(imgid: Id) { return this.cache.get(imgid); }
+
+  private shown(id: Id): boolean { return this.visible.has(id) || this.retained.has(id); }
+  private shownIds(): Set<Id> {
+    return this.retained.size ? new Set([...this.visible, ...this.retained.keys()]) : this.visible;
+  }
+
+  /** Retain one independent owner until its returned release is called. */
+  retain(id: Id): () => void {
+    this.retained.set(id, (this.retained.get(id) ?? 0) + 1);
+    this.seen.set(id, ++this.clock);
+    this.checkSaved();
+    this.poke();
+    let mounted = true;
+    return () => {
+      if (!mounted) return;
+      mounted = false;
+      const count = this.retained.get(id) ?? 0;
+      if (count <= 1) this.retained.delete(id);
+      else this.retained.set(id, count - 1);
+    };
+  }
 
   // Reads only observed in-memory dimensions; this does not touch bitmap LRU.
   aspectRatio(id: Id, fallback = 1) {
@@ -714,6 +843,7 @@ export class ThumbLoader {
     const key = knownKey(entry);
     this.adopted.add(key);
     this.visible.delete(key);
+    this.retained.delete(key);
     const ratio = this.aspectRatios.get(key);
     if (ratio !== undefined) {
       this.aspectRatios.delete(key);
@@ -755,7 +885,7 @@ export class ThumbLoader {
 
   private checkSaved() {
     if (!this.unchecked.size && !this.unsure.size) return;
-    for (const id of this.visible) {
+    for (const id of this.shownIds()) {
       if (this.checking >= CHECKS) return;
       if (typeof id !== "number" || !this.cache.has(id)) continue;
       const size = this.unsure.get(id);
@@ -798,7 +928,14 @@ export class ThumbLoader {
     const same = () => generation === this.generation && this.cache.get(id) === shown
       && !this.stale.has(id) && !this.refreshTimers.has(id);
     void (async () => {
-      const current = await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, size);
+      const shared = await askSharedThumb(entry, size, true);
+      if (!same()) { if (shared && shared !== "current") shared.close(); return; }
+      if (shared) {
+        if (shared !== "current") this.keep(id, shared);
+        this.unsure.delete(id);
+        return;
+      }
+      const current = await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, size, sharedThumb(entry));
       if (!same()) return;
       if (!current) {
         const bitmap = await fetchCachedThumb(entry, size).catch(() => null);
@@ -829,7 +966,7 @@ export class ThumbLoader {
     const ids: number[] = [], photos: { path: string; version: number; server: boolean }[] = [];
     for (const id of this.toDisk) {
       if (ids.length === SAVED_BATCH) break;
-      if (this.visible.has(id) || this.urgent.has(id)) continue;
+      if (this.shown(id) || this.urgent.has(id)) continue;
       // a known one is only a stand-in: it is asked for again on screen
       if (typeof id === "string") { this.toDisk.delete(id); continue; }
       const entry = id >= 0 ? this.entryOf(id) : undefined;
@@ -845,7 +982,7 @@ export class ThumbLoader {
       const shape = saved[k];
       if (!shape) { this.unsaved.add(id); return; }
       // it came on screen meanwhile
-      if (this.visible.has(id) || this.urgent.has(id)) return;
+      if (this.shown(id) || this.urgent.has(id)) return;
       this.toDisk.delete(id);
       if (this.asked.has(id)) this.done.add(id);
       this.aspectChanged(id, shape[0] / shape[1]);
@@ -922,6 +1059,7 @@ export class ThumbLoader {
     this.aspectWatchers.forEach((on) => on(null));
     this.bytes = 0;
     this.visible.clear();
+    this.retained.clear();
     this.visibleSizes.clear();
     this.attemptedSizes.clear();
     this.seen.clear();
@@ -1006,15 +1144,27 @@ export class ThumbLoader {
   }
 
   // over the limit, down to 90% of it, so a folder being read does not
-  // sort the cache for every thumbnail; never one on screen
+  // sort the cache for every thumbnail; never one on screen. a tile's larger
+  // picture takes several times a standard one's memory: while those off
+  // screen hold over half the limit, the longest unseen of them go first,
+  // rather than many standard ones of the rest of the folder
   private trim(limit = this.limit()) {
     if (this.bytes <= limit && limit > 0) return;
-    const gone = [...this.cache.keys()].filter((id) => !this.visible.has(id))
+    const gone = [...this.cache.keys()].filter((id) => !this.shown(id))
       .sort((a, b) => (this.seen.get(a) ?? 0) - (this.seen.get(b) ?? 0));
-    for (const id of gone) {
+    const size = (id: Id) => { const b = this.cache.get(id)!; return b.width * b.height * 4; };
+    const large = gone.filter((id) => { const b = this.cache.get(id)!; return Math.max(b.width, b.height) >= JUSTIFIED_THUMB_SIZES[0]; });
+    let largeBytes = large.reduce<number>((sum, id) => sum + size(id), 0);
+    const first = new Set<Id>();
+    for (const id of large) {
+      if (largeBytes <= limit / 2) break;
+      first.add(id);
+      largeBytes -= size(id);
+    }
+    for (const id of [...first, ...gone.filter((id) => !first.has(id))]) {
       if (this.bytes <= limit * 0.9) break;
       const b = this.cache.get(id)!;
-      this.bytes -= b.width * b.height * 4;
+      this.bytes -= size(id);
       this.cache.delete(id);
       // its pixels go now rather than at the next garbage collection, which
       // the small script heap gives WebKit little reason to run. a closed
@@ -1038,8 +1188,9 @@ export class ThumbLoader {
         // before checking the rest of the folder's disk cache: on screen, the
         // disk then the engine; then the disk, then the engine, those asked
         // for first before the rest
-        let disk = this.nextOnDisk(this.visible);
-        let id = disk.length ? undefined : this.firstIn(this.visible, this.toEngine);
+        const shown = this.shownIds();
+        let disk = this.nextOnDisk(shown);
+        let id = disk.length ? undefined : this.firstIn(shown, this.toEngine);
         if (!disk.length && id === undefined) {
           disk = this.nextOnDisk(this.urgent);
           if (!disk.length && !this.held) {
@@ -1060,8 +1211,12 @@ export class ThumbLoader {
               // as the listing names needs no second read and decode. not one
               // that may be the Accelerator's, which shows no local edit
               if (entry && typeof id === "number" && this.unverified.has(id) && this.cache.has(id) && !this.stale.has(id) && !serverThumb(entry)
-                  && !this.knownServerThumbs.has(knownKey(entry))
-                  && await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, THUMB_SIZE).catch(() => false)) return SAME_THUMB;
+                  && !this.knownServerThumbs.has(knownKey(entry))) {
+                const shared = await askSharedThumb(entry, THUMB_SIZE, true);
+                if (shared === "current") return SAME_THUMB;
+                if (shared) return shared;
+                if (await commands.thumbKnownCurrent(entry.path, entry.version ?? 0, THUMB_SIZE, sharedThumb(entry)).catch(() => false)) return SAME_THUMB;
+              }
               if (entry && serverThumb(entry))
                 return await this.fetchServer(id as number, entry.path) ?? await fetchKnownThumb(knownKey(entry), THUMB_SIZE, false);
               if (entry) {
@@ -1071,7 +1226,7 @@ export class ThumbLoader {
                   const saved = await fetchKnownThumb(knownKey(entry), size, false).catch(() => null);
                   if (saved) { byPath.set(id, size); return saved; }
                 }
-                return await fetchCachedThumb(entry, THUMB_SIZE);
+                return await fetchSharedThumb(entry, THUMB_SIZE) ?? await fetchCachedThumb(entry, THUMB_SIZE);
               }
               const key = id as string;
               if (this.fetchKnown) return await this.fetchKnown(key);
@@ -1138,7 +1293,7 @@ export class ThumbLoader {
         this.rendering.add(id);
         const work = size && !making
           ? this.fetchUpgrade(id, size)
-          : this.fetch(id, !this.visible.has(id), size, refresh);
+          : this.fetch(id, !this.shown(id), size, refresh);
         void work.finally(() => {
           this.rendering.delete(id);
           const queued = !this.stale.has(id) && this.queueUpgrade(id);
@@ -1174,6 +1329,7 @@ export class ThumbLoader {
         // checked, or replaced, while it was read
         if (bitmap && !this.unsure.has(id)) { bitmap.close(); bitmap = null; }
         byPath = !!bitmap;
+        if (!bitmap && stillCurrent()) bitmap = await fetchSharedThumb(entry, size);
         bitmap ??= await fetchCachedThumb(entry, size).catch(() => null);
         if (!bitmap && stillCurrent()) {
           if (!this.visibleSizes.has(id)) {
@@ -1214,7 +1370,7 @@ export class ThumbLoader {
       if (generation !== this.generation) return;
       // refused as background work (its share is slow, engine.rs `busy`)
       // but on screen by now: asked again, as one the user waits on
-      if (background && this.visible.has(id)) {
+      if (background && this.shown(id)) {
         this.toEngineFirst(id);
         // once this fetch's own cleanup in run() has let it go
         window.setTimeout(() => void this.run(), 0);

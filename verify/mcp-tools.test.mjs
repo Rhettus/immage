@@ -28,6 +28,7 @@ const defaults = () => Object.fromEntries(allControls.map((c) => [c.id, c.neutra
 function makeCtx(overrides = {}) {
   const base = defaults();
   const s = {
+    async withCameraMatch(values) { return values; },
     imgid: 42,
     raw: true,
     toneMappable: true,

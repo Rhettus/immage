@@ -10,6 +10,9 @@ static GMutex _clip_lock;
 static GThreadPool *_clip_pool = NULL;
 static int _clip_pending = 0;
 static gboolean _clip_stopped = FALSE;
+// when each model's last request was done, text then vision; under _clip_lock,
+// as is _clip_pending
+static gint64 _clip_used[2] = { 0, 0 };
 #ifdef HAVE_AI
 static dt_ai_environment_t *_clip_env = NULL;
 static dt_ai_context_t *_clip_models[2] = { NULL, NULL };
@@ -121,7 +124,7 @@ static gboolean _clip_do(JsonObject *req, JsonBuilder *reply, char **err)
   }
   if(projection < 0) ok = FALSE;
   if(!ok) *err = g_strdup("Unsupported CLIP graph inputs, outputs, types or shapes");
-  else if(dt_ai_run(ctx, inputs, ni, outputs, no) < 0)
+  else if(engine_ai_run(ctx, inputs, ni, outputs, no) < 0)
   { ok = FALSE; *err = g_strdup("CPU CLIP inference failed"); }
   else if(!clip_normalize(outputs[projection].data))
   { ok = FALSE; *err = g_strdup("CLIP produced an invalid embedding"); }
@@ -152,6 +155,7 @@ static void _clip_run(gpointer data, gpointer user)
 {
   JsonParser *parser = data; JsonObject *req = json_node_get_object(json_parser_get_root(parser));
   JsonBuilder *b = json_builder_new(); char *error = NULL;
+  const gboolean vision = !g_strcmp0(json_object_get_string_member_with_default(req, "tower", ""), "vision");
   json_builder_begin_object(b);
   json_builder_set_member_name(b, "tag"); json_builder_add_int_value(b, json_object_get_int_member_with_default(req, "tag", 0));
   const gboolean ok = _clip_do(req, b, &error);
@@ -159,7 +163,8 @@ static void _clip_run(gpointer data, gpointer user)
   if(!ok) { json_builder_set_member_name(b, "error"); json_builder_add_string_value(b, error ? error : "CLIP inference failed"); }
   json_builder_end_object(b); engine_reply(user, b);
   g_free(error); g_object_unref(b); g_object_unref(parser);
-  g_mutex_lock(&_clip_lock); _clip_pending--; g_mutex_unlock(&_clip_lock);
+  g_mutex_lock(&_clip_lock); _clip_pending--; _clip_used[vision] = g_get_monotonic_time(); g_mutex_unlock(&_clip_lock);
+  engine_trim_later();
 }
 static FILE *_clip_out = NULL;
 void clip_start(FILE *out)
@@ -189,6 +194,29 @@ void clip_queue(JsonParser *parser)
   if(!pushed)
   { _clip_reply(_clip_out, req, error ? error->message : "CLIP queue failed"); g_clear_error(&error); g_object_unref(parser); }
 }
+#ifdef HAVE_AI
+// lets the CLIP models go, about 640 MB for the two. the text one waits ten
+// times ai_idle_us (5 minutes), as loading it again adds about a second to a
+// search; the vision one, which only background work uses (a photo's analysis,
+// Auto Cull), waits ai_idle_us.
+// called on the main loop. only a request uses them, and it is pending until
+// it is done, so with none pending they are taken out under the lock that a
+// new request needs, and freed after
+void clip_idle_release(void)
+{
+  const gint64 now = g_get_monotonic_time();
+  dt_ai_context_t *models[2] = { NULL, NULL };
+  g_mutex_lock(&_clip_lock);
+  if(!_clip_pending)
+    for(int i = 0; i < 2; i++)
+      if(now - _clip_used[i] >= (i ? 1 : 10) * ai_idle_us()) { models[i] = _clip_models[i]; _clip_models[i] = NULL; }
+  g_mutex_unlock(&_clip_lock);
+  if(!models[0] && !models[1]) return;
+  for(int i = 0; i < 2; i++) if(models[i]) dt_ai_unload_model(models[i]);
+  engine_trim_memory();
+  fprintf(stderr, "[engine] CLIP idle release (%s) %.1f ms\n", !models[1] ? "text" : models[0] ? "both" : "vision", (g_get_monotonic_time() - now) / 1000.0);
+}
+#endif
 void clip_wait(void)
 {
   g_mutex_lock(&_clip_lock); _clip_stopped = TRUE; GThreadPool *pool = _clip_pool; _clip_pool = NULL; g_mutex_unlock(&_clip_lock);

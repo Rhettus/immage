@@ -11,6 +11,8 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 const mockCommands = {
   morfPhotoStatus: async () => ({
     settings: { enabled: false, url: '', serverPath: '', localPath: '', syncThumbnails: false },
+    shareEdited: true,
+    fillEdited: false,
     hasKey: false,
     hasStoredKey: false,
   }),
@@ -233,6 +235,8 @@ test('MorfPhotoPrefs: load failure, commit guards, URL origin change clearing ke
   resetHooks();
   let stored = {
     settings: { enabled: false, url: '', serverPath: '', localPath: '', syncThumbnails: false },
+    shareEdited: true,
+    fillEdited: false,
     hasKey: false,
     hasStoredKey: false,
   };
@@ -241,6 +245,8 @@ test('MorfPhotoPrefs: load failure, commit guards, URL origin change clearing ke
   mockCommands.morfPhotoSave = async (settings, key) => {
     savedCalls.push({ settings, key });
     stored = {
+      shareEdited: true,
+      fillEdited: false,
       settings: { ...settings },
       hasKey: stored.hasKey || Boolean(key),
       hasStoredKey: stored.hasStoredKey || Boolean(key),
@@ -327,6 +333,8 @@ test('MorfPhotoPrefs: paste connection code, choose folder, sync thumbnails roll
   resetHooks();
   let stored = {
     settings: { enabled: false, url: '', serverPath: '', localPath: '', syncThumbnails: false },
+    shareEdited: true,
+    fillEdited: false,
     hasKey: false,
     hasStoredKey: false,
   };
@@ -342,6 +350,8 @@ test('MorfPhotoPrefs: paste connection code, choose folder, sync thumbnails roll
   mockCommands.morfPhotoSave = async (settings, key) => {
     savedCalls.push({ settings, key });
     stored = {
+      shareEdited: true,
+      fillEdited: false,
       settings: { ...settings },
       hasKey: stored.hasKey || Boolean(key),
       hasStoredKey: stored.hasStoredKey || Boolean(key),
@@ -351,6 +361,8 @@ test('MorfPhotoPrefs: paste connection code, choose folder, sync thumbnails roll
   mockCommands.morfPhotoForget = async () => {
     forgetCalls++;
     stored = {
+      shareEdited: true,
+      fillEdited: false,
       settings: { ...stored.settings, enabled: false },
       hasKey: false,
       hasStoredKey: false,
@@ -421,6 +433,36 @@ test('MorfPhotoPrefs: paste connection code, choose folder, sync thumbnails roll
     false,
   );
   assert.ok(find(tree, (n) => n.props?.role === 'status' && textOf(n) === t('morfphoto.syncThumbnailsFailed')));
+
+  // Sharing edited thumbnails: on unless turned off; a failed save puts the switch back
+  const share = () => find(tree, (n) => n.type === 'PrefSwitch' && n.props['aria-label'] === t('morfphoto.shareEdited'));
+  const shared = [];
+  mockCommands.morfPhotoSetShareEdited = async (on) => { shared.push(on); if (shared.length > 1) throw new Error('disk full'); };
+  assert.equal(share().props.checked, true);
+  await share().props.onChange(false);
+  tree = render(localEl);
+  assert.equal(share().props.checked, false);
+  await share().props.onChange(true);
+  tree = render(localEl);
+  assert.deepEqual([shared, share().props.checked], [[false, true], false]);
+  assert.ok(find(tree, (n) => n.props?.role === 'status' && textOf(n) === t('morfphoto.shareEditedFailed')));
+
+  // Filling in while idle: off by default, and only with sharing on
+  const fill = () => find(tree, (n) => n.type === 'PrefSwitch' && n.props['aria-label'] === t('morfphoto.fillEdited'));
+  mockCommands.morfPhotoSetFillEdited = async () => { throw new Error('disk full'); };
+  assert.deepEqual([fill().props.checked, fill().props.disabled], [false, true]);
+  mockCommands.morfPhotoSetShareEdited = async () => {};
+  await share().props.onChange(true);
+  tree = render(localEl);
+  assert.equal(fill().props.disabled, false);
+  await fill().props.onChange(true);
+  tree = render(localEl);
+  assert.equal(fill().props.checked, false);
+  assert.ok(find(tree, (n) => n.props?.role === 'status' && textOf(n) === t('morfphoto.fillEditedFailed')));
+  mockCommands.morfPhotoSetFillEdited = async () => {};
+  await fill().props.onChange(true);
+  tree = render(localEl);
+  assert.equal(fill().props.checked, true);
 
   // Rescan: accepted, alreadyRunning, and error
   const rescanBtn = () => find(tree, (n) => n.type === 'button' && textOf(n) === t('morfphoto.rescan.button'));

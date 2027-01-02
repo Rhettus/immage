@@ -25,7 +25,7 @@ function fixture() {
     canvas:ref({width:2,height:2,dataset:{},getContext(){return {putImageData(){calls.push(['cpu']);}};}}),
     invalidateClip(){},frameGenerations:{histogram:{next(){}}},
     canvasFrames:{draw(){calls.push(['cpu']);}},
-    ImageData:class {},paintClip(){},full:ref(null),sharpMeta:ref(null),placed:f=>f,
+    ImageData:class {},paintClip(){},full:ref(null),sharpMeta:ref(null),rotatePreview:ref(null),placed:f=>f,
     setShownView(){},placeLayers(){calls.push(['place']);},updatePlacement(){calls.push(['placement']);},
     baseStale:ref(false),overviewHash:ref(null),autoPending:ref(false),tonePending:ref(null),wbTarget:ref(null),
     sharpLater:()=>false,SHARP_AFTER_MS:4000,
@@ -35,11 +35,32 @@ function fixture() {
     view:{width:2,height:2,scale:0.5},pixels:new Uint8ClampedArray(16),trace:{}};
   return {env,f,calls,paint:create(env)};
 }
+test('clipping follows the sharp layer on a draft before the final frame',()=>{
+  const {env,f,paint}=fixture();
+  const clips=[];
+  env.clipRef.current.high=true;
+  env.dragging.current=true;
+  env.paintClip=(...args)=>clips.push(args);
+  f.view.draft=true;
+  paint(f);
+  assert.deepEqual(clips,[['sharp',f]]);
+});
 test('release presents native pixels and completes frame bookkeeping',()=>{
   const {env,f,calls,paint}=fixture();
   paint(f);
   assert.deepEqual(calls.map(c=>c[0]),['cpu','place','placement','copy','status']);
   assert.equal(env.draftShown.current,false);assert.equal(env.sharpMeta.current,f);
+});
+test('settling rotate preview clears when the rendered frame lands',()=>{
+  const {env,f,paint}=fixture();
+  const s={warmDrafts(){}};
+  env.session.current=s;
+  env.rotatePreview.current={session:s,settling:false};
+  paint(f);
+  assert.ok(env.rotatePreview.current,'active mid-drag rotate preview stays until release');
+  env.rotatePreview.current.settling=true;
+  paint(f);
+  assert.equal(env.rotatePreview.current,null,'settling rotate preview clears once the rendered frame paints');
 });
 
 // On the CPU a quick fitted frame is followed by its sharp one, which waits
@@ -91,4 +112,47 @@ test('opening a photo prevents the previous copy from repainting the cleared can
   pending[0]({close() { calls.push('close'); }});
   await new Promise(setImmediate);
   assert.deepEqual(calls, ['begin', 'finish', 'close', 'copy-bitmap-obsolete']);
+});
+
+test('slow preset hovers keep only the latest request and never publish a previous photo', async () => {
+  const start=source.indexOf('  const showHover = ');
+  const end=source.indexOf('\n  };',start);
+  assert.ok(start>0 && end>start);
+  const {code}=transformSync('hover.ts',source.slice(start,end+5));
+  const draws=[],requests=[],shown=[],navigator=[];
+  let timer;
+  const env={
+    window:{setTimeout(fn){timer=fn;},clearTimeout(){timer=null;}},
+    hoverToken:ref(0),presetHoverBusy:ref(false),hoverFrom:ref(null),hoverTimer:ref(0),hoverRendering:ref(null),
+    session:ref({idle:true}),viewport:()=>({w:1,h:1}),full:ref(null),viewZ:ref(null),
+    track:async promise=>await promise,perf:{time(_,fn){fn();}},placeLayers(){},
+    ImageData:class {constructor(pixels){this.pixels=pixels;}},
+    navigatorUpdates:{submit(update){navigator.push(update);}},
+    hoverCanvas:ref({getContext:()=>({putImageData(image){draws.push(image.pixels);}})}),
+    setHoverShown(value){shown.push(value);},
+  };
+  const hover=new Function('env',`with(env){${code}; return showHover;}`)(env);
+  const first=Promise.withResolvers();
+  const run=(id,wait)=>{
+    hover('tiles',async()=>{requests.push(id);await wait;return {width:1,height:1,pixels:id};},false);
+    return timer();
+  };
+  const pending=[run(1,first.promise),run(2),run(3)];
+  assert.deepEqual(requests,[1]);
+  first.resolve();
+  await Promise.all(pending);
+  assert.deepEqual(requests,[1,3]);
+  assert.deepEqual(draws,[3]);
+  assert.deepEqual(shown,['tiles']);
+  // the Navigator gets the one picture shown, until another hover replaces it
+  assert.equal(navigator.length,1);
+  assert.equal(navigator[0].source,env.hoverCanvas.current);
+  assert.equal(navigator[0].valid(),true);
+  const next=run(4);
+  assert.equal(navigator[0].valid(),false);
+  env.session.current={idle:true};
+  await next;
+  assert.deepEqual(draws,[3]);
+  assert.equal(navigator.length,1);
+  assert.equal(env.presetHoverBusy.current,false);
 });

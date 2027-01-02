@@ -711,7 +711,13 @@ export async function cropDragRotate(t) {
       const shown = await until(() => t.driver.observe(() => document.querySelector('.straighten-angle')?.textContent?.trim()), 'angle beside the pointer');
       assert.match(shown, turn > 0 ? /^\+\d/ : /^[-\u2212]\d/, `${label} shows a signed angle`);
       // the photo itself turns under the held pointer, before the release
-      await until(async () => (await t.driver.observe(read.photo))?.hash !== framedPhoto.hash, `the photo turns during the ${label} drag`);
+      // (either via live compositor rotation on the sharp canvas or a rendered frame)
+      await until(async () => {
+        const tf = await t.driver.observe(() => document.querySelector('canvas.layer.sharp')?.style.transform ?? '');
+        const m = /rotate\(([-+]?\d+(?:\.\d+)?)deg\)/.exec(tf);
+        if (m && (turn > 0 ? Number(m[1]) > 5 : Number(m[1]) < -5)) return true;
+        return (await t.driver.observe(read.photo))?.hash !== framedPhoto.hash;
+      }, `the photo turns during the ${label} drag`);
       await pause(1000);
       await t.evidence(`turning-${label}`);
     } finally {
@@ -720,6 +726,8 @@ export async function cropDragRotate(t) {
     await rotateIs(turn, label);
     await overlayShown();
     const turned = await settledPhoto(t, p => p.hash !== framedPhoto.hash);
+    await until(async () => !/rotate\(/.test(await t.driver.observe(() => document.querySelector('canvas.layer.sharp')?.style.transform ?? '')),
+      `compositor rotation clears after ${label} settles`);
     t.measure({ name: `drag-${label}`, value: await rotate(), hash: turned.hash, before: framedPhoto.hash });
     await t.evidence(`turned-${label}`);
     await undoRedo(t, 'undo');

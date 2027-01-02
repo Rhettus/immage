@@ -67,11 +67,17 @@ void engine_lock_dropping(const eng_lock_rank_t rank)
 }
 #endif
 
-// the base render a `cancel_base` can stop, by its client id, and the
-// latest id canceled: a cancel can come in before its base has started.
-// the request reader (_read_requests) and the main thread share them
+// a render a cancel can stop, by its client id, and the latest id
+// canceled: a cancel can come in before its render has started. the base
+// (`cancel_base`) and the full pipe's sharp frame (`cancel_render`, a frame
+// a newer edit has made out of date) each have one. the request reader
+// (_read_requests) and the main thread share them, under engine_cancel_lock
 GMutex engine_cancel_lock;
-static gint64 _base_running, _base_canceled;
+typedef struct { gint64 running, canceled; } _stoppable_t;
+static _stoppable_t _base_stop, _render_stop;
+// a match_camera under way, numbered with the bases, and its pipe while it renders
+static gint64 _match_running;
+static dt_dev_pixelpipe_t *_match_pipe;
 
 // foreground work comes first: the main loop's requests (renders, edits,
 // zoom) are what the user waits on, so the import and thumbnail threads
@@ -181,6 +187,14 @@ static GMutex _reply_lock;
 // matches untagged replies by it)
 static _Thread_local gint64 _request_rid = -1;
 
+static void _reply_write(FILE *out, const char *text)
+{
+  eng_lock(&_reply_lock, ENG_LOCK_REPLY);
+  fprintf(out, "%s\n", text);
+  fflush(out);
+  eng_unlock(&_reply_lock, ENG_LOCK_REPLY);
+}
+
 void engine_reply(FILE *out, JsonBuilder *b)
 {
   JsonGenerator *gen = json_generator_new();
@@ -188,11 +202,51 @@ void engine_reply(FILE *out, JsonBuilder *b)
   if(_request_rid >= 0 && JSON_NODE_HOLDS_OBJECT(root))
     json_object_set_int_member(json_node_get_object(root), "rid", _request_rid);
   json_generator_set_root(gen, root);
-  gchar *s = json_generator_to_data(gen, NULL);
-  eng_lock(&_reply_lock, ENG_LOCK_REPLY);
-  fprintf(out, "%s\n", s);
-  fflush(out);
-  eng_unlock(&_reply_lock, ENG_LOCK_REPLY);
+  gsize length = 0;
+  gchar *s = json_generator_to_data(gen, &length);
+  if(!s || !g_utf8_validate(s, length, NULL))
+  {
+    // Never leave the caller waiting for an answer it cannot decode. Copy only
+    // the correlation IDs from the bad root; request JSON made them valid UTF-8.
+    JsonBuilder *error = json_builder_new();
+    json_builder_begin_object(error);
+    json_builder_set_member_name(error, "ok");
+    json_builder_add_boolean_value(error, FALSE);
+    json_builder_set_member_name(error, "error");
+    json_builder_add_string_value(error, "engine reply was not valid UTF-8");
+    if(JSON_NODE_HOLDS_OBJECT(root))
+    {
+      JsonObject *object = json_node_get_object(root);
+      const char *ids[] = { "rid", "tag" };
+      for(guint k = 0; k < G_N_ELEMENTS(ids); k++)
+        if(json_object_has_member(object, ids[k]))
+        {
+          json_builder_set_member_name(error, ids[k]);
+          json_builder_add_value(error, json_node_copy(json_object_get_member(object, ids[k])));
+        }
+    }
+    json_builder_end_object(error);
+    JsonNode *error_root = json_builder_get_root(error);
+    JsonGenerator *error_gen = json_generator_new();
+    json_generator_set_root(error_gen, error_root);
+    gsize error_length = 0;
+    gchar *message = json_generator_to_data(error_gen, &error_length);
+    if(!message || !g_utf8_validate(message, error_length, NULL))
+    {
+      g_free(message);
+      message = g_strdup("{\"ok\":false,\"error\":\"engine reply was not valid UTF-8\"}");
+    }
+    _reply_write(out, message);
+    g_free(message);
+    json_node_unref(error_root);
+    g_object_unref(error_gen);
+    g_object_unref(error);
+    g_free(s);
+    json_node_unref(root);
+    g_object_unref(gen);
+    return;
+  }
+  _reply_write(out, s);
   g_free(s);
   json_node_unref(root);
   g_object_unref(gen);
@@ -217,39 +271,68 @@ static void _reply_error(FILE *out, const char *fmt, ...)
 }
 
 
-// FALSE when base `id` was canceled before it could start. a stop request
+// FALSE when `id` was canceled before it could start. a stop request
 // made before the run is kept by dt_dev_pixelpipe_process
 // (pixelpipe_hb.c), so only one left from an earlier run is cleared here
-static gboolean _base_start(const gint64 id)
+static gboolean _stoppable_start(_stoppable_t *s, dt_dev_pixelpipe_t *pipe, const gint64 id)
 {
   eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
-  dt_atomic_set_int(&_s.base.pipe.shutdown, DT_DEV_PIXELPIPE_STOP_NO);
-  const gboolean go = id > _base_canceled;
-  _base_running = go ? id : 0;
+  dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NO);
+  const gboolean go = id > s->canceled;
+  s->running = go ? id : 0;
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
   return go;
 }
 
-// whether the base just rendered was canceled meanwhile
-static gboolean _base_end(void)
+// whether the render just finished was canceled meanwhile
+static gboolean _stoppable_end(_stoppable_t *s, dt_dev_pixelpipe_t *pipe)
 {
   eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
-  const gboolean canceled = _base_running && _base_running <= _base_canceled;
-  _base_running = 0;
-  dt_atomic_set_int(&_s.base.pipe.shutdown, DT_DEV_PIXELPIPE_STOP_NO);
+  const gboolean canceled = s->running && s->running <= s->canceled;
+  s->running = 0;
+  dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NO);
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
   return canceled;
 }
 
-// every base up to `id`: the one rendering stops at its next module, as the
-// darkroom's pipes do for a new edit. a module late in the pipe finishes
-// all the same (pixelpipe_hb.c, _module_pipe_stop)
+// match_camera's part of it: whether the page still wants match `id` (0: one
+// that nothing stops), with the pipe it is about to render, or NULL
+gboolean engine_match_wanted(const gint64 id, dt_dev_pixelpipe_t *pipe)
+{
+  eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  const gboolean wanted = !id || id > _base_stop.canceled;
+  _match_running = wanted ? id : 0;
+  _match_pipe = wanted ? pipe : NULL;
+  eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  return wanted;
+}
+
+// every render up to `id`: the one running stops at its next module, as the
+// darkroom's pipes do for a new edit, and capture sharpening between its
+// passes (the darktable patch, capture.c). a module late in the pipe
+// finishes all the same (pixelpipe_hb.c, _module_pipe_stop). the caller
+// holds engine_cancel_lock
+static void _stoppable_cancel_locked(_stoppable_t *s, dt_dev_pixelpipe_t *pipe, const gint64 id)
+{
+  s->canceled = MAX(s->canceled, id);
+  if(s->running && s->running <= id)
+    dt_atomic_set_int(&pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
+}
+
+static void _cancel_render(const gint64 id)
+{
+  eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+  _stoppable_cancel_locked(&_render_stop, &_s.pipe, id);
+  eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
+}
+
+// every base up to `id`, and a match_camera numbered with them
 static void _cancel_base(const gint64 id)
 {
   eng_lock(&engine_cancel_lock, ENG_LOCK_CANCEL);
-  _base_canceled = MAX(_base_canceled, id);
-  if(_base_running && _base_running <= id)
-    dt_atomic_set_int(&_s.base.pipe.shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
+  _stoppable_cancel_locked(&_base_stop, &_s.base.pipe, id);
+  if(_match_pipe && _match_running && _match_running <= id)
+    dt_atomic_set_int(&_match_pipe->shutdown, DT_DEV_PIXELPIPE_STOP_NODES);
   eng_unlock(&engine_cancel_lock, ENG_LOCK_CANCEL);
 }
 
@@ -343,6 +426,9 @@ static gboolean _cmd_open(JsonObject *req, JsonBuilder *b, char **err)
 // a raw gets the client's raw-only defaults, as Lightroom's do
   json_builder_set_member_name(b, "raw");
   json_builder_add_boolean_value(b, dt_image_is_raw(&_s.dev.image_storage));
+// small pictures of it need no demosaic of the full raw
+  json_builder_set_member_name(b, "reduced");
+  json_builder_add_boolean_value(b, session_reduced());
 // display-referred, already tone-mapped formats (JPEG, SDR PNG/WebP/HEIC/TIFF)
   json_builder_set_member_name(b, "ldr");
   json_builder_add_boolean_value(b, dt_image_is_ldr(&_s.dev.image_storage));
@@ -435,6 +521,8 @@ static gboolean _cmd_thumb(JsonObject *req, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+static void _rest(void);
+
 static gboolean _cmd_prefetch(JsonObject *req, JsonBuilder *b, char **err)
 {
 // the reply does not wait for the decode. `imgids` in the order to
@@ -447,6 +535,14 @@ static gboolean _cmd_prefetch(JsonObject *req, JsonBuilder *b, char **err)
   for(guint k = 0; k < n; k++)
     list[k] = ids ? json_array_get_int_element(ids, k) : json_object_get_int_member_with_default(req, "imgid", 0);
   library_prefetch(list, n);
+  return TRUE;
+}
+
+// the open photo is out of sight (the grid is up): its render caches are cut
+// now rather than after _REST_US
+static gboolean _cmd_rest(JsonObject *req, JsonBuilder *b, char **err)
+{
+  _rest();
   return TRUE;
 }
 
@@ -516,6 +612,12 @@ static gboolean _cmd_capture_times(JsonObject *req, JsonBuilder *b, char **err)
 static gboolean _cmd_meta_set(JsonObject *req, JsonBuilder *b, char **err)
 {
   if(!library_meta_set(json_object_get_int_member_with_default(req, "imgid", 0), req, err)) return FALSE;
+  return TRUE;
+}
+
+static gboolean _cmd_location_set(JsonObject *req, JsonBuilder *b, char **err)
+{
+  if(!library_location_set(json_object_get_int_member_with_default(req, "imgid", 0), req, b, err)) return FALSE;
   return TRUE;
 }
 
@@ -895,10 +997,11 @@ static gboolean _cmd_set(JsonObject *req, JsonBuilder *b, char **err)
   JsonObject *refine = json_object_has_member(req, "refine")
     ? json_object_get_object_member(req, "refine") : NULL;
   const int priority = json_object_get_int_member_with_default(req, "priority", 0);
-  if(!op || !session_set(op, field, value, params, has_enabled, enabled, after, before, instance, mask, anchored, invert, opacity,
-                  refine, priority, err))
-    return FALSE;
-  return TRUE;
+  _s.in_set = TRUE;
+  const gboolean ok = op && session_set(op, field, value, params, has_enabled, enabled, after, before, instance, mask,
+                                        anchored, invert, opacity, refine, priority, err);
+  _s.in_set = FALSE;
+  return ok;
 }
 
 static gboolean _cmd_color_profiles(JsonObject *req, JsonBuilder *b, char **err)
@@ -1093,12 +1196,29 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   }
   const gboolean diagnostic = wavelet || tone_mask || color_mask || balance_mask || filmic_mask
     || colorzones_mask || satcurve_mask || contrast_mask;
+  const gboolean warmup = json_object_get_boolean_member_with_default(req, "warmup", FALSE);
+  if(warmup && (diagnostic || !json_object_get_boolean_member_with_default(req, "draft", FALSE)
+                || json_object_get_boolean_member_with_default(req, "base", FALSE)
+                || json_object_has_member(req, "out") || json_object_has_member(req, "rgba")
+                || json_object_has_member(req, "have")))
+  {
+    *err = g_strdup("warmup requires a draft without output");
+    return FALSE;
+  }
 // "draft": a slider drag's frame, on the drag pipe so the main pipe's
 // cache keeps the full frame's earlier modules for the release. "base":
 // the idle whole-image render, on the base pipe and a GPU if one is free
   dt_engine_follower_t *f = diagnostic || json_object_get_boolean_member_with_default(req, "draft", FALSE) ? &_s.drag
     : json_object_get_boolean_member_with_default(req, "base", FALSE) ? &_s.base : NULL;
-  if(f && !session_follower_ready(f, err)) return FALSE;
+  // a quick frame may come back smaller than asked (session_drag_ready)
+  int width = json_object_get_int_member_with_default(req, "width", 2048);
+  int height = json_object_get_int_member_with_default(req, "height", 2048);
+  if(f == &_s.drag
+     && !session_drag_ready(diagnostic, json_object_has_member(req, "scale"), &width, &height,
+                            json_object_get_boolean_member_with_default(req, "reduced", FALSE),
+                            json_object_get_boolean_member_with_default(req, "quick", FALSE), err))
+    return FALSE;
+  if(f && f != &_s.drag && !session_follower_ready(f, err)) return FALSE;
   if(!f) session_pipe_ready();
   dt_dev_pixelpipe_t *pipe = f ? &f->pipe : &_s.pipe;
   dt_dev_pixelpipe_iop_t *wavelet_piece = NULL;
@@ -1245,9 +1365,11 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     }
     wavelet_scale = requested;
   }
-// a base's id, which `cancel_base` names; without one it runs to the end
-  const gint64 base_id = f == &_s.base ? json_object_get_int_member_with_default(req, "id", 0) : 0;
-  if(base_id && !_base_start(base_id))
+// a base's id, which `cancel_base` names, or the full pipe's, which
+// `cancel_render` names; without one it runs to the end
+  const gint64 stop_id = f == &_s.base || !f ? json_object_get_int_member_with_default(req, "id", 0) : 0;
+  _stoppable_t *const stop = !stop_id ? NULL : f ? &_base_stop : &_render_stop;
+  if(stop && !_stoppable_start(stop, pipe, stop_id))
   {
     *err = g_strdup("canceled");
     return FALSE;
@@ -1301,7 +1423,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
   const char *rgba = json_object_get_string_member_with_default(req, "rgba", NULL);
   preview_output_t output = { .path = rgba };
 // PPM and non-byte consumers retain their ordinary owned back buffer.
-  preview_output_t *sink = rgba && !ppm ? &output : NULL;
+  preview_output_t *sink = warmup || (rgba && !ppm) ? &output : NULL;
   const int cl_errors = darktable.opencl->error_count;
   dt_hash_t wavelet_hash = DT_INVALID_HASH;
   const dt_dev_pixelpipe_display_mask_t saved_display = pipe->mask_display;
@@ -1364,8 +1486,7 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     balance_piece->hash = dt_hash(hash, checker_2, sizeof(checker_2));
     display_balance_mask(balance_piece, balance_mode, checker_size, checker_1, checker_2);
   }
-  const gboolean ok = session_render(pipe, devid, json_object_get_int_member_with_default(req, "width", 2048),
-                              json_object_get_int_member_with_default(req, "height", 2048),
+  const gboolean ok = session_render(pipe, devid, width, height,
                               json_object_get_double_member_with_default(req, "scale", 0.0),
                               json_object_get_int_member_with_default(req, "x", 0),
                               json_object_get_int_member_with_default(req, "y", 0),
@@ -1412,15 +1533,18 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
     pipe->mask_display = saved_display;
     pipe->bypass_blendif = saved_bypass;
   }
-  if(base_id && _base_end() && !ok)
+  if(stop && _stoppable_end(stop, pipe) && !ok)
   {
     // a stop on the GPU leaves the previous module's cacheline holding a
     // hash but no pixels: its data was on the device only, and the early
     // shutdown test releases it without invalidating the line
     // (pixelpipe_hb.c, _pipe_has_shutdown in _dev_pixelpipe_process_rec).
     // the darkroom rebuilds its pipes after such a stop; this one is kept.
-    // a CPU's lines are written whole, so they stay
-    if(devid > DT_DEVICE_CPU) dt_dev_pixelpipe_cache_flush(pipe);
+    // a CPU's lines are written whole, so they stay. the full pipe gets no
+    // device here but darktable locks one itself when OpenCL runs
+    // (dt_dev_pixelpipe_process), and pipe->devid is back to the CPU by now
+    if(devid > DT_DEVICE_CPU || (devid == DT_DEVICE_NONE && dt_opencl_running()))
+      dt_dev_pixelpipe_cache_flush(pipe);
     g_free(*err);
     *err = g_strdup("canceled");
   }
@@ -1438,10 +1562,13 @@ static gboolean _cmd_render(JsonObject *req, JsonBuilder *b, char **err)
 // a pipe that failed on its device and was rerun on the CPU
 // (pixelpipe_hb.c, dt_dev_pixelpipe_process); the GPU check reads it
   engine_add_int(b, "cl_errors", darktable.opencl->error_count - cl_errors);
+  // the drag pipe on the reduced raw measures the reduced image; the page
+  // places every frame by the full raw's size (session_drag_ready)
+  const float full = f == &_s.drag && _s.drag.small ? _s.small_iscale : 1.0f;
   json_builder_set_member_name(b, "full_width");
-  json_builder_add_int_value(b, pipe->processed_width);
+  json_builder_add_int_value(b, lroundf(pipe->processed_width * full));
   json_builder_set_member_name(b, "full_height");
-  json_builder_add_int_value(b, pipe->processed_height);
+  json_builder_add_int_value(b, lroundf(pipe->processed_height * full));
   json_builder_set_member_name(b, "x");
   json_builder_add_int_value(b, ox);
   json_builder_set_member_name(b, "y");
@@ -1653,6 +1780,14 @@ static dt_iop_module_t *_auto_target(JsonObject *req, const char *op, char **err
     return NULL;
   }
   return module;
+}
+
+// AgX's settings `fields` as they bring the open photo closest to its
+// camera's JPEG: the file beside it, or else its embedded preview.
+// `exposure` is the exposure module as the app starts a photo
+static gboolean _cmd_match_camera(JsonObject *req, JsonBuilder *b, char **err)
+{
+  return match_camera(req, b, err);
 }
 
 static gboolean _cmd_agx_auto(JsonObject *req, JsonBuilder *b, char **err)
@@ -2242,7 +2377,7 @@ static gboolean _cmd_preview(JsonObject *req, JsonBuilder *b, char **err)
   const char *rgba = json_object_get_string_member_with_default(req, "rgba", NULL);
   if(!rgba || !session_preview(req, &w, &h, err)) return FALSE;
   session_pixels_t pixels;
-  if(!session_pixels_get(&_s.ppipe, &pixels))
+  if(!session_pixels_get(_s.preview, &pixels))
   {
     *err = g_strdup("the preview left no pixels");
     return FALSE;
@@ -2254,7 +2389,7 @@ static gboolean _cmd_preview(JsonObject *req, JsonBuilder *b, char **err)
     *err = g_strdup_printf("could not write '%s'", rgba);
     return FALSE;
   }
-  session_settle(&_s.ppipe);
+  session_settle(_s.preview);
   json_builder_set_member_name(b, "width");
   json_builder_add_int_value(b, w);
   json_builder_set_member_name(b, "height");
@@ -2329,6 +2464,7 @@ static const eng_cmd_t _commands[] =
   { "thumb", _cmd_thumb, 0 },
   { "analysis_preview", _cmd_analysis_preview, 0 },
   { "prefetch", _cmd_prefetch, 0 },
+  { "rest", _cmd_rest, 0 },
   { "meta", _cmd_meta, 0 },
   { "keywords", _cmd_keywords, 0 },
   { "data_backup", _cmd_data_backup, 0 },
@@ -2338,6 +2474,7 @@ static const eng_cmd_t _commands[] =
   { "keywords_set", _cmd_keywords_set, 0 },
   { "capture_times", _cmd_capture_times, 0 },
   { "meta_set", _cmd_meta_set, 0 },
+  { "location_set", _cmd_location_set, 0 },
   { "export", _cmd_export, 0 },
   { "print", _cmd_print, 0 },
   { "print_profiles", _cmd_print_profiles, 0 },
@@ -2437,6 +2574,7 @@ static const eng_cmd_t _commands[] =
   { "toneequal_auto", _cmd_toneequal_auto, _CMD_NEEDS_OPEN },
   { "tone_key", _cmd_tone_key, _CMD_NEEDS_OPEN },
   { "agx_auto", _cmd_agx_auto, _CMD_NEEDS_OPEN },
+  { "match_camera", _cmd_match_camera, _CMD_NEEDS_OPEN },
   { "exposure_pick", _cmd_exposure_pick, _CMD_NEEDS_OPEN },
   { "exposure_info", _cmd_exposure_info, _CMD_NEEDS_OPEN },
   { "rgblevels_pick", _cmd_rgblevels_pick, _CMD_NEEDS_OPEN },
@@ -2469,6 +2607,7 @@ static const eng_cmd_t _commands[] =
   { "close", _cmd_close, _CMD_NEEDS_OPEN },
   { "quit", _cmd_quit, 0 },
   { "cancel_base", _cmd_reader_only, _CMD_NEEDS_OPEN },
+  { "cancel_render", _cmd_reader_only, _CMD_NEEDS_OPEN },
   { "export_release", _cmd_reader_only, _CMD_NEEDS_OPEN },
   { "merge_cancel", _cmd_reader_only, _CMD_NEEDS_OPEN },
 };
@@ -2532,6 +2671,9 @@ static void _handle(JsonObject *req, FILE *out)
     err = g_strdup_printf("'%s' needs the photo opened with its pipe", cmd);
     goto fail;
   }
+  // nodes a run of `set`s left to rebuild (in_set) are rebuilt before any
+  // other command, which may read the main pipe's nodes or size
+  if(g_strcmp0(cmd, "set") && (_s.pipe_pending & DT_DEV_PIPE_REMOVE)) session_pipe_ready();
   if(!entry->fn(req, b, &err)) goto fail;
 
   if(_s.open && (entry->flags & _CMD_EDITS)) _s.unsaved = TRUE;
@@ -2587,6 +2729,11 @@ static char _end_of_input[] = "";
 // lines the next edit reuses stay. under memory pressure the caches are
 // emptied before a request, at most once a while (_trim)
 #define _IDLE_TRIM_US (20 * G_USEC_PER_SEC)
+// after this long, each pipe is cut to a small share of darktable's memory, as
+// its cache can hold 1/8 of it for as long as the photo stays open. the steps
+// the next edit starts from stay (_demote_but_next)
+#define _REST_US (60 * G_USEC_PER_SEC)
+#define _REST_FRACTION 64
 #define _PRESSURE_POLL_US (2 * G_USEC_PER_SEC)
 #define _PRESSURE_TRIM_US (5 * G_USEC_PER_SEC)
 
@@ -2648,13 +2795,73 @@ gboolean engine_memory_pressure(void)
 #endif
 }
 
+// lets checkmem take the lines darktable marks important. it takes only those
+// aged past 1, and an important one counts up from -entries, so a pipe's 64
+// lines stayed whatever its limit. they keep their order: the newest go last
+static void _demote_lines(dt_dev_pixelpipe_cache_t *cache)
+{
+  for(int k = DT_PIPECACHE_MIN; k < cache->entries; k++)
+    if(cache->used[k] < 0) cache->used[k] += cache->entries + 2;
+}
+
+// the cache line that goes into the module edited last, 0 if there is none: the
+// newest one of the enabled module before it. one that was switched off since
+// has lines of its own, which are still valid
+static int _edited_input(dt_dev_pixelpipe_t *pipe)
+{
+  const dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
+  int order = 0;
+  const GList *n = pipe->nodes;
+  // only compared: the module may have gone since
+  for(; n; n = g_list_next(n))
+  {
+    const dt_dev_pixelpipe_iop_t *piece = n->data;
+    if(piece->module == _s.dev.history_last_module) break;
+    if(piece->enabled) order = piece->module->iop_order;
+  }
+  if(!n) return 0;
+  int input = 0;
+  for(int k = DT_PIPECACHE_MIN; k < cache->entries; k++)
+  {
+    if(!cache->data[k] || cache->hash[k] == DT_INVALID_HASH
+       || cache->ioporder[k] <= 0 || cache->ioporder[k] > order) continue;
+    // these are important lines, which count up from -entries: the least is the newest
+    if(!input || cache->ioporder[k] > cache->ioporder[input]
+       || (cache->ioporder[k] == cache->ioporder[input] && cache->used[k] < cache->used[input]))
+      input = k;
+  }
+  return input;
+}
+
+// _demote_lines, but for the lines the next edit starts from: what goes into
+// the module edited last, and with `picture` the scaled picture other modules'
+// edits start from. oldest first would take just these, the start of the pipe,
+// and leave its end, which the next edit replaces anyway
+static void _demote_but_next(dt_dev_pixelpipe_t *pipe, const gboolean picture)
+{
+  dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
+  const int input = _edited_input(pipe);   // by `used`, which the next line changes
+  _demote_lines(cache);
+  if(input) cache->used[input] = -cache->entries;
+  for(int k = DT_PIPECACHE_MIN; picture && k < cache->entries; k++)
+    if(cache->data[k] && cache->hash[k] != DT_INVALID_HASH && cache->hash[k] == cache->checkpoints[0])
+      cache->used[k] = -cache->entries;
+}
+
 // idle: only what is invalid or over its limit goes, so a pause leaves the
 // lines the next edit reuses. pressure: darktable's own trim, which empties
 // every cache but the lines in use below 6 GB of available memory. halving
 // the limits instead kept about 2.5 GB through a film render on a 12 GB
-// computer, and the next render's 2 GB peak then left under 1 GB free
-static void _trim_pipe(dt_dev_pixelpipe_t *pipe, const gboolean pressure)
+// computer, and the next render's 2 GB peak then left under 1 GB free.
+// `held`: the pipe keeps the edited module's input, or each trim during a
+// drag would have its next frame run from the raw
+static void _trim_pipe(dt_dev_pixelpipe_t *pipe, const gboolean pressure, const gboolean held)
 {
+  if(pressure)
+  {
+    if(held) _demote_but_next(pipe, FALSE);
+    else _demote_lines(&pipe->cache);
+  }
   dt_dev_pixelpipe_cache_checkmem(pipe, pressure);
 }
 
@@ -2671,22 +2878,109 @@ void engine_trim_memory(void)
 #endif
 }
 
+// background jobs done, which freed memory: macOS counts what the C library
+// keeps of it as the engine's, gigabytes after a few full renders. a worker
+// adds one as its last step; the rest is the main loop's own
+static gint _work_done = 0;
+static gint _work_given = 0;     // _work_done at the last give-back
+static gint64 _work_since = 0;   // when the main loop first saw more than that
+#define _WORK_TRIM_US (10 * G_USEC_PER_SEC)
+
+void engine_trim_later(void)
+{
+  g_atomic_int_inc(&_work_done);
+}
+
+// on the main loop. a job ending meanwhile counts for the next time
+static void _give_back(void)
+{
+  _work_given = g_atomic_int_get(&_work_done);
+  _work_since = 0;
+  engine_trim_memory();
+}
+
+// each quiet tick of the main loop: gives back once no job is left and none
+// has ended since the tick before, so that a run of jobs (a thumbnail burst,
+// photos analyzed one by one) costs one, and a long run one in _WORK_TRIM_US
+static void _give_back_after_work(const gint64 now)
+{
+  static gint before = 0;
+  // the jobs left first: one adds to _work_done before it stops counting there
+  const gboolean busy = library_thumbs_queued() > 0 || g_atomic_int_get(&export_jobs) > 0;
+  const gint done = g_atomic_int_get(&_work_done);
+  const gboolean settled = !busy && done == before;
+  before = done;
+  if(done == _work_given) return;
+  if(!_work_since) _work_since = now;
+  if(!settled && now - _work_since < _WORK_TRIM_US) return;
+  const gint64 start = g_get_monotonic_time();
+  _give_back();
+  fprintf(stderr, "[engine] gave back memory after background work %.1f ms\n",
+          (g_get_monotonic_time() - start) / 1000.0);
+}
+
+// test only (IMMAGE_TEST_REST_MS): a shorter _REST_US
+static gint64 _rest_us(void)
+{
+  const char *ms = g_getenv("IMMAGE_TEST_REST_MS");
+  return ms ? g_ascii_strtoll(ms, NULL, 10) * 1000 : _REST_US;
+}
+
+// how many bytes the pipe's cache gave back
+static size_t _rest_pipe(dt_dev_pixelpipe_t *pipe, const gboolean held)
+{
+  dt_dev_pixelpipe_cache_t *cache = &pipe->cache;
+  const size_t before = cache->allmem;
+  // 0 has no limit to cut (dt_dev_pixelpipe_cache_checkmem)
+  const int32_t fraction = cache->mem_fraction;
+  if(fraction) cache->mem_fraction = MAX(fraction, _REST_FRACTION);
+  if(fraction && before > dt_get_available_mem() / cache->mem_fraction)
+  {
+    if(held) _demote_but_next(pipe, TRUE);
+    else _demote_lines(cache);
+  }
+  dt_dev_pixelpipe_cache_checkmem(pipe, FALSE);
+  cache->mem_fraction = fraction;
+  return before - MIN(before, cache->allmem);
+}
+
+// a long pause: called on the main loop, so no pipe of the session runs. the
+// C library gives back its freed pages even when no line went
+static void _rest(void)
+{
+  size_t freed = 0;
+  if(_s.open && !_s.pipeless)
+  {
+    freed += _rest_pipe(&_s.pipe, TRUE);
+    if(_s.ppipe_ok) freed += _rest_pipe(&_s.ppipe, FALSE);
+    if(_s.spipe_ok) freed += _rest_pipe(&_s.spipe, FALSE);
+    if(_s.drag.ok) freed += _rest_pipe(&_s.drag.pipe, TRUE);
+    if(_s.base.ok) freed += _rest_pipe(&_s.base.pipe, FALSE);
+    if(_s.check.ok) freed += _rest_pipe(&_s.check.pipe, FALSE);
+  }
+  _give_back();
+  fprintf(stderr, "[engine] idle: freed %zu MB of the open photo's render caches\n", freed >> 20);
+}
+
 static void _trim(const gboolean pressure)
 {
   if(_s.open && !_s.pipeless)
   {
-    _trim_pipe(&_s.pipe, pressure);
-    if(_s.ppipe_ok) _trim_pipe(&_s.ppipe, pressure);
-    if(_s.drag.ok) _trim_pipe(&_s.drag.pipe, pressure);
-    if(_s.base.ok) _trim_pipe(&_s.base.pipe, pressure);
-    if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure);
+    _trim_pipe(&_s.pipe, pressure, TRUE);
+    if(_s.ppipe_ok) _trim_pipe(&_s.ppipe, pressure, FALSE);
+    if(_s.spipe_ok) _trim_pipe(&_s.spipe, pressure, FALSE);
+    if(_s.drag.ok) _trim_pipe(&_s.drag.pipe, pressure, TRUE);
+    if(_s.base.ok) _trim_pipe(&_s.base.pipe, pressure, FALSE);
+    if(_s.check.ok) _trim_pipe(&_s.check.pipe, pressure, FALSE);
   }
-  engine_trim_memory();
+  if(pressure) library_pixels_release(TRUE);
+  _give_back();
 }
 
 // stdin is read on a thread of its own, so a `cancel_base` (written by the
-// client while it waits on a base's reply) stops that base at once, and a
-// `merge_cancel` a merge before its next photo. neither gets a reply. a
+// client while it waits on a base's reply) stops that base at once, a
+// `cancel_render` the full pipe's sharp frame a newer edit has made out of
+// date, and a `merge_cancel` a merge before its next photo. none gets a reply. a
 // tagged `thumb` and `meta` go to the thumbnail threads (library_thumb_run), a tagged
 // `export`, `export_release`, `hdr_merge`, `pano_merge`, `pano_preview`,
 // `enhance_check`, `enhance_apply` or `roundtrip_test` to the export thread (export_run), a tagged `import` to
@@ -2711,7 +3005,8 @@ static gpointer _read_requests(gpointer data)
   {
     gboolean taken = FALSE;
     if(strstr(line->str, "\"tag\"")
-       || (line->len < 1024 && (strstr(line->str, "\"cancel_base\"") || strstr(line->str, "\"merge_cancel\""))))
+       || (line->len < 1024 && (strstr(line->str, "\"cancel_base\"") || strstr(line->str, "\"cancel_render\"")
+                                || strstr(line->str, "\"merge_cancel\""))))
     {
       JsonParser *parser = json_parser_new();
       if(json_parser_load_from_data(parser, line->str, line->len, NULL)
@@ -2723,6 +3018,12 @@ static gpointer _read_requests(gpointer data)
         {
           fprintf(stderr, "[engine] > %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
           _cancel_base(json_object_get_int_member_with_default(req, "id", 0));
+          taken = TRUE;
+        }
+        else if(!g_strcmp0(cmd, "cancel_render"))
+        {
+          fprintf(stderr, "[engine] > %.*s\n", (int)strcspn(line->str, "\r\n"), line->str);
+          _cancel_render(json_object_get_int_member_with_default(req, "id", 0));
           taken = TRUE;
         }
         else if(!g_strcmp0(cmd, "merge_cancel"))
@@ -2941,7 +3242,8 @@ int main(int argc, char **argv)
   _reply_out = out;
   g_thread_unref(g_thread_new("requests", _read_requests, requests));
   _pressure_watch();
-  gboolean quit = FALSE, trimmed = TRUE;
+  gboolean quit = FALSE, trimmed = TRUE, rested = TRUE;
+  const gint64 rest_us = _rest_us();
   gint64 last_request = g_get_monotonic_time(), last_trim = 0;
   char *line;
   while(!quit)
@@ -2958,6 +3260,18 @@ int main(int argc, char **argv)
         trimmed = TRUE;
         last_trim = now;
       }
+      if(now - last_request >= _IDLE_TRIM_US) library_pixels_release(FALSE);
+      if(!rested && now - last_request >= rest_us)
+      {
+        _rest();
+        rested = TRUE;
+      }
+      _give_back_after_work(now);
+#ifdef HAVE_AI
+      ai_denoise_idle_release();
+      export_upscale_idle_release();
+      clip_idle_release();
+#endif
       continue;
     }
     if(line == _end_of_input) break;
@@ -2966,7 +3280,7 @@ int main(int argc, char **argv)
       _trim(TRUE);
       last_trim = now;
     }
-    trimmed = FALSE;
+    trimmed = rested = FALSE;
     // each request's start, which a crash's backtrace then follows; shapes
     // can run to megabytes
     fprintf(stderr, "[engine] > %.*s\n", (int)MIN(300, strcspn(line, "\r\n")), line);

@@ -82,7 +82,7 @@ export function KeywordInput({ attached, known, onAdd, addOnBlur = false, autoFo
   // known keywords whose name, or a level of it, starts with what is typed;
   // those whose own name does come first
   const query = parseKeyword(draft.split(",").pop()!);
-  const hiddenList = useSyncExternalStore(subscribeKeywords, hiddenSnapshot);
+  const hiddenList = useSyncExternalStore(subscribeKeywords, hiddenSnapshot, hiddenSnapshot);
   const hidden = useMemo(() => new Set(parseKeywordList(hiddenList)), [hiddenList]);
   const suggestions = useMemo(() => {
     if (!query || hidden.has(query)) return [];
@@ -134,10 +134,14 @@ export function KeywordInput({ attached, known, onAdd, addOnBlur = false, autoFo
 }
 
 // the chips of a list of keywords, each taken off with its ×
-export function KeywordChips({ keywords, onRemove }: { keywords: string[]; onRemove: (name: string) => void }) {
+export function KeywordChips({ keywords, loading = false, onRemove }: {
+  keywords: string[];
+  loading?: boolean;
+  onRemove: (name: string) => void;
+}) {
   return (
-    <div className="kw-chips">
-      {keywords.length === 0 && <span className="kw-none">{t("library.keywording.none")}</span>}
+    <div className="kw-chips" aria-busy={loading || undefined}>
+      {keywords.length === 0 && <span className="kw-none">{loading ? "\u00a0" : t("library.keywording.none")}</span>}
       {keywords.map((k) => (
         <span key={k} className="kw-chip" title={path(k)}>
           {leaf(k)}
@@ -149,8 +153,9 @@ export function KeywordChips({ keywords, onRemove }: { keywords: string[]; onRem
   );
 }
 
-export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true, onToggle, suggest }: {
-  keywords: string[] | null;     // the open photo's; null while there is none
+export function KeywordingPanel({ keywords, loading = false, known, onAdd, onRemove, open = true, onToggle, suggest }: {
+  keywords: string[] | null;     // the open photo's; null while there is none or while loading
+  loading?: boolean;             // true while an inspected photo's keywords are still being read
   known: string[];               // every keyword ever used
   onAdd: (names: string[]) => void;
   onRemove: (name: string) => void;
@@ -158,11 +163,11 @@ export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true,
   onToggle?: (alt: boolean) => void;
   suggest?: SuggestSource & { onAccept: (name: string, ids: number[]) => void };
 }) {
-  const snapshot = useSyncExternalStore(subscribeKeywords, recentSnapshot);
+  const snapshot = useSyncExternalStore(subscribeKeywords, recentSnapshot, recentSnapshot);
   const recent = useMemo(() => parseKeywordList(snapshot), [snapshot]);
   const attached = useMemo(() => new Set(keywords ?? []), [keywords]);
 
-  const hiddenList = useSyncExternalStore(subscribeKeywords, hiddenSnapshot);
+  const hiddenList = useSyncExternalStore(subscribeKeywords, hiddenSnapshot, hiddenSnapshot);
   const hidden = useMemo(() => parseKeywordList(hiddenList), [hiddenList]);
   const edited = settings.get(EDITED_KEYWORDS_KEY) ?? "";
   const excluded = useMemo(() => [...loadEditedKeywords(), ...hidden], [edited, hidden]);
@@ -180,10 +185,10 @@ export function KeywordingPanel({ keywords, known, onAdd, onRemove, open = true,
     storeKeywordLists(parseKeywordList(recentSnapshot()).filter((name) => name !== keyword), hidden);
   };
 
-  if (!keywords) return null;
+  if (!keywords && !loading) return null;
   const content = (
     <div className={onToggle ? "kw-body" : "keyword-dialog-content"}>
-      <KeywordChips keywords={keywords} onRemove={onRemove} />
+      <KeywordChips keywords={keywords ?? []} loading={loading} onRemove={onRemove} />
       <KeywordInput attached={attached} known={known} onAdd={add} />
       {suggest && open && (
         <KeywordSuggestions source={suggest} known={known} recent={recent} excluded={excluded}

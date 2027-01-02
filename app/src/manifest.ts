@@ -19,6 +19,9 @@ import { channelPointsFromLinear, channelPointsToLinear, fromParams as readCurve
          nodeFields, paramsToPoints, pointsToParams, toParams as writeCurve, type Parametric,
          type Point } from "./tonecurve";
 import { autoCrop } from "./transform";
+import { BALLS, colorbalanceOn, colorbalanceParams, colorequalOn, colorequalParams, curveOn, hasRecord,
+         MOOD_C985, MOOD_IDS, MOOD_L22, MOOD_L50, MOOD_MASK, MOOD_OWN, MOOD_SUBJECT, hueId, moodNeutral, muteOn,
+         muteParams, RANGE, readRecord, harmonyParams, harmonyOn, HARM_HUE, rgbcurveFields, rgbcurveParams, subjectEv, surroundEv } from "./moodModel";
 import { clampStrength, lookAdds, lookXFromClarity, lookYFromExposure, STRENGTH_MAX, STRENGTH_MIN } from "./lookPadModel";
 import { CZ_CATMULL_ROM, CZ_HUE, CZ_MAX_NODES, czDefaultPoints, czMinNodes, type CzPage } from "./colorzones";
 import { fromNodes, toNodes } from "./colorequal";
@@ -41,9 +44,9 @@ export type ImageContext = { sensorWidth: number; sensorHeight: number; orientat
 
 const swapsAxes = (ctx: ImageContext) => (ctx.orientation & 4) !== 0;
 // an odd number of reflections mirrors the image, which reverses a rotation
-const mirrored = (ctx: ImageContext) =>
+export const mirrored = (ctx: ImageContext) =>
   ((ctx.orientation & 1) + ((ctx.orientation >> 1) & 1) + ((ctx.orientation >> 2) & 1)) % 2 === 1;
-const displayed = (ctx: ImageContext) => swapsAxes(ctx)
+export const displayed = (ctx: ImageContext) => swapsAxes(ctx)
   ? { w: ctx.sensorHeight, h: ctx.sensorWidth } : { w: ctx.sensorWidth, h: ctx.sensorHeight };
 
 export type Control = {
@@ -89,6 +92,9 @@ export type Control = {
   // a control other than a slider read back past min and max rather than
   // clamped, as every slider is (session.ts, snap)
   readsPast?: boolean;
+  // set by a tool, not by the user (Mood's measurements of the photo):
+  // never listed as a slider, to assistants or to keyboard adjust
+  internal?: boolean;
 };
 
 // the text the value editor opens with, in the units the readout shows
@@ -151,6 +157,13 @@ export type ModuleMap = {
   // the controls of a merged map that a mask's strength cannot scale (a
   // hue, a pivot): masks share an instance only when these are equal
   fixed?: string[];
+  // runs on a mask's area (Mood's light on its subject): the mask by name,
+  // inverted for its surroundings, with this instance's own refinement.
+  // null leaves the instance on the whole photo
+  mask?: (v: Values) => { name: string; invert: boolean; refine?: { feather: number; blur: number } } | null;
+  // read while the module is off too: it holds settings that are not
+  // rendered (Mood's record, kept by the engine's _holds_named_instance)
+  readOff?: boolean;
 };
 
 export type ControlPreset = { label: string; values: Values; swatch?: string };
@@ -616,15 +629,22 @@ export const NO_TM_CHOICES: Record<string, number> = {
   mod_saturation: MOD_CBRGB,
 };
 // choices for a photo with no tone mapper (non-RAW / LDR or TM_NONE): same
-// non-tone-mapper modules as masks (color balance rgb and exposure)
+// non-tone-mapper modules as masks (color balance rgb and exposure). made once
+// for each choice: a new object would draw its slider again at every render
+const nonTmChoices = new WeakMap<ModuleChoice, ModuleChoice>();
 export const nonTmModuleChoice = (c: ModuleChoice): ModuleChoice => {
   if (!(c.control in NO_TM_CHOICES)) return c;
-  const fallback = NO_TM_CHOICES[c.control];
-  return {
-    ...c,
-    options: c.options.filter((o) => o.value !== MOD_TM)
-      .map((o) => ({ ...o, preferred: o.value === fallback })),
-  };
+  let made = nonTmChoices.get(c);
+  if (!made) {
+    const fallback = NO_TM_CHOICES[c.control];
+    made = {
+      ...c,
+      options: c.options.filter((o) => o.value !== MOD_TM)
+        .map((o) => ({ ...o, preferred: o.value === fallback })),
+    };
+    nonTmChoices.set(c, made);
+  }
+  return made;
 };
 const MOD_BW_CALIBRATION = 0, MOD_BW_EQUALIZER = 1;
 const shared = (value: number, op: string, name: string, preferred: boolean): ModuleOption =>
@@ -870,15 +890,19 @@ export const AGX_PROFILES: UserProfile[] = [
               curve_toe_power: 1.61, curve_shoulder_power: 3.02 } },
   { value: 16, label: "Smooth", params: { ...AGX_LOOK, ...SMOOTH_PRIMARIES } },
 ];
+// Match Camera: AgX fitted to the photo's own camera JPEG (the engine's
+// match_camera), so its settings are the photo's and not a list's
+export const PROFILE_MATCH = 20;
 const AGX_PROFILE_FIELDS = [...AGX_PRIMARY_FIELDS, ...AGX_LOOK_FIELDS, ...AGX_SLIDER_FIELDS];
 // a slider's field under the photo's profile: AgX's, or the image's
 // default for a color balance rgb profile, which leaves AgX at its own
-const agxBase = (field: string, v: Values | undefined, d: Params) =>
-  AGX_PROFILES.find((pr) => pr.value === v?.profile && pr.value !== AGX_PROFILE_DEFAULT)?.params[field] ?? d[field];
+const agxBase = (field: string, v: Values | undefined, d: Params) => profileParams(v)?.[field] ?? d[field];
+const profileParams = (v: Values | undefined): Params | undefined => v?.profile === PROFILE_MATCH ? cameraParams(v)
+  : AGX_PROFILES.find((pr) => pr.value === v?.profile && pr.value !== AGX_PROFILE_DEFAULT)?.params;
 
 // the Profile menu: AgX's, then color balance rgb's
 export const PROFILE_GROUPS: [string, [string, number][]][] = [
-  ["AgX", AGX_PROFILES.map((p) => [p.label, p.value])],
+  ["AgX", [...AGX_PROFILES.map((p): [string, number] => [p.label, p.value]), ["Match Camera", PROFILE_MATCH]]],
   ["Color Balance RGB", PROFILES.map((p) => [p.label, p.value])],
 ];
 export const PROFILE_OPTIONS: [string, number][] = PROFILE_GROUPS.flatMap(([, o]) => o);
@@ -907,6 +931,67 @@ export const AGX_FIELDS = [...AGX_PROFILE_FIELDS, "look_lift", "look_slope", "dy
   "curve_linear_ratio_below_pivot", "curve_linear_ratio_above_pivot", "auto_gamma",
   "curve_target_display_black_ratio", "curve_target_display_white_ratio", "target_white_from_output", "hdr_purity"];
 export type UserProfile = { value: number; label: string; params: Params; deleted?: boolean; preset?: string };
+// the fitted settings, kept with the photo: as values, so that undo, a
+// virtual copy and the sliders' bases have them, and in the sidecar in an AgX
+// instance named "match" that is never on (the map below; masks.c hides it
+// from the module lists). Lift is not fitted, and holds the mark that tells a
+// record from an instance's defaults
+const CAMERA_MARK = 0.7071;
+const CAMERA_FIELDS = AGX_FIELDS.filter((f) => f !== "look_lift");
+const cameraId = (field: string) => `cam_${field}`;
+export const CAMERA_IDS = CAMERA_FIELDS.map(cameraId);
+export const cameraControls: Control[] = CAMERA_FIELDS.map((f) => ({
+  id: cameraId(f), label: "Match Camera", min: -100, max: 100, step: 1e-6, neutral: 0, internal: true, format: plain(4),
+}));
+// the curve's gamma is never 0 once fitted
+const hasCameraLook = (v: Values | undefined) => !!v?.[cameraId("curve_gamma")];
+function cameraParams(v: Values): Params | undefined {
+  if (!hasCameraLook(v)) return undefined;
+  const p = Object.fromEntries(CAMERA_FIELDS.map((f) => [f, v[cameraId(f)]]));
+  // a gray JPEG's record: the gray is Treatment's, and turned back to Color
+  // the photo has AgX's own saturation
+  if (!p.look_saturation) delete p.look_saturation;
+  return p;
+}
+// what picking Match Camera sets, from the engine's fit
+export function cameraLook(params: Params, gray: boolean): Values {
+  const range = (f: string) => Math.round(params[f] * 100) / 100;
+  const black = range("range_black_relative_ev"), white = range("range_white_relative_ev");
+  const fitted: Params = { ...params, range_black_relative_ev: black, range_white_relative_ev: white, ...(gray ? { look_saturation: 0 } : {}) };
+  return { ...Object.fromEntries(CAMERA_FIELDS.map((f) => [cameraId(f), fitted[f]])),
+           profile: PROFILE_MATCH, tm_mode: TM_AGX, agx_black: black, agx_white: white, ...(gray ? { bw_mode: 1 } : {}) };
+}
+// the same from the photo's record, once it has one
+export const heldCameraLook = (v: Values): Values | null => !hasCameraLook(v) ? null
+  : cameraLook(Object.fromEntries(CAMERA_FIELDS.map((f) => [f, v[cameraId(f)]])), !v[cameraId("look_saturation")]);
+// a clip's or preset's values with the photo's own match laid over. a Treatment
+// they name is the user's choice, over the one a gray JPEG sets
+export const withCameraLook = (values: Values, look: Values): Values =>
+  ({ ...values, ...look, ...("bw_mode" in values ? { bw_mode: values.bw_mode } : {}) });
+// how far Black and White Relative Exposure were moved from the match
+export const cameraRangeShift = (v: Values): [number, number] => {
+  const held = heldCameraLook(v);
+  return held ? [v.agx_black - held.agx_black, v.agx_white - held.agx_white] : [0, 0];
+};
+// what a slider, or the range's two, writes: these carry its rounding
+export const agxSliderField = (f: string) => AGX_SLIDER_FIELDS.includes(f) || f.startsWith("range_") || f === "curve_pivot_x";
+// whether AgX settings no profile says are the photo's match with a few
+// changed: most of what was fitted, apart from what sliders move, is still there
+export const builtOnCamera = (p: Params, d: Params, v: Values): boolean => {
+  if (!hasCameraLook(v)) return false;
+  const fitted = CAMERA_FIELDS.filter((f) => !agxSliderField(f)
+    && Math.abs(v[cameraId(f)] - d[f]) > 1e-3);
+  return fitted.length > 0 && 2 * fitted.filter((f) => Math.abs(p[f] - v[cameraId(f)]) < 1e-3).length >= fitted.length;
+};
+// what the engine says of a photo with no JPEG it can match
+export const noCameraMatch = (e: unknown) => /no camera JPEG|the camera JPEG does not match/.test(String(e));
+// under Match Camera, Auto keeps the fitted range, which carries the match's
+// brightness, and takes that brightness off the exposure it finds. null: Auto measures the range
+export const cameraRange = (v: Values, d: number = -10): { range: [string, number][]; shift: number } | null => {
+  const p = v.profile === PROFILE_MATCH ? cameraParams(v) : undefined;
+  return p ? { range: [["agx_black", p.range_black_relative_ev], ["agx_white", p.range_white_relative_ev]],
+               shift: d - p.range_black_relative_ev } : null;
+};
 const AGX_BUILTIN = AGX_PROFILES.length;
 export function setUserProfiles(list: UserProfile[]) {
   AGX_PROFILES.length = AGX_BUILTIN;
@@ -1402,6 +1487,105 @@ export const colorNoiseEdit = (amount: number): ModuleEdit => ({
   op: "denoiseprofile", instance: "color", params: colorNoiseParams(amount), enabled: amount > 0,
 });
 
+// Mood (moodModel.ts), Color Grading's pad, balls and subject light, in
+// instances of its own named "mood…", so the wheels and HSL keep their
+// values. the curve instance holds every Mood value as a record in its
+// unrendered channels and is read first, off or on; the rest read the values
+// it gave. every instance is on only while it has work: with every value at
+// neutral the photo renders as it does without Mood
+const moodRead = (_p: Params, _d: Params, _c: ImageContext, v?: Values): Values =>
+  Object.fromEntries(MOOD_IDS.map((id) => [id, v?.[id] ?? moodNeutral(id)]));
+const CE_FIELDS = ["threshold", "use_filter", "contrast", "smoothing_hue", "hue_shift",
+  ...["red", "orange", "yellow", "green", "cyan", "blue", "lavender", "magenta"].flatMap((n) => [`sat_${n}`, `hue_${n}`, `bright_${n}`])];
+const moodExposure = (ev: number) => ({ mode: 0, exposure: ev, black: 0, compensate_exposure_bias: 0 });
+export const MOOD_OPS = ["rgbcurve#mood", "colorequal#mood", "colorbalancergb#mood", "colorequal#moodmute",
+                         "exposure#moodlight", "exposure#mooddark", "colorbalancergb#moodharm"];
+const moodMaps: ModuleMap[] = [
+  {
+    // the record, and Deep, Airy, Black and White as one curve after the tone mapper
+    op: "rgbcurve#mood", keepOn: false, after: "agx", readOff: true,
+    controls: MOOD_IDS, fields: rgbcurveFields(),
+    // a curve of that name without Mood's record is someone else's: its
+    // values read as neutral and it is left alone until Start over (MoodPanel)
+    read: (p) => readRecord(p),
+    write: (v) => rgbcurveParams(v),
+    enabled: curveOn,
+  },
+  {
+    // Muted, kept colors, Rich's skin and the balls, per hue
+    op: "colorequal#mood", keepOn: false, after: "agx",
+    controls: MOOD_IDS, fields: CE_FIELDS,
+    read: moodRead, write: (v) => colorequalParams(v), enabled: colorequalOn,
+  },
+  {
+    // Rich, and Black's and White's warmth
+    op: "colorbalancergb#mood", keepOn: false, after: "agx",
+    controls: MOOD_IDS,
+    fields: ["vibrance", "chroma_global", "saturation_global", "contrast", "shadows_H", "shadows_C",
+             "highlights_H", "highlights_C"],
+    read: moodRead, write: (v) => colorbalanceParams(v), enabled: colorbalanceOn,
+  },
+  {
+    // Color harmony's tint: the surroundings only while there is a subject,
+    // so the subject's skin keeps its color
+    op: "colorbalancergb#moodharm", keepOn: false, after: "agx",
+    controls: MOOD_IDS,
+    fields: ["vibrance", "chroma_global", "saturation_global", "contrast", "shadows_H", "shadows_C",
+             "midtones_H", "midtones_C", "highlights_H", "highlights_C"],
+    read: moodRead, write: (v) => harmonyParams(v), enabled: harmonyOn,
+    mask: (v) => (v[MOOD_SUBJECT] ?? 0) > 0 ? { name: MOOD_MASK, invert: true } : null,
+  },
+  {
+    // the muting the subject skips while it keeps its own color: the surroundings only
+    op: "colorequal#moodmute", keepOn: false, after: "agx",
+    controls: MOOD_IDS, fields: CE_FIELDS,
+    read: moodRead, write: (v) => muteParams(v), enabled: muteOn,
+    mask: (v) => (v[MOOD_SUBJECT] ?? 0) > 0 ? { name: MOOD_MASK, invert: true } : null,
+  },
+  {
+    // Light on the subject, on its scene light, beside Exposure
+    op: "exposure#moodlight", keepOn: false, after: "exposure",
+    controls: MOOD_IDS, fields: ["mode", "exposure", "black", "compensate_exposure_bias"],
+    read: moodRead, write: (v) => moodExposure(subjectEv(v)), enabled: (v) => subjectEv(v) !== 0,
+    mask: (v) => (v[MOOD_SUBJECT] ?? 0) > 0 ? { name: MOOD_MASK, invert: false } : null,
+  },
+  {
+    // and the surroundings down. the feather follows the subject's edge; a blur
+    // on this inverted mask would spread the subject's undarkened area outward,
+    // as a bright halo around hands and sleeves against a darker background
+    op: "exposure#mooddark", keepOn: false, after: "exposure",
+    controls: MOOD_IDS, fields: ["mode", "exposure", "black", "compensate_exposure_bias"],
+    read: moodRead, write: (v) => moodExposure(surroundEv(v)), enabled: (v) => surroundEv(v) !== 0,
+    mask: (v) => (v[MOOD_SUBJECT] ?? 0) > 0 ? { name: MOOD_MASK, invert: true, refine: { feather: 40, blur: 0 } } : null,
+  },
+];
+export const moodRecordFound = hasRecord;
+// Mood's values as controls: the pad and the balls draw them (MoodPanel.tsx)
+const MOOD_STEP: Record<string, number> = { [MOOD_L22]: 0.0001, [MOOD_L50]: 0.0001, [MOOD_C985]: 0.0001 };
+const MOOD_MEASURED = new Set([MOOD_L22, MOOD_L50, MOOD_C985, MOOD_SUBJECT,
+                               ...Array.from({ length: BALLS }, (_, k) => hueId(k))]);
+// the names History, the assistant and Copy Settings show; the balls are numbered
+// as the panel shows them, left to right
+const moodLabel = (id: string): string => {
+  const fixed: Record<string, string> = { mood_x: "Mood Rich / Muted", mood_y: "Mood Airy / Deep", mood_black: "Mood Black",
+    mood_white: "Mood White", mood_black_warm: "Mood Black warmth", mood_white_warm: "Mood White warmth",
+    mood_light: "Light on subject", mood_own: "Subject keeps its own color", mood_subject: "Mood subject",
+    mood_harm_rule: "Mood harmony rule", mood_harm_hue: "Mood harmony primary color",
+    mood_harm_spread: "Mood harmony spread", mood_harm_shift: "Mood harmony partner turn",
+    mood_harm_bal: "Mood harmony balance", mood_harm_amt: "Mood harmony amount" };
+  const n = /(\d)$/.exec(id)?.[1];
+  if (fixed[id]) return fixed[id];
+  if (id.startsWith("mood_str")) return `Mood color ${Number(n) + 1} strength`;
+  if (id.startsWith("mood_tint")) return `Mood color ${Number(n) + 1} tint`;
+  if (id.startsWith("mood_keep")) return `Mood kept color ${Number(n) + 1}`;
+  return id;
+};
+export const moodControls: Control[] = MOOD_IDS.map((id) => ({
+  id, label: moodLabel(id), min: RANGE[id][0], max: RANGE[id][1], step: MOOD_STEP[id] ?? (id.startsWith("mood_hue") || id.startsWith("mood_keep") || id === HARM_HUE ? 0.1 : 1),
+  neutral: moodNeutral(id), format: plain(0), ...(MOOD_MEASURED.has(id) ? { internal: true } : {}),
+  ...(id === MOOD_OWN || id === MOOD_SUBJECT ? { kind: "toggle" as const } : {}),
+}));
+
 export const modules: ModuleMap[] = [
   {
     op: "channelmixerrgb", keepOn: true,
@@ -1475,6 +1659,17 @@ export const modules: ModuleMap[] = [
     },
     write: (v) => ({ ...toneNodes(v.shadows, v.highlights), ...TONE_MASK }),
   },
+  // Match Camera's record, ahead of the profile, which is known by it
+  {
+    op: "agx#match", keepOn: false, after: "agx", readOff: true,
+    controls: CAMERA_IDS, fields: AGX_FIELDS,
+    read: (p): Values => Math.abs(p.look_lift - CAMERA_MARK) < 1e-3
+      ? Object.fromEntries(CAMERA_FIELDS.map((f) => [cameraId(f), p[f]])) : Object.fromEntries(CAMERA_IDS.map((id) => [id, 0])),
+    write: (v, d) => hasCameraLook(v)
+      ? { look_lift: CAMERA_MARK, ...Object.fromEntries(CAMERA_FIELDS.map((f) => [f, v[cameraId(f)]])) }
+      : Object.fromEntries(AGX_FIELDS.map((f) => [f, d[f]])),
+    enabled: () => false,
+  },
   // an AgX profile, ahead of the maps whose sliders move from its values.
   // a color balance rgb profile, read after it, leaves AgX at the image's
   // defaults
@@ -1482,10 +1677,12 @@ export const modules: ModuleMap[] = [
     op: "agx", keepOn: false,
     controls: ["profile"],
     fields: AGX_FIELDS,
-    read: (p, d): Values => {
+    read: (p, d, _c, v): Values => {
       const same = (want: Params) => [...AGX_PRIMARY_FIELDS, ...AGX_LOOK_FIELDS,
         ...AGX_FIELDS.filter((f) => !AGX_PROFILE_FIELDS.includes(f) && !["look_lift", "range_black_relative_ev", "range_white_relative_ev", "curve_pivot_x"].includes(f))]
         .every((f) => Math.abs(p[f] - (want[f] ?? d[f])) < 1e-4);
+      const camera = v && cameraParams(v);
+      if (camera && same(camera)) return { profile: PROFILE_MATCH };
       const candidates = AGX_PROFILES.filter((x) => x.value !== AGX_PROFILE_DEFAULT && same(x.params));
       const pr = candidates.find((x) => AGX_FIELDS.every((f) => Math.abs(p[f] - (x.params[f] ?? d[f])) < 1e-4))
         ?? candidates[0];
@@ -1493,8 +1690,8 @@ export const modules: ModuleMap[] = [
     },
     // the sliders' fields at the profile's, which their own maps then move
     write: (v, d) => {
-      const pr = AGX_PROFILES.find((x) => x.value === v.profile && x.value !== AGX_PROFILE_DEFAULT);
-      return Object.fromEntries(AGX_FIELDS.map((f) => [f, pr?.params[f] ?? d[f]]));
+      const pr = profileParams(v);
+      return Object.fromEntries(AGX_FIELDS.map((f) => [f, pr?.[f] ?? d[f]]));
     },
     enabled: (v) => v.tm_mode === TM_AGX,
   },
@@ -1945,6 +2142,8 @@ export const modules: ModuleMap[] = [
   grainMap,
   // read last: the anchors, then the maps that take the position they give
   ...lookMaps,
+  // the record first, then the maps that read the values it gave
+  ...moodMaps,
 ];
 
 // a converted negative turns these off: modules ahead of negadoctor that
@@ -2156,7 +2355,9 @@ export const panels: Panel[] = [
   },
   {
     id: "colorgrading", title: "Color Grading", graph: "colorwheels",
-    sections: RANGES.map(([r, title]) => ({ title, controls: gradingControls("cg", r) })),
+    // Mood's section is the Mood tab (MoodPanel.tsx), never a list of sliders
+    sections: [...RANGES.map(([r, title]) => ({ title, controls: gradingControls("cg", r) })),
+               { title: "Mood", controls: moodControls }],
   },
   {
     id: "detail", title: "Detail",
@@ -2409,6 +2610,12 @@ export const panels: Panel[] = [
                  { id: "agx_black", label: "Black Relative Exposure", min: -20, max: -0.1, step: 0.01, format: signed(2, " EV") },
                  { id: "agx_white", label: "White Relative Exposure", min: 0.1, max: 20, step: 0.01, format: signed(2, " EV") }],
     }],
+  },
+  // Match Camera's record: the photo's own, so in no Copy Settings group
+  // (CopySettings.tsx); a paste of the profile fits each photo anew
+  {
+    id: "camera-match", title: "Match Camera", hidden: true,
+    sections: [{ title: "Match Camera", controls: cameraControls }],
   },
   // the Negative panel's (NegativePanel.tsx); labels are what each does,
   // tooltips darktable's names. no neutral: negadoctor's defaults

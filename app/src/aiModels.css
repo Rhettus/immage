@@ -85,3 +85,17 @@ a.pack-chip-link:hover { color: var(--text); }
 .pack-an .pref-hint { white-space: normal; }
 .pack-an .pref-label { padding-inline-end: 16px; }
 .pack-an .pref-control { flex: none; }
+
+/* every missing model at once: the panel at the top of the page, and its list */
+.ai-all { padding-block-end: 14px; }
+.ai-all-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.ai-all-row > div { flex: 1 1 260px; min-inline-size: 0; }
+.ai-all h5 { margin: 0; font-size: var(--fs-card); font-weight: 600; }
+.ai-all-row p { margin: 4px 0 0; color: var(--text-2); font-size: var(--fs-small); line-height: 1.5; }
+.ai-all .prefs-error { margin-block: 8px 0; overflow-wrap: anywhere; }
+.ai-all-list, .pack-points { margin: 0 0 12px; padding: 0; list-style: none; font-size: var(--fs-small); line-height: 1.5; }
+.pack-points { padding-inline-start: 18px; list-style: disc; }
+.ai-all-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(96px, auto); gap: 4px 14px; padding-block: 6px; border-block-end: 1px solid var(--hover); }
+.ai-all-list .size { color: var(--text-2); font-variant-numeric: tabular-nums; text-align: end; }
+.ai-all-list .pack-link { text-align: end; }
+.ai-all-list .pack-license { grid-column: 1 / -1; }

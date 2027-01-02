@@ -4,7 +4,8 @@ import { importBackup } from './specs/import-backup.mjs';
 import { importPrecull } from './specs/import-precull.mjs';
 import { clippingMode } from './specs/clipping-mode.mjs';
 import { beforeHold } from './specs/before-hold.mjs';
-import { lookPad, lookPadFilled } from './specs/look-pad.mjs';
+import { lookPad, lookPadDrag, lookPadFilled, lookPadLeave } from './specs/look-pad.mjs';
+import { panelFollows } from './specs/panel-follows.mjs';
 import { sliderRightClick, sliderRightDrag } from './specs/slider-right-click.mjs';
 import { straightenDrag, straightenRightClick } from './specs/straighten-drag.mjs';
 import { metadataLabels } from './specs/metadata-labels.mjs';
@@ -20,6 +21,7 @@ import { marksInStack } from './specs/marks-in-stack.mjs';
 import { dngStacks, dngStacksRename, dngStacksView, dngStacksCull, dngStacksMove } from './specs/dng-stacks.mjs';
 import { locationMap } from './specs/location.mjs';
 import { aiMaskPaste } from "./specs/ai-mask-paste.mjs";
+import { maskMatch } from "./specs/mask-match.mjs";
 import { faceMaskSetup, faceMaskAll, faceMaskPick, faceMaskNone } from "./specs/face-masks.mjs";
 import { pixelMaskSelect, pixelMaskSubtract, pixelMaskPersist, pixelMaskDarktable } from "./specs/pixel-masks.mjs";
 import { batchDenoise, sharedEnhanceRaw } from './specs/batch-denoise.mjs';
@@ -37,6 +39,7 @@ import { negativeSteps } from './specs/negative-steps.mjs';
 import { negativeRoll } from './specs/negative-roll.mjs';
 import { agxPresets } from './specs/agx-presets.mjs';
 import { agxOwnPresets } from './specs/agx-own-presets.mjs';
+import { matchCamera } from './specs/match-camera.mjs';
 import { resetAllProfile } from './specs/reset-all-profile.mjs';
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { photoMarks } from './specs/photo-marks.mjs';
@@ -91,6 +94,8 @@ import { advancedFileCards } from './specs/advanced-file-cards.mjs';
 import { modulePickActive } from './specs/module-pick-active.mjs';
 import { colorzonesCurves } from './specs/colorzones-curves.mjs';
 import { rawOverexposed } from './specs/raw-overexposed.mjs';
+import { railHide } from './specs/rail-hide.mjs';
+import { sharpeningMasking } from './specs/sharpening-masking.mjs';
 import { rasterfileCard, rasterfileLoaded } from './specs/rasterfile-card.mjs';
 import { liquifyCard } from './specs/liquify-card.mjs';
 import { healEyedropper, healFill } from './specs/heal-fill.mjs';
@@ -129,7 +134,7 @@ import { photoFilter } from './specs/photo-filter.mjs';
 import { startupRestore } from './specs/startup-restore.mjs';
 import { cameraBias } from './specs/camera-bias.mjs';
 import { aidenoiseMode } from './specs/aidenoise-mode.mjs';
-import { removalInPlace } from './specs/removal-inplace.mjs';
+import { removalInPlace, removalInPlaceJpeg } from './specs/removal-inplace.mjs';
 import { firstExportWalkthrough } from './specs/first-export-walkthrough.mjs';
 import { dngThumbnail } from './specs/dng-thumbnail.mjs';
 import { libraryWorkers } from './specs/library-workers.mjs';
@@ -156,6 +161,7 @@ import { autoCullLeave } from './specs/auto-cull-leave.mjs';
 import { autoCullSets } from './specs/auto-cull-sets.mjs';
 import { autoCullSections } from './specs/auto-cull-sections.mjs';
 import { autoCullSectionDrag } from './specs/auto-cull-section-drag.mjs';
+import { autoCullSetMarks } from './specs/auto-cull-set-marks.mjs';
 import { autoCullKeywords } from './specs/auto-cull-keywords.mjs';
 import { quitSaves } from './specs/quit-saves.mjs';
 import { photoSwitch, gridHiddenPhoto } from './specs/photo-switch.mjs';
@@ -166,6 +172,8 @@ import { snapshots } from './specs/snapshots.mjs';
 import { autoCullResume } from './specs/auto-cull-resume.mjs';
 import { justifiedLayout } from './specs/justified-layout.mjs';
 import { gridTimeline } from './specs/grid-timeline.mjs';
+import { mapView } from './specs/map-view.mjs';
+import { geotagApply, geotagReplace, geotagStrip, mapOnePlace } from './specs/map-geotag.mjs';
 import { statistics } from './specs/statistics.mjs';
 import { fitPreview } from './specs/fit-preview.mjs';
 import { exportTokens, findMissing, healOverlay, keywordSelection } from './specs/release-0490.mjs';
@@ -197,6 +205,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'camera-bias': cameraBias,
   'aidenoise-mode': aidenoiseMode,
   'removal-inplace': removalInPlace,
+  'removal-inplace-jpeg': removalInPlaceJpeg,
   'assistant-off': assistantOff,
   'assistant-live': assistantLive,
   'assistant-noop': assistantNoop,
@@ -243,6 +252,11 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'shooting-sessions': shootingSessions,
   'justified-layout': justifiedLayout,
   'grid-timeline': gridTimeline,
+  'map-view': mapView,
+  'map-one-place': mapOnePlace,
+  'geotag-strip': geotagStrip,
+  'geotag-apply': geotagApply,
+  'geotag-replace': geotagReplace,
   statistics,
   'fit-preview': fitPreview,
   'grid-culling-controls': gridCullingControls,
@@ -254,6 +268,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-leave': autoCullLeave,
   'auto-cull-resume': autoCullResume,
   'photo-switch': photoSwitch,
+  'mask-match': maskMatch,
   'quit-saves': quitSaves,
   'grid-hidden-photo': gridHiddenPhoto,
   'reset-photo-sidecar': resetPhotoSidecar,
@@ -263,6 +278,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'auto-cull-sets': autoCullSets,
   'auto-cull-sections': autoCullSections,
   'auto-cull-section-drag': autoCullSectionDrag,
+  'auto-cull-set-marks': autoCullSetMarks,
   'auto-cull-keywords': autoCullKeywords,
   'grid-culling-priority': gridCullingPriority,
   'virtual-copy-keywords': virtualCopyKeywords,
@@ -319,6 +335,7 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'detail-group': detailGroup,
   'agx-presets': agxPresets,
   'agx-own-presets': agxOwnPresets,
+  'match-camera': matchCamera,
   'reset-all-profile': resetAllProfile,
   'color-profiles': colorProfiles,
   'mask-fold': maskFold,
@@ -352,6 +369,9 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'before-hold': beforeHold,
   'look-pad': lookPad,
   'look-pad-filled': lookPadFilled,
+  'look-pad-drag': lookPadDrag,
+  'look-pad-leave': lookPadLeave,
+  'panel-follows': panelFollows,
   'slider-right-click': sliderRightClick,
   'slider-right-drag': sliderRightDrag,
   'straighten-drag': straightenDrag,
@@ -435,6 +455,8 @@ const implementations = { "ai-mask-paste": aiMaskPaste, 'color-range': colorRang
   'advanced-file-cards': advancedFileCards,
   'colorzones-curves': colorzonesCurves,
   'raw-overexposed': rawOverexposed,
+  'rail-hide': railHide,
+  'sharpening-masking': sharpeningMasking,
   'rasterfile-card': rasterfileCard,
   'rasterfile-loaded': rasterfileLoaded,
   'liquify-card': liquifyCard,

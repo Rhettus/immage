@@ -71,6 +71,14 @@ function packages() {
 }
 
 const groups = [["Rust crates", crates()], ["npm packages", packages()]];
+// the fonts books are set in (src/books/fonts), built into the app and the page
+const fontDir = join(app, "src", "books", "fonts");
+groups.push(["Fonts", [
+  { name: "Source Serif 4", version: "4.005", license: "OFL-1.1", authors: "Adobe", source: "https://github.com/adobe-fonts/source-serif",
+    texts: [readFileSync(join(fontDir, "SourceSerif4-LICENSE.md"), "utf8")] },
+  { name: "Inter", version: "4.1", license: "OFL-1.1", authors: "The Inter Project Authors", source: "https://github.com/rsms/inter",
+    texts: [readFileSync(join(fontDir, "Inter-LICENSE.txt"), "utf8")] },
+]]);
 if (process.platform === "win32") groups.push(["Installer components", [{
   name: "NSIS UAC plug-in", version: "0.2.4c", license: "Zlib",
   authors: "Anders", source: "https://nsis.sourceforge.io/UAC_plug-in",
@@ -115,7 +123,7 @@ const immporter = readFileSync(join(app, "immporter.rev"), "utf8").trim().split(
 mkdirSync(dirname(out), { recursive: true });
 const webkitNotice = join(app, "..", "build", "webkitgtk", "install", "usr", "share", "doc", "immage-webkitgtk", "NOTICE");
 writeFileSync(out,
-  "Rust crates and npm packages compiled into Immage. Each keeps its own license;\n"
+  "Rust crates, npm packages and fonts compiled into Immage. Each keeps its own license;\n"
   + "the texts they ship follow the list.\n\n"
   + "Immporter, Immage's SD card importer\n  license: GPL-3.0-or-later, as Immage\n"
   + `  source: https://github.com/Rhettus/immporter/tree/${immporter}\n\n`

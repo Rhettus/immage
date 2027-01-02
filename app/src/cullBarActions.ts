@@ -19,7 +19,7 @@ export interface CullBarActionDeps {
   loadDefaults: () => CullDefaults;
   storeDefaults: (defaults: CullDefaults) => void;
   runApply: (sessionId: number, kind: "apply" | "undo", work: () => Promise<CullApplyResult>) => Promise<CullApplyResult>;
-  cullApply: (sessionId: number, opts: { reject: boolean; highlightRating: number | null; highlightLabel: number | null }) => Promise<CullApplyResult>;
+  cullApply: (sessionId: number, opts: { reject: boolean; highlightRating: number | null; highlightLabel: number | null; tagSets?: boolean; colorSets?: boolean }) => Promise<CullApplyResult>;
   cullUndo: (sessionId: number) => Promise<CullApplyResult>;
   cullSession: (sessionId: number) => Promise<CullPlan | null>;
   updatePlan: (plan: CullPlan) => void;
@@ -44,13 +44,15 @@ export function createCullBarActions(deps: CullBarActionDeps) {
     if (next) deps.updatePlan(next);
   }
 
-  async function apply(rating: number, label: number) {
+  async function apply(rating: number, label: number, tagSets = false, colorSets = false) {
     if (deps.isBusy()) return;
     deps.setBusy(true); deps.setNote(null);
     try {
-      deps.storeDefaults({ ...deps.loadDefaults(), highlightRating: rating, highlightLabel: label });
+      deps.storeDefaults({ ...deps.loadDefaults(), highlightRating: rating, highlightLabel: label, tagSets, colorSets });
       await deps.editsDone();
-      const r = await deps.runApply(deps.sessionId, "apply", () => deps.cullApply(deps.sessionId, { reject: true, highlightRating: rating || null, highlightLabel: label || null }));
+      const r = await deps.runApply(deps.sessionId, "apply", () => deps.cullApply(deps.sessionId, {
+        reject: true, highlightRating: rating || null, highlightLabel: label || null, tagSets, colorSets,
+      }));
       await finish(r, "applied", r.byYou > 0 ? t("cull.panel.appliedEdits", { rejected: formatNumber(r.rejected), n: r.byYou })
         : t("cull.panel.applied", { rejected: formatNumber(r.rejected), highlighted: formatNumber(r.highlighted) }));
     } catch (e) { tell({ kind: "error", text: t("cull.panel.failed", { error: errorText(e) }) }); }

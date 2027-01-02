@@ -2495,19 +2495,19 @@ impl FaceStore {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn store() -> FaceStore {
         FaceStore::from_connection(Connection::open_in_memory().unwrap()).unwrap()
     }
-    fn nf(x: f32, e0: f32) -> NewFace {
+    pub(crate) fn nf(x: f32, e0: f32) -> NewFace {
         let mut emb = vec![0.0; 128];
         emb[0] = e0;
         emb[1] = (1.0 - e0 * e0).max(0.0).sqrt();
         NewFace { x, y: 0.2, w: 0.2, h: 0.25, score: 0.9, lm: [0.0; 10], frontal: 0.8, roll: 1.0, aligned: true, emb, strength: None }
     }
-    fn scan(s: &FaceStore, path: &str, faces: &[NewFace]) -> Vec<i64> {
+    pub(crate) fn scan(s: &FaceStore, path: &str, faces: &[NewFace]) -> Vec<i64> {
         s.put_scan(path, "fp", "m1", 1000, 800, faces, None).unwrap()
     }
 

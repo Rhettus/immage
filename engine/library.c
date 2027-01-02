@@ -216,6 +216,8 @@ static GThreadPool *_prefetch_pool = NULL;
 
 static GMutex _prefetch_lock;
 static GArray *_prefetch_queue = NULL;
+// the whole list last asked for, which library_pixels_release leaves decoded
+static GArray *_prefetch_keep = NULL;
 
 // one task per photo queued: each decodes the next one still waiting, so a
 // task left over from a list since replaced finds the new one, or nothing
@@ -247,6 +249,7 @@ void library_prefetch(const dt_imgid_t *imgids, const guint n)
   if(!_prefetch_pool)
   {
     _prefetch_queue = g_array_new(FALSE, FALSE, sizeof(dt_imgid_t));
+    _prefetch_keep = g_array_new(FALSE, FALSE, sizeof(dt_imgid_t));
     _prefetch_pool = g_thread_pool_new(_prefetch_run, NULL, _PREFETCH_THREADS, TRUE, NULL);
   }
   eng_lock(&_prefetch_lock, ENG_LOCK_POOL);
@@ -254,9 +257,64 @@ void library_prefetch(const dt_imgid_t *imgids, const guint n)
   for(guint k = 0; k < n; k++)
     if(dt_is_valid_imgid(imgids[k]) && imgids[k] != _s.imgid) g_array_append_val(_prefetch_queue, imgids[k]);
   const guint queued = _prefetch_queue->len;
+  g_array_set_size(_prefetch_keep, 0);
+  if(queued) g_array_append_vals(_prefetch_keep, _prefetch_queue->data, queued);
   eng_unlock(&_prefetch_lock, ENG_LOCK_POOL);
   // the pool takes no NULL task
   for(guint k = 0; k < queued; k++) g_thread_pool_push(_prefetch_pool, GINT_TO_POINTER(1), NULL);
+}
+
+// the photos in one of darktable's caches of decoded pixels, but for those in
+// use and the `keep` ones. `last` is the key used last when this last looked.
+// how many went
+static int _pixels_release(dt_cache_t *cache, const GArray *keep, const gboolean pressure, uint32_t *last)
+{
+  uint32_t keys[64];
+  int n = 0, gone = 0;
+  dt_pthread_mutex_lock(&cache->lock);
+  const GList *end = g_list_last(cache->lru);
+  const uint32_t newest = end ? ((const dt_cache_entry_t *)end->data)->key : 0;
+  for(const GList *l = cache->lru; l && n < (int)G_N_ELEMENTS(keys); l = g_list_next(l))
+    keys[n++] = ((const dt_cache_entry_t *)l->data)->key;
+  dt_pthread_mutex_unlock(&cache->lock);
+  // decoded since the last look: thumbnails or an analysis are likely at work,
+  // and a photo they read twice would be decoded twice
+  const gboolean settled = newest == *last;
+  *last = newest;
+  if(!settled && !pressure) return 0;
+  for(int k = 0; k < n; k++)
+  {
+    const dt_imgid_t imgid = (keys[k] & 0xfffffff) + 1;
+    gboolean kept = FALSE;
+    for(guint i = 0; keep && i < keep->len && !kept; i++) kept = g_array_index(keep, dt_imgid_t, i) == imgid;
+    if(!kept && dt_cache_try_remove(cache, keys[k])) gone++;
+  }
+  return gone;
+}
+
+// darktable keeps a photo's decoded pixels until a number of others have been
+// decoded, whatever their size: 16 bytes a pixel for one that is not a raw.
+// called on the main loop, between requests once they have paused, or under
+// memory pressure: the photos nobody reads go. the open one stays (_s.buf is a
+// reader), and while one is open so do those decoded ahead, but for pressure
+void library_pixels_release(const gboolean pressure)
+{
+  static uint32_t last[2] = { 0, 0 };
+  if(!darktable.mipmap_cache || (!pressure && g_atomic_int_get(&export_jobs) > 0)) return;
+  GArray *keep = NULL;
+  if(_s.open && !pressure && _prefetch_pool)
+  {
+    eng_lock(&_prefetch_lock, ENG_LOCK_POOL);
+    keep = g_array_new(FALSE, FALSE, sizeof(dt_imgid_t));
+    if(_prefetch_keep->len) g_array_append_vals(keep, _prefetch_keep->data, _prefetch_keep->len);
+    eng_unlock(&_prefetch_lock, ENG_LOCK_POOL);
+  }
+  const int gone = _pixels_release(&darktable.mipmap_cache->mip_full.cache, keep, pressure, &last[0])
+                   + _pixels_release(&darktable.mipmap_cache->mip_f.cache, keep, pressure, &last[1]);
+  if(keep) g_array_unref(keep);
+  if(!gone) return;
+  engine_trim_memory();
+  fprintf(stderr, "[engine] freed the decoded pixels of photos not in use (%d)\n", gone);
 }
 
 // before darktable's caches go: the photos waiting are dropped, and the
@@ -271,18 +329,69 @@ void library_prefetch_wait(void)
   _prefetch_pool = NULL;
 }
 
-// why the last sidecar write failed, for session_save's reply
-gchar *library_sidecar_error = NULL;
+// Why this thread's last sidecar write failed, for session_save's reply.
+// Writers also run on denoise/export pools: a shared pointer could be freed by
+// another thread while its error is being copied. GPrivate destroys the old
+// value on replacement and when this thread exits, without adding a lock.
+static GPrivate _sidecar_error = G_PRIVATE_INIT(g_free);
+
+void library_sidecar_error_clear(void)
+{
+  g_private_replace(&_sidecar_error, NULL);
+}
+
+const char *library_sidecar_error(void)
+{
+  const char *error = g_private_get(&_sidecar_error);
+  return error ? error : "could not write the XMP sidecar";
+}
 
 static gboolean _sidecar_failed(const char *filename, const char *what, const int code)
 {
   gchar *name = g_path_get_basename(filename);
-  g_free(library_sidecar_error);
-  library_sidecar_error = code ? g_strdup_printf("could not save the edit to %s: %s (%s)", name, what, g_strerror(code))
+  gchar *message = code ? g_strdup_printf("could not save the edit to %s: %s (%s)", name, what, g_strerror(code))
                         : g_strdup_printf("could not save the edit to %s: %s", name, what);
+  g_private_replace(&_sidecar_error, message);
   g_free(name);
-  dt_print(DT_DEBUG_ALWAYS, "[engine] %s", library_sidecar_error);
+  dt_print(DT_DEBUG_ALWAYS, "[engine] %s", message);
   return TRUE;
+}
+
+// Name the real row's invalid UTF-8 fields without changing it. This runs only
+// after the writer returned, or before a reset, so it takes no Exiv2/metadata
+// lock and holds none across file work. Control characters are valid UTF-8 and
+// are not a reason to block a write the engine can otherwise complete.
+gchar *library_invalid_metadata_error(const dt_imgid_t imgid)
+{
+  GString *fields = NULL;
+  sqlite3_stmt *stmt;
+  DT_DEBUG_SQLITE3_PREPARE_V2(dt_database_get(darktable.db),
+                              "SELECT key, value FROM main.meta_data WHERE id = ?1 ORDER BY key",
+                              -1, &stmt, NULL);
+  DT_DEBUG_SQLITE3_BIND_INT(stmt, 1, imgid);
+  while(sqlite3_step(stmt) == SQLITE_ROW)
+  {
+    const int key = sqlite3_column_int(stmt, 0);
+    const char *value = sqlite3_column_blob(stmt, 1);
+    const int length = sqlite3_column_bytes(stmt, 1);
+    if(!value || g_utf8_validate(value, length, NULL)) continue;
+    if(!fields) fields = g_string_new(NULL);
+    if(fields->len) g_string_append(fields, ", ");
+    const char *field = NULL;
+    for(size_t k = 0; k < G_N_ELEMENTS(library_meta_keys); k++)
+      if(dt_metadata_get_keyid(library_meta_keys[k][1]) == key)
+      {
+        field = library_meta_keys[k][0];
+        break;
+      }
+    if(field) g_string_append_printf(fields, "metadata.%s", field);
+    else g_string_append_printf(fields, "key.%d", key);
+  }
+  sqlite3_finalize(stmt);
+  if(!fields) return NULL;
+  gchar *message = g_strdup_printf("unreadable metadata fields: %s", fields->str);
+  g_string_free(fields, TRUE);
+  return message;
 }
 
 // darktable's writer (exif.cc, dt_exif_xmp_write) empties the sidecar, then
@@ -334,7 +443,18 @@ static gboolean _write_xmp_whole(const dt_imgid_t imgid, const char *filename, c
   }
   if(dt_exif_xmp_write(imgid, tmp, FALSE))
   {
-    _sidecar_failed(filename, "darktable could not write it", errno);
+    const int code = errno;
+    gchar *invalid = library_invalid_metadata_error(imgid);
+    if(invalid)
+    {
+      // errno is often left over from removing the unused temporary name;
+      // Exiv2 reports the encoding failure in its own log, not through errno.
+      gchar *what = g_strdup_printf("darktable could not write it; %s", invalid);
+      _sidecar_failed(filename, what, 0);
+      g_free(what);
+      g_free(invalid);
+    }
+    else _sidecar_failed(filename, "darktable could not write it", code);
     goto done;
   }
   if(location_changed && !location_sidecar_mark(tmp))
@@ -437,6 +557,9 @@ void library_sidecar_behind(const dt_imgid_t imgid)
 static gboolean _write_sidecar_location(const dt_imgid_t imgid, const gboolean location_changed,
                                         const gboolean force)
 {
+  // Callers propagate this after an early return too; never let a previous
+  // photo's failure become the error for this attempt.
+  library_sidecar_error_clear();
   if(library_no_sidecars && !force) return FALSE;
   if(!dt_is_valid_imgid(imgid)) return TRUE;
   library_sidecar_behind(imgid);
@@ -1274,6 +1397,10 @@ void library_snapshot_remove(const dt_imgid_t snap)
   char data[PATH_MAX] = { 0 };
   dt_dtdata_path(snap, data, sizeof(data));
   if(data[0]) g_unlink(data);
+  // dt_image_remove() clears only the 8-bit levels, and nothing asks for this
+  // id again: what an export decoded would stay
+  _evict(snap, DT_MIPMAP_FULL);
+  _evict(snap, DT_MIPMAP_F);
   dt_image_remove(snap);
 }
 
@@ -1362,16 +1489,27 @@ char *library_lens_override(const dt_imgid_t imgid)
 // text fields for library listings and metadata reads
 // Lightroom's keywords are darktable's tags, "|" between the levels of a
 // hierarchy; the "darktable|..." ones are darktable's own bookkeeping
-void library_keywords_json(JsonBuilder *b, const dt_imgid_t imgid)
+static gboolean _keywords_json(JsonBuilder *b, const dt_imgid_t imgid)
 {
   GList *tags = NULL;
   dt_tag_get_attached(imgid, &tags, TRUE);
   json_builder_set_member_name(b, "keywords");
   json_builder_begin_array(b);
+  gboolean complete = TRUE;
   for(const GList *t = tags; t; t = g_list_next(t))
-    json_builder_add_string_value(b, ((dt_tag_t *)t->data)->tag);
+  {
+    const char *tag = ((dt_tag_t *)t->data)->tag;
+    if(metadata_text_valid(tag, -1)) json_builder_add_string_value(b, tag);
+    else complete = FALSE;
+  }
   json_builder_end_array(b);
   dt_tag_free_result(&tags);
+  return complete;
+}
+
+void library_keywords_json(JsonBuilder *b, const dt_imgid_t imgid)
+{
+  _keywords_json(b, imgid);
 }
 
 // a consistent copy of data.db for Backup, made while the engine has it open.
@@ -1416,7 +1554,10 @@ void library_all_keywords(JsonBuilder *b)
   json_builder_set_member_name(b, "keywords");
   json_builder_begin_array(b);
   while(sqlite3_step(stmt) == SQLITE_ROW)
-    json_builder_add_string_value(b, (const char *)sqlite3_column_text(stmt, 0));
+  {
+    const char *name = (const char *)sqlite3_column_text(stmt, 0);
+    if(metadata_text_valid(name, sqlite3_column_bytes(stmt, 0))) json_builder_add_string_value(b, name);
+  }
   json_builder_end_array(b);
   sqlite3_finalize(stmt);
 }
@@ -1447,77 +1588,199 @@ gboolean library_keywords_set(const dt_imgid_t imgid, JsonObject *req, JsonBuild
   // TRUE means it failed
   if(library_write_sidecar(imgid))
   {
-    *err = g_strdup("could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   library_keywords_json(b, imgid);
   return TRUE;
 }
 
-void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean full)
+// The library, editor and metadata workers all publish this same record.
+// Keep the raw value internally, but identify every substituted reply field.
+// The boolean remains for cache policy; the sorted IDs let clients distinguish
+// a genuinely empty field from one that was not representable in JSON.
+static void _issue_add(const char **issue, GPtrArray *fields, const char *log, const char *id)
+{
+  *issue = log;
+  for(guint k = 0; k < fields->len; k++)
+    if(!g_strcmp0(g_ptr_array_index(fields, k), id)) return;
+  g_ptr_array_add(fields, g_strdup(id));
+}
+
+static void _issue_field(const char **issue, GPtrArray *fields, const char *log,
+                         const char *prefix, const char *field)
+{
+  gchar *id = g_strdup_printf("%s%s", prefix, field);
+  _issue_add(issue, fields, log, id);
+  g_free(id);
+}
+
+static void _source_issues(const char **issue, GPtrArray *fields, guint mask, const char *last)
+{
+  if(mask & CAMERA_SOURCE_ISSUE_EXIF) _issue_add(issue, fields, "EXIF", "exif");
+  if(mask & CAMERA_SOURCE_ISSUE_CAPTURE_TIME)
+    _issue_add(issue, fields, "capture_time_raw", "exif.capture_time_raw");
+  if(mask & CAMERA_SOURCE_ISSUE_SUBSEC)
+    _issue_add(issue, fields, "SubSecTimeOriginal", "exif.capture_time_raw");
+  if(mask & CAMERA_SOURCE_ISSUE_OFFSET)
+    _issue_add(issue, fields, "capture_offset", "exif.capture_offset");
+  if(mask & CAMERA_SOURCE_ISSUE_SERIAL)
+    _issue_add(issue, fields, "body_serial", "exif.body_serial");
+  // Keep the existing last-field log even when several bits were cached.
+  if(last) *issue = last;
+}
+
+static gint _issue_compare(gconstpointer a, gconstpointer b)
+{
+  return g_strcmp0(*(const char * const *)a, *(const char * const *)b);
+}
+
+// Use the existing unknown values for individual fields, keeping the image id.
+static void _photo_text_prefix(JsonBuilder *b, const char **issue, GPtrArray *fields,
+                               const char *field, const char *value, const char *prefix)
+{
+  if(value && !metadata_text_valid(value, -1))
+  {
+    _issue_field(issue, fields, field, prefix, field);
+    value = "";
+  }
+  engine_add_string(b, field, value);
+}
+
+static void _photo_text(JsonBuilder *b, const char **issue, GPtrArray *fields,
+                        const char *field, const char *value)
+{
+  _photo_text_prefix(b, issue, fields, field, value, "exif.");
+}
+
+static void _photo_meta_text(JsonBuilder *b, const char **issue, GPtrArray *fields,
+                             const char *field, const char *value)
+{
+  _photo_text_prefix(b, issue, fields, field, value, "metadata.");
+}
+
+static void _photo_number(JsonBuilder *b, const char **issue, GPtrArray *fields,
+                          const char *field, double value)
+{
+  const gboolean bias = !strcmp(field, "exposure_bias");
+  if(!isfinite(value) || (!bias && value < 0))
+  {
+    _issue_field(issue, fields, field, "exif.", field);
+    value = 0;
+  }
+  engine_add_double(b, field, value);
+}
+
+static void _report_metadata(const char *path, const char *field)
+{
+  static GMutex lock;
+  static GHashTable *reported;
+  g_mutex_lock(&lock);
+  if(!reported) reported = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+  const gboolean first = g_hash_table_add(reported, g_strdup(path));
+  g_mutex_unlock(&lock);
+  if(first)
+  {
+    gchar *escaped = g_strescape(path, NULL);
+    fprintf(stderr, "[engine] unreadable metadata (%s): %s\n", field, escaped);
+    g_free(escaped);
+  }
+}
+
+static void _image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean full, const char *source)
 {
   const dt_image_t *img = dt_image_cache_get(imgid, 'r');
   if(!img) return;
+  char buffer[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  if(!source) dt_image_full_path(imgid, buffer, sizeof(buffer), &from_cache);
+  const char *issue = NULL;
+  GPtrArray *fields = g_ptr_array_new_with_free_func(g_free);
+  // Paths are identities, never display substitutions. The request came
+  // through UTF-8 JSON. Use its exact path if darktable's buffer truncated it.
+  const char *path = source ? source : buffer;
+  if(!g_utf8_validate(path, -1, NULL))
+  {
+    dt_image_cache_read_release(img);
+    _report_metadata(path, "path");
+    if(!source) json_builder_add_null_value(b);
+    g_ptr_array_free(fields, TRUE);
+    return;
+  }
   json_builder_begin_object(b);
   json_builder_set_member_name(b, "imgid");
   json_builder_add_int_value(b, imgid);
-  char path[PATH_MAX] = { 0 };
-  gboolean from_cache = FALSE;
-  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
   engine_add_string(b, "path", path);
-  engine_add_string(b, "filename", img->filename);
+  gchar *filename = g_path_get_basename(path);
+  engine_add_string(b, "filename", filename);
+  g_free(filename);
   // the reject flag sits beside the stars in the same field (image.h) and
   // keeps them: a rejected photo reports the stars it will have again when
   // un-rejected, and callers that mean "no stars" check `rejected` first
   json_builder_set_member_name(b, "rating");
-  json_builder_add_int_value(b, img->flags & DT_VIEW_RATINGS_MASK);
+  const int rating = img->flags & DT_VIEW_RATINGS_MASK;
+  if(rating > 5) _issue_add(&issue, fields, "rating", "rating");
+  json_builder_add_int_value(b, rating <= 5 ? rating : 0);
   json_builder_set_member_name(b, "rejected");
   json_builder_add_boolean_value(b, (img->flags & DT_IMAGE_REJECTED) != 0);
+  if(img->width < 0 || img->height < 0 || img->p_width < 0 || img->p_height < 0)
+    _issue_add(&issue, fields, "dimensions", "dimensions");
   json_builder_set_member_name(b, "width");
-  json_builder_add_int_value(b, img->final_width > 0 ? img->final_width : img->width);
+  json_builder_add_int_value(b, img->final_width > 0 ? img->final_width : MAX(0, img->width));
   json_builder_set_member_name(b, "height");
-  json_builder_add_int_value(b, img->final_height > 0 ? img->final_height : img->height);
+  json_builder_add_int_value(b, img->final_height > 0 ? img->final_height : MAX(0, img->height));
   json_builder_set_member_name(b, "location");
-  if(isfinite(img->geoloc.latitude) && isfinite(img->geoloc.longitude))
+  if(fabs(img->geoloc.latitude) <= 90 && fabs(img->geoloc.longitude) <= 180)
   {
     json_builder_begin_object(b);
     engine_add_double(b, "latitude", img->geoloc.latitude);
     engine_add_double(b, "longitude", img->geoloc.longitude);
+    // location_get uses this authoritative read for draft/Undo baselines;
+    // older cached ImageEntry rows may not carry the optional elevation.
+    if(isfinite(img->geoloc.elevation)) engine_add_double(b, "elevation", img->geoloc.elevation);
     json_builder_end_object(b);
   }
-  else json_builder_add_null_value(b);
+  else
+  {
+    if(!isnan(img->geoloc.latitude) || !isnan(img->geoloc.longitude))
+      _issue_add(&issue, fields, "location", "location");
+    json_builder_add_null_value(b);
+  }
   json_builder_set_member_name(b, "exif");
   json_builder_begin_object(b);
-  engine_add_string(b, "maker", img->camera_maker);
-  engine_add_string(b, "model", img->camera_model);
-  engine_add_string(b, "lens", img->exif_lens);
+  _photo_text(b, &issue, fields, "maker", img->camera_maker);
+  _photo_text(b, &issue, fields, "model", img->camera_model);
+  _photo_text(b, &issue, fields, "lens", img->exif_lens);
   gchar *capture = NULL, *offset = NULL;
-  gchar *body_serial = camera_source_metadata(path, &capture, &offset);
-  engine_add_string(b, "body_serial", body_serial);
+  guint source_issues = 0;
+  const char *source_issue = NULL;
+  gchar *body_serial = camera_source_metadata(path, &capture, &offset, &source_issue, &source_issues);
+  _source_issues(&issue, fields, source_issues, source_issue);
+  _photo_text(b, &issue, fields, "body_serial", body_serial);
   g_free(body_serial);
-  engine_add_string(b, "capture_time_raw", capture);
-  engine_add_string(b, "capture_offset", offset);
+  _photo_text(b, &issue, fields, "capture_time_raw", capture);
+  _photo_text(b, &issue, fields, "capture_offset", offset);
   g_free(capture); g_free(offset);
-  engine_add_double(b, "exposure", img->exif_exposure);
-  engine_add_double(b, "aperture", img->exif_aperture);
-  engine_add_double(b, "iso", img->exif_iso);
-  engine_add_double(b, "focal_length", img->exif_focal_length);
-  engine_add_double(b, "exposure_bias", img->exif_exposure_bias);
-  engine_add_double(b, "focus_distance", img->exif_focus_distance);
+  _photo_number(b, &issue, fields, "exposure", img->exif_exposure);
+  _photo_number(b, &issue, fields, "aperture", img->exif_aperture);
+  _photo_number(b, &issue, fields, "iso", img->exif_iso);
+  _photo_number(b, &issue, fields, "focal_length", img->exif_focal_length);
+  _photo_number(b, &issue, fields, "exposure_bias", img->exif_exposure_bias);
+  _photo_number(b, &issue, fields, "focus_distance", img->exif_focus_distance);
   // 0 when the camera did not record it
-  engine_add_double(b, "crop_factor", img->exif_crop);
-  engine_add_string(b, "white_balance", img->exif_whitebalance);
-  engine_add_string(b, "flash", img->exif_flash);
-  engine_add_string(b, "exposure_program", img->exif_exposure_program);
-  engine_add_string(b, "metering_mode", img->exif_metering_mode);
+  _photo_number(b, &issue, fields, "crop_factor", img->exif_crop);
+  _photo_text(b, &issue, fields, "white_balance", img->exif_whitebalance);
+  _photo_text(b, &issue, fields, "flash", img->exif_flash);
+  _photo_text(b, &issue, fields, "exposure_program", img->exif_exposure_program);
+  _photo_text(b, &issue, fields, "metering_mode", img->exif_metering_mode);
   // the file's own pixel size, before any crop
   json_builder_set_member_name(b, "file_width");
-  json_builder_add_int_value(b, img->width);
+  json_builder_add_int_value(b, MAX(0, img->width));
   json_builder_set_member_name(b, "file_height");
-  json_builder_add_int_value(b, img->height);
+  json_builder_add_int_value(b, MAX(0, img->height));
   char datetime[DT_DATETIME_LENGTH] = { 0 };
   dt_datetime_img_to_exif(datetime, sizeof(datetime), img);
-  engine_add_string(b, "datetime", datetime);
+  _photo_text(b, &issue, fields, "datetime", datetime);
   // a photo with no capture time (a camera whose clock was never set
   // writes zeros) is placed by its file's modified time instead
   GStatBuf st;
@@ -1525,14 +1788,14 @@ void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean f
   {
     GDateTime *mtime = g_date_time_new_from_unix_local(st.st_mtime);
     gchar *file_datetime = mtime ? g_date_time_format(mtime, "%Y:%m:%d %H:%M:%S") : NULL;
-    engine_add_string(b, "file_datetime", file_datetime ? file_datetime : "");
+    _photo_text(b, &issue, fields, "file_datetime", file_datetime ? file_datetime : "");
     g_free(file_datetime);
     if(mtime) g_date_time_unref(mtime);
   }
   json_builder_set_member_name(b, "sensor_width");
-  json_builder_add_int_value(b, img->p_width);
+  json_builder_add_int_value(b, MAX(0, img->p_width));
   json_builder_set_member_name(b, "sensor_height");
-  json_builder_add_int_value(b, img->p_height);
+  json_builder_add_int_value(b, MAX(0, img->p_height));
   json_builder_end_object(b);
   dt_image_cache_read_release(img);
 
@@ -1577,21 +1840,42 @@ void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean f
         }
         if(id == old_notes) value = entry->next->data;
       }
-      engine_add_string(b, library_meta_keys[k][0], value);
+      _photo_meta_text(b, &issue, fields, library_meta_keys[k][0], value);
     }
     json_builder_end_object(b);
     const int version_key = dt_metadata_get_keyid("Xmp.darktable.version_name");
     for(const GList *entry = metadata; entry && entry->next; entry = entry->next->next)
       if(atoi(entry->data) == version_key)
       {
-        engine_add_string(b, "version_name", entry->next->data);
+        _photo_meta_text(b, &issue, fields, "version_name", entry->next->data);
         break;
       }
     g_list_free_full(metadata, g_free);
   }
   // always, as the filmstrip's filter narrows the folder by them
-  library_keywords_json(b, imgid);
+  if(!_keywords_json(b, imgid)) _issue_add(&issue, fields, "keywords", "keywords");
+  if(issue)
+  {
+    _report_metadata(path, issue);
+    json_builder_set_member_name(b, "metadata_incomplete");
+    json_builder_add_boolean_value(b, TRUE);
+  }
+  if(fields->len)
+  {
+    g_ptr_array_sort(fields, _issue_compare);
+    json_builder_set_member_name(b, "metadata_incomplete_fields");
+    json_builder_begin_array(b);
+    for(guint i = 0; i < fields->len; i++)
+      json_builder_add_string_value(b, g_ptr_array_index(fields, i));
+    json_builder_end_array(b);
+  }
+  g_ptr_array_free(fields, TRUE);
   json_builder_end_object(b);
+}
+
+void library_image_json(JsonBuilder *b, const dt_imgid_t imgid, const gboolean full)
+{
+  _image_json(b, imgid, full, NULL);
 }
 
 // every version of the file `imgid` belongs to, lowest first: darktable's
@@ -1625,7 +1909,7 @@ static void _image_versions_json(JsonBuilder *b, const dt_imgid_t imgid, const c
   {
     const dt_imgid_t id = GPOINTER_TO_INT(l->data);
     if(tiff) library_refresh_changed(id);
-    library_image_json(b, id, TRUE);
+    _image_json(b, id, TRUE, path);
   }
   g_list_free(ids);
 }
@@ -1974,6 +2258,9 @@ static gboolean _sidecar_redundant(const dt_imgid_t imgid, const char *path, con
 // library_write_sidecar()
 gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped)
 {
+  // This wrapper has early returns before the inner write's attempt clear.
+  // Never let those returns report the previous operation's error on this thread.
+  library_sidecar_error_clear();
   JsonObject *automatic = options && json_object_has_member(options, "automatic")
                           && JSON_NODE_HOLDS_OBJECT(json_object_get_member(options, "automatic"))
     ? json_object_get_object_member(options, "automatic") : NULL;
@@ -2615,6 +2902,7 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
   const gint64 start = g_get_monotonic_time();
   const guint n = files ? json_array_get_length(files) : 0;
   guint k = 0;
+  JsonArray *skipped = json_array_new();
   GPtrArray *silent = g_ptr_array_new();
   GPtrArray *held = g_ptr_array_new(); // drives_t *, each once
   _metadata_task_t **tasks = g_new0(_metadata_task_t *, n);
@@ -2661,7 +2949,39 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
       if(!g_ptr_array_find(held, stuck, NULL)) g_ptr_array_add(held, stuck);
       continue;
     }
-    if(!g_file_test(path, G_FILE_TEST_IS_REGULAR)) continue;
+    GStatBuf st;
+    if(g_stat(path, &st))
+    {
+      const int error = errno;
+      // The drive may have been held while this stat waited. Save errno first:
+      // the hold check and its logging may run other library calls.
+      if((stuck = drives_path_held(path)))
+      {
+        g_ptr_array_add(silent, (gpointer)path);
+        if(!g_ptr_array_find(held, stuck, NULL)) g_ptr_array_add(held, stuck);
+      }
+      else if(error == ENOENT || error == ENOTDIR)
+      {
+        gchar *name = g_path_get_basename(path);
+        json_array_add_string_element(skipped, name);
+        g_free(name);
+      }
+      else
+      {
+        // Permission, symlink-loop and other I/O errors say the file was not
+        // answered, not that it is absent or unsupported.
+        g_ptr_array_add(silent, (gpointer)path);
+      }
+      continue;
+    }
+    if(!S_ISREG(st.st_mode))
+    {
+      // g_stat follows links, so a link to a regular photo still imports.
+      gchar *name = g_path_get_basename(path);
+      json_array_add_string_element(skipped, name);
+      g_free(name);
+      continue;
+    }
     dt_imgid_t imgid = NO_IMGID;
     if(dt_exif_prefetch_supported(path))
     {
@@ -2755,11 +3075,21 @@ void library_import_files(JsonObject *req, JsonBuilder *b, const gboolean backgr
       if(!g_ptr_array_find(silent, path, NULL)) g_ptr_array_add(silent, (gpointer)path);
       if(!g_ptr_array_find(held, stuck, NULL)) g_ptr_array_add(held, stuck);
     }
+    else if(!g_ptr_array_find(silent, path, NULL))
+    {
+      gchar *name = g_path_get_basename(path);
+      json_array_add_string_element(skipped, name);
+      g_free(name);
+    }
   }
   for(guint j = 0; j < n; j++) if(tasks[j]) _metadata_release(tasks[j]);
   g_free(tasks);
   g_free(staged);
   json_builder_end_array(b);
+  json_builder_set_member_name(b, "skipped");
+  JsonNode *names = json_node_new(JSON_NODE_ARRAY);
+  json_node_take_array(names, skipped);
+  json_builder_add_value(b, names);
   json_builder_set_member_name(b, "unanswered");
   json_builder_begin_array(b);
   for(guint i = 0; i < silent->len; i++) json_builder_add_string_value(b, g_ptr_array_index(silent, i));
@@ -3121,6 +3451,51 @@ static gboolean _thumb_to_srgb(uint8_t *rgba, const int width, const int height,
   return TRUE;
 }
 
+// the camera's JPEG of a raw as sRGB, 4 bytes a pixel, for dt_free_align():
+// the file `beside` it, or with NULL the largest preview inside it, neither
+// turned. NULL when there is none, or its color is of a space not known here
+uint8_t *library_camera_jpeg(const char *raw, const char *beside, int *width, int *height)
+{
+  uint8_t *pixels = NULL;
+  dt_colorspaces_color_profile_type_t space = DT_COLORSPACE_NONE;
+  if(beside)
+  {
+    dt_imageio_jpeg_t jpg;
+    if(dt_imageio_jpeg_read_header(beside, &jpg)) return NULL;
+    space = dt_imageio_jpeg_read_color_space(&jpg);
+    pixels = dt_alloc_align_uint8((size_t)4 * jpg.width * jpg.height);
+    if(!pixels)
+    {
+      jpeg_destroy_decompress(&jpg.dinfo);
+      fclose(jpg.f);
+      return NULL;
+    }
+    *width = jpg.width;
+    *height = jpg.height;
+    if(dt_imageio_jpeg_read(&jpg, pixels))
+    {
+      dt_free_align(pixels);
+      return NULL;
+    }
+  }
+  else
+  {
+    int32_t w = 0, h = 0;
+    if(dt_imageio_large_thumbnail(raw, &pixels, &w, &h, &space))
+    {
+      dt_free_align(pixels);
+      return NULL;
+    }
+    *width = w;
+    *height = h;
+  }
+  // untagged is sRGB
+  if(space == DT_COLORSPACE_SRGB || space == DT_COLORSPACE_DISPLAY || space == DT_COLORSPACE_NONE) return pixels;
+  if(space == DT_COLORSPACE_ADOBERGB && _thumb_to_srgb(pixels, *width, *height, space)) return pixels;
+  dt_free_align(pixels);
+  return NULL;
+}
+
 // The thumbnail buffer is 8-bit RGBA; report its color space.
 gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean proof,
                        const gboolean prefer_source, const gboolean camera_preview, const char *out,
@@ -3296,6 +3671,52 @@ gint library_thumb_order(gconstpointer a, gconstpointer b, gpointer user_data)
   return _thumb_rank((JsonParser *)a) - _thumb_rank((JsonParser *)b);
 }
 
+// from a job's push to its end; the main loop reads it (_give_back_after_work)
+static gint _thumbs_queued = 0;
+
+gint library_thumbs_queued(void)
+{
+  return g_atomic_int_get(&_thumbs_queued);
+}
+
+// whether the edit in the library is the one in the photo's sidecar, by the
+// hash darktable keeps of it (history, module order and masks) in both. an
+// import takes the sidecar's and a save writes it, so they differ only while
+// another program's or computer's save has not been read here, or a save of
+// this one's is still to come. `differs`: both have one, and not the same
+static gboolean _edit_in_sidecar(const dt_imgid_t imgid, gboolean *differs)
+{
+  *differs = FALSE;
+  char path[PATH_MAX] = { 0 };
+  gboolean from_cache = FALSE;
+  dt_image_full_path(imgid, path, sizeof(path), &from_cache);
+  if(!*path) return FALSE;
+  dt_image_path_append_version(imgid, path, sizeof(path));
+  gchar *sidecar = g_strconcat(path, ".xmp", NULL), *xmp = NULL;
+  const gboolean read = g_file_get_contents(sidecar, &xmp, NULL, NULL);
+  g_free(sidecar);
+  if(!read) return FALSE;
+
+  dt_history_hash_values_t hash = { 0 };
+  dt_history_hash_read(imgid, &hash);
+  const char *name = "darktable:history_current_hash=\"";
+  const char *theirs = strstr(xmp, name);
+  gboolean same = FALSE;
+  if(theirs && hash.current && hash.current_len > 0)
+  {
+    theirs += strlen(name);
+    GString *ours = g_string_new(NULL);
+    for(int i = 0; i < hash.current_len; i++) g_string_append_printf(ours, "%02x", hash.current[i]);
+    g_string_append_c(ours, '"');
+    same = g_str_has_prefix(theirs, ours->str);
+    *differs = !same;
+    g_string_free(ours, TRUE);
+  }
+  dt_history_hash_free(&hash);
+  g_free(xmp);
+  return same;
+}
+
 void library_thumb_run(gpointer data, gpointer user_data)
 {
   JsonParser *parser = data;
@@ -3312,6 +3733,7 @@ void library_thumb_run(gpointer data, gpointer user_data)
   const char *cmd = json_object_get_string_member_with_default(req, "cmd", "");
   const gboolean analysis = !g_strcmp0(cmd, "analysis_preview");
   const gboolean metadata = !g_strcmp0(cmd, "meta");
+  const gboolean rendered = analysis || !g_strcmp0(cmd, "thumb");
   const dt_imgid_t imgid = json_object_get_int_member_with_default(req, "imgid", 0);
   gboolean ok = FALSE;
   gboolean answered = FALSE;
@@ -3340,8 +3762,23 @@ void library_thumb_run(gpointer data, gpointer user_data)
     // the old pixels still in use (the photo open or exporting): the app
     // shows this thumbnail but does not keep it,
     // or served from memory unchecked, after a recheck its drive did not answer
-    if(answered ? !library_refresh_changed(imgid)
-                : json_object_get_boolean_member_with_default(req, "recheck", FALSE))
+    gboolean stale = answered ? !library_refresh_changed(imgid)
+                              : json_object_get_boolean_member_with_default(req, "recheck", FALSE);
+    // asked when the thumbnail may be shared with other computers: it has to
+    // be of the edit in the sidecar. looked at before the render; the app
+    // drops it when the sidecar changes from then on
+    const gboolean shareable = json_object_get_boolean_member_with_default(req, "shareable", FALSE);
+    gboolean differs = FALSE;
+    const gboolean saved = shareable && _edit_in_sidecar(imgid, &differs);
+    stale |= differs;
+    if(shareable && !dt_history_hash_is_mipmap_synced(imgid))
+    {
+      // an import that reads a sidecar again leaves the pixels of the edit
+      // before it. marked before the render, so an edit during it unmarks it
+      dt_mipmap_cache_remove(imgid);
+      dt_history_hash_set_mipmap(imgid);
+    }
+    if(stale)
     {
       json_builder_set_member_name(b, "stale");
       json_builder_add_boolean_value(b, TRUE);
@@ -3353,6 +3790,7 @@ void library_thumb_run(gpointer data, gpointer user_data)
                          json_object_get_boolean_member_with_default(req, "proof", FALSE),
                          json_object_get_boolean_member_with_default(req, "prefer_source", FALSE),
                          json_object_get_boolean_member_with_default(req, "camera_preview", FALSE), dest, b, &err);
+    if(ok && shareable) engine_add_bool(b, "shareable", saved && !stale && !files_edit_needs_file(imgid));
   }
   json_builder_set_member_name(b, "ok");
   json_builder_add_boolean_value(b, ok);
@@ -3366,6 +3804,8 @@ void library_thumb_run(gpointer data, gpointer user_data)
   g_object_unref(b);
   g_free(err);
   g_object_unref(parser);
+  if(rendered) engine_trim_later();
+  g_atomic_int_dec_and_test(&_thumbs_queued);
 }
 
 // FALSE once the pool has stopped; the request then gets no reply
@@ -3373,7 +3813,11 @@ gboolean library_thumb_queue(JsonParser *parser)
 {
   eng_lock(&_thumb_lock, ENG_LOCK_POOL);
   const gboolean queued = library_thumb_pool != NULL;
-  if(queued) g_thread_pool_push(library_thumb_pool, parser, NULL);
+  if(queued)
+  {
+    g_atomic_int_inc(&_thumbs_queued);
+    g_thread_pool_push(library_thumb_pool, parser, NULL);
+  }
   eng_unlock(&_thumb_lock, ENG_LOCK_POOL);
   return queued;
 }
@@ -3552,7 +3996,7 @@ static gboolean _metadata_set(const dt_imgid_t imgid, JsonObject *req, const gbo
   // TRUE means it failed
   if(_write_sidecar_location(imgid, json_object_has_member(req, "location"), FALSE))
   {
-    *err = g_strdup("could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   return TRUE;
@@ -3566,6 +4010,188 @@ gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err)
 gboolean library_preset_metadata_restore(const dt_imgid_t imgid, JsonObject *req, char **err)
 {
   return _metadata_set(imgid, req, TRUE, err);
+}
+
+#define LOCATION_COORDINATE_TOLERANCE 0.000001
+
+static gboolean _location_present(const dt_image_geoloc_t *geo)
+{
+  return isfinite(geo->latitude) && isfinite(geo->longitude);
+}
+
+static double _longitude_distance(const double a, const double b)
+{
+  double d = fmod(a - b, 360.0);
+  if(d > 180.0) d -= 360.0;
+  else if(d < -180.0) d += 360.0;
+  return fabs(d);
+}
+
+static gboolean _same_location_coordinates(const dt_image_geoloc_t *a, const gboolean a_present,
+                                           const dt_image_geoloc_t *b, const gboolean b_present)
+{
+  if(a_present != b_present) return FALSE;
+  if(!a_present) return TRUE;
+  return fabs(a->latitude - b->latitude) <= LOCATION_COORDINATE_TOLERANCE
+      && _longitude_distance(a->longitude, b->longitude) <= LOCATION_COORDINATE_TOLERANCE;
+}
+
+static gboolean _same_full_location(const dt_image_geoloc_t *a, const gboolean a_present,
+                                    const dt_image_geoloc_t *b, const gboolean b_present)
+{
+  if(!_same_location_coordinates(a, a_present, b, b_present)) return FALSE;
+  if(!a_present) return TRUE;
+  const gboolean a_elevation = isfinite(a->elevation);
+  const gboolean b_elevation = isfinite(b->elevation);
+  if(a_elevation != b_elevation) return FALSE;
+  return !a_elevation || a->elevation == b->elevation;
+}
+
+// Read a nullable engine geolocation. Elevation is optional on input and is
+// restored only for restoring writes; a moved pin otherwise loses the old elevation.
+static gboolean _location_argument(JsonObject *req, const char *name, dt_image_geoloc_t *geo,
+                                   gboolean *present, char **err)
+{
+  *geo = (dt_image_geoloc_t){ NAN, NAN, NAN };
+  JsonNode *node = json_object_get_member(req, name);
+  if(!node)
+  {
+    *err = g_strdup_printf("location_set needs %s", name);
+    return FALSE;
+  }
+  if(JSON_NODE_HOLDS_NULL(node))
+  {
+    *present = FALSE;
+    return TRUE;
+  }
+  JsonObject *location = JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : NULL;
+  JsonNode *lat = location ? json_object_get_member(location, "latitude") : NULL;
+  JsonNode *lon = location ? json_object_get_member(location, "longitude") : NULL;
+  if(!lat || !lon || !JSON_NODE_HOLDS_VALUE(lat) || !JSON_NODE_HOLDS_VALUE(lon)
+     || (json_node_get_value_type(lat) != G_TYPE_DOUBLE && json_node_get_value_type(lat) != G_TYPE_INT64)
+     || (json_node_get_value_type(lon) != G_TYPE_DOUBLE && json_node_get_value_type(lon) != G_TYPE_INT64))
+  {
+    *err = g_strdup_printf("%s needs numeric latitude and longitude", name);
+    return FALSE;
+  }
+  geo->latitude = json_node_get_double(lat);
+  geo->longitude = json_node_get_double(lon);
+  if(!isfinite(geo->latitude) || !isfinite(geo->longitude)
+     || fabs(geo->latitude) > 90 || fabs(geo->longitude) > 180)
+  {
+    *err = g_strdup("latitude must be between -90 and 90, longitude between -180 and 180");
+    return FALSE;
+  }
+  JsonNode *elevation = json_object_get_member(location, "elevation");
+  if(elevation && !JSON_NODE_HOLDS_NULL(elevation))
+  {
+    if(!JSON_NODE_HOLDS_VALUE(elevation)
+       || (json_node_get_value_type(elevation) != G_TYPE_DOUBLE && json_node_get_value_type(elevation) != G_TYPE_INT64))
+    {
+      *err = g_strdup_printf("%s elevation must be numeric or null", name);
+      return FALSE;
+    }
+    geo->elevation = json_node_get_double(elevation);
+    if(!isfinite(geo->elevation))
+    {
+      *err = g_strdup_printf("%s elevation must be finite or null", name);
+      return FALSE;
+    }
+  }
+  *present = TRUE;
+  return TRUE;
+}
+
+static void _location_reply_value(JsonBuilder *b, const char *name, const dt_image_geoloc_t *geo,
+                                  const gboolean present)
+{
+  json_builder_set_member_name(b, name);
+  if(!present)
+  {
+    json_builder_add_null_value(b);
+    return;
+  }
+  json_builder_begin_object(b);
+  engine_add_double(b, "latitude", geo->latitude);
+  engine_add_double(b, "longitude", geo->longitude);
+  json_builder_set_member_name(b, "elevation");
+  if(isfinite(geo->elevation)) json_builder_add_double_value(b, geo->elevation);
+  else json_builder_add_null_value(b);
+  json_builder_end_object(b);
+}
+
+// One photo, with the expected value checked before any mutation. The first
+// comparison makes repeating a successful write harmless; the second rejects
+// a target whose location changed after its draft was made.
+gboolean library_location_set(const dt_imgid_t imgid, JsonObject *req, JsonBuilder *b, char **err)
+{
+  if(!dt_is_valid_imgid(imgid))
+  {
+    *err = g_strdup("no such image");
+    return FALSE;
+  }
+  dt_image_geoloc_t expected, after;
+  gboolean expected_present, after_present;
+  if(!_location_argument(req, "expected", &expected, &expected_present, err)
+     || !_location_argument(req, "after", &after, &after_present, err)) return FALSE;
+  const gboolean restoring = json_object_get_boolean_member_with_default(req, "restoring", FALSE);
+  const gboolean force = json_object_get_boolean_member_with_default(req, "force", FALSE);
+  dt_image_geoloc_t previous = { NAN, NAN, NAN };
+  dt_image_get_location(imgid, &previous);
+  const gboolean previous_present = _location_present(&previous);
+  // Ordinary repeats compare coordinates only; Undo also needs the requested
+  // elevation (including null) to be present before it can be called unchanged.
+  const gboolean unchanged = restoring
+    ? _same_full_location(&previous, previous_present, &after, after_present)
+    : _same_location_coordinates(&previous, previous_present, &after, after_present);
+  if(unchanged)
+  {
+    engine_add_string(b, "outcome", "unchanged");
+    _location_reply_value(b, "before", &previous, previous_present);
+    _location_reply_value(b, "after", &previous, previous_present);
+    return TRUE;
+  }
+  if(!_same_location_coordinates(&previous, previous_present, &expected, expected_present))
+  {
+    engine_add_string(b, "outcome", "conflict");
+    _location_reply_value(b, "current", &previous, previous_present);
+    return TRUE;
+  }
+  if(library_no_sidecars && !force)
+  {
+    // Do not mutate the library and then claim a write which this engine
+    // intentionally skipped. The request reached the engine, but was not attempted.
+    engine_add_string(b, "outcome", "not_attempted");
+    engine_add_string(b, "reason", "sidecar writes are disabled by --no-sidecars");
+    _location_reply_value(b, "before", &previous, previous_present);
+    _location_reply_value(b, "after", &previous, previous_present);
+    return TRUE;
+  }
+  dt_image_geoloc_t next = { NAN, NAN, NAN };
+  if(after_present)
+  {
+    next.latitude = after.latitude;
+    next.longitude = after.longitude;
+    if(restoring) next.elevation = after.elevation;
+  }
+  dt_image_set_location(imgid, &next, FALSE, FALSE);
+  if(_s.open && _s.imgid == imgid)
+    memcpy(&_s.dev.image_storage.geoloc, &next, sizeof(next));
+  if(_write_sidecar_location(imgid, TRUE, force))
+  {
+    dt_image_set_location(imgid, &previous, FALSE, FALSE);
+    if(_s.open && _s.imgid == imgid)
+      memcpy(&_s.dev.image_storage.geoloc, &previous, sizeof(previous));
+    engine_add_string(b, "outcome", "failed");
+    engine_add_string(b, "reason", "could not write the XMP sidecar");
+    _location_reply_value(b, "before", &previous, previous_present);
+    _location_reply_value(b, "after", &previous, previous_present);
+    return TRUE;
+  }
+  engine_add_string(b, "outcome", "applied");
+  _location_reply_value(b, "before", &previous, previous_present);
+  _location_reply_value(b, "after", &next, after_present);
+  return TRUE;
 }
 
 // validate the whole batch before changing anything; stale times also protect undo
@@ -3625,7 +4251,7 @@ gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err)
     json_builder_add_int_value(b, imgid);
     engine_add_string(b, "before", before);
     engine_add_string(b, "after", failed ? before : after);
-    if(failed) engine_add_string(b, "error", "could not write the XMP sidecar");
+    if(failed) engine_add_string(b, "error", library_sidecar_error());
     json_builder_end_object(b);
   }
   json_builder_end_array(b);

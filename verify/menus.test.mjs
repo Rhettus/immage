@@ -95,6 +95,16 @@ test('shortcuts are listed in Shortcuts.tsx', () => {
   }));
 });
 
+test('View > Hide Panels can be named Show Panels, on every platform', () => {
+  const label = (menus) => menus.flatMap(m => m.items).find(i => i.id === 'hide-panels')?.label;
+  const shown = M.withLabels(M.MENUS, { 'hide-panels': 'Show Panels' });
+  assert.equal(label(M.forPlatform(shown, false)), 'Show Panels');
+  assert.equal(label(M.nativeSpec(shown)), 'Show Panels (Tab)');
+  assert.equal(label(M.nativeSpec(M.withLabels(M.MENUS, {}))), 'Hide Panels (Tab)');
+  assert.equal(label(M.MENUS), 'Hide Panels', 'MENUS itself is left as it was');
+  assert.deepEqual(ids(shown), ids(M.MENUS));
+});
+
 test('forPlatform leaves clean separators', () => {
   for (const mac of [true, false]) {
     const check = (items, where) => {

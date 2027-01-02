@@ -22,6 +22,7 @@
 #include "engine.h"
 #include "strip.h"
 #include "common/noiseprofiles.h"
+#include "develop/imageop_math.h"
 
 // the edit changed: the main pipe follows now, the others before their next
 // frame. synch_top takes only the latest history item, so a second change
@@ -29,6 +30,21 @@
 static void _follow(dt_engine_follower_t *f, const dt_dev_pixelpipe_change_t flags)
 {
   f->pending = f->pending ? f->pending | flags | DT_DEV_PIPE_SYNCH : flags;
+}
+
+// darktable's flip maps a drawn mask's points with the scale it last ran at
+// (flip.c, _mirror: processed_roi_out is set only when a piece runs). a run
+// that starts from a cache line after flip, on a node rebuilt since (an
+// instance added, removed or moved) or after flip last ran at another size,
+// would mirror the mask about another axis: on a turned photo its feather
+// lands a fraction of a pixel off, unlike an export or a reopen on a fresh
+// pipe. flip and what follows it run again at this run's scale instead
+void session_flip_current(dt_dev_pixelpipe_t *pipe, const float scale)
+{
+  const dt_iop_module_t *flip = dt_iop_get_module_by_op_priority(_s.dev.iop, "flip", 0);
+  const dt_dev_pixelpipe_iop_t *piece = flip ? session_piece(pipe, flip) : NULL;
+  if(piece && piece->enabled && fabsf(piece->processed_roi_out.scale - scale) > 1e-6f * scale)
+    dt_dev_pixelpipe_cache_invalidate_later(pipe, flip->iop_order, "flip scale ");
 }
 
 void session_pipe_ready(void)
@@ -53,7 +69,7 @@ void session_changed(dt_dev_pixelpipe_change_t flags)
   }
   if(!_s.pipeless)
   {
-    if(flags & DT_DEV_PIPE_REMOVE)
+    if((flags & DT_DEV_PIPE_REMOVE) && !_s.in_set)
     {
       _s.pipe.changed |= _s.pipe_pending | flags;
       _s.pipe_pending = DT_DEV_PIPE_UNCHANGED;
@@ -113,11 +129,18 @@ void session_close_session(void)
 #ifdef HAVE_AI
   ai_denoise_forget();
 #endif
+  masks_detail_cache_clear();
   if(_s.ppipe_ok) dt_dev_pixelpipe_cleanup(&_s.ppipe);
   _s.ppipe_ok = FALSE;
+  if(_s.spipe_ok) dt_dev_pixelpipe_cleanup(&_s.spipe);
+  _s.spipe_ok = FALSE;
+  _s.preview = NULL;
   session_follower_cleanup(&_s.drag);
   session_follower_cleanup(&_s.base);
   session_follower_cleanup(&_s.check);
+  dt_free_align(_s.small_buf);
+  _s.small_buf = NULL;
+  _s.small_tried = FALSE;
   if(!_s.pipeless)
   {
     dt_dev_pixelpipe_cleanup(&_s.pipe);
@@ -292,6 +315,10 @@ static gboolean _holds_named_instance(const char *op, const char *multi_name)
 {
   static const struct { const char *op; const char *name; } held[] = {
     { "channelmixerrgb", "negative" }, { "hazeremoval", "negative" }, { "colorbalancergb", "negative" },
+    // Mood's record (app/src/moodModel.ts) is kept while its curve is off
+    { "rgbcurve", "mood" },
+    // Match Camera's settings (app/src/manifest.ts), never on themselves
+    { "agx", "match" },
   };
   for(size_t k = 0; k < G_N_ELEMENTS(held); k++)
     if(!g_strcmp0(op, held[k].op) && !g_strcmp0(multi_name, held[k].name)) return TRUE;
@@ -2124,6 +2151,30 @@ gboolean session_rawoverexposed(const gboolean has_enabled, const gboolean enabl
 
 static gboolean _preview_output_sink(void *user, const float *pixels, int w, int h);
 
+// keeps the scaled pictures a drag starts from (pixelpipe_cache.c,
+// dt_dev_pixelpipe_retain_checkpoint) out of the cleanup below. a drag that
+// starts past them never touches them, so they aged into its first victims, and
+// the next slider, or the next at another frame size, demosaiced the whole raw
+// again. newest first, in at most half the limit, so the other lines a drag
+// reuses keep room. idle and memory pressure still take them (main.c, _demote_lines)
+static void _keep_scaled(dt_dev_pixelpipe_cache_t *cache)
+{
+  if(!cache->mem_fraction) return;
+  size_t room = dt_get_available_mem() / cache->mem_fraction / 2;
+  for(size_t c = 0; c < G_N_ELEMENTS(cache->checkpoints); c++)
+  {
+    if(cache->checkpoints[c] == DT_INVALID_HASH) continue;
+    for(int k = DT_PIPECACHE_MIN; k < cache->entries; k++)
+    {
+      if(!cache->data[k] || cache->hash[k] != cache->checkpoints[c]) continue;
+      if(cache->size[k] > room) return;
+      room -= cache->size[k];
+      cache->used[k] = -cache->entries;
+      break;
+    }
+  }
+}
+
 // darktable checks a pipe's cache against its limit only when the next run
 // starts (pixelpipe_hb.c, dt_dev_pixelpipe_process), so a pipe keeps what its
 // last run needed until then: a base pipe holds about 2 GB after a 16
@@ -2160,6 +2211,7 @@ void session_settle(dt_dev_pixelpipe_t *pipe)
       else cache->used[k] = 2;
     }
   }
+  if(pipe == &_s.drag.pipe) _keep_scaled(&pipe->cache);
   dt_dev_pixelpipe_cache_checkmem(pipe, FALSE);
 }
 
@@ -2263,11 +2315,14 @@ gboolean session_render(dt_dev_pixelpipe_t *pipe, const int devid, const int bw,
   }
   pipe->output_sink = output ? _preview_output_sink : NULL;
   pipe->output_sink_user = output;
+  session_flip_current(pipe, scale);
   const gboolean failed = dt_dev_pixelpipe_process(pipe, &_s.dev, ox, oy, w, h, scale, devid);
   pipe->output_sink = NULL;
   pipe->output_sink_user = NULL;
   // the sink takes only pixels in the display's encoding: a soft proof's
   // frame is converted here, as a window would show it
+  // A warm-up has no consumer, including when proofing bypasses the sink.
+  if(!failed && output && !output->path) output->completed = TRUE;
   if(!failed && output && !output->completed)
   {
     session_pixels_t pixels;
@@ -2386,6 +2441,7 @@ gboolean session_write_rgba(const char *path, const uint8_t *in, const int w, co
 static gboolean _preview_output_sink(void *user, const float *pixels, int w, int h)
 {
   preview_output_t *output = user;
+  if(!output->path) return TRUE; // warm the drag pipe without converting its pixels
   const gint64 started = g_get_monotonic_time();
   output->completed = _write_rgba(output->path, NULL, pixels, w, h, output->timings);
   output->elapsed_ms = engine_ms_since(started);
@@ -3601,41 +3657,99 @@ static void _limit_lines(dt_dev_pixelpipe_t *pipe)
   cache->entries = MIN((size_t)cache->entries, DT_PIPECACHE_MIN + MAX((size_t)2, lines));
 }
 
-// the preview pipe, made on first use, with nodes for every instance and
-// the edit as it stands
-gboolean session_ppipe_ready(char **err)
+// demosaic held on the CPU, on the reduced raw: what it makes then stays in
+// the pipe's cache, and a frame of another size starts from it. on the GPU it
+// is dropped with the rest of the run, so each new size demosaics again (0.9 s
+// of a 1.2 s frame on a Quadro P520, which the i7 beside it makes in 0.2 s).
+// after each synch: committing the edit turns the GPU on again
+static void _small_demosaic_kept(dt_dev_pixelpipe_t *pipe)
 {
-  if(!_s.ppipe_ok)
+  for(GList *n = pipe->nodes; n; n = g_list_next(n))
   {
-    if(!dt_dev_pixelpipe_init(&_s.ppipe))
+    dt_dev_pixelpipe_iop_t *piece = n->data;
+    if(dt_iop_module_is(piece->module, "demosaic")) piece->process_cl_ready = FALSE;
+  }
+}
+
+// the edit of every stage up to and including demosaic, as the pipe has it
+static dt_hash_t _raw_stage_hash(const dt_dev_pixelpipe_t *pipe)
+{
+  dt_hash_t hash = DT_INITHASH;
+  for(const GList *n = pipe->nodes; n; n = g_list_next(n))
+  {
+    const dt_dev_pixelpipe_iop_t *piece = n->data;
+    if(piece->enabled) hash = dt_hash(hash, &piece->hash, sizeof(piece->hash));
+    if(dt_iop_module_is(piece->module, "demosaic")) break;
+  }
+  return hash;
+}
+
+// the drag pipe's demosaic on the reduced raw. it is held on the CPU only
+// when its output can be used again: nothing up to it has changed since this
+// pipe's last frame, or since the main pipe's, which a drag leaves behind
+// (session_changed()), so a drag of a later module holds it from its first
+// move. a white balance or highlights drag, and a quick frame after a raw
+// edit, run it again whatever it runs on, and the GPU is the faster there
+// (702 against 125 ms a move for 53 MP with capture sharpening, GTX 1080)
+static void _follower_demosaic(dt_engine_follower_t *f)
+{
+  const dt_hash_t now = _raw_stage_hash(&f->pipe);
+  const gboolean keep = now == f->raw_stage || (!_s.pipeless && now == _raw_stage_hash(&_s.pipe));
+  f->raw_stage = now;
+  const dt_iop_module_t *m = dt_iop_get_module_by_op_priority(_s.dev.iop, "demosaic", 0);
+  const dt_dev_pixelpipe_iop_t *piece = m ? session_piece(&f->pipe, m) : NULL;
+  f->demosaic_cl = piece && piece->process_cl_ready;
+  if(keep) _small_demosaic_kept(&f->pipe);
+  dt_print(DT_DEBUG_PERF, "[engine] reduced raw: demosaic %s",
+           piece && piece->process_cl_ready ? "free to use the GPU" : "kept on the CPU");
+}
+
+// a preview pipe, made on first use, with nodes for every instance and the
+// edit as it stands
+static gboolean _preview_pipe_ready(dt_dev_pixelpipe_t *pipe, gboolean *made, int *gen, const gboolean small,
+                                    char **err)
+{
+  if(!*made)
+  {
+    if(!dt_dev_pixelpipe_init(pipe))
     {
       *err = g_strdup("could not allocate the preview pipe");
       return FALSE;
     }
-    _pipe_use_display(&_s.ppipe);
-    dt_dev_pixelpipe_set_icc(&_s.ppipe, DT_COLORSPACE_SRGB, NULL, DT_INTENT_LAST);
-    dt_dev_pixelpipe_set_input(&_s.ppipe, &_s.dev, (float *)_s.buf.buf,
-                               _s.buf.width, _s.buf.height, _s.buf.iscale);
-    dt_dev_pixelpipe_create_nodes(&_s.ppipe, &_s.dev);
-    _s.ppipe_gen = _s.iop_gen;
-    _s.ppipe_ok = TRUE;
+    _pipe_use_display(pipe);
+    dt_dev_pixelpipe_set_icc(pipe, DT_COLORSPACE_SRGB, NULL, DT_INTENT_LAST);
+    if(small)
+      dt_dev_pixelpipe_set_input(pipe, &_s.dev, (float *)_s.small_buf,
+                                 _s.small_width, _s.small_height, _s.small_iscale);
+    else
+      dt_dev_pixelpipe_set_input(pipe, &_s.dev, (float *)_s.buf.buf,
+                                 _s.buf.width, _s.buf.height, _s.buf.iscale);
+    dt_dev_pixelpipe_create_nodes(pipe, &_s.dev);
+    *gen = _s.iop_gen;
+    *made = TRUE;
   }
-  else if(_s.ppipe_gen != _s.iop_gen)
+  else if(*gen != _s.iop_gen)
   {
-    dt_dev_pixelpipe_cleanup_nodes(&_s.ppipe);
-    dt_dev_pixelpipe_create_nodes(&_s.ppipe, &_s.dev);
-    _s.ppipe_gen = _s.iop_gen;
+    dt_dev_pixelpipe_cleanup_nodes(pipe);
+    dt_dev_pixelpipe_create_nodes(pipe, &_s.dev);
+    *gen = _s.iop_gen;
   }
-  dt_dev_pixelpipe_synch_all(&_s.ppipe, &_s.dev);
+  dt_dev_pixelpipe_synch_all(pipe, &_s.dev);
+  if(small) _small_demosaic_kept(pipe);
   // keep raw overexposure indicator off the preview/analysis pipe (preset previews, AI, pickers)
   dt_iop_module_t *ro = dt_iop_get_module_by_op_priority(_s.dev.iop, "rawoverexposed", 0);
-  dt_dev_pixelpipe_iop_t *ro_piece = ro ? session_piece(&_s.ppipe, ro) : NULL;
+  dt_dev_pixelpipe_iop_t *ro_piece = ro ? session_piece(pipe, ro) : NULL;
   if(ro_piece)
   {
     ro_piece->enabled = FALSE;
     ro_piece->hash = DT_INVALID_HASH;
   }
   return TRUE;
+}
+
+gboolean session_ppipe_ready(char **err)
+{
+  return _preview_pipe_ready(&_s.ppipe, &_s.ppipe_ok, &_s.ppipe_gen, FALSE, err);
 }
 
 // a follower pipe brought to the edit as it stands: unchanged pieces keep
@@ -3647,7 +3761,16 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
     if(f->gen != _s.iop_gen) f->pending |= DT_DEV_PIPE_REMOVE;
     f->gen = _s.iop_gen;
     f->pipe.changed = f->pending;
+    if(f->small)
+    {
+      // a change of another module alone does not commit demosaic again, which
+      // would leave it held from the last frame
+      const dt_iop_module_t *m = dt_iop_get_module_by_op_priority(_s.dev.iop, "demosaic", 0);
+      dt_dev_pixelpipe_iop_t *piece = m ? session_piece(&f->pipe, m) : NULL;
+      if(piece) piece->process_cl_ready = f->demosaic_cl;
+    }
     dt_dev_pixelpipe_change(&f->pipe, &_s.dev);
+    if(f->small) _follower_demosaic(f);
     f->pending = DT_DEV_PIPE_UNCHANGED;
     return TRUE;
   }
@@ -3659,11 +3782,17 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
   if(f != &_s.drag) f->pipe.cache.mem_fraction = _WHOLE_PIPE_FRACTION;
   _pipe_use_display(&f->pipe);
   dt_dev_pixelpipe_set_icc(&f->pipe, DT_COLORSPACE_SRGB, NULL, DT_INTENT_LAST);
-  dt_dev_pixelpipe_set_input(&f->pipe, &_s.dev, (float *)_s.buf.buf,
-                             _s.buf.width, _s.buf.height, _s.buf.iscale);
+  if(f->small)
+    dt_dev_pixelpipe_set_input(&f->pipe, &_s.dev, (float *)_s.small_buf,
+                               _s.small_width, _s.small_height, _s.small_iscale);
+  else
+    dt_dev_pixelpipe_set_input(&f->pipe, &_s.dev, (float *)_s.buf.buf,
+                               _s.buf.width, _s.buf.height, _s.buf.iscale);
   if(f != &_s.drag) _limit_lines(&f->pipe);
   dt_dev_pixelpipe_create_nodes(&f->pipe, &_s.dev);
   dt_dev_pixelpipe_synch_all(&f->pipe, &_s.dev);
+  f->raw_stage = DT_INVALID_HASH;
+  if(f->small) _follower_demosaic(f);
   dt_dev_pixelpipe_get_dimensions(&f->pipe, &_s.dev, f->pipe.iwidth, f->pipe.iheight,
                                   &f->pipe.processed_width, &f->pipe.processed_height);
   f->gen = _s.iop_gen;
@@ -3672,11 +3801,142 @@ gboolean session_follower_ready(dt_engine_follower_t *f, char **err)
   return TRUE;
 }
 
+// the long edge of the drag pipe's reduced raw
+#define _SMALL_EDGE 3072
+
+// the reduced raw's scale for a W x H sensor, 0 when there is to be none
+static float _small_scale(const int W, const int H)
+{
+  return MAX(W, H) >= 2 * _SMALL_EDGE ? (float)_SMALL_EDGE / MAX(W, H) : 0.0f;
+}
+
+// the reduced copy of the raw, made as darktable makes the preview pipe's
+// input (mipmap_cache.c, _init_f): the mosaic kept, so every module from
+// rawprepare on runs as it does on the full raw, at a reduced scale. NULL
+// for an image that is not a mosaic, or is small already
+static gboolean _small_input(void)
+{
+  if(_s.small_buf || _s.small_tried) return _s.small_buf != NULL;
+  _s.small_tried = TRUE;
+  const dt_iop_buffer_dsc_t *dsc = &_s.dev.image_storage.buf_dsc;
+  const int W = _s.buf.width, H = _s.buf.height;
+  const float scale = _small_scale(W, H);
+  const gboolean is_float = dsc->datatype == TYPE_FLOAT;
+  if(!dsc->filters || _s.buf.iscale != 1.0f || scale <= 0.0f || !_s.buf.buf
+     || (!is_float && dsc->datatype != TYPE_UINT16))
+    return FALSE;
+  const dt_iop_roi_t in = { 0, 0, W, H, 1.0f };
+  const dt_iop_roi_t out = { 0, 0, (int)(scale * W), (int)(scale * H), scale };
+  void *buf = dt_alloc_aligned((size_t)out.width * out.height * (is_float ? sizeof(float) : sizeof(uint16_t)));
+  if(!buf) return FALSE;
+  if(dsc->filters == 9u && is_float)
+    dt_iop_clip_and_zoom_mosaic_third_size_xtrans_f(buf, (const float *)_s.buf.buf, &out, &in, out.width, in.width,
+                                                    dsc->xtrans);
+  else if(dsc->filters == 9u)
+    dt_iop_clip_and_zoom_mosaic_third_size_xtrans(buf, (const uint16_t *)_s.buf.buf, &out, &in, out.width,
+                                                  in.width, dsc->xtrans);
+  else if(is_float)
+    dt_iop_clip_and_zoom_mosaic_half_size_f(buf, (const float *)_s.buf.buf, &out, &in, out.width, in.width, dsc->filters);
+  else
+    dt_iop_clip_and_zoom_mosaic_half_size(buf, (const uint16_t *)_s.buf.buf, &out, &in, out.width, in.width,
+                                          dsc->filters);
+  _s.small_buf = buf;
+  _s.small_width = out.width;
+  _s.small_height = out.height;
+  _s.small_iscale = (float)W / out.width;
+  return TRUE;
+}
+
+// a module whose data is made for the full sensor's own pixels
+static gboolean _needs_full_raw(const char *op)
+{
+  return !g_strcmp0(op, "aidenoise") || !g_strcmp0(op, "airemove");
+}
+
+// whether the open photo, with the edit it has, can be shown from a reduced
+// raw: a mosaic large enough, and no module that needs the full sensor's own
+// data (session_drag_ready() below says which). does not make the copy
+gboolean session_reduced(void)
+{
+  if(_s.pipeless || _s.dev.rawoverexposed.enabled || !_s.dev.image_storage.buf_dsc.filters
+     || _s.buf.iscale != 1.0f || _small_scale(_s.buf.width, _s.buf.height) <= 0.0f)
+    return FALSE;
+  for(const GList *l = _s.dev.iop; l; l = g_list_next(l))
+  {
+    const dt_iop_module_t *m = l->data;
+    if(m->enabled && _needs_full_raw(m->op)) return FALSE;
+  }
+  return TRUE;
+}
+
+// whether a frame fitted into width x height can come from the reduced raw,
+// made here when it can: well inside it
+static gboolean _small_serves(const int width, const int height)
+{
+  if(width <= 0 || height <= 0 || !session_reduced()) return FALSE;
+  // the frame's scale of the whole image, against the reduced raw's
+  const float scale = _small_scale(_s.buf.width, _s.buf.height);
+  const double fit = fmin((double)width / MAX(1, _s.pipe.processed_width),
+                          (double)height / MAX(1, _s.pipe.processed_height));
+  return fit <= 0.9 * scale && _small_input();
+}
+
+// the drag pipe, on the reduced raw when the page asks for it (`reduced`: a
+// drag of a module before demosaic or one that moves pixels, session.ts,
+// REDUCED_DRAG) and the frame is a fitted one well inside it: on the full
+// raw, each move of such a module demosaics all of it again, however small
+// the frame (470 to 570 ms a move for 105 MP on an i7-9750H). darktable
+// gives its own preview pipe the same kind of input (develop.c,
+// DT_MIPMAP_F). other drags stay on the full raw, whose demosaic the drag
+// pipe keeps cached. a zoomed frame (`scaled`), a diagnostic, AI denoise or
+// in-place removals, whose data is the full sensor's (ai.c,
+// _plane_acquire), and the raw overexposure marks, which map the frame
+// through the pipe onto the full raw (rawoverexposed.c, with no darkroom
+// full pipe), keep the full raw. capture sharpening keeps its radius in
+// sensor pixels on the reduced raw: at a fitted size its frames are still
+// softer than the release's, and a scaled radius made them softer yet.
+// changing input rebuilds the drag pipe and empties its cache. a `quick`
+// frame, shown ahead of a RAW edit's sharp one (session.ts, RAW_STAGE), is
+// made smaller when the view is too large for the reduced raw, and declined
+// when there is none: on the full raw it would cost what the sharp frame
+// costs and only delay it
+gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, int *width, int *height,
+                            const gboolean reduced, const gboolean quick, char **err)
+{
+  gboolean want = (reduced || quick) && !diagnostic && !scaled && *width > 0 && *height > 0 && session_reduced();
+  if(want)
+  {
+    // the frame's scale of the whole image, against the reduced raw's
+    const float scale = _small_scale(_s.buf.width, _s.buf.height);
+    const double fit = fmin((double)*width / MAX(1, _s.pipe.processed_width),
+                            (double)*height / MAX(1, _s.pipe.processed_height));
+    if(quick && scale > 0.0f && fit > 0.9 * scale)
+    {
+      // a view wider than the reduced raw gives (about 2765 px): the quick
+      // frame is drawn smaller and scaled up, as a drag's are
+      const double shrink = 0.9 * scale / fit;
+      *width = MAX(1, (int)(*width * shrink));
+      *height = MAX(1, (int)(*height * shrink));
+    }
+    else
+      want = scale > 0.0f && fit <= 0.9 * scale;
+    want = want && _small_input();
+  }
+  if(quick && !want)
+  {
+    *err = g_strdup("no reduced raw");
+    return FALSE;
+  }
+  if(_s.drag.ok && _s.drag.small != want) session_follower_cleanup(&_s.drag);
+  _s.drag.small = want;
+  return session_follower_ready(&_s.drag, err);
+}
+
 // give a preview piece these settings, for this render only
-void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_params_t *blend,
+void session_preview_commit(dt_dev_pixelpipe_t *pipe, dt_iop_module_t *m, void *params, dt_develop_blend_params_t *blend,
                             const gboolean enabled)
 {
-  dt_dev_pixelpipe_iop_t *piece = session_piece(&_s.ppipe, m);
+  dt_dev_pixelpipe_iop_t *piece = session_piece(pipe, m);
   if(!piece) return;
   piece->enabled = enabled;
   // older pins hash module->params; keep the upstream mask-tree and bypass
@@ -3689,7 +3949,7 @@ void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_p
   // piece. Give it request-local storage so a tile cannot overwrite the
   // applied look's mask id, opacity or other blend settings.
   m->blend_params = &preview_blend;
-  dt_iop_commit_params(m, params, blend, &_s.ppipe, piece);
+  dt_iop_commit_params(m, params, blend, pipe, piece);
   m->blend_params = saved_blend;
   m->params = saved_params;
   // darktable.develop is not the engine's develop, so hash its own forms
@@ -3749,7 +4009,18 @@ static gboolean _preview_render(JsonObject *req, int *ow, int *oh, char **err)
     }
   }
 
-  if(!session_ppipe_ready(err))
+  // the pipe waits for the edits above: the instances they make need nodes
+  gboolean small = _small_serves(size, size);
+  // nor can the reduced raw show one of these that only the preview turns on
+  for(guint k = 0; small && edits && k < json_array_get_length(edits); k++)
+  {
+    JsonObject *e = json_array_get_object_element(edits, k);
+    if(_needs_full_raw(json_object_get_string_member_with_default(e, "op", ""))) small = FALSE;
+  }
+  for(GList *l = items; small && l; l = g_list_next(l))
+    if(_needs_full_raw(((dt_style_item_t *)l->data)->operation)) small = FALSE;
+  _s.preview = small ? &_s.spipe : &_s.ppipe;
+  if(!(small ? _preview_pipe_ready(&_s.spipe, &_s.spipe_ok, &_s.spipe_gen, TRUE, err) : session_ppipe_ready(err)))
   {
     g_list_free_full(items, dt_style_item_free);
     return FALSE;
@@ -3772,7 +4043,7 @@ static gboolean _preview_render(JsonObject *req, int *ow, int *oh, char **err)
       ok = session_write_field_in(m, params, n->data, json_object_get_double_member(fields, n->data), err);
     g_list_free(names);
     if(ok)
-      session_preview_commit(m, params, m->blend_params,
+      session_preview_commit(_s.preview, m, params, m->blend_params,
                       json_object_get_boolean_member_with_default(e, "enabled", m->enabled));
     g_free(params);
   }
@@ -3787,7 +4058,7 @@ static gboolean _preview_render(JsonObject *req, int *ow, int *oh, char **err)
       void *params = g_malloc(m->params_size);
       dt_develop_blend_params_t *blend = g_malloc(sizeof(dt_develop_blend_params_t));
       ok = looks_item_params(m, si, params, blend);
-      if(ok) session_preview_commit(m, params, blend, si->enabled);
+      if(ok) session_preview_commit(_s.preview, m, params, blend, si->enabled);
       else *err = g_strdup_printf("cannot apply the style's '%s'", si->operation);
       g_free(params);
       g_free(blend);
@@ -3796,7 +4067,7 @@ static gboolean _preview_render(JsonObject *req, int *ow, int *oh, char **err)
     for(GList *l = _s.dev.iop; l; l = g_list_next(l))
     {
       dt_iop_module_t *m = l->data;
-      dt_dev_pixelpipe_iop_t *piece = looks_is_look(m) && !g_list_find(used, m) ? session_piece(&_s.ppipe, m) : NULL;
+      dt_dev_pixelpipe_iop_t *piece = looks_is_look(m) && !g_list_find(used, m) ? session_piece(_s.preview, m) : NULL;
       if(piece) piece->enabled = FALSE;
     }
     g_list_free(used);
@@ -3804,24 +4075,29 @@ static gboolean _preview_render(JsonObject *req, int *ow, int *oh, char **err)
   g_list_free_full(items, dt_style_item_free);
   if(!ok) return FALSE;
 
-  _s.ppipe.changed = DT_DEV_PIPE_UNCHANGED;
+  _s.preview->changed = DT_DEV_PIPE_UNCHANGED;
   int pw = 0, ph = 0;
-  dt_dev_pixelpipe_get_dimensions(&_s.ppipe, &_s.dev, _s.ppipe.iwidth, _s.ppipe.iheight, &pw, &ph);
+  dt_dev_pixelpipe_get_dimensions(_s.preview, &_s.dev, _s.preview->iwidth, _s.preview->iheight, &pw, &ph);
   if(pw <= 0 || ph <= 0)
   {
     *err = g_strdup("the preview has no size");
     return FALSE;
   }
-  const double scale = fmin(1.0, fmin((double)size / pw, (double)size / ph));
-  const int w = MAX(1, floor(scale * pw)), h = MAX(1, floor(scale * ph));
-  if(dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, 0, 0, w, h, scale, DT_DEVICE_NONE)
-     || !session_pipe_has_output(&_s.ppipe))
+  double scale = fmin(1.0, fmin((double)size / pw, (double)size / ph));
+  // the reduced raw's own rounding can leave a side just short of the whole
+  // pixel the full raw reaches: take that pixel, and the scale that covers it
+  const double slack = small ? 0.25 : 0.0;
+  const int w = MAX(1, floor(scale * pw + slack)), h = MAX(1, floor(scale * ph + slack));
+  if(small) scale = fmax((double)w / pw, (double)h / ph);
+  session_flip_current(_s.preview, scale);
+  if(dt_dev_pixelpipe_process(_s.preview, &_s.dev, 0, 0, w, h, scale, DT_DEVICE_NONE)
+     || !session_pipe_has_output(_s.preview))
   {
     *err = g_strdup("the preview failed");
     return FALSE;
   }
-  *ow = _s.ppipe.backbuf_width;
-  *oh = _s.ppipe.backbuf_height;
+  *ow = _s.preview->backbuf_width;
+  *oh = _s.preview->backbuf_height;
   return TRUE;
 }
 
@@ -3846,10 +4122,12 @@ gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err)
   }
   if(gen != _s.iop_gen)
   {
-    // Only _s.ppipe ever created nodes for these temporary instances; cleanup_nodes
-    // keeps the preview backbuffer, which the caller still needs to write out.
+    // Only this preview's pipe ever created nodes for these temporary instances;
+    // cleanup_nodes keeps the preview backbuffer, which the caller still needs
+    // to write out. Either pipe may have the nodes of a count that is now reused.
     if(_s.ppipe_ok) dt_dev_pixelpipe_cleanup_nodes(&_s.ppipe);
-    _s.ppipe_gen = -1;
+    if(_s.spipe_ok) dt_dev_pixelpipe_cleanup_nodes(&_s.spipe);
+    _s.ppipe_gen = _s.spipe_gen = -1;
     for(GList *l = _s.dev.iop; l; l = g_list_next(l))
       if(!g_list_find(saved_iop, l->data))
       {
@@ -3902,7 +4180,7 @@ gboolean session_save_ex(char **err, const gboolean force_sidecar)
   // background job this process may outlive. TRUE means it failed
   if(library_write_sidecar_forced(_s.imgid, force_sidecar))
   {
-    *err = g_strdup(library_sidecar_error ? library_sidecar_error : "could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   // A thumbnail already rendering may have read the old history. The
@@ -4007,6 +4285,32 @@ static JsonObject *_paste_metadata_patch(JsonObject *before, JsonObject *after, 
   return patch;
 }
 
+// Replies carry a new object made only from valid members. The raw patch stays
+// untouched for stale checks and restore: undo may need those exact old bytes
+// again, and redo must still be able to replace them with the repaired value.
+// Location is numeric by construction; the text members are the raw byte risk.
+static void _metadata_reply(JsonBuilder *b, JsonObject *patch)
+{
+  JsonObject *out = json_object_new();
+  GList *keys = json_object_get_members(patch);
+  for(const GList *key = keys; key; key = key->next)
+  {
+    JsonNode *node = json_object_get_member(patch, key->data);
+    if(JSON_NODE_HOLDS_VALUE(node) && json_node_get_value_type(node) == G_TYPE_STRING)
+    {
+      const char *text = json_node_get_string(node);
+      if(!text || !g_utf8_validate(text, -1, NULL)) continue;
+    }
+    json_object_set_member(out, key->data, json_node_copy(node));
+  }
+  g_list_free(keys);
+  json_builder_set_member_name(b, "metadata");
+  JsonNode *node = json_node_new(JSON_NODE_OBJECT);
+  json_node_set_object(node, out);
+  json_object_unref(out);
+  json_builder_add_value(b, node);
+}
+
 static gboolean _paste_metadata_matches(const paste_image_t *image)
 {
   JsonObject *current = library_preset_metadata(image->imgid);
@@ -4072,12 +4376,17 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
   if(!session_paste_batches) session_paste_batches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, _paste_free);
   paste_batch_t *batch = g_hash_table_lookup(session_paste_batches, GUINT_TO_POINTER(token));
   const gboolean metadata_only = !g_strcmp0(action, "begin-metadata-only") || !g_strcmp0(action, "begin-lens-only");
-  const gboolean track_metadata = metadata_only || !g_strcmp0(action, "begin-metadata") || !g_strcmp0(action, "begin-lens");
+  const gboolean reset_batch = !g_strcmp0(action, "begin-reset");
+  const gboolean track_metadata = metadata_only || reset_batch
+    || !g_strcmp0(action, "begin-metadata") || !g_strcmp0(action, "begin-lens");
   if(track_metadata || !g_strcmp0(action, "begin"))
   {
     JsonArray *ids = json_object_get_array_member(req, "imgids");
     if(!ids || !json_array_get_length(ids)) { *err = g_strdup("no paste targets"); return FALSE; }
     // Validate the whole list before allocating snapshots or writing anything.
+    // A reset also checks every row before a token exists: refusing its
+    // preflight then needs no abort, which could otherwise fail writing a
+    // photo whose history was never changed and look like a recovery loss.
     for(guint k = 0; k < json_array_get_length(ids); k++)
     {
       const dt_imgid_t id = json_array_get_int_element(ids, k);
@@ -4088,6 +4397,11 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
       { *err = g_strdup_printf("paste target %d is missing", id); return FALSE; }
       for(guint j = 0; j < k; j++) if(json_array_get_int_element(ids, j) == id)
       { *err = g_strdup("duplicate paste target"); return FALSE; }
+      if(reset_batch)
+      {
+        gchar *invalid = library_invalid_metadata_error(id);
+        if(invalid) { *err = invalid; return FALSE; }
+      }
     }
     if(_s.open && _s.unsaved && !_s.before && !_s.baseline && !session_save(err)) return FALSE;
     batch = g_new0(paste_batch_t, 1);
@@ -4232,16 +4546,13 @@ gboolean session_paste_batch(JsonObject *req, JsonBuilder *b, char **err)
     json_builder_set_member_name(b, "edited"); json_builder_add_boolean_value(b, edited);
     json_builder_set_member_name(b, "error");
     if(failed) json_builder_add_string_value(b, metadata_error
-      ? metadata_error : copied ? "could not write the XMP sidecar" : "could not restore history");
+      ? metadata_error : copied ? library_sidecar_error() : "could not restore history");
     else json_builder_add_null_value(b);
     if(metadata_changed)
     {
       json_builder_set_member_name(b, "metadata_changed");
       json_builder_add_boolean_value(b, TRUE);
-      json_builder_set_member_name(b, "metadata");
-      JsonNode *node = json_node_new(JSON_NODE_OBJECT);
-      json_node_set_object(node, patch);
-      json_builder_add_value(b, node);
+      _metadata_reply(b, patch);
     }
     if(i->reset) library_keywords_json(b, i->imgid);
     g_clear_pointer(&patch, json_object_unref);
@@ -4274,6 +4585,14 @@ gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
   // undo restores the metadata only from a batch that recorded it
   if(token && (!image || batch->committed || !batch->track_metadata || batch->metadata_only))
   { *err = g_strdup_printf("photo %d is not in this reset", imgid); return FALSE; }
+  // A failed write here must not leave the history already deleted. Inspect
+  // the real row before changing anything; the check takes no additional lock.
+  gchar *invalid = library_invalid_metadata_error(imgid);
+  if(invalid)
+  {
+    *err = invalid;
+    return FALSE;
+  }
   _hold_open(imgid);
   JsonObject *before = library_preset_metadata(imgid);
   if(image)
@@ -4293,17 +4612,14 @@ gboolean session_history_discard(JsonObject *req, JsonBuilder *b, char **err)
   if(failed)
   {
     json_object_unref(patch);
-    *err = g_strdup("could not write the XMP sidecar");
+    *err = g_strdup(library_sidecar_error());
     return FALSE;
   }
   engine_add_bool(b, "edited", dt_image_altered(imgid));
   if(json_object_get_size(patch) > 0)
   {
     engine_add_bool(b, "metadata_changed", TRUE);
-    json_builder_set_member_name(b, "metadata");
-    JsonNode *node = json_node_new(JSON_NODE_OBJECT);
-    json_node_set_object(node, patch);
-    json_builder_add_value(b, node);
+    _metadata_reply(b, patch);
   }
   json_object_unref(patch);
   library_keywords_json(b, imgid);
@@ -4415,7 +4731,7 @@ static gboolean _snapshot_restore(const snapshot_t *s, JsonBuilder *b, char **er
   { *err = g_strdup("could not restore history"); return FALSE; }
   const gboolean failed = library_write_sidecar(imgid);
   dt_mipmap_cache_remove(imgid);
-  if(failed) { *err = g_strdup("could not write the XMP sidecar"); return FALSE; }
+  if(failed) { *err = g_strdup(library_sidecar_error()); return FALSE; }
   engine_add_int(b, "imgid", imgid);
   engine_add_bool(b, "edited", dt_image_altered(imgid));
   return TRUE;

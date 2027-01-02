@@ -972,7 +972,11 @@ static const char *_upscale_provider(const char *asked)
   return NULL;
 }
 
-// the model for this scale, provider and device, kept between exports
+// set as each use of the upscale model starts and ends, for export_upscale_idle_release
+static gint _up_fresh = 0;
+
+// the model for this scale, provider and device, kept between exports until
+// it has been idle (export_upscale_idle_release)
 static dt_restore_context_t *_upscale_ctx(const int scale, const char *asked, const int device, char **err)
 {
   if(!ai_models_dir)
@@ -986,6 +990,7 @@ static dt_restore_context_t *_upscale_ctx(const int scale, const char *asked, co
     *err = g_strdup("AI upscaling needs GPU acceleration, which this computer does not offer");
     return NULL;
   }
+  g_atomic_int_set(&_up_fresh, 1);
   if(_up.ctx && _up.scale == scale && !g_strcmp0(_up.provider, provider) && _up.device == device) return _up.ctx;
   if(_up.ctx) dt_restore_unref(_up.ctx);
   _up.ctx = NULL;
@@ -1069,6 +1074,19 @@ static int _up_row(const float *scanline, const int out_w, const int y, void *us
   return 0;
 }
 
+typedef struct
+{
+  const float *in;
+  int w, h, res;
+  _up_rows_t *rows;
+} _up_own_t;
+
+static void _up_own(gpointer data)
+{
+  _up_own_t *own = data;
+  own->res = dt_restore_process_tiled(_up.ctx, own->in, own->w, own->h, _up.scale, _up_row, own->rows, NULL);
+}
+
 static int _up_write_image(dt_imageio_module_data_t *data, const char *filename, const void *in,
                            dt_colorspaces_color_profile_type_t over_type, const char *over_filename,
                            void *exif, int exif_len, dt_imgid_t imgid, int num, int total,
@@ -1092,7 +1110,10 @@ static int _up_write_image(dt_imageio_module_data_t *data, const char *filename,
   if(lin && dst && lin->profile != dst->profile)
     r.xform = cmsCreateTransform(lin->profile, TYPE_RGB_FLT, dst->profile, TYPE_RGB_FLT, INTENT_PERCEPTUAL, 0);
 
-  int res = dt_restore_process_tiled(_up.ctx, in, w, h, S, _up_row, &r, NULL);
+  _up_own_t own = { .in = in, .w = w, .h = h, .rows = &r };
+  engine_on_own_thread(_up_own, &own);
+  int res = own.res;
+  g_atomic_int_set(&_up_fresh, 1);
   if(r.xform) cmsDeleteTransform(r.xform);
   g_free(r.row);
   if(res)
@@ -2428,6 +2449,7 @@ void export_run(gpointer data, gpointer user_data)
   g_object_unref(b);
   g_free(err);
   g_object_unref(parser);
+  engine_trim_later();
   // export_queue counted it; read ahead pauses while any is left
   g_atomic_int_add(&export_jobs, -1);
 }
@@ -2445,6 +2467,32 @@ gboolean export_queue(JsonParser *parser)
   eng_unlock(&_export_pool_lock, ENG_LOCK_POOL);
   return queued;
 }
+
+#ifdef HAVE_AI
+// lets the upscale model go once unused for ai_idle_us. it is used by the
+// export thread, for a job counted in export_jobs until it is done, and by
+// the main loop, where this runs. no job can be queued while
+// _export_pool_lock is held, so with none left the model is taken out from
+// under it, and freed after: a GPU's session may take a while
+void export_upscale_idle_release(void)
+{
+  static gint64 used = 0;
+  const gint64 now = g_get_monotonic_time();
+  dt_restore_context_t *ctx = NULL;
+  eng_lock(&_export_pool_lock, ENG_LOCK_POOL);
+  if(g_atomic_int_get(&export_jobs) > 0 || g_atomic_int_compare_and_exchange(&_up_fresh, 1, 0)) used = now;
+  else if(now - used >= ai_idle_us())
+  {
+    ctx = _up.ctx;
+    _up.ctx = NULL;
+  }
+  eng_unlock(&_export_pool_lock, ENG_LOCK_POOL);
+  if(!ctx) return;
+  dt_restore_unref(ctx);
+  engine_trim_memory();
+  fprintf(stderr, "[engine] upscale idle release %.1f ms\n", (g_get_monotonic_time() - now) / 1000.0);
+}
+#endif
 
 // Queue LaMa's uncounted idle sentinel on its owner. This bypasses export_queue
 // deliberately: no parser, reply or export_jobs increment is involved (B6).

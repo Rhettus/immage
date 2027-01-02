@@ -72,6 +72,7 @@ pub struct Link {
     changed: Condvar,
     tags: AtomicU64,
     bases: AtomicU64,
+    renders: AtomicU64,
     quitting: AtomicBool,
     // a restart the user asked for: not a crash, and not counted against the limit
     manual: AtomicBool,
@@ -180,6 +181,86 @@ pub(crate) const UNOPENABLE: &str = "the engine cannot open ";
 // imports it with the engine lock let go (Tagged::resolve) and asks again
 pub const NEEDS_IMPORT: &str = "cached photo not imported yet";
 
+// The stage at which a request failed. The existing string-returning request
+// APIs remain as compatibility wrappers; geotag uses these phases so it never
+// has to guess whether a write occurred from an error message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RequestPhase {
+    // Import, drive, or validation work before the location request is sent.
+    Resolve,
+    // A resolve failure for which the existing retry policy may try again.
+    ResolveRestart,
+    // The requested path+version and handle/real id do not agree.
+    Identity,
+    // The requested engine epoch no longer matches.
+    Epoch,
+    // The cached photo must be imported before another attempt.
+    NeedsImport,
+    // Writing the request may have partially reached the engine.
+    Write,
+    // The request was sent, but its reply was lost or the engine exited.
+    Reply,
+    // A reply was readable but violated the request/reply protocol.
+    Protocol,
+    // The engine returned an explicit error reply, without a structured
+    // location outcome or rollback value.
+    Refused,
+    // A reply arrived, but the caller's reply callback failed.
+    Callback,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RequestError {
+    phase: RequestPhase,
+    message: String,
+}
+
+impl RequestError {
+    pub(crate) fn new(phase: RequestPhase, message: impl Into<String>) -> Self {
+        Self { phase, message: message.into() }
+    }
+
+    pub(crate) fn phase(&self) -> RequestPhase {
+        self.phase
+    }
+
+    pub(crate) fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl From<RequestError> for String {
+    fn from(error: RequestError) -> Self {
+        error.message
+    }
+}
+
+impl std::fmt::Display for RequestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+fn check_request_identity(
+    req: &Value,
+    identity: Option<&crate::library_ids::Photo>,
+) -> Result<(), RequestError> {
+    let Some(expected) = identity else { return Ok(()) };
+    if req.get("path").and_then(Value::as_str) == Some(expected.path.as_str())
+        && req.get("version").and_then(Value::as_i64) == Some(expected.version)
+    {
+        Ok(())
+    } else {
+        Err(RequestError::new(
+            RequestPhase::Identity,
+            crate::library_ids::location_id_message(
+                crate::library_ids::LocationIdError::Mismatch,
+                expected,
+            ),
+        ))
+    }
+}
+
 // the error for a photo on a drive that is not answering, as the folder
 // read words it (library_cmds.rs, open_folder)
 pub fn not_answering(at: &str) -> String {
@@ -204,6 +285,7 @@ impl Link {
             changed: Condvar::new(),
             tags: AtomicU64::new(0),
             bases: AtomicU64::new(0),
+            renders: AtomicU64::new(0),
             quitting: AtomicBool::new(false),
             manual: AtomicBool::new(false),
             cpu_only: AtomicBool::new(false),
@@ -462,6 +544,25 @@ impl Tagged {
         self.link.library_ids.lock().unwrap().advertise(path, version)
     }
 
+    // Geotag identity starts with a handle, never the real-id fast path in
+    // cached_photo. The handle is revalidated with path+version under the
+    // engine lock after the epoch check.
+    pub(crate) fn location_handle(
+        &self,
+        path: &str,
+        version: i64,
+    ) -> Result<i64, crate::library_ids::LocationIdError> {
+        self.link.library_ids.lock().unwrap().location_handle(path, version)
+    }
+
+    pub(crate) fn resolve_location_reply(
+        &self,
+        imgid: i64,
+        expected: &crate::library_ids::Photo,
+    ) -> Result<i64, crate::library_ids::LocationIdError> {
+        self.link.library_ids.lock().unwrap().resolve_location_reply(imgid, expected)
+    }
+
     // Resolve an image id known to the current engine session back to its
     // library identity, including both cached handles and imported ids.
     pub fn known_photo(&self, imgid: i64) -> Option<crate::library_ids::Photo> {
@@ -507,8 +608,37 @@ impl Tagged {
     // with the Engine mutex held, as an import waits on the photo's gate and
     // on the engine's one import thread, behind any slow share's
     pub fn resolve(&self, req: &Value) -> Result<(), String> {
+        self.resolve_phased(req, None).map_err(String::from)
+    }
+
+    pub(crate) fn resolve_phased(
+        &self,
+        req: &Value,
+        identity: Option<&crate::library_ids::Photo>,
+    ) -> Result<(), RequestError> {
+        check_request_identity(req, identity)?;
+        if let Some(expected) = identity {
+            let handle = req.get("imgid").and_then(Value::as_i64)
+                .ok_or_else(|| Self::location_error(crate::library_ids::LocationIdError::Mismatch, expected))?;
+            let actual = self.link.library_ids.lock().unwrap().photo(handle)
+                .map_err(|error| RequestError::new(RequestPhase::Identity, error))?;
+            if actual.as_ref() != Some(expected) {
+                return Err(Self::location_error(crate::library_ids::LocationIdError::Mismatch, expected));
+            }
+        }
+        // The copy may take the legacy real-id fast path while importing.
+        // Its rewritten id is deliberately discarded: prepare_cached resolves
+        // the original stable handle again after the engine epoch check.
         let mut copy = req.clone();
-        self.prepare(&mut copy, &self.link.current())
+        let conn = self.link.current();
+        let result = self.prepare(&mut copy, &conn);
+        if identity.is_some() && conn.epoch != self.link.current().epoch {
+            return Err(RequestError::new(RequestPhase::Epoch, "engine restarted"));
+        }
+        if let Err(error) = result {
+            return Err(self.resolve_error(error, identity.is_some()));
+        }
+        Ok(())
     }
 
     // an error resolve() gives when the engine went, or was replaced, while
@@ -528,18 +658,66 @@ impl Tagged {
         }).collect()
     }
 
+    fn location_error(
+        error: crate::library_ids::LocationIdError,
+        photo: &crate::library_ids::Photo,
+    ) -> RequestError {
+        use crate::library_ids::LocationIdError;
+        let phase = if error == LocationIdError::NotImported {
+            RequestPhase::NeedsImport
+        } else {
+            RequestPhase::Identity
+        };
+        RequestError::new(phase, crate::library_ids::location_id_message(error, photo))
+    }
+
+    // Only legacy requests use restart text to decide whether to retry an
+    // import. Exact geotag requests keep a structural pre-send phase and do
+    // not retry resolve failures into another epoch.
+    fn resolve_error(&self, error: String, exact_identity: bool) -> RequestError {
+        let phase = if !exact_identity && self.restarted(&error) {
+            RequestPhase::ResolveRestart
+        } else {
+            RequestPhase::Resolve
+        };
+        RequestError::new(phase, error)
+    }
+
     // the request's cached photos as the engine's ids, without importing:
     // NEEDS_IMPORT for one that resolve() has not imported (a respawn since
-    // cleared it), so that the caller imports it with the engine lock let go
-    fn prepare_cached(&self, req: &mut Value) -> Result<(), String> {
-        crate::library_ids::request_ids(req, &mut |id| {
+    // cleared it), so that the caller imports it with the engine lock let go.
+    // An exact location identity is resolved again here, under the engine
+    // lock and after the caller's epoch check.
+    fn prepare_cached(
+        &self,
+        req: &mut Value,
+        identity: Option<&crate::library_ids::Photo>,
+    ) -> Result<(), RequestError> {
+        crate::library_ids::request_ids_with(req, &mut |id| {
+            if let Some(expected) = identity {
+                let resolved = self.link.library_ids.lock().unwrap().resolve_location(id, expected);
+                return match resolved {
+                    Ok(real) => Ok(real),
+                    Err(crate::library_ids::LocationIdError::NotImported) => {
+                        match self.link.held(&expected.path) {
+                            Some(mount) => Err(RequestError::new(
+                                RequestPhase::Resolve,
+                                not_answering(&mount),
+                            )),
+                            None => Err(RequestError::new(RequestPhase::NeedsImport, NEEDS_IMPORT)),
+                        }
+                    }
+                    Err(error) => Err(Self::location_error(error, expected)),
+                };
+            }
             let library = self.link.library_ids.lock().unwrap();
-            let Some(photo) = library.photo(id)? else { return Ok(id) };
+            let photo = library.photo(id).map_err(|error| RequestError::new(RequestPhase::Resolve, error))?;
+            let Some(photo) = photo else { return Ok(id) };
             if let Some(real) = library.resolved(&photo) { return Ok(real); }
             drop(library);
             match self.link.held(&photo.path) {
-                Some(mount) => Err(not_answering(&mount)),
-                None => Err(NEEDS_IMPORT.into()),
+                Some(mount) => Err(RequestError::new(RequestPhase::Resolve, not_answering(&mount))),
+                None => Err(RequestError::new(RequestPhase::NeedsImport, NEEDS_IMPORT)),
             }
         })
     }
@@ -735,12 +913,22 @@ impl Answer {
     }
 }
 
-fn outcome(reply: Value) -> Result<Value, String> {
+const PROTOCOL_ERROR: &str = "_immage_protocol_error";
+
+fn outcome_phased(reply: Value) -> Result<Value, RequestError> {
+    let message = reply["error"].as_str().unwrap_or("engine request failed").to_string();
+    if reply.get(PROTOCOL_ERROR).and_then(Value::as_bool) == Some(true) {
+        return Err(RequestError::new(RequestPhase::Protocol, message));
+    }
     if reply["ok"].as_bool() == Some(true) {
         Ok(reply)
     } else {
-        Err(reply["error"].as_str().unwrap_or("engine request failed").to_string())
+        Err(RequestError::new(RequestPhase::Refused, message))
     }
+}
+
+fn outcome(reply: Value) -> Result<Value, String> {
+    outcome_phased(reply).map_err(String::from)
 }
 
 // the engine's replies: a tagged one to the caller waiting on it, a tagged
@@ -756,8 +944,11 @@ fn read_stdout(stdout: ChildStdout, replies: Sender<Value>, conn: Arc<Conn>, lin
             Ok(0) | Err(_) => break,
             Ok(_) => {}
         }
-        let mut reply: Value = serde_json::from_str(&line)
-            .unwrap_or_else(|e| json!({ "ok": false, "error": format!("engine reply: {e}") }));
+        let mut reply: Value = serde_json::from_str(&line).unwrap_or_else(|e| json!({
+            "ok": false,
+            "error": format!("engine reply: {e}"),
+            "_immage_protocol_error": true,
+        }));
         { let current = link.current.lock().unwrap();
           if conn.epoch == current.epoch { link.library_ids.lock().unwrap().reply(&mut reply); } }
         link.holds.note(&reply, Instant::now());
@@ -798,6 +989,25 @@ fn read_stdout(stdout: ChildStdout, replies: Sender<Value>, conn: Arc<Conn>, lin
 #[derive(Clone)]
 pub struct BaseCancel {
     link: Arc<Link>,
+}
+
+// the same for the full pipe's sharp frame, which a newer edit makes out of
+// date: with Capture Sharpening on a large RAW it runs for seconds, and the
+// edit's own first frame would wait for it (main.c, cancel_render)
+#[derive(Clone)]
+pub struct RenderCancel {
+    link: Arc<Link>,
+}
+
+// one cancel line, written past the engine lock the render holds
+fn write_cancel(link: &Link, cmd: &str, id: u64) -> Result<(), String> {
+    if id == 0 {
+        return Ok(());
+    }
+    let conn = link.current();
+    let mut stdin = conn.stdin.lock().unwrap();
+    writeln!(stdin, "{}", json!({ "cmd": cmd, "id": id })).map_err(|e| format!("engine write: {e}"))?;
+    stdin.flush().map_err(|e| format!("engine write: {e}"))
 }
 
 // darktable's resource level, from Preferences: how much memory its caches
@@ -868,14 +1078,19 @@ impl BaseCancel {
     }
 
     pub fn cancel(&self) -> Result<(), String> {
-        let id = self.link.bases.load(Ordering::SeqCst);
-        if id == 0 {
-            return Ok(());
-        }
-        let conn = self.link.current();
-        let mut stdin = conn.stdin.lock().unwrap();
-        writeln!(stdin, "{}", json!({ "cmd": "cancel_base", "id": id })).map_err(|e| format!("engine write: {e}"))?;
-        stdin.flush().map_err(|e| format!("engine write: {e}"))
+        write_cancel(&self.link, "cancel_base", self.link.bases.load(Ordering::SeqCst))
+    }
+}
+
+impl RenderCancel {
+    // the id of a sharp render about to be sent
+    pub fn next_id(&self) -> u64 {
+        self.link.renders.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    // every sharp render sent so far
+    pub fn cancel(&self) -> Result<(), String> {
+        write_cancel(&self.link, "cancel_render", self.link.renders.load(Ordering::SeqCst))
     }
 }
 
@@ -1065,6 +1280,26 @@ fn rocm_installed(root: &Path) -> bool {
     libs.iter().any(|l| l.contains("amdocl"))
 }
 
+// glibc backs each of the pipe cache's large buffers with a fresh mapping,
+// and darktable frees and reallocates them as a drag runs (an OpenCL
+// module's host input is released after each frame), so every frame faulted
+// in its buffers 4 KB at a time: the GPU's copy back of a 3072 px frame took
+// 46 ms where touched memory took 11. transparent huge pages fault 2 MB at a
+// time: a 3072 px drag frame went from 96 to 67 ms, a window-sized draft
+// from 18 to 14, with the same peak memory (GTX 1080, glibc 2.39, THP in
+// its default madvise mode). older glibc ignores the tunable. a hugetlb
+// setting of the user's own is left as it is
+#[cfg(any(target_os = "linux", test))]
+fn with_huge_pages(tunables: Option<&std::ffi::OsStr>) -> Option<std::ffi::OsString> {
+    const HUGE: &str = "glibc.malloc.hugetlb=1";
+    let Some(tunables) = tunables.filter(|t| !t.is_empty()) else { return Some(HUGE.into()) };
+    if tunables.to_string_lossy().contains("glibc.malloc.hugetlb") { return None; }
+    let mut all = tunables.to_os_string();
+    all.push(":");
+    all.push(HUGE);
+    Some(all)
+}
+
 const STARTUP_PROBE_LIMIT: Duration = Duration::from_millis(400);
 
 impl Engine {
@@ -1221,6 +1456,10 @@ impl Engine {
         if std::env::var_os("OMP_WAIT_POLICY").is_none() {
             cmd.env("OMP_WAIT_POLICY", "passive");
         }
+        #[cfg(target_os = "linux")]
+        if let Some(tunables) = with_huge_pages(std::env::var_os("GLIBC_TUNABLES").as_deref()) {
+            cmd.env("GLIBC_TUNABLES", tunables);
+        }
         // the web view's EGL selection is not the engine's
         #[cfg(target_os = "linux")]
         if crate::app_cmds::WEBVIEW_EGL_OVERRIDE.load(Ordering::Relaxed) {
@@ -1331,6 +1570,10 @@ impl Engine {
         BaseCancel { link: self.link.clone() }
     }
 
+    pub fn render_cancel(&self) -> RenderCancel {
+        RenderCancel { link: self.link.clone() }
+    }
+
     pub fn tagged(&self) -> Tagged {
         Tagged { link: self.link.clone() }
     }
@@ -1366,11 +1609,22 @@ impl Engine {
     // (Link::note_ids under the lock, update_catalog_index after it): the
     // request as sent, and the reply. a cached photo not imported yet is
     // NEEDS_IMPORT, before anything is sent
-    pub fn request_unsettled(&mut self, mut req: Value) -> Result<(Value, Value), String> {
+    pub fn request_unsettled(&mut self, req: Value) -> Result<(Value, Value), String> {
+        self.request_unsettled_phased(req, None).map_err(String::from)
+    }
+
+    // With an exact identity, the caller must hold the engine lock and have
+    // checked its epoch; AppState::request_in_epoch_phased enforces that pair.
+    pub(crate) fn request_unsettled_phased(
+        &mut self,
+        mut req: Value,
+        identity: Option<&crate::library_ids::Photo>,
+    ) -> Result<(Value, Value), RequestError> {
+        check_request_identity(&req, identity)?;
         if matches!(req.get("cmd").and_then(Value::as_str), Some("open" | "render")) {
             self.tagged().mark_active();
         }
-        self.tagged().prepare_cached(&mut req)?;
+        self.tagged().prepare_cached(&mut req, identity)?;
         if self.cache_trace { req["cache_trace"] = json!(true); }
         self.last_id += 1;
         let id = self.last_id;
@@ -1381,8 +1635,12 @@ impl Engine {
         let deadline = soft_deadline(self.operation, &req);
         {
             let mut stdin = self.conn.stdin.lock().unwrap();
-            writeln!(stdin, "{req}").map_err(|e| format!("engine write: {e}"))?;
-            stdin.flush().map_err(|e| format!("engine write: {e}"))?;
+            writeln!(stdin, "{req}").map_err(|e| {
+                RequestError::new(RequestPhase::Write, format!("engine write: {e}"))
+            })?;
+            stdin.flush().map_err(|e| {
+                RequestError::new(RequestPhase::Write, format!("engine write: {e}"))
+            })?;
         }
         let started = Instant::now();
         let mut slow = false;
@@ -1401,12 +1659,12 @@ impl Engine {
                                            "seconds": deadline.map_or(0, |d| d.as_secs()) }));
                     continue;
                 }
-                Err(_) => return Err(self.link.exited.clone()),
+                Err(_) => return Err(RequestError::new(RequestPhase::Reply, self.link.exited.clone())),
             };
             let result = match reply.get("rid").and_then(Value::as_u64) {
                 Some(got) if got == id => {
                     self.echoes_ids = true;
-                    outcome(reply)
+                    outcome_phased(reply)
                 }
                 Some(got) => {
                     self.echoes_ids = true;
@@ -1416,8 +1674,11 @@ impl Engine {
                     continue;
                 }
                 // an engine that has echoed ids and now does not is out of step
-                None if self.echoes_ids => Err("engine reply without rid".into()),
-                None => outcome(reply),
+                None if self.echoes_ids => Err(RequestError::new(
+                    RequestPhase::Protocol,
+                    "engine reply without rid",
+                )),
+                None => outcome_phased(reply),
             };
             if slow {
                 self.link.emit(json!({ "state": "ready", "epoch": self.conn.epoch }));
@@ -1523,10 +1784,38 @@ impl Drop for Engine {
 
 #[cfg(test)]
 mod tests {
-    use super::{gpu_edits, thumb_threads, parse_timing, resource_level, set_resource_level, reap, rocm_installed, set_gpu_edits, CacheLog, CACHE_RECORD_LIMIT, covering, Holds, HOLD_HINT};
+    use super::{gpu_edits, thumb_threads, parse_timing, resource_level, set_resource_level, reap, rocm_installed, with_huge_pages, set_gpu_edits, CacheLog, CACHE_RECORD_LIMIT, covering, Holds, HOLD_HINT, outcome_phased, check_request_identity, RequestPhase};
     use serde_json::json;
     use crate::settings::Settings;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn reply_errors_keep_protocol_and_refusal_phases() {
+        let protocol = outcome_phased(json!({
+            "ok": false,
+            "error": "engine reply: bad json",
+            "_immage_protocol_error": true,
+        })).unwrap_err();
+        assert_eq!(protocol.phase(), RequestPhase::Protocol);
+        let refused = outcome_phased(json!({"ok": false, "error": "invalid request"})).unwrap_err();
+        assert_eq!(refused.phase(), RequestPhase::Refused);
+        assert!(outcome_phased(json!({"ok": true})).is_ok());
+    }
+
+    #[test]
+    fn location_request_rejects_path_version_envelope_mismatch() {
+        let photo = crate::library_ids::Photo { path: "/a.raw".into(), version: 2 };
+        assert!(check_request_identity(
+            &json!({"path": "/a.raw", "version": 2}),
+            Some(&photo),
+        ).is_ok());
+        let error = check_request_identity(
+            &json!({"path": "/a.raw", "version": 3}),
+            Some(&photo),
+        ).unwrap_err();
+        assert_eq!(error.phase(), RequestPhase::Identity);
+        assert!(check_request_identity(&json!({"path": "/b.raw", "version": 2}), Some(&photo)).is_err());
+    }
 
     #[cfg(unix)]
     #[test]
@@ -1807,11 +2096,14 @@ done
 
     #[cfg(unix)]
     #[test]
-    fn tagged_and_base_cancel_follow_a_respawn() {
+    fn tagged_base_and_render_cancel_follow_a_respawn() {
         // the first run holds still until killed; later runs log what they read
         let (root, bin) = script_engine("follow", "d=$(dirname \"$0\")\necho x >> \"$d/runs\"\nif [ $(wc -l < \"$d/runs\") -eq 1 ]; then exec sleep 60; fi\nwhile read line; do echo \"$line\" >> \"$d/seen\"; case \"$line\" in *'\"tag\":'*) echo '{\"ok\":true,\"tag\":'$(echo \"$line\" | sed 's/.*\"tag\":\\([0-9]*\\).*/\\1/')'}';; esac; done");
         let mut engine = super::Engine::spawn_once(&bin, &root, &root, 1, None, true).unwrap();
         let (tagged, base, link) = (engine.tagged(), engine.base_cancel(), engine.link());
+        let render = engine.render_cancel();
+        // nothing numbered yet: nothing to stop, and nothing written
+        render.cancel().unwrap();
         let tag = tagged.tag();
         let answer = tagged.expect(tag).unwrap();
         // the first run counts itself before it is killed
@@ -1831,6 +2123,15 @@ done
         let deadline = Instant::now() + Duration::from_secs(5);
         while !std::fs::read_to_string(root.join("seen")).is_ok_and(|s| s.contains("cancel_base")) {
             assert!(Instant::now() < deadline, "cancel never reached the new engine");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // a sharp render's cancel names the latest render numbered
+        assert_eq!(render.next_id(), 1);
+        assert_eq!(render.next_id(), 2);
+        render.cancel().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !std::fs::read_to_string(root.join("seen")).is_ok_and(|s| s.contains(r#""cmd":"cancel_render","id":2"#)) {
+            assert!(Instant::now() < deadline, "cancel_render never reached the new engine");
             std::thread::sleep(Duration::from_millis(20));
         }
         engine.quit();
@@ -2138,6 +2439,16 @@ done
         reap(&child, Duration::from_millis(300));
         assert!(t.elapsed() < Duration::from_secs(5));
         assert!(child.lock().unwrap().try_wait().unwrap().is_some());
+    }
+
+    #[test]
+    fn huge_pages_join_the_users_tunables() {
+        use std::ffi::OsStr;
+        assert_eq!(with_huge_pages(None).unwrap(), "glibc.malloc.hugetlb=1");
+        assert_eq!(with_huge_pages(Some(OsStr::new(""))).unwrap(), "glibc.malloc.hugetlb=1");
+        assert_eq!(with_huge_pages(Some(OsStr::new("glibc.malloc.arena_max=2"))).unwrap(),
+                   "glibc.malloc.arena_max=2:glibc.malloc.hugetlb=1");
+        assert!(with_huge_pages(Some(OsStr::new("glibc.malloc.hugetlb=0"))).is_none());
     }
 
     #[test]

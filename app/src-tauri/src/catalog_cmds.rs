@@ -1082,21 +1082,51 @@ pub async fn jobs_active(_app: AppHandle) -> Result<Vec<Progress>, String> {
     Ok(v)
 }
 
-/// What a rebuild forgets: that any photo's metadata was read. The next metadata run
-/// reads every present photo again; sources, photos, ratings in sidecars
-/// and the files themselves are untouched. Returns the number of photos queued.
-pub fn reset_for_rebuild(db: &CatalogDb) -> Result<i64, String> {
-    db.exec_priority(|c| {
+/// What a rebuild forgets, of every source or of `source` alone: that any photo's metadata was
+/// read. The next metadata run reads every present photo again; sources, photos, ratings in
+/// sidecars, analyses and the files themselves are untouched. Returns the number of photos queued.
+pub fn reset_for_rebuild(db: &CatalogDb, source: Option<i64>) -> Result<i64, String> {
+    db.exec_priority(move |c| {
         let e = |e: rusqlite::Error| e.to_string();
         let tx = c.transaction().map_err(e)?;
         let n = tx
-            .execute("UPDATE photos SET meta_state=0 WHERE status='present'", [])
+            .execute("UPDATE photos SET meta_state=0 WHERE status='present' AND (?1 IS NULL OR source_id=?1)", [source])
             .map_err(e)? as i64;
-        tx.execute("UPDATE variants SET metadata_json=NULL, metadata_refresh=1", [])
-            .map_err(e)?;
+        tx.execute(
+            "UPDATE variants SET metadata_json=NULL, metadata_refresh=1
+             WHERE ?1 IS NULL OR photo_id IN (SELECT id FROM photos WHERE source_id=?1)",
+            [source],
+        )
+        .map_err(e)?;
         tx.commit().map_err(e)?;
         Ok(n)
     })
+}
+
+/// Whether a scan or a metadata job of the source runs. Takes one lock at a time.
+fn busy(cat: &Catalog, id: i64) -> bool {
+    let scanning = cat.scans.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|a| a.source_id == id);
+    scanning || cat.metas.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|a| a.source_id == id)
+}
+
+/// Marks the metadata of one source's photos as not read, so the page can index it again (scan,
+/// then metadata). Refused while a job of the source runs, and for a folder the Accelerator serves.
+/// Never opens or changes a photo file.
+#[tauri::command]
+#[specta::specta]
+pub async fn catalog_reindex(app: AppHandle, source_id: i64) -> Result<i64, String> {
+    blocking(move || {
+        let cat = catalog(&app)?;
+        let src = sources::get_source(&cat.db.read().map_err(|e| e.to_string())?, source_id)?.ok_or("No such source.")?;
+        if is_accelerator(&src) {
+            return Err("The Immage Accelerator keeps this folder's index.".into());
+        }
+        if busy(&cat, source_id) {
+            return Err("Wait for the running index to finish, or stop it, before indexing again.".into());
+        }
+        reset_for_rebuild(&cat.db, Some(source_id))
+    })
+    .await
 }
 
 /// Marks every photo's metadata as not read so the page can index again (scan, then
@@ -1111,7 +1141,7 @@ pub async fn catalog_rebuild(app: AppHandle) -> Result<i64, String> {
         if scans + metas > 0 {
             return Err("Wait for the running index to finish, or stop it, before rebuilding.".into());
         }
-        reset_for_rebuild(&cat.db)
+        reset_for_rebuild(&cat.db, None)
     })
     .await
 }
@@ -1427,13 +1457,38 @@ mod tests {
         cfg.workers = 2;
         run_scan(&db, &fs, &src, &o, &cfg, &ScanControl::default(), &mut |_| {}).unwrap();
         db.exec(|c| c.execute("UPDATE photos SET meta_state=1, rating=4", []).map(|_| ()).map_err(|e| e.to_string())).unwrap();
-        assert_eq!(reset_for_rebuild(&db).unwrap(), 3);
+        assert_eq!(reset_for_rebuild(&db, None).unwrap(), 3);
         let c = db.read().unwrap();
         let q = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(q("SELECT COUNT(*) FROM photos WHERE meta_state=0"), 3);
         // what was read stays until the next run replaces it
         assert_eq!(q("SELECT COUNT(*) FROM photos WHERE rating=4"), 3);
         assert_eq!(q("SELECT COUNT(*) FROM sources"), 1);
+    }
+
+    #[test]
+    fn reindexing_one_source_leaves_the_others_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+        db.exec(|c| {
+            c.execute_batch(
+                "INSERT INTO sources(id,name,kind,volume_key,mount_path,rel_root,created_at) VALUES
+                   (1,'A','nas','smb:x/a','/a','',1),(2,'B','nas','smb:x/b','/b','',1);
+                 INSERT INTO dirs(id,source_id,rel_path) VALUES(1,1,''),(2,2,'');
+                 INSERT INTO photos(id,source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at,meta_state,status) VALUES
+                   (1,1,1,'a.jpg','a.jpg','jpg',1,1,1,1,1,'present'),
+                   (2,1,1,'gone.jpg','gone.jpg','jpg',1,1,1,1,1,'missing'),
+                   (3,2,2,'b.jpg','b.jpg','jpg',1,1,1,1,1,'present');
+                 INSERT INTO variants(photo_id,edited_fingerprint,metadata_json) VALUES(1,'e','{}'),(3,'e','{}');",
+            )
+            .map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(reset_for_rebuild(&db, Some(1)).unwrap(), 1);
+        let c = db.read().unwrap();
+        let ids = |sql: &str| -> Vec<i64> { c.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect() };
+        assert_eq!(ids("SELECT id FROM photos WHERE meta_state=0"), [1]);
+        assert_eq!(ids("SELECT photo_id FROM variants WHERE metadata_json IS NULL AND metadata_refresh=1"), [1]);
     }
 
     /// A runtime folder with settings, an empty index, and a real folder for photos.
@@ -2041,7 +2096,7 @@ mod tests {
         let v = cache.upsert_variant(photos.join("a.jpg").to_str().unwrap(), "", "o", "e", None, None, None).unwrap();
         cache.store_metadata(v.id, "{}").unwrap();
         cache.put_analysis(v.id, "original", "o", 1, "m", &[1]).unwrap();
-        reset_for_rebuild(&db).unwrap();
+        reset_for_rebuild(&db, None).unwrap();
         assert_eq!(cache.metadata(v.id).unwrap(), None);
         assert!(cache.pending_analyses(0, 8).unwrap()[0].needs_metadata);
         assert_eq!(cache.analysis(v.id, "original", 1, "m").unwrap(), Some(vec![1]));

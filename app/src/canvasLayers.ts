@@ -6,7 +6,7 @@ export function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: n
   if (canvas.height !== height) canvas.height = height;
 }
 
-export function layerStyle(element: HTMLElement, key: "width" | "height" | "transform" | "left" | "top" | "visibility", value: string) {
+export function layerStyle(element: HTMLElement, key: "width" | "height" | "transform" | "left" | "top" | "visibility" | "clipPath", value: string) {
   if (element.style[key] !== value) element.style[key] = value;
 }
 
@@ -30,6 +30,10 @@ export class CanvasFrames {
     const previous = this.frames.get(canvas);
     return previous?.pixels === frame.pixels && previous.width === frame.width && previous.height === frame.height
       && canvas.width === frame.width && canvas.height === frame.height;
+  }
+  retained(canvas: HTMLCanvasElement): Pixels | null {
+    const frame = this.frames.get(canvas);
+    return frame && canvas.width === frame.width && canvas.height === frame.height ? frame : null;
   }
   draw(canvas: HTMLCanvasElement, frame: Pixels, source?: HTMLCanvasElement | null) {
     if (this.matches(canvas, frame)) return false;

@@ -59,6 +59,10 @@ adds to edited photos from **Preferences** do not keep the sidecar. Immage keeps
 the sidecar when it holds anything else, or when the photo has virtual copies.
 Undo writes the sidecar again.
 
+If Immage cannot read a metadata field, it checks every selected photo before
+resetting any of them. The error names each field to replace in the **Metadata**
+panel. No history is removed when this check fails.
+
 ### Reset a photo and delete its sidecar
 
 Return a photo to how it came from the camera, without your ratings or
@@ -164,6 +168,9 @@ to one photo.
   available.
 - **Masks** replaces the target's masks and recalculates AI selections for
   each photo. See [Copying AI masks](masks.md#copying-ai-masks-between-photos).
+  Drawn masks are copied to the same place. Check a listed mask to find what
+  it covers, such as the sky, again on each photo instead. See
+  [Copy drawn masks by what they cover](masks.md#copy-drawn-masks-by-what-they-cover).
 - **Advanced modules** copies the modules you changed in Advanced mode that
   Basic does not show, and whether they are on. The dialog lists them. Clear a
   module to leave it out. Immage remembers this for each kind of module.

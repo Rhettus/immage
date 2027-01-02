@@ -15,7 +15,6 @@ import { PROFILE_GROUPS } from "./manifest";
 import { ThemePrefs } from "./ThemePrefs";
 import { storeFilledSliders, useFilledSliders } from "./filledSliders";
 import { CachePrefs } from "./CachePrefs";
-import { ClipPrefs } from "./SearchPrefs";
 import { AiModelsPrefs } from "./AiModelsPrefs";
 import { FacesPrefs } from "./FacesPrefs";
 import { CullLearnPrefs } from "./CullLearnPrefs";
@@ -47,6 +46,7 @@ export { loadHiddenModules, storeHiddenModules } from "./hiddenModules";
 import { LOCALES, SYSTEM, startupLanguage, loadLanguage, storeLanguage, t } from "./i18n";
 import { AiDenoiseModeSwitch } from "./AiDenoiseMode";
 import { loadKeywordLanguage, SAME, storeKeywordLanguage } from "./keywordLanguage";
+import { gpuName } from "./gpuCheck";
 import { commands, type AccelProvider, type GpuEditState, type Licenses, type OpenclStatus, type ResourceLevels, type WebviewRenderer } from "./commands";
 export { loadNewPhotosProfile, loadNewPhotosLensMethod } from "./profileDefault";
 export { EXP_COMP_LIMIT, loadAutoToneNew, loadExposureCompNew, loadNewPhotosNonRaw, loadUndoCameraBias, storeUndoCameraBias } from "./profileDefault";
@@ -506,13 +506,14 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.posformat"), summary: t("prefs.row.posformat.summary"), rowId: "Generated positive format", keywords: "dng tiff negative film" },
     { tab: "general", cardTitle: t("prefs.card.workspace"), label: t("prefs.row.negwarn"), summary: t("prefs.row.negwarn.summary"), rowId: "Warn before converting a negative", keywords: "film negative" },
     { tab: "general", cardTitle: t("mapkey.card"), label: t("mapkey.row"), rowId: "Place search", keywords: "map location gps" },
-    { tab: "general", cardTitle: t("prefs.card.library"), label: t("prefs.row.stack"), summary: t("prefs.row.stack.summary"), rowId: "Stack RAW+JPEG pairs as one photo", keywords: "raw jpeg pair" },
     { tab: "general", cardTitle: t("library.clip.title"), label: t("library.cache.model"), card: "local-search", keywords: "clip smart search ai" },
     { tab: "general", cardTitle: t("aimodels.title"), label: t("aimodels.title"), summary: t("aimodels.lead"), card: "ai-models", keywords: "ai models depth face lama mask remove" },
     { tab: "general", cardTitle: t("prefs.card.cullLearn"), label: t("prefs.row.cullMergeConfirm"), summary: t("prefs.row.cullMergeConfirm.hint"), rowId: "Confirm merging dragged sets", keywords: "auto cull sets" },
     { tab: "general", cardTitle: t("prefs.card.cullLearn"), label: t("prefs.row.cullLearn"), summary: t("prefs.row.cullLearn.hint"), rowId: "Learn from my reviews", keywords: "auto cull learning" },
     { tab: "general", cardTitle: t("prefs.card.startup"), label: t("prefs.row.tour"), summary: t("prefs.row.tour.hint"), rowId: "Quick start guide", keywords: "tour onboarding" },
     { tab: "general", cardTitle: t("prefs.card.assistant"), label: t("prefs.row.assistant"), summary: t("prefs.row.assistant.hint"), rowId: "Let an assistant edit the open photo", card: "assistant", keywords: "mcp ai assistant" },
+    { tab: "general", cardTitle: t("prefs.card.assistant"), label: t("prefs.row.assistantLibrary"), summary: t("prefs.row.assistantLibrary.hint"), rowId: "Let assistants see your library", card: "assistant", keywords: "mcp ai assistant library books photo book folders" },
+    { tab: "general", cardTitle: t("prefs.card.assistant"), label: t("prefs.row.assistantApps"), summary: t("prefs.row.assistantApps.hint"), rowId: "Connect AI apps", card: "assistant", keywords: "mcp ai assistant connect claude desktop code codex chatgpt gemini antigravity cursor windsurf lm studio vs code setup command" },
     { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.autoIndex"), rowId: "Automatic indexing", card: "catalog", keywords: "catalog index" },
     { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("library.cache.background"), rowId: "Background analysis", card: "catalog", keywords: "smart search pause resume background" },
     { tab: "general", cardTitle: t("catalog.prefs.title"), label: t("catalog.prefs.clearEmbeddings"), rowId: "Clear embeddings", card: "catalog", keywords: "smart search embeddings analysis clear" },
@@ -572,6 +573,8 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
     // morfPhoto
     { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.enable"), rowId: "Use morfPhoto", keywords: "accelerator" },
     { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.syncThumbnails"), summary: t("morfphoto.syncThumbnailsHint"), rowId: t("morfphoto.syncThumbnails"), keywords: "accelerator" },
+    { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.shareEdited"), summary: t("morfphoto.shareEditedHint"), rowId: t("morfphoto.shareEdited"), keywords: "accelerator" },
+    { tab: "morfphoto", cardTitle: t("morfphoto.server"), label: t("morfphoto.fillEdited"), summary: t("morfphoto.fillEditedHint"), rowId: t("morfphoto.fillEdited"), keywords: "accelerator idle background" },
     { tab: "morfphoto", cardTitle: t("morfphoto.mapping"), label: t("morfphoto.serverPath"), summary: t("morfphoto.serverPathHint"), rowId: t("morfphoto.serverPath") },
 
     // Tethering
@@ -597,7 +600,7 @@ function buildPrefSearchEntries(): PrefsSearchEntry[] {
 }
 
 export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurrent, focus, card, canvas, onCanvas, overlayColor, onOverlayColor, guideColor, onGuideColor,
-                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, stackPairs, onStackPairs, tethering, onTethering, omCamera, omTransport, onOmTransport,
+                                    openGenerated, onOpenGenerated, loupe, onLoupe, focusMode, onFocusMode, editMode, onEditMode, autoHide, onAutoHide, tethering, onTethering, omCamera, omTransport, onOmTransport,
                                     accel, plugins, onPlugins, addingPlugin, onAddPlugin, perfHud, onPerfHud, onBenchmark, onGpuCheck, onTune, onRelaunch, onClose, onOpenPeople }: {
   presets: Preset[];
   focus?: Tab;                           // a tab to open at
@@ -626,8 +629,6 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   onOmTransport: (transport: OmTransport) => void;
   tethering: boolean;
   onTethering: (enabled: boolean) => void;
-  stackPairs: boolean;
-  onStackPairs: (on: boolean) => void;
   accel: AccelProvider[] | null;         // null until the engine has said
   plugins: PluginConfig[];
   onPlugins: (edit: (list: PluginConfig[]) => PluginConfig[], saved?: boolean) => void;
@@ -745,7 +746,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
   // false when it could not
   const [opencl, setOpencl] = useState<OpenclStatus | null | false>(null);
   useEffect(() => { commands.openclStatus().then(setOpencl).catch(() => setOpencl(false)); }, []);
-  const gpuNames = opencl ? opencl.devices.filter((d) => !d.disabled).map((d) => d.name).join(", ") : "";
+  const gpuNames = opencl ? opencl.devices.filter((d) => !d.disabled).map((d) => gpuName(d.name)).join(", ") : "";
   const gpuStatus = opencl === null ? t("prefs.row.gpuedit.status.looking")
     : opencl === false ? t("prefs.row.gpuedit.summary")
     : gpuEdits?.cpu_fallback ? t("prefs.row.gpuedit.status.crashed")
@@ -835,7 +836,13 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
         : null;
       const el = byRow ?? byCard;
       if (el) {
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        // a row taller than half the view (Connect AI apps and its list) is shown from its top;
+        // again once a card's late content (that list) has arrived, which stops a smooth scroll
+        const view = el.closest<HTMLElement>(".prefs-scroll") ?? root;
+        const show = () => el.scrollIntoView({ block: el.offsetHeight > view.clientHeight / 2 ? "start" : "center", behavior: "smooth" });
+        show();
+        // not cleared with the effect: clearing the target below reruns it at once
+        setTimeout(() => { if (el.isConnected) show(); }, 450);
         el.classList.add("pref-search-hit");
         clearTimer = setTimeout(() => el.classList.remove("pref-search-hit"), 1400);
       }
@@ -1013,7 +1020,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                     <PrefSwitch checked={expCompOn}
                                 onChange={(on) => { setExpCompOn(on); storeExposureComp(on, expCompEv); }} />
                   </PrefRow>
-                  <PrefRow id="Amount" label={t("prefs.row.expcomp.amount")} hint={t("prefs.row.expcomp.amount.hint", { limit: EXP_COMP_LIMIT })}>
+                  <PrefRow id="Amount" label={t("prefs.row.expcomp.amount")} help={t("prefs.row.expcomp.amount.hint", { limit: EXP_COMP_LIMIT })}>
                     <input className="field" type="number" step={0.1} min={-EXP_COMP_LIMIT} max={EXP_COMP_LIMIT}
                            disabled={!expCompOn} value={expCompText}
                            onChange={(e) => typeExpComp(e.target.value)}
@@ -1107,7 +1114,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 <PrefRow id="Filled sliders" label={t("prefs.row.filledsliders")} summary={t("prefs.row.filledsliders.summary")} hint={t("prefs.row.filledsliders.hint")}>
                   <PrefSwitch checked={filledSliders} onChange={storeFilledSliders} />
                 </PrefRow>
-                <PrefRow id="Language" label={t("prefs.language")} hint={t("prefs.language.hint")}>
+                <PrefRow id="Language" label={t("prefs.language")} help={t("prefs.language.hint")}>
                   <select className="field" aria-label={t("prefs.language")} value={chosenLanguage} disabled={languageBusy}
                           onChange={(e) => { storeLanguage(e.target.value); setChosenLanguage(e.target.value); }}>
                     <option value={SYSTEM}>{t("prefs.language.system")}</option>
@@ -1210,17 +1217,10 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                 </PrefRow>
               </PrefCard>
               <MapSearchPrefs />
-              <PrefCard title={t("prefs.card.library")}>
-                <PrefRow id="Stack RAW+JPEG pairs as one photo" label={t("prefs.row.stack")} summary={t("prefs.row.stack.summary")}
-                         hint={t("prefs.row.stack.hint")}
-                  ><PrefSwitch checked={stackPairs} onChange={onStackPairs} />
-                </PrefRow>
-              </PrefCard>
-              <ClipPrefs />
               <AiModelsPrefs />
               <CullLearnPrefs />
               <PrefCard title={t("prefs.card.startup")}>
-                <PrefRow id="Quick start guide" label={t("prefs.row.tour")} hint={t("prefs.row.tour.hint")}>
+                <PrefRow id="Quick start guide" label={t("prefs.row.tour")} help={t("prefs.row.tour.hint")}>
                   <PrefSwitch checked={showTour} onChange={(on) => { setShowTour(on); setTourSeen(!on); }} />
                 </PrefRow>
               </PrefCard>
@@ -1245,9 +1245,9 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                     <button className="btn small" style={{ marginLeft: 8 }} onClick={() => void onRelaunch()}>{t("prefs.relaunchButton")}</button>
                   )}
                 </PrefRow>
-                <PrefRow id="AI upscaling" label={t("prefs.row.aiupscale")} hint={accel === null ? t("prefs.row.aiupscale.hint.looking")
-                  : accel.length ? t("prefs.row.aiupscale.hint.some")
-                  : t("prefs.row.aiupscale.hint.none")}>
+                <PrefRow id="AI upscaling" label={t("prefs.row.aiupscale")}
+                         summary={accel === null ? t("prefs.row.aiupscale.hint.looking") : undefined}
+                         help={accel === null ? undefined : accel.length ? t("prefs.row.aiupscale.hint.some") : t("prefs.row.aiupscale.hint.none")}>
                   {accel && accel.length > 0 && (
                     <select className="field" value={accelChoice.provider}
                             onChange={(e) => chooseAccel({ provider: e.target.value, device: -1 })}>
@@ -1257,7 +1257,7 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                   )}
                 </PrefRow>
                 {accelProvider && accelProvider.devices.length > 1 && (
-                  <PrefRow id="Device" label={t("prefs.row.device")} hint={t("prefs.row.device.hint")}>
+                  <PrefRow id="Device" label={t("prefs.row.device")} help={t("prefs.row.device.hint")}>
                     <select className="field" value={accelChoice.device}
                             onChange={(e) => chooseAccel({ ...accelChoice, device: Number(e.target.value) })}>
                       <option value={-1}>{t("prefs.default")}</option>
@@ -1479,6 +1479,10 @@ export function PreferencesDialog({ presets, newPhotos, onNewPhotos, onSaveCurre
                       Map tiles provided by the OpenStreetMap Foundation.</p>
                     <p>Interactive maps use Leaflet, Copyright © 2010–2023 Volodymyr Agafonkin
                       and © 2010–2011 CloudMade, under the BSD 2-Clause license.</p>
+                    <p>The Map panel uses MapLibre GL JS, Copyright © 2023 MapLibre contributors, under the BSD 3-Clause license,
+                      with maps from OpenFreeMap © OpenMapTiles and Sentinel-2 cloudless by EOX IT Services GmbH (contains modified
+                      Copernicus Sentinel data 2016 &amp; 2017), CC BY 4.0. Place names from GeoNames, CC BY 4.0, shortened.</p>
+                    <p>Trip videos are encoded with OpenH264, Copyright © 2013 Cisco Systems, under the BSD 2-Clause license.</p>
                     <button className="btn" onClick={() => void openUrl("https://www.openstreetmap.org/copyright")}>{t("prefs.about.osm")}</button>{" "}
                     <button className="btn" onClick={() => void openUrl("https://github.com/Leaflet/Leaflet/blob/main/LICENSE")}>{t("prefs.about.leaflet")}</button>
                   </div>

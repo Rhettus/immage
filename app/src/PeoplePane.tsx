@@ -7,6 +7,7 @@ import { useState } from "react";
 import { commands } from "./commands";
 import type { ActionId } from "./aiPacks";
 import { usePacks } from "./aiPacks";
+import { useInstall } from "./modelInstall";
 import { loadLibrary } from "./layoutPrefs";
 import { PackConsentDialog } from "./PackDialogs";
 import { PeopleView } from "./PeopleView";
@@ -19,6 +20,7 @@ export function PeoplePane({ folder, onOpenPhoto, onOpenGrid }: { folder: string
   const pack = packs?.find((p) => p.id === "faces") ?? null;
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { all } = useInstall();
   const run = async (job: () => Promise<unknown>) => {
     setBusy(true);
     try { await job(); } catch { /* the pack's own state line shows the failure */ } finally { setBusy(false); void refresh(); }
@@ -33,7 +35,7 @@ export function PeoplePane({ folder, onOpenPhoto, onOpenGrid }: { folder: string
   };
   return (
     <>
-      <PeopleView folder={folder} hasCatalog={hasCatalog} pack={pack} packBusy={busy} onPack={onPack} onOpenPhoto={onOpenPhoto} onOpenGrid={onOpenGrid} />
+      <PeopleView folder={folder} hasCatalog={hasCatalog} pack={pack} packBusy={busy || all.running} onPack={onPack} onOpenPhoto={onOpenPhoto} onOpenGrid={onOpenGrid} />
       {consent && pack && (
         <PackConsentDialog info={pack} name={t("aimodels.faces.name")} what={t("aimodels.faces.what", { n: 2 })}
                            license={() => commands.packLicense("faces")}

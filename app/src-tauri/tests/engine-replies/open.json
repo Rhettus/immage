@@ -14,6 +14,7 @@
    "orientation": 0,
    "pipeless": false,
    "raw": false,
+   "reduced": false,
    "sensor": null,
    "sensor_height": 48,
    "sensor_width": 64,

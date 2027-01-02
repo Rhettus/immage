@@ -28,6 +28,10 @@ G_BEGIN_DECLS
 
 void metadata_register_immage_namespace(void);
 
+// whether the JPEG is the camera's own of the raw's shot, by the camera, the time taken
+// and the firmware both name: an export of the raw names the program that made it
+gboolean metadata_same_shot(const char *raw, const char *jpeg);
+
 // what strip_metadata() takes out of an exported file
 typedef enum strip_t
 {
@@ -115,7 +119,17 @@ int location_sidecar_missing(const char *path);
 gboolean sidecar_adds_nothing(const char *path, const char *fresh);
 
 // Camera body serial from standard EXIF/DNG or recognized maker notes; caller frees.
+// The issue mask retains every bad source field, including on a cached reread;
+// issue remains the last field for the existing log message.
+enum {
+  CAMERA_SOURCE_ISSUE_EXIF = 1u << 0,
+  CAMERA_SOURCE_ISSUE_CAPTURE_TIME = 1u << 1,
+  CAMERA_SOURCE_ISSUE_SUBSEC = 1u << 2,
+  CAMERA_SOURCE_ISSUE_OFFSET = 1u << 3,
+  CAMERA_SOURCE_ISSUE_SERIAL = 1u << 4
+};
 char *camera_body_serial(const char *path);
-char *camera_source_metadata(const char *path, char **capture, char **offset);
+char *camera_source_metadata(const char *path, char **capture, char **offset, const char **issue, guint *issues);
+gboolean metadata_text_valid(const char *text, gssize length);
 
 G_END_DECLS

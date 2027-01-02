@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { commands, type MirrorStatus } from "./commands";
 import { formatDate, formatNumber, t } from "./i18n";
-import { PrefCard, PrefRow } from "./PrefsUI";
+import { PrefCard, PrefHelp, PrefRow } from "./PrefsUI";
 import "./morfPhotoMirror.css";
 
 const POLL_MS = 5_000;
@@ -61,8 +61,8 @@ export function MorfPhotoMirror() {
   const lastSynced = status.syncedAt != null
     ? formatDate(status.syncedAt * 1000, { dateStyle: "medium", timeStyle: "short" })
     : t("morfphoto.mirror.never");
-  return <PrefCard title={t("morfphoto.mirror.title")}>
-    <p className="pref-hint">{t("morfphoto.mirror.hint")}</p>
+  return <PrefCard title={t("morfphoto.mirror.title")}
+    badges={<PrefHelp label={t("morfphoto.mirror.title")}>{t("morfphoto.mirror.hint")}</PrefHelp>}>
     {unavailable
       ? <PrefRow label={t("morfphoto.mirror.unavailable")} children={null} />
       : <>
@@ -76,7 +76,7 @@ export function MorfPhotoMirror() {
             {status.diskFull ? t("morfphoto.mirror.diskFull") : status.error ?? t("morfphoto.mirror.errorUnknown")}
           </span>
         </PrefRow>}
-        <PrefRow label={t("morfphoto.mirror.resync")} hint={t("morfphoto.mirror.resyncHint")}>
+        <PrefRow label={t("morfphoto.mirror.resync")} help={t("morfphoto.mirror.resyncHint")}>
           <button className="btn" disabled={syncing && asked} onClick={() => void resync()}>
             {t("morfphoto.mirror.resyncButton")}
           </button>

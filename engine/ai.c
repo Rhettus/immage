@@ -60,6 +60,7 @@ uint8_t *ai_shown_rgb(const int size, const gboolean color, int *w, int *h, char
       off = g_list_prepend(off, pc);
     }
   }
+  session_flip_current(&_s.ppipe, scale);
   const gboolean failed = dt_dev_pixelpipe_process(&_s.ppipe, &_s.dev, 0, 0, MAX(1, floor(scale * pw)),
                                                    MAX(1, floor(scale * ph)), scale, DT_DEVICE_NONE);
   for(GList *l = off; l; l = g_list_next(l))
@@ -621,6 +622,100 @@ static gboolean _trace_json(const _ai_job_t *job, JsonBuilder *b, float *p, cons
   return TRUE;
 }
 
+// the share of a mask's pixels each of two masks covers together: their IoU
+static float _mask_iou(const float *a, const float *b, const size_t n)
+{
+  size_t both = 0, either = 0;
+  for(size_t k = 0; k < n; k++)
+  {
+    const gboolean x = a[k] > 0.5f, y = b[k] > 0.5f;
+    both += x && y;
+    either += x || y;
+  }
+  return either ? (float)both / either : 1.0f;
+}
+
+typedef struct _candidate_t { float *p; float iou; size_t area; } _candidate_t;
+
+static int _by_area(const void *a, const void *b)
+{
+  const size_t x = ((const _candidate_t *)a)->area, y = ((const _candidate_t *)b)->area;
+  return (x > y) - (x < y);
+}
+
+// _ai_object's reply with "candidates": the best mask as "paths" (and its
+// pixels), as without, then "candidates" [{ paths, iou, area }] from the
+// smallest to the largest, near duplicates (IoU above 0.9 with a kept one)
+// and slivers (under 0.2% of the image, or a predicted IoU under half the
+// best's) left out, and "chosen", the best one's place among them
+static gboolean _ai_candidates(const _ai_job_t *job, JsonBuilder *b, const dt_seg_point_t *sp, const int n,
+                               char **err)
+{
+  int count = 0, mw = 0, mh = 0;
+  float iou[DT_SEG_MAX_CANDIDATES] = { 0 };
+  float *all = dt_seg_compute_masks(_seg, sp, n, &count, iou, &mw, &mh);
+  if(!all || count <= 0)
+  {
+    g_free(all);
+    *err = g_strdup("the model produced no mask");
+    return FALSE;
+  }
+  const size_t gn = (size_t)job->gw * job->gh;
+  int best = 0;
+  for(int k = 1; k < count; k++) if(iou[k] > iou[best]) best = k;
+  _candidate_t c[DT_SEG_MAX_CANDIDATES];
+  int kept = 0, chosen = -1;
+  float *best_p = NULL;
+  for(int k = 0; k < count; k++)
+  {
+    float *p = _resample(all + (size_t)k * mw * mh, mw, mh, job->gw, job->gh);
+    size_t area = 0;
+    for(size_t i = 0; i < gn; i++) area += p[i] > 0.5f;
+    if(k == best)
+    {
+      best_p = g_malloc(gn * sizeof(float));
+      memcpy(best_p, p, gn * sizeof(float));
+    }
+    gboolean dup = k != best && (area < gn / 500 || iou[k] < 0.5f * iou[best]);
+    for(int j = 0; j < kept && !dup; j++)
+      if(_mask_iou(p, c[j].p, gn) > 0.9f)
+      {
+        // the best one stands for its near duplicates
+        if(k == best) { g_free(c[j].p); c[j] = (_candidate_t){ p, iou[k], area }; p = NULL; }
+        dup = TRUE;
+      }
+    if(dup) { g_free(p); continue; }
+    c[kept++] = (_candidate_t){ p, iou[k], area };
+  }
+  g_free(all);
+  qsort(c, kept, sizeof(_candidate_t), _by_area);
+  for(int j = 0; j < kept; j++)
+    if(best_p && _mask_iou(c[j].p, best_p, gn) > 0.9f && chosen < 0) chosen = j;
+  gboolean ok = _trace_json(job, b, best_p, _SEG_SNAP, TRUE, _SEG_MODEL, err);
+  g_free(best_p);
+  // the candidates as outlines only: their pixels are stored for the one chosen, by a request of its own
+  _ai_job_t plain = *job;
+  plain.pmap = NULL;
+  plain.hues = NULL;
+  json_builder_set_member_name(b, "candidates");
+  json_builder_begin_array(b);
+  for(int j = 0; j < kept; j++)
+  {
+    json_builder_begin_object(b);
+    json_builder_set_member_name(b, "iou");
+    json_builder_add_double_value(b, c[j].iou);
+    json_builder_set_member_name(b, "area");
+    json_builder_add_double_value(b, (double)c[j].area / gn);
+    if(ok) ok = _trace_json(&plain, b, c[j].p, _SEG_SNAP, TRUE, NULL, err);
+    json_builder_end_object(b);
+    g_free(c[j].p);
+  }
+  json_builder_end_array(b);
+  json_builder_set_member_name(b, "chosen");
+  json_builder_add_int_value(b, MAX(chosen, 0));
+  return ok;
+}
+
 // select an object: `points` [[x, y, include], ...] and/or `box`
 // [x0, y0, x1, y1], in shown-image units. replies with its outline as
 // paths, each a list of [x, y, c1x, c1y, c2x, c2y] corners, holes marked
@@ -656,6 +751,14 @@ static gboolean _ai_object(const _ai_job_t *job, JsonBuilder *b, char **err)
   }
   dt_seg_reset_prev_mask(_seg);
   int mw = 0, mh = 0;
+  // with "candidates", every mask the model offers for the prompt as well
+  // (a part, the object, a larger piece), for Mood's Smaller and Bigger
+  if(json_object_get_boolean_member_with_default(req, "candidates", FALSE))
+  {
+    const gboolean ok = _ai_candidates(job, b, sp, n, err);
+    g_free(sp);
+    return ok;
+  }
   float *mask = dt_seg_compute_mask(_seg, sp, n, &mw, &mh);
   g_free(sp);
   if(!mask)
@@ -1242,7 +1345,7 @@ static GMutex _ai_pool_lock;
 // stay, so the same photo needs no model at all
 #define _AI_IDLE_US (30 * G_USEC_PER_SEC)
 // test only (IMMAGE_TEST_AI_IDLE_MS): a shorter _AI_IDLE_US
-static gint64 _ai_idle_us(void)
+gint64 ai_idle_us(void)
 {
   static gsize once = 0;
   static gint64 us = _AI_IDLE_US;
@@ -1254,6 +1357,130 @@ static gint64 _ai_idle_us(void)
   }
   return us;
 }
+
+// set on a thread whose pipes must see the photo without its denoise plane
+static GPrivate _planes_off;
+
+typedef struct
+{
+  void (*run)(gpointer);
+  gpointer data;
+  // what the caller has set for itself alone
+  gboolean planes_off, removals_off;
+#if defined(__APPLE__)
+  qos_class_t qos;
+#elif defined(_WIN32)
+  int priority;
+#endif
+} _own_t;
+
+static gpointer _own_run(gpointer data)
+{
+  _own_t *own = data;
+  // Linux threads inherit nice
+#if defined(__APPLE__)
+  if(own->qos != QOS_CLASS_UNSPECIFIED) pthread_set_qos_class_self_np(own->qos, 0);
+#elif defined(_WIN32)
+  SetThreadPriority(GetCurrentThread(), own->priority);
+#endif
+  g_private_set(&_planes_off, GINT_TO_POINTER(own->planes_off));
+  removals_hide(own->removals_off);
+  own->run(own->data);
+  return NULL;
+}
+
+// on CPUs with SME (Apple M4), ONNX Runtime 1.24 keeps a table of pointers for
+// every convolution of every input, in thread_local storage that only the
+// thread's end frees (mlas/lib/kleidiai/convolve_kleidiai.cpp, lhs_ptrs_cache):
+// 3.5 GB after one denoise of a 20 MP raw, with the model long gone
+void engine_on_own_thread(void (*run)(gpointer), gpointer data)
+{
+  _own_t own = { .run = run, .data = data, .planes_off = GPOINTER_TO_INT(g_private_get(&_planes_off)),
+                 .removals_off = removals_hidden() };
+#if defined(__APPLE__)
+  if(pthread_get_qos_class_np(pthread_self(), &own.qos, NULL)) own.qos = QOS_CLASS_UNSPECIFIED;
+#elif defined(_WIN32)
+  own.priority = GetThreadPriority(GetCurrentThread());
+#endif
+  GThread *thread = g_thread_try_new("ai model", _own_run, &own, NULL);
+  if(thread) g_thread_join(thread);
+  else run(data);
+}
+
+typedef struct
+{
+  dt_ai_context_t *ctx;
+  dt_ai_tensor_t *in, *out;
+  int nin, nout, rc;
+} _own_model_t;
+
+static void _own_model(gpointer data)
+{
+  _own_model_t *m = data;
+  m->rc = dt_ai_run(m->ctx, m->in, m->nin, m->out, m->nout);
+}
+
+int engine_ai_run(dt_ai_context_t *ctx, dt_ai_tensor_t *in, const int nin, dt_ai_tensor_t *out, const int nout)
+{
+  _own_model_t m = { .ctx = ctx, .in = in, .out = out, .nin = nin, .nout = nout, .rc = -1 };
+  engine_on_own_thread(_own_model, &m);
+  return m.rc;
+}
+
+// how many runs one thread takes in engine_ai_run_kept, and how long it waits
+// for the next: the runs share the weights packed for the thread, and the
+// tables of a few small inputs are little
+#define _KEPT_RUNS 8
+#define _KEPT_WAIT_US (2 * G_USEC_PER_SEC)
+
+static gpointer _kept_run(gpointer data)
+{
+  engine_ai_kept_t *kept = data;
+  g_mutex_lock(&kept->lock);
+  for(int n = 0; n < _KEPT_RUNS; n++)
+  {
+    const gint64 until = g_get_monotonic_time() + _KEPT_WAIT_US;
+    while(!kept->ask && g_cond_wait_until(&kept->asked, &kept->lock, until)) {}
+    _own_model_t *m = kept->ask;
+    if(!m) break;
+    kept->ask = NULL;
+    g_mutex_unlock(&kept->lock);
+    _own_model(m);
+    g_mutex_lock(&kept->lock);
+    kept->done = TRUE;
+    g_cond_signal(&kept->answered);
+  }
+  // under the lock since the last look at `ask`: the next run starts a thread
+  kept->alive = FALSE;
+  g_mutex_unlock(&kept->lock);
+  return NULL;
+}
+
+int engine_ai_run_kept(engine_ai_kept_t *kept, dt_ai_context_t *ctx, dt_ai_tensor_t *in, const int nin,
+                       dt_ai_tensor_t *out, const int nout)
+{
+  _own_model_t m = { .ctx = ctx, .in = in, .out = out, .nin = nin, .nout = nout, .rc = -1 };
+  g_mutex_lock(&kept->lock);
+  if(!kept->alive)
+  {
+    GThread *thread = g_thread_try_new("ai model", _kept_run, kept, NULL);
+    if(thread) g_thread_unref(thread);
+    kept->alive = thread != NULL;
+  }
+  if(!kept->alive)
+  {
+    g_mutex_unlock(&kept->lock);
+    _own_model(&m);
+    return m.rc;
+  }
+  kept->done = FALSE;
+  kept->ask = &m;
+  g_cond_signal(&kept->asked);
+  while(!kept->done) g_cond_wait(&kept->answered, &kept->lock);
+  g_mutex_unlock(&kept->lock);
+  return m.rc;
+}
+
 static _ai_job_t _ai_release_job;
 static gint _ai_release_queued = 0;
 
@@ -1262,7 +1489,7 @@ static gint _ai_release_queued = 0;
 static void _ai_release(void)
 {
   eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-  const gboolean idle = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= _ai_idle_us();
+  const gboolean idle = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= ai_idle_us();
   if(idle)
   {
     _ai_released = _ai_used;
@@ -1294,7 +1521,7 @@ gpointer ai_idle_watch(gpointer data)
   {
     g_usleep(5 * G_USEC_PER_SEC);
     eng_lock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
-    const gboolean due = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= _ai_idle_us();
+    const gboolean due = _ai_used != _ai_released && g_get_monotonic_time() - _ai_used >= ai_idle_us();
     eng_unlock(&_ai_cache_lock, ENG_LOCK_AI_CACHE);
     eng_lock(&_ai_pool_lock, ENG_LOCK_POOL);
     const gboolean running = ai_pool != NULL;
@@ -1315,6 +1542,27 @@ struct _ai_wait_t
   JsonBuilder *b;
   char **err;
 };
+
+typedef struct
+{
+  const _ai_job_t *job;
+  JsonBuilder *b;
+  char **err;
+  gboolean ok;
+} _ai_own_t;
+
+static void _ai_own(gpointer data)
+{
+  _ai_own_t *own = data;
+  own->ok = _ai_do(own->job, own->b, own->err);
+}
+
+static gboolean _ai_do_own(const _ai_job_t *job, JsonBuilder *b, char **err)
+{
+  _ai_own_t own = { .job = job, .b = b, .err = err };
+  engine_on_own_thread(_ai_own, &own);
+  return own.ok;
+}
 
 void ai_run(gpointer data, gpointer user_data)
 {
@@ -1338,7 +1586,7 @@ void ai_run(gpointer data, gpointer user_data)
   if(job->wait)
   {
     _ai_wait_t *wait = job->wait;
-    const gboolean ok = _ai_do(job, wait->b, wait->err);
+    const gboolean ok = _ai_do_own(job, wait->b, wait->err);
     _ai_job_free(job);
     g_mutex_lock(&wait->lock);
     wait->ok = ok;
@@ -1353,7 +1601,7 @@ void ai_run(gpointer data, gpointer user_data)
   json_builder_begin_object(b);
   json_builder_set_member_name(b, "tag");
   json_builder_add_int_value(b, job->tag);
-  const gboolean ok = _ai_do(job, b, &err);
+  const gboolean ok = _ai_do_own(job, b, &err);
   json_builder_set_member_name(b, "ok");
   json_builder_add_boolean_value(b, ok);
   if(!ok)
@@ -1477,6 +1725,9 @@ static struct
 // context without a lock. NULL is free; it names the holder, so that one
 // job's cleanup cannot drop another's claim
 static gpointer _dn_busy = NULL;
+// set as each use of a denoise model starts and, before _dn_busy is dropped,
+// as it ends, for ai_denoise_idle_release
+static gint _dn_fresh = 0;
 #define _DN_THREAD GSIZE_TO_POINTER(1)
 #define _DN_JOB(job) GSIZE_TO_POINTER((gsize)(job) + 2)
 
@@ -1492,6 +1743,8 @@ gboolean ai_denoise_held(const gint64 job)
 
 void ai_denoise_release(const gint64 job)
 {
+  if(!ai_denoise_held(job)) return;
+  g_atomic_int_set(&_dn_fresh, 1);
   g_atomic_pointer_compare_and_exchange(&_dn_busy, _DN_JOB(job), NULL);
 }
 
@@ -1502,7 +1755,6 @@ void ai_denoise_release_jobs(void)
 
 static void _planes_forget(const dt_imgid_t imgid);
 static gint _plane_running, _plane_cancel, _plane_done;
-static GPrivate _planes_off;
 static void _preview_forget(void);
 
 // why a denoise cannot start: another holds the model (_dn_busy)
@@ -1527,17 +1779,24 @@ void ai_forget_image(const dt_imgid_t imgid)
   _planes_forget(imgid);
 }
 
-void ai_denoise_forget(void)
+// the open raw kept for previews
+static void _full_forget(void)
 {
   if(_dn.linear) dt_free_align(_dn.full);
   else g_free(_dn.full);
   _dn.full = NULL;
   _dn.imgid = NO_IMGID;
+}
+
+void ai_denoise_forget(void)
+{
+  _full_forget();
   _preview_forget();
 }
 
-// the model for this sensor, kept between photos, on the CPU (see
-// _ai_env_new). X-Trans and the rest run through the linear variant
+
+// the model for this sensor, kept between photos until it has been idle
+// (ai_denoise_idle_release), on the CPU (see _ai_env_new). X-Trans and the rest run through the linear variant
 static dt_restore_context_t *_denoise_ctx(const dt_restore_sensor_class_t cls, char **err)
 {
   if(!ai_models_dir)
@@ -1545,6 +1804,7 @@ static dt_restore_context_t *_denoise_ctx(const dt_restore_sensor_class_t cls, c
     *err = g_strdup("no models folder given (--models)");
     return NULL;
   }
+  g_atomic_int_set(&_dn_fresh, 1);
   if(_dn.ctx && _dn.cls == cls) return _dn.ctx;
   if(_dn.ctx) dt_restore_unref(_dn.ctx);
   _dn.ctx = NULL;
@@ -1777,7 +2037,7 @@ static gboolean _cfa_detail(const dt_image_t *meta, const float *src, uint16_t *
   return TRUE;
 }
 
-uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, const float detail, char **err)
+static uint16_t *_denoise_cfa_do(const dt_image_t *meta, const float strength, const float detail, char **err)
 {
   const dt_restore_sensor_class_t cls = dt_restore_classify_sensor(meta);
   const gboolean xtrans = cls == DT_RESTORE_SENSOR_CLASS_XTRANS && meta->buf_dsc.filters == 9u
@@ -1805,6 +2065,27 @@ uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, const flo
   }
   g_free(in);
   return cfa;
+}
+
+typedef struct
+{
+  const dt_image_t *meta;
+  float strength, detail;
+  char **err;
+  uint16_t *cfa;
+} _cfa_own_t;
+
+static void _cfa_own(gpointer data)
+{
+  _cfa_own_t *own = data;
+  own->cfa = _denoise_cfa_do(own->meta, own->strength, own->detail, own->err);
+}
+
+uint16_t *ai_denoise_cfa(const dt_image_t *meta, const float strength, const float detail, char **err)
+{
+  _cfa_own_t own = { .meta = meta, .strength = strength, .detail = detail, .err = err };
+  engine_on_own_thread(_cfa_own, &own);
+  return own.cfa;
 }
 
 // texture given back to `rgb`, a photo denoised at full strength, from the
@@ -2131,6 +2412,27 @@ static gboolean _denoise_do(_denoise_job_t *job, JsonBuilder *b, char **err)
   return TRUE;
 }
 
+typedef struct
+{
+  _denoise_job_t *job;
+  JsonBuilder *b;
+  char **err;
+  gboolean ok;
+} _denoise_own_t;
+
+static void _denoise_own(gpointer data)
+{
+  _denoise_own_t *own = data;
+  own->ok = own->job->plane ? _plane_do(own->job, own->b, own->err) : _denoise_do(own->job, own->b, own->err);
+}
+
+static gboolean _denoise_job_do(_denoise_job_t *job, JsonBuilder *b, char **err)
+{
+  _denoise_own_t own = { .job = job, .b = b, .err = err };
+  engine_on_own_thread(_denoise_own, &own);
+  return own.ok;
+}
+
 // a tagged `ai_denoise` runs here once the main loop has taken its
 // snapshot, so the photo is edited while the model takes its minute. one
 // at a time (_dn_busy); the job then answers with its tag
@@ -2150,7 +2452,7 @@ void ai_denoise_run(gpointer data, gpointer user_data)
   json_builder_set_member_name(b, "tag");
   json_builder_add_int_value(b, job->tag);
   job->reply = out;
-  const gboolean ok = job->plane ? _plane_do(job, b, &err) : _denoise_do(job, b, &err);
+  const gboolean ok = _denoise_job_do(job, b, &err);
   json_builder_set_member_name(b, "ok");
   json_builder_add_boolean_value(b, ok);
   if(!ok)
@@ -2161,6 +2463,7 @@ void ai_denoise_run(gpointer data, gpointer user_data)
   json_builder_end_object(b);
   if(job->plane) _plane_finished();
   _denoise_job_free(job);
+  g_atomic_int_set(&_dn_fresh, 1);
   g_atomic_pointer_compare_and_exchange(&_dn_busy, _DN_THREAD, NULL);
   engine_reply(out, b);
   g_object_unref(b);
@@ -2297,9 +2600,11 @@ static gboolean _plane_rgb(const dt_image_t *img)
 
 static dt_restore_context_t *_rgb_ctx = NULL;
 
-// the RGB model, kept between photos; on the denoise thread only
+// the RGB model, kept as _denoise_ctx's is, by the holder of _dn_busy or,
+// while it is free, the main loop
 static dt_restore_context_t *_denoise_rgb_ctx(char **err)
 {
+  g_atomic_int_set(&_dn_fresh, 1);
   if(_rgb_ctx) return _rgb_ctx;
   if(!ai_models_dir)
   {
@@ -2327,6 +2632,33 @@ static dt_restore_context_t *_denoise_rgb_ctx(char **err)
   dt_restore_set_profile(_rgb_ctx, NULL);
   dt_restore_set_preserve_wide_gamut(_rgb_ctx, FALSE);
   return _rgb_ctx;
+}
+
+// lets the denoise models go once none has run in ai_idle_us, with the open
+// raw kept for previews; the preview's last result stays, so showing it again
+// loads the model but does not run it. called on the main loop between requests:
+// every claim on the models (_dn_busy) is made there, so while it is free no
+// thread has them, and none can get them before this returns. it takes no
+// lock: export_ai_load_lock is held for seconds while a model loads
+void ai_denoise_idle_release(void)
+{
+  static gint64 used = 0;
+  const gint64 now = g_get_monotonic_time();
+  // in this order: a job ending in between has set _dn_fresh by then
+  if(g_atomic_pointer_get(&_dn_busy) || g_atomic_int_compare_and_exchange(&_dn_fresh, 1, 0))
+  {
+    used = now;
+    return;
+  }
+  if(!_dn.ctx && !_rgb_ctx && !_dn.full) return;
+  if(now - used < ai_idle_us()) return;
+  if(_dn.ctx) dt_restore_unref(_dn.ctx);
+  _dn.ctx = NULL;
+  if(_rgb_ctx) dt_restore_unref(_rgb_ctx);
+  _rgb_ctx = NULL;
+  _full_forget();
+  engine_trim_memory();
+  fprintf(stderr, "[engine] denoise idle release %.1f ms\n", (g_get_monotonic_time() - now) / 1000.0);
 }
 
 // `entry` names the removals in place that the plane holds (removals.c), ""
@@ -2872,7 +3204,7 @@ static float *_rawforge_xtrans(const dt_imgid_t imgid, const dt_image_t *meta, _
           const float *p = rgba + ((size_t)(y0 + y) * w + x0 + x) * 4;
           for(int c = 0; c < 3; c++) tin[c * tpix + (size_t)y * _RF_TILE + x] = p[c] * k;
         }
-      if(dt_ai_run(ctx, in, nin, &out, 1))
+      if(engine_ai_run(ctx, in, nin, &out, 1))
       {
         ok = FALSE;
         break;
@@ -4631,6 +4963,43 @@ static gboolean _preview_linear(const dt_image_t *meta, const _fills_t *fills, c
   return _rgb_detail(out[0], out[2], *w, *h, 1.0f, 1.0f, meta->buf_dsc.filters == 9u, share);
 }
 
+typedef struct
+{
+  const dt_image_t *meta;
+  const _fills_t *fills;
+  _preview_kind_t kind;
+  int fw, fh, ax, ay, aw, ah;
+  char **err;
+  gboolean ok;
+} _infer_own_t;
+
+typedef struct
+{
+  const dt_image_t *meta;
+  const _fills_t *fills;
+  dt_imgid_t edit;
+  float u, v;
+  int size;
+  float **out;
+  int *w, *h;
+  char **err;
+  gboolean ok;
+} _linear_own_t;
+
+static void _linear_own(gpointer data)
+{
+  _linear_own_t *own = data;
+  own->ok = _preview_linear(own->meta, own->fills, own->edit, own->u, own->v, own->size, own->out, own->w, own->h,
+                            own->err);
+}
+
+static void _infer_own(gpointer data)
+{
+  _infer_own_t *own = data;
+  own->ok = _preview_infer(own->meta, own->fills, own->kind, own->fw, own->fh, own->ax, own->ay, own->aw, own->ah,
+                           own->err);
+}
+
 gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v, const int size,
                             const gboolean inplace, JsonArray *edits, const char *mask, const char *path,
                             JsonBuilder *b, char **err)
@@ -4713,7 +5082,12 @@ gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v
     // the raw as it is would be a mask of its own
     *err = g_strdup("denoise_mask_unsupported");
   else if(kind == _PV_LINEAR)
-    ok = _preview_linear(&meta, &fills, edit, u, v, size, out, &w, &h, err);
+  {
+    _linear_own_t own = { .meta = &meta, .fills = &fills, .edit = edit, .u = u, .v = v, .size = size, .out = out,
+                          .w = &w, .h = &h, .err = err };
+    engine_on_own_thread(_linear_own, &own);
+    ok = own.ok;
+  }
   else
   {
     const int cx = kind == _PV_RGB ? 0 : meta.crop_x, cy = kind == _PV_RGB ? 0 : meta.crop_y;
@@ -4732,7 +5106,10 @@ gboolean ai_denoise_preview(const dt_imgid_t imgid, const float u, const float v
       // the geometry may read a little beyond the piece
       const int ax = MAX(0, x - _PREVIEW_SLOP), ay = MAX(0, y - _PREVIEW_SLOP);
       const int aw = MIN(fw, x + cw + _PREVIEW_SLOP) - ax, ah = MIN(fh, y + ch + _PREVIEW_SLOP) - ay;
-      ok = _preview_infer(&meta, &fills, kind, fw, fh, ax, ay, aw, ah, err);
+      _infer_own_t own = { .meta = &meta, .fills = &fills, .kind = kind, .fw = fw, .fh = fh, .ax = ax, .ay = ay,
+                           .aw = aw, .ah = ah, .err = err };
+      engine_on_own_thread(_infer_own, &own);
+      ok = own.ok;
       if(ok && mask)
       {
         out[0] = _preview_mask(&meta, &fills, edit, mask, x + cx, y + cy, cw, ch, &w, &h);
@@ -4821,7 +5198,7 @@ gboolean ai_denoise(const dt_imgid_t imgid, const float strength, const float de
 
   if(!tag)
   {
-    const gboolean ok = _denoise_do(job, b, err);
+    const gboolean ok = _denoise_job_do(job, b, err);
     _denoise_job_free(job);
     return ok;
   }

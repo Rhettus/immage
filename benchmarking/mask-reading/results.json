@@ -1,0 +1,89 @@
+{
+  "photos": 60,
+  "masks": {
+    "area": 168,
+    "tone": 240,
+    "nothing": 240,
+    "dab": 77,
+    "whole": 60
+  },
+  "sweep": [
+    {
+      "threshold": 0.5,
+      "areaRight": 80.4,
+      "areaWrong": 6,
+      "toneRight": 81.3,
+      "nothingRead": 0
+    },
+    {
+      "threshold": 0.55,
+      "areaRight": 79.8,
+      "areaWrong": 4.8,
+      "toneRight": 69.2,
+      "nothingRead": 0
+    },
+    {
+      "threshold": 0.6,
+      "areaRight": 76.8,
+      "areaWrong": 3,
+      "toneRight": 54.6,
+      "nothingRead": 0
+    },
+    {
+      "threshold": 0.65,
+      "areaRight": 75.6,
+      "areaWrong": 2.4,
+      "toneRight": 49.2,
+      "nothingRead": 0
+    },
+    {
+      "threshold": 0.7,
+      "areaRight": 69.6,
+      "areaWrong": 2.4,
+      "toneRight": 40.8,
+      "nothingRead": 0
+    },
+    {
+      "threshold": 0.75,
+      "areaRight": 60.1,
+      "areaWrong": 1.2,
+      "toneRight": 35.8,
+      "nothingRead": 0
+    },
+    {
+      "threshold": 0.8,
+      "areaRight": 48.8,
+      "areaWrong": 1.2,
+      "toneRight": 29.2,
+      "nothingRead": 0
+    }
+  ],
+  "cases": {
+    "dabs": 77,
+    "dabKeptBesideArea": 87,
+    "dabCopiedInPlace": 13,
+    "dabLost": 0,
+    "wholeInPlace": 100
+  },
+  "subject": {
+    "skipped": 35.5,
+    "changedByTwoSteps": 0
+  },
+  "pairs": {
+    "count": 1796,
+    "matchedWorse": 1.4,
+    "matchedBetter": 77.5,
+    "meanIouInPlace": 0.224,
+    "meanIouMatched": 0.794
+  },
+  "readingMs": {
+    "median": 56.8,
+    "p95": 318.4,
+    "first": 425
+  },
+  "modelMs": {
+    "subject": 14604,
+    "landscape": 2478,
+    "luminance": 2751
+  }
+}

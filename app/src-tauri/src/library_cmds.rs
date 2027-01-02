@@ -2,13 +2,14 @@
 // Copyright (C) 2026 the Immage authors
 
 use crate::cache::Caches;
+use crate::engine::{RequestError, RequestPhase};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use crate::typed_library::{CaptureTimeEntry, CaptureTimesReply, CopyReply, FilesReply, FolderReply, KeptFile, KeywordsReply, LibraryImage, SubFolder, ThumbReply, TrashReply};
+use crate::typed_library::{CaptureTimeEntry, CaptureTimesReply, CopyReply, EngineGeolocationValue, FilesReply, FolderReply, KeptFile, KeywordsReply, LibraryImage, LocationGetReply, LocationSetOutcome, LocationSetReply, SubFolder, ThumbReply, TrashReply};
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use crate::AppState;
 use crate::typed_library::{video_candidate, MediaKind};
@@ -240,7 +241,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
                 tauri::async_runtime::spawn_blocking(move || write.persist());
             }
             announce_source(&app, token, &config, note).await;
-            return Ok(FolderReply { images, unanswered: Vec::new() });
+            return Ok(FolderReply { images, unanswered: Vec::new(), skipped: Vec::new() });
         }
         for mut image in images {
             identify_library_image(&state.tagged, &mut image);
@@ -342,6 +343,7 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
     }
     let mut images = supplied_images;
     let mut unanswered: Vec<Value> = Vec::new();
+    let mut skipped = Vec::new();
     let mut done = 0;
     let mut size = IMPORT_BATCH.0;
     let mut progress = Progress::default();
@@ -446,18 +448,20 @@ pub(crate) async fn open_folder(app: AppHandle, state: State<'_, AppState>, path
             unanswered.extend(silent.iter().cloned());
             if reply["held"].as_array().is_none_or(|h| h.is_empty()) { size = IMPORT_BATCH.1; }
         }
+        if let Some(names) = reply["skipped"].as_array() { skipped.extend(names.iter().cloned()); }
         images.extend(got.iter().cloned());
         if let Some(got) = progress.add(got, Instant::now(), done == total) {
             emit_progress(&app, &json!({ "token": token, "done": done + supplied_count, "total": total + supplied_count, "images": got }));
         }
     }
-    // Keep the last filesystem snapshot for fallback. A mixed listing can
-    // omit local files from a whole mapped subtree.
-    if local_listing {
+    // Keep the last fully answering filesystem snapshot for fallback. A mixed
+    // listing can omit local files from a whole mapped subtree. Incomplete rows
+    // keep their warning flag, and skipped files do not block a new snapshot.
+    if answered_listing(local_listing, &unanswered) {
         let kept = images.clone();
         tauri::async_runtime::spawn_blocking(move || write_snapshot(&snapshot, &kept));
     }
-    serde_json::from_value(json!({ "images": images, "unanswered": unanswered }))
+    serde_json::from_value(json!({ "images": images, "unanswered": unanswered, "skipped": skipped }))
         .map_err(|e| format!("open_folder: unexpected reply: {e}"))
 }
 
@@ -714,9 +718,24 @@ fn cached_folder_metadata(
     validate_cached_folder_metadata(listed, path, &rows)
 }
 
-// Keep the already-extracted EXIF/library metadata in the disposable local
-// index. The engine's imgid is deliberately omitted: it exists only for this
-// process and must never become the persistent search identity.
+// A partial UI reply must never replace metadata on disk. The field list also
+// quarantines a reply if a newer engine omits the boolean; an older boolean
+// without the list remains incomplete rather than becoming authoritative.
+pub(crate) fn complete_metadata(image: &Value) -> bool {
+    if image.get("metadata_incomplete").and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
+    match image.get("metadata_incomplete_fields") {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(fields)) => fields.is_empty(),
+        Some(_) => false,
+    }
+}
+
+// Register folder photos and keep complete EXIF/library metadata in the
+// disposable local index. Incomplete replies contribute only their real
+// fingerprints. The engine's imgid is deliberately omitted: it exists only for
+// this process and must never become the persistent search identity.
 pub(crate) fn index_imported_metadata(
     index: Option<&crate::catalog_index::CatalogIndex>,
     listed: &std::sync::Mutex<cache::Listed>,
@@ -730,18 +749,25 @@ pub(crate) fn index_imported_metadata(
         ns: Option<i64>, raw: Option<String>, offset: Option<i32>, json: Option<String> }
     let mut rows = Vec::new();
     for image in images {
+        let complete = complete_metadata(image);
         let Some(path) = image.get("path").and_then(Value::as_str) else { continue };
         let version = image.get("version").and_then(Value::as_i64).unwrap_or(0);
         let Some((original, edited)) =
             cache::listed_metadata_fingerprints(listed, Path::new(path), version)
         else { continue };
-        let (ns, raw, offset) = precise_capture(image);
+        // Register incomplete photos for CLIP, but never publish their partial
+        // JSON or capture values. A later complete reply can fill the row.
+        let (ns, raw, offset) = if complete { precise_capture(image) } else { (None, None, None) };
         let key = if version == 0 { String::new() } else { format!("version:{version}") };
-        let mut metadata = image.clone();
-        if let Some(fields) = metadata.as_object_mut() { fields.remove("imgid"); }
-        let json = match serde_json::to_string(&metadata) {
-            Ok(json) => Some(json),
-            Err(e) => { eprintln!("search metadata serialization: {e}"); None }
+        let json = if complete {
+            let mut metadata = image.clone();
+            if let Some(fields) = metadata.as_object_mut() { fields.remove("imgid"); }
+            match serde_json::to_string(&metadata) {
+                Ok(json) => Some(json),
+                Err(e) => { eprintln!("search metadata serialization: {e}"); None }
+            }
+        } else {
+            None
         };
         rows.push(Row { path: path.into(), key, original, edited, ns, raw, offset, json });
     }
@@ -784,7 +810,7 @@ fn metadata_refresh_key(row: &crate::catalog_index::PendingAnalysis) -> String {
 
 struct PreparedMetadata {
     edited: String,
-    metadata: String,
+    metadata: Option<String>,
     capture: (Option<i64>, Option<String>, Option<i32>),
 }
 
@@ -803,11 +829,16 @@ fn prepare_mutation_metadata(
         &Mutex::new(cache::Listed::default()), Path::new(path), version,
     ) else { return Ok(None) };
     if original != row.original { return Ok(None) }
+    if !complete_metadata(image) {
+        // Restore the real fingerprint so CLIP can run, but publish none of
+        // the incomplete reply's JSON or capture values.
+        return Ok(Some(PreparedMetadata { edited, metadata: None, capture: (None, None, None) }));
+    }
     let capture = precise_capture(image);
     let mut stored = image.clone();
     if let Some(fields) = stored.as_object_mut() { fields.remove("imgid"); }
     let metadata = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
-    Ok(Some(PreparedMetadata { edited, metadata, capture }))
+    Ok(Some(PreparedMetadata { edited, metadata: Some(metadata), capture }))
 }
 
 fn publish_mutation_metadata(
@@ -815,12 +846,16 @@ fn publish_mutation_metadata(
     row: &crate::catalog_index::PendingAnalysis,
     prepared: PreparedMetadata,
 ) -> Result<bool, String> {
-    index.finish_analysis_metadata(
-        row,
-        &prepared.edited,
-        &prepared.metadata,
-        (prepared.capture.0, prepared.capture.1.as_deref(), prepared.capture.2),
-    )
+    if let Some(metadata) = prepared.metadata {
+        index.finish_analysis_metadata(
+            row,
+            &prepared.edited,
+            &metadata,
+            (prepared.capture.0, prepared.capture.1.as_deref(), prepared.capture.2),
+        )
+    } else {
+        index.finish_incomplete_metadata(row, &prepared.edited)
+    }
 }
 
 fn cache_mutation_metadata(
@@ -954,8 +989,13 @@ fn read_snapshot(path: &Path) -> Option<Value> {
     list.is_array().then_some(list)
 }
 
-// without imgids, which are the engine's for this session only. written
-// beside and renamed, so a read never finds half a file
+fn answered_listing(local_listing: bool, unanswered: &[Value]) -> bool {
+    local_listing && unanswered.is_empty()
+}
+
+// without imgids, which are the engine's for this session only. Incomplete
+// flags stay, so the fallback never makes partial metadata authoritative.
+// Written beside and renamed, so a read never finds half a file
 fn write_snapshot(path: &Path, images: &[Value]) {
     let list: Vec<Value> = images.iter().map(|i| {
         let mut i = i.clone();
@@ -1075,7 +1115,7 @@ pub(crate) async fn register_capture(
                 Err(e) => return Err(e.to_string()),
             };
             if !ready {
-                return Ok(FolderReply { images: Vec::new(), unanswered: Vec::new() });
+                return Ok(FolderReply { images: Vec::new(), unanswered: Vec::new(), skipped: Vec::new() });
             }
         }
         let reply = engine.request_until(
@@ -1257,7 +1297,13 @@ fn walk_folder(dir: &Path, real: PathBuf, recursive: bool, skip: &HashSet<PathBu
     // derivative names or touch regular export temps.
     crate::export_cmds::lama_remove_sweep_listing(dir, &entries);
     for e in entries {
-        let name = e.name.to_string_lossy().to_lowercase();
+        // The engine protocol needs a UTF-8 identity. A lossy conversion
+        // could target a different file containing a literal replacement character.
+        let Some(name) = e.name.to_str() else {
+            eprintln!("unrepresentable photo path: {:?}", dir.join(&e.name));
+            continue;
+        };
+        let name = name.to_lowercase();
         if name.starts_with('.') {
             continue;
         }
@@ -1735,6 +1781,8 @@ pub(crate) struct PreviewKinds {
     edited_preview: Option<bool>,
     // only into the disk cache: the reply is the size alone, no pixels (culling's read-ahead)
     cache_only: Option<bool>,
+    // an edited photo the Accelerator serves: its thumbnail is uploaded there
+    shared: Option<bool>,
 }
 
 // the lighttable thumbnail of an image: little-endian u32 width and height,
@@ -1747,7 +1795,25 @@ pub(crate) struct PreviewKinds {
 pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>, imgid: i64, size: u32,
                path: Option<String>, version: Option<i64>, proof: Option<bool>,
                foreground: Option<bool>, preview: Option<PreviewKinds>, background: Option<bool>) -> Result<bindings::Frame, String> {
-    let PreviewKinds { prefer_source, camera_preview, edited_preview, cache_only } = preview.unwrap_or_default();
+    // browsing: Smart search leaves network drives until it stops
+    state.tagged.mark_active();
+    make_thumb(&state, &caches, imgid, size, path, version, proof, foreground, preview, background).await
+}
+
+// the same for one nobody looks at, which is no browsing (edited_thumbs/fill.rs)
+pub(crate) async fn idle_thumb(app: &tauri::AppHandle, path: &Path, version: i64) -> Result<(), String> {
+    let (Some(state), Some(caches)) = (app.try_state::<AppState>(), app.try_state::<Caches>()) else { return Err("starting".into()) };
+    let path = path.to_string_lossy().into_owned();
+    let imgid = state.tagged.cached_photo(&path, version);
+    let kinds = PreviewKinds { cache_only: Some(true), shared: Some(true), ..PreviewKinds::default() };
+    make_thumb(&state, &caches, imgid, STANDARD_THUMB, Some(path), Some(version), None, None, Some(kinds), Some(true)).await.map(drop)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn make_thumb(state: &AppState, caches: &Caches, imgid: i64, size: u32,
+               path: Option<String>, version: Option<i64>, proof: Option<bool>,
+               foreground: Option<bool>, preview: Option<PreviewKinds>, background: Option<bool>) -> Result<bindings::Frame, String> {
+    let PreviewKinds { prefer_source, camera_preview, edited_preview, cache_only, shared } = preview.unwrap_or_default();
     let cache_only = cache_only.unwrap_or(false);
     // named before the render: a sidecar written during it makes the next
     // look a miss, never a stale hit. a proofed one is not the photo's
@@ -1756,8 +1822,9 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     let prefer_source = size > 0 && !proof && prefer_source.unwrap_or(false);
     let camera_preview = size > 0 && !proof && camera_preview.unwrap_or(false);
     let edited_preview = size > 0 && !proof && edited_preview.unwrap_or(false);
-    // browsing: Smart search leaves network drives until it stops
-    state.tagged.mark_active();
+    let edited_thumbs = state.edited_thumbs.clone();
+    let shared = shared.unwrap_or(false) && size > 0 && !proof && !prefer_source && !camera_preview && !edited_preview;
+    let sharing = edited_thumbs.clone();
     // the photo's file, so the engine can refuse a stuck drive's at once
     let file = path.clone().or_else(|| state.tagged.known_photo(imgid).map(|p| p.path));
     // a drive the engine said is stuck is not asked, nor its file looked at
@@ -1775,7 +1842,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
     let out = storage.path(&format!("thumb-{tag}.rgba"));
     let listed = caches.listed.clone();
     let known = caches.thumbs.clone();
-    let (name, standard, stale, embedded, width, height, pixels, source_jpeg) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+    let (name, standard, stale, embedded, shareable, width, height, pixels, source_jpeg) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         // the cache name stats the photo and its sidecar: here, off the async
         // runtime, as a stuck drive's stat would hold its worker
         let name = path.filter(|_| !proof).and_then(|p| cache::refresh_sizes(&listed, Path::new(&p), version.unwrap_or(0), [size, STANDARD_THUMB]).map(|n| (p, n)));
@@ -1795,6 +1862,8 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
         let mut req = json!({ "cmd": "thumb", "imgid": imgid, "size": size, "proof": proof, "foreground": foreground.unwrap_or(false), "prefer_source": prefer_source, "camera_preview": camera_preview, "out": out });
         if let Some(file) = file { req["path"] = json!(file); }
         if recheck { req["recheck"] = json!(true); }
+        let shared = shared && name.as_ref().is_some_and(|(photo, ..)| sharing.shares(Path::new(photo)));
+        if shared { req["shareable"] = json!(true); }
         // off screen or rendered ahead: its import waits behind the user's
         if background == Some(true) { req["background"] = json!(true); }
         let got = thumbs.request(tag, req)
@@ -1806,6 +1875,8 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
         // exporting), or were served unchecked: shown, not kept
         let stale = reply.get("stale").and_then(|v| v.as_bool()).unwrap_or(false);
         let embedded = reply.get("source").and_then(|v| v.as_str()) == Some("embedded");
+        // None: not a thumbnail to share
+        let shareable = shared.then(|| reply.get("shareable").and_then(|v| v.as_bool()).unwrap_or(false));
         // Native-resolution previews may come from the independent export pipe.
         // Decode off the async runtime and keep the original JPEG bytes for disk caching.
         let (width, height, source_jpeg) = if reply.get("encoding").and_then(|v| v.as_str()) == Some("jpeg") {
@@ -1833,7 +1904,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
             let ThumbReply { width, height } = serde_json::from_value(reply).map_err(|e| format!("thumb: unexpected reply: {e}"))?;
             (width, height, None)
         };
-        Ok((name, standard, stale, embedded, width, height, pixels, source_jpeg))
+        Ok((name, standard, stale, embedded, shareable, width, height, pixels, source_jpeg))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -1853,6 +1924,7 @@ pub(crate) async fn thumb(state: State<'_, AppState>, caches: State<'_, Caches>,
                 if thumbs.write(&name, &jpeg).is_ok() && size > 0 && !prefer_source && !camera_preview && !edited_preview {
                     let photo = Path::new(&photo);
                     thumbs.set_known(photo, version.unwrap_or(0), size, &name);
+                    if let Some(shareable) = shareable { edited_thumbs.rendered(photo, version.unwrap_or(0), size, &name, shareable); }
                     // a larger one makes the standard one too, for the rows and
                     // the next time the folder is opened
                     if let Some(standard) = standard.filter(|_| size > STANDARD_THUMB) {
@@ -1992,15 +2064,20 @@ pub(crate) async fn opening_preview_put(caches: State<'_, Caches>, path: String,
 // checkOwn). an error when the photo cannot be looked at now
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn thumb_known_current(caches: State<'_, Caches>, path: String, version: i64, size: u32) -> Result<bool, String> {
+pub(crate) async fn thumb_known_current(state: State<'_, AppState>, caches: State<'_, Caches>, path: String, version: i64, size: u32,
+                                        shared: Option<bool>) -> Result<bool, String> {
     let (thumbs, listed) = (caches.thumbs.clone(), caches.listed.clone());
+    let edited = shared.unwrap_or(false).then(|| state.edited_thumbs.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let photo = Path::new(&path);
         // the listing may not stamp it, and then the photo is looked at: not
         // on a share that does not answer (the page reads it again instead)
         if !volumes::answering(photo) { return Err("the photo's drive does not answer".to_string()); }
         let name = cache::listed_thumb_name(&listed, photo, version, size).ok_or("the photo cannot be read")?;
-        Ok(thumbs.read(&cache::known_name(photo, version, size)).as_deref() == Some(name.as_bytes()))
+        let current = thumbs.read(&cache::known_name(photo, version, size)).as_deref() == Some(name.as_bytes());
+        // the Accelerator was asked first and had none (library.ts)
+        if let Some(edited) = edited.filter(|_| current) { edited.found_current(photo, version, size); }
+        Ok(current)
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -2020,14 +2097,15 @@ pub(crate) struct SavedThumbAsk {
 pub(crate) async fn thumbs_saved(state: State<'_, AppState>, caches: State<'_, Caches>,
     photos: Vec<SavedThumbAsk>, size: u32) -> Result<Vec<Option<(u32, u32)>>, String> {
     let (thumbs, offline, browsed) = (caches.thumbs.clone(), caches.morfphoto_offline.clone(), caches.morfphoto_thumbs.clone());
-    let runtime = state.runtime.clone();
+    let (runtime, edited) = (state.runtime.clone(), state.edited_thumbs.clone());
     tauri::async_runtime::spawn_blocking(move || {
-        let config = photos.iter().any(|p| p.server).then(|| crate::morf_photo::load(&runtime));
+        let config = crate::morf_photo::load(&runtime);
         photos.iter().map(|p| {
             let path = Path::new(&p.path);
-            let jpeg = config.as_ref().filter(|_| p.server)
+            let jpeg = p.server.then_some(&config)
                 .and_then(|c| c.offline_thumbnail(path, &offline).or_else(|| c.thumbnail_saved(path, &browsed, None)))
-                .or_else(|| thumbs.read_known(path, p.version, size))?;
+                .or_else(|| thumbs.read_known(path, p.version, size))
+                .or_else(|| (!p.server).then_some(&config).and_then(|c| edited.offline(c, path, p.version, size)))?;
             cache::jpeg_size(&jpeg)
         }).collect()
     }).await.map_err(|e| e.to_string())
@@ -2042,15 +2120,17 @@ pub(crate) async fn thumb_known(state: State<'_, AppState>, caches: State<'_, Ca
     path: String, version: i64, size: u32, morfphoto: Option<bool>) -> Result<bindings::Frame, String> {
     let thumbs = caches.thumbs.clone();
     let offline = caches.morfphoto_offline.clone();
-    let runtime = state.runtime.clone();
+    let (runtime, edited) = (state.runtime.clone(), state.edited_thumbs.clone());
     let bytes = tauri::async_runtime::spawn_blocking(move || {
         let path = Path::new(&path);
-        if version == 0 && morfphoto.unwrap_or(false) {
+        let unedited = version == 0 && morfphoto.unwrap_or(false);
+        if unedited {
             if let Some(jpeg) = crate::morf_photo::load(&runtime).offline_thumbnail(path, &offline) {
                 return Some(jpeg);
             }
         }
-        thumbs.read_known(path, version, size)
+        thumbs.read_known(path, version, size).or_else(|| (!unedited)
+            .then(|| edited.offline(&crate::morf_photo::load(&runtime), path, version, size)).flatten())
     }).await.map_err(|e| e.to_string())?;
     Ok(bindings::Frame(Response::new(bytes.unwrap_or_default())))
 }
@@ -2131,6 +2211,14 @@ pub(crate) async fn prefetch(state: State<'_, AppState>, imgids: Vec<i64>) -> Re
     state.request("prefetch", json!({ "cmd": "prefetch", "imgids": imgids })).map(|_| ())
 }
 
+// the grid covers the open photo: the engine keeps it open, with small render
+// caches
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn rest_photo(state: State<'_, AppState>) -> Result<(), String> {
+    state.request("rest", json!({ "cmd": "rest" })).map(|_| ())
+}
+
 // every keyword ever used, for the Keywording panel's suggestions
 #[tauri::command]
 #[specta::specta]
@@ -2165,6 +2253,240 @@ pub(crate) async fn meta_set(state: State<'_, AppState>, imgid: i64, fields: Map
     refresh_search_metadata(&state, imgid).await;
     crate::mirror_notes::fields(&state, state.tagged.known_photo(imgid), patch);
     Ok(())
+}
+
+fn location_set_refusal(reason: impl Into<String>) -> LocationSetReply {
+    LocationSetReply {
+        outcome: LocationSetOutcome::NotAttempted,
+        before: None,
+        after: None,
+        current: None,
+        reason: Some(reason.into()),
+    }
+}
+
+fn location_set_unknown(reason: impl Into<String>) -> LocationSetReply {
+    LocationSetReply {
+        outcome: LocationSetOutcome::Unknown,
+        before: None,
+        after: None,
+        current: None,
+        reason: Some(reason.into()),
+    }
+}
+
+fn parse_location_set_reply(reply: Value) -> Result<LocationSetReply, String> {
+    serde_json::from_value(reply).map_err(|error| format!("unreadable location_set reply: {error}"))
+}
+
+fn location_set_reply_or_unknown(reply: Value) -> LocationSetReply {
+    parse_location_set_reply(reply).unwrap_or_else(location_set_unknown)
+}
+
+fn location_set_request_error(error: RequestError) -> LocationSetReply {
+    // Resolve, identity, and epoch failures happen before location_set is
+    // sent. Write, reply, and protocol failures happen after bytes may have
+    // reached the engine. An explicit ok:false reply has no structured
+    // location outcome or rollback, so it is conservatively unknown too;
+    // structured engine `failed` replies are parsed separately below.
+    if matches!(
+        error.phase(),
+        RequestPhase::Resolve
+            | RequestPhase::ResolveRestart
+            | RequestPhase::Identity
+            | RequestPhase::Epoch
+            | RequestPhase::NeedsImport
+    ) {
+        location_set_refusal(error.message())
+    } else {
+        location_set_unknown(error.message())
+    }
+}
+
+fn location_photo(state: &AppState, path: &str, version: i64, epoch: u64)
+    -> Result<(i64, crate::library_ids::Photo), String>
+{
+    if path.is_empty() || version < 0 || epoch == 0 {
+        return Err("invalid photo identity".into());
+    }
+    let requested = crate::library_ids::Photo { path: path.into(), version };
+    // Do not use cached_photo here: its real-id fast path can outlive the
+    // identity that the page requested. The phased request resolves this
+    // stable handle again after checking the epoch.
+    let handle = state.tagged.location_handle(path, version)
+        .map_err(|error| crate::library_ids::location_id_message(error, &requested))?;
+    let photo = state.tagged.known_photo(handle).ok_or_else(|| {
+        crate::library_ids::location_id_message(crate::library_ids::LocationIdError::UnknownHandle, &requested)
+    })?;
+    if photo != requested {
+        return Err(crate::library_ids::location_id_message(
+            crate::library_ids::LocationIdError::Mismatch,
+            &requested,
+        ));
+    }
+    Ok((handle, photo))
+}
+
+fn validate_location(location: &Option<EngineGeolocationValue>, name: &str) -> Result<(), String> {
+    let Some(location) = location else { return Ok(()) };
+    let latitude = location.latitude.as_f64()
+        .ok_or_else(|| format!("{name} needs numeric latitude"))?;
+    let longitude = location.longitude.as_f64()
+        .ok_or_else(|| format!("{name} needs numeric longitude"))?;
+    if !latitude.is_finite() || latitude.abs() > 90.0 {
+        return Err(format!("{name} latitude must be between -90 and 90"));
+    }
+    if !longitude.is_finite() || longitude.abs() > 180.0 {
+        return Err(format!("{name} longitude must be between -180 and 180"));
+    }
+    if let Some(elevation) = &location.elevation {
+        let elevation = elevation.as_f64()
+            .ok_or_else(|| format!("{name} elevation must be numeric or null"))?;
+        if !elevation.is_finite() {
+            return Err(format!("{name} elevation must be finite or null"));
+        }
+    }
+    Ok(())
+}
+
+async fn location_drive(path: String) -> Result<(), String> {
+    match tauri::async_runtime::spawn_blocking(move || volumes::answering(Path::new(&path))).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("drive is not answering".into()),
+        Err(error) => Err(format!("drive check failed: {error}")),
+    }
+}
+
+// One exact path+version per call. location_photo supplies a stable handle;
+// Tagged::resolve imports it under its gate, and prepare_cached replaces it
+// with the current real engine id after the epoch check. Path+version+epoch,
+// never an old imgid, define the target.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn location_set(app: AppHandle, state: State<'_, AppState>, path: String, version: i64,
+                                 epoch: u64, expected: Option<EngineGeolocationValue>,
+                                 after: Option<EngineGeolocationValue>, restoring: bool,
+                                 force: bool) -> Result<LocationSetReply, String> {
+    let (handle, photo) = match location_photo(&state, &path, version, epoch) {
+        Ok(photo) => photo,
+        Err(error) => return Ok(location_set_refusal(error)),
+    };
+    if let Err(error) = location_drive(photo.path.clone()).await {
+        return Ok(location_set_refusal(error));
+    }
+    if let Err(error) = validate_location(&expected, "expected")
+        .and_then(|_| validate_location(&after, "after"))
+    {
+        return Ok(location_set_refusal(error));
+    }
+    let location = match serde_json::to_value(&after) {
+        Ok(location) => location,
+        Err(error) => return Ok(location_set_refusal(format!("invalid location: {error}"))),
+    };
+    let mut mirror_fields = Map::new();
+    mirror_fields.insert("location".into(), location);
+    let mirror_patch = crate::mirror_notes::meta_fields(&mirror_fields);
+    let req = json!({
+        "cmd": "location_set",
+        "imgid": handle,
+        "path": photo.path.clone(),
+        "version": photo.version,
+        "epoch": epoch,
+        "expected": expected,
+        "after": after,
+        "restoring": restoring,
+        "force": force,
+    });
+    let reply = match state.request_in_epoch_phased(
+        "location_set",
+        req,
+        Some(epoch),
+        Some(photo.clone()),
+        Ok,
+    ) {
+        Ok(reply) => reply,
+        Err(error) => return Ok(location_set_request_error(error)),
+    };
+    let result = location_set_reply_or_unknown(reply);
+    if result.outcome == LocationSetOutcome::Applied {
+        crate::mirror_notes::fields(&state, Some(photo.clone()), mirror_patch);
+        // Return the write result now. This blocking task takes the index
+        // snapshot before the existing bounded queue makes the second meta
+        // request; it holds no lock from the write.
+        tauri::async_runtime::spawn_blocking(move || {
+            queue_search_metadata_refresh(&app.state::<AppState>(), photo);
+        });
+    }
+    Ok(result)
+}
+
+fn parse_location_get_reply(
+    reply: Value,
+    requested: &crate::library_ids::Photo,
+    epoch: u64,
+    resolve_imgid: impl FnOnce(i64, &crate::library_ids::Photo)
+        -> Result<i64, crate::library_ids::LocationIdError>,
+) -> Result<LocationGetReply, String> {
+    let meta: bindings::MetaReply = serde_json::from_value(reply)
+        .map_err(|error| format!("location_get: unexpected reply: {error}"))?;
+    let bindings::MetaImage { imgid, path, version, location, .. } = meta.image;
+    let resolved = crate::library_ids::Photo {
+        path: path.clone(),
+        version: i64::from(version),
+    };
+    if &resolved != requested {
+        return Err(crate::library_ids::location_id_message(
+            crate::library_ids::LocationIdError::Mismatch,
+            requested,
+        ));
+    }
+    // read_stdout may already have translated the meta reply's real imgid to
+    // its stable handle. Resolve either representation back to the real id
+    // while the phased request still holds the engine lock.
+    let imgid = resolve_imgid(imgid, &resolved)
+        .map_err(|error| crate::library_ids::location_id_message(error, &resolved))?;
+    let current = location.map(|location| EngineGeolocationValue {
+        latitude: location.latitude,
+        longitude: location.longitude,
+        elevation: location.elevation,
+    });
+    Ok(LocationGetReply {
+        path,
+        version: resolved.version,
+        imgid,
+        epoch,
+        current,
+    })
+}
+
+// The authoritative full-location read for staging and post-restart re-reads.
+// It uses the same path+version+epoch resolution as location_set, then the
+// existing meta command; an old imgid is never accepted from the page.
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn location_get(state: State<'_, AppState>, path: String, version: i64,
+                                 epoch: u64) -> Result<LocationGetReply, String> {
+    let (handle, photo) = location_photo(&state, &path, version, epoch)?;
+    location_drive(photo.path.clone()).await?;
+    let req = json!({
+        "cmd": "meta",
+        "imgid": handle,
+        "path": photo.path.clone(),
+        "version": photo.version,
+        "epoch": epoch,
+    });
+    let tagged = state.tagged.clone();
+    let requested = photo.clone();
+    state.request_in_epoch_phased(
+        "location_get",
+        req,
+        Some(epoch),
+        Some(photo),
+        move |reply| parse_location_get_reply(reply, &requested, epoch, |imgid, identity| {
+            tagged.resolve_location_reply(imgid, identity)
+        }),
+    ).map_err(|error| error.message().to_string())
 }
 
 #[tauri::command]
@@ -2252,6 +2574,133 @@ fn paired_jpeg_size_at(raw: &Path) -> Option<[u32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_get_reply_returns_exact_real_identity_without_id_contamination() {
+        let fixtures: Value = serde_json::from_str(include_str!("../tests/engine-replies/meta.json")).unwrap();
+        let mut translated = fixtures[0]["reply"].clone();
+        translated["image"]["location"] = json!({
+            "latitude": 40.0,
+            "longitude": -70.0,
+            "elevation": 50.0,
+        });
+        let raw = translated.clone();
+        let image = &translated["image"];
+        let requested = crate::library_ids::Photo {
+            path: image["path"].as_str().unwrap().into(),
+            version: image["version"].as_i64().unwrap(),
+        };
+        let real = image["imgid"].as_i64().unwrap();
+        let mut ids = crate::library_ids::LibraryIds::default();
+        let handle = ids.location_handle(&requested.path, requested.version).unwrap();
+        ids.reply(&mut translated);
+        assert_eq!(translated["image"]["imgid"], json!(real));
+        let mut handled = raw.clone();
+        handled["image"]["imgid"] = json!(handle);
+
+        // A location-only handle never rewrites ordinary replies. The command
+        // still accepts either exact representation and returns the real id.
+        for reply in [raw, translated, handled] {
+            let parsed = parse_location_get_reply(reply, &requested, 23, |imgid, identity| {
+                ids.resolve_location_reply(imgid, identity)
+            }).unwrap();
+            assert_eq!(parsed.path, requested.path);
+            assert_eq!(parsed.version, requested.version);
+            assert_eq!(parsed.imgid, real);
+            assert_eq!(parsed.epoch, 23);
+            assert_eq!(serde_json::to_value(parsed.current).unwrap(), json!({
+                "latitude": 40.0,
+                "longitude": -70.0,
+                "elevation": 50.0,
+            }));
+        }
+
+        let wrong = crate::library_ids::Photo {
+            path: requested.path.clone(),
+            version: requested.version + 1,
+        };
+        let error = parse_location_get_reply(fixtures[0]["reply"].clone(), &wrong, 23, |imgid, identity| {
+            ids.resolve_location_reply(imgid, identity)
+        }).unwrap_err();
+        assert!(error.contains("identity mismatch"), "{error}");
+    }
+
+    #[test]
+    fn location_set_errors_use_phase_instead_of_error_strings() {
+        for (phase, outcome) in [
+            (RequestPhase::Resolve, LocationSetOutcome::NotAttempted),
+            (RequestPhase::ResolveRestart, LocationSetOutcome::NotAttempted),
+            (RequestPhase::Identity, LocationSetOutcome::NotAttempted),
+            (RequestPhase::Epoch, LocationSetOutcome::NotAttempted),
+            (RequestPhase::NeedsImport, LocationSetOutcome::NotAttempted),
+            (RequestPhase::Write, LocationSetOutcome::Unknown),
+            (RequestPhase::Reply, LocationSetOutcome::Unknown),
+            (RequestPhase::Protocol, LocationSetOutcome::Unknown),
+            (RequestPhase::Refused, LocationSetOutcome::Unknown),
+            (RequestPhase::Callback, LocationSetOutcome::Unknown),
+        ] {
+            // Deliberately use the same misleading text for every phase.
+            let error = RequestError::new(phase, "engine restarted");
+            assert_eq!(location_set_request_error(error).outcome, outcome, "{phase:?}");
+        }
+        let pre_send = RequestError::new(RequestPhase::Resolve, "engine write: broken pipe");
+        assert_eq!(location_set_request_error(pre_send).outcome, LocationSetOutcome::NotAttempted);
+        let post_send = RequestError::new(RequestPhase::Write, "validation refused");
+        assert_eq!(location_set_request_error(post_send).outcome, LocationSetOutcome::Unknown);
+    }
+
+    #[test]
+    fn location_set_reply_preserves_explicit_nulls_and_elevation() {
+        let reply = parse_location_set_reply(json!({
+            "outcome": "applied",
+            "before": null,
+            "after": { "latitude": 37.5, "longitude": -8.25, "elevation": null }
+        })).unwrap();
+        assert_eq!(reply.before, None);
+        assert_eq!(reply.after.as_ref().unwrap().elevation, None);
+        let encoded = serde_json::to_value(&reply).unwrap();
+        assert!(encoded["before"].is_null() && encoded["current"].is_null());
+        assert!(encoded["after"]["elevation"].is_null());
+
+        for outcome in ["applied", "unchanged", "failed"] {
+            let mut value = json!({
+                "outcome": outcome,
+                "before": null,
+                "after": null,
+            });
+            if outcome == "failed" { value["reason"] = json!("write failed"); }
+            let reply = parse_location_set_reply(value).unwrap();
+            assert_eq!(reply.before, None);
+            assert_eq!(reply.after, None);
+        }
+        let conflict = parse_location_set_reply(json!({"outcome": "conflict", "current": null})).unwrap();
+        assert_eq!(conflict.current, None);
+
+        assert_eq!(serde_json::to_value(LocationSetOutcome::NotAttempted).unwrap(), json!("not_attempted"));
+        let local = serde_json::to_value(location_set_refusal("drive is not answering")).unwrap();
+        assert_eq!(local["outcome"], json!("not_attempted"));
+        assert!(local["before"].is_null() && local["after"].is_null() && local["current"].is_null());
+        assert_eq!(local["reason"], json!("drive is not answering"));
+        assert!(parse_location_set_reply(local).is_ok());
+    }
+
+    #[test]
+    fn location_set_reply_rejects_missing_fields_instead_of_using_null() {
+        for (reply, field) in [
+            (json!({"outcome": "applied", "before": null}), "after"),
+            (json!({"outcome": "applied", "after": null}), "before"),
+            (json!({"outcome": "unchanged", "before": null}), "after"),
+            (json!({"outcome": "conflict"}), "current"),
+            (json!({"outcome": "failed", "reason": "write failed", "before": null}), "after"),
+            (json!({"outcome": "failed", "reason": "write failed", "after": null}), "before"),
+            (json!({"outcome": "failed", "before": null, "after": null}), "reason"),
+            (json!({"outcome": "failed", "reason": null, "before": null, "after": null}), "reason"),
+        ] {
+            let error = parse_location_set_reply(reply.clone()).unwrap_err();
+            assert!(error.contains(field), "{error}");
+            assert_eq!(location_set_reply_or_unknown(reply).outcome, LocationSetOutcome::Unknown);
+        }
+    }
 
     #[test]
     fn a_failed_mapped_listing_never_reads_the_share() {
@@ -2497,6 +2946,17 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_metadata_fails_closed_with_or_without_field_ids() {
+        assert!(complete_metadata(&json!({})));
+        assert!(complete_metadata(&json!({"metadata_incomplete": false})));
+        assert!(complete_metadata(&json!({"metadata_incomplete_fields": []})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete": true})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete": true, "metadata_incomplete_fields": []})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete_fields": ["metadata.rights"]})));
+        assert!(!complete_metadata(&json!({"metadata_incomplete_fields": "metadata.rights"})));
+    }
+
+    #[test]
     fn imported_metadata_is_cached_without_engine_ids_and_tracks_sidecar_stamp() {
         let dir = std::env::temp_dir().join(format!("immage-index-metadata-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2518,6 +2978,19 @@ mod tests {
         assert_eq!(saved["exif"]["datetime"], "2025:02:03 04:05:06");
         assert_eq!(original.capture_time_raw.as_deref(), Some("2025:02:03 04:05:06"));
 
+        let mut partial = image.clone();
+        partial["metadata_incomplete"] = json!(true);
+        partial["exif"]["datetime"] = json!("");
+        index_imported_metadata(Some(&index), &listed, std::slice::from_ref(&partial));
+        assert_eq!(index.metadata(original.id).unwrap().unwrap(), saved.to_string());
+        let snapshot = dir.join("snapshot.json");
+        write_snapshot(&snapshot, &[partial, image.clone()]);
+        let got = read_snapshot(&snapshot).unwrap();
+        let rows = got.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["metadata_incomplete"], json!(true));
+        assert!(rows.iter().all(|row| row.get("imgid").is_none()));
+
         std::fs::write(photo.with_file_name("a.jpg.xmp"), b"edit sidecar").unwrap();
         let mut listed2 = cache::Listed::default();
         let mut files2 = Vec::new();
@@ -2528,6 +3001,47 @@ mod tests {
         assert_ne!(updated.edited_fingerprint, original.edited_fingerprint);
         drop(index);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn incomplete_metadata_registers_without_publishing_partial_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("incomplete.jpg");
+        std::fs::write(&photo, b"photo").unwrap();
+        let path = photo.to_string_lossy().into_owned();
+        let listed = std::sync::Mutex::new(cache::Listed::default());
+        let (_, edited) = cache::listed_metadata_fingerprints(&listed, &photo, 0).unwrap();
+        let index = crate::catalog_index::CatalogIndex::open(&dir.path().join("search.sqlite")).unwrap();
+        let incomplete = json!({"imgid":41,"path":&photo,"version":0,
+                                "metadata_incomplete":true,
+                                "metadata_incomplete_fields":["exif.capture_offset"],
+                                "exif":{"datetime":""}});
+        index_imported_metadata(Some(&index), &listed, std::slice::from_ref(&incomplete));
+        let variant = index.variant(&path, "").unwrap().expect("incomplete photo gets a CLIP row");
+        assert!(index.metadata(variant.id).unwrap().is_none());
+        assert_eq!(variant.capture_time_raw, None);
+        assert_eq!(variant.capture_time_ns, None);
+        let pending = index.pending_analyses(0, 8).unwrap().remove(0);
+        assert!(pending.needs_metadata && pending.needs_edited);
+
+        index.store_metadata(variant.id, "{}").unwrap();
+        let current = mutation_metadata_snapshot(&index, &path, "").unwrap().unwrap();
+        assert!(cache_mutation_metadata(&index, &current, &incomplete).unwrap());
+        assert_eq!(index.metadata(variant.id).unwrap().as_deref(), Some("{}"),
+                   "an incomplete refresh preserves last-good JSON but marks it for refresh");
+
+        // Mirror the immediate post-edit refresh after apply_updates chose a
+        // random invalidation generation. Only the current CAS may restore it.
+        let before = mutation_metadata_snapshot(&index, &path, "").unwrap().unwrap();
+        index.invalidate_edited(&path, "").unwrap();
+        assert!(!cache_mutation_metadata(&index, &before, &incomplete).unwrap());
+        let invalid = mutation_metadata_snapshot(&index, &path, "").unwrap().unwrap();
+        assert!(invalid.edited.starts_with("invalid:"));
+        assert!(cache_mutation_metadata(&index, &invalid, &incomplete).unwrap());
+        let restored = index.variant(&path, "").unwrap().unwrap();
+        assert_eq!(restored.edited_fingerprint, edited);
+        assert!(index.metadata(restored.id).unwrap().is_none(),
+                "the incomplete reply still publishes no JSON");
     }
 
     #[test]
@@ -2590,6 +3104,13 @@ mod tests {
     }
 
     #[test]
+    fn unanswered_listing_preserves_the_last_snapshot() {
+        assert!(!answered_listing(true, &[json!("/photos/stalled.jpg")]));
+        assert!(answered_listing(true, &[]));
+        assert!(!answered_listing(false, &[]));
+    }
+
+    #[test]
     fn snapshot_without_imgids() {
         let runtime = repo_root().join(format!("build/scratch/snapshot-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&runtime);
@@ -2598,10 +3119,18 @@ mod tests {
         assert_eq!(path, snapshot_path(&runtime, "/photos", false, &["/photos/a".into(), "/photos/b".into()]));
         assert_ne!(path, snapshot_path(&runtime, "/photos", true, &["/photos/a".into(), "/photos/b".into()]));
         assert_eq!(read_snapshot(&path), None);
-        write_snapshot(&path, &[json!({ "imgid": 7, "path": "/photos/x.jpg", "rating": 3 })]);
+        write_snapshot(&path, &[
+            json!({ "imgid": 7, "path": "/photos/x.jpg", "rating": 3 }),
+            json!({ "imgid": 8, "path": "/photos/y.jpg", "metadata_incomplete": true,
+                    "metadata_incomplete_fields": ["metadata.rights"] }),
+        ]);
         let got = read_snapshot(&path);
         let _ = std::fs::remove_dir_all(&runtime);
-        assert_eq!(got, Some(json!([{ "path": "/photos/x.jpg", "rating": 3 }])));
+        assert_eq!(got, Some(json!([
+            { "path": "/photos/x.jpg", "rating": 3 },
+            { "path": "/photos/y.jpg", "metadata_incomplete": true,
+              "metadata_incomplete_fields": ["metadata.rights"] },
+        ])));
     }
 
     // the files a deletion names can already be gone, or be named twice (an

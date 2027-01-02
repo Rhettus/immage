@@ -18,6 +18,7 @@ import { formatNumber, t } from "./i18n";
 import type { Control } from "./manifest";
 import { Chevron, Collapse } from "./Collapse";
 import { Slider } from "./Controls";
+import { SegmentedControl } from "./SegmentedControl";
 import { settings } from "./settings";
 import { useDialogFocus } from "./useDialogFocus";
 
@@ -25,6 +26,11 @@ const AMOUNT_KEY = "immage.denoiseAmount";
 const DETAIL_KEY = "immage.denoiseDetail";
 const COLOR_KEY = "immage.denoiseColor";
 const MORE_KEY = "immage.denoiseMore";
+const COMPARE_KEY = "immage.denoiseCompare";
+type CompareMode = "single" | "split";
+function loadCompare(): CompareMode {
+  try { return settings.get(COMPARE_KEY) === "split" ? "split" : "single"; } catch { return "single"; }
+}
 function load(key: string, least: number, otherwise: number): number {
   try {
     const stored = settings.get(key);
@@ -108,6 +114,9 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
   const [error, setError] = useState<string | null>(null);
   const [holding, setHolding] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [compare, setCompare] = useState<CompareMode>(loadCompare);
+  const [split, setSplit] = useState(0.5);
+  const [sliding, setSliding] = useState(false);
   const view = useRef<HTMLCanvasElement>(null);
   const overview = useRef<HTMLCanvasElement>(null);
   const ready = useRef<Promise<void> | null>(null);
@@ -215,7 +224,8 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
     return () => { active = false; };
   }, [thumb, previewPhoto]);
 
-  // the mix, redrawn as Amount moves; held, the piece without the denoise
+  // the mix, redrawn as Amount moves; held, the piece without the denoise;
+  // in split mode, before on the left of the divider and after on the right
   useEffect(() => {
     const c = view.current;
     const mask = maskOp ? maskPiece : null;
@@ -231,20 +241,26 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
       const ctx = c.getContext("2d");
       if (!ctx) return;
       const img = ctx.createImageData(width, height);
-      const a = holding ? 0 : amount / 100, b = 1 - a, d = detail / 100;
+      const isSplit = compare === "split" && !mask && peek?.kind !== "gray";
+      const splitX = isSplit ? Math.round(width * split) : -1;
+      const aFull = holding && !isSplit ? 0 : amount / 100;
+      const d = detail / 100;
       const px = img.data;
-      for (let i = 0, o = 0; i < before.length; i += 3, o += 4) {
+      for (let i = 0, o = 0, col = 0; i < before.length; i += 3, o += 4) {
+        const a = isSplit && col < splitX ? 0 : aFull;
+        const b = 1 - a;
         for (let k = 0; k < 3; k++) {
           const x = b * before[i + k] + a * (after[i + k] + d * (rich[i + k] - after[i + k]));
           px[o + k] = TO_SRGB[x <= 0 ? 0 : x >= 1 ? LUT_SIZE : (x * LUT_SIZE) | 0];
         }
         if (peek?.kind === "gray") px[o] = px[o + 1] = px[o + 2] = 0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2];
         px[o + 3] = 255;
+        if (++col === width) col = 0;
       }
       ctx.putImageData(img, 0, 0);
     });
     return () => cancelAnimationFrame(raf);
-  }, [piece, maskPiece, peek, amount, detail, holding]);
+  }, [piece, maskPiece, peek, amount, detail, holding, compare, split]);
 
   // the denoise is made again from its base file, which is gone
   const blocked = shared?.base_available === false;
@@ -252,6 +268,18 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
     try { settings.set(MORE_KEY, more ? "0" : "1"); } catch { /* not kept */ }
     setMore(!more);
   };
+  const chooseCompare = (next: CompareMode) => {
+    try { settings.set(COMPARE_KEY, next); } catch { /* not kept */ }
+    setCompare(next);
+    setHolding(false);
+  };
+  // the split is a part of the picture, which can be narrower than its box
+  const splitAt = (clientX: number) => {
+    const r = view.current?.getBoundingClientRect();
+    if (!r || r.width <= 0) return split;
+    return Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+  };
+  const pieceWidth = (piece?.width ?? 0) / (window.devicePixelRatio || 1);
   const run = () => {
     try {
       settings.set(AMOUNT_KEY, String(amount));
@@ -288,15 +316,60 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
       <div ref={dialogRef} className="modal denoise" role="dialog" aria-modal="true" aria-labelledby="denoise-title">
         <div className="modal-head"><h2 id="denoise-title">{t("dialogs.denoise.title")}</h2></div>
         <div className="modal-body denoise-body">
-          {canPreview && <div className="denoise-view" title={t("dialogs.denoise.holdToCompare")}
-               onPointerDown={() => setHolding(true)} onPointerUp={() => setHolding(false)}
-               onPointerLeave={() => setHolding(false)}>
-            <canvas ref={view} />
-            {(busy || error) && (
-              <div className={`denoise-state${error ? " error" : ""}`}>{error ?? t("dialogs.denoise.previewing")}</div>
-            )}
-            {noMask && <div className="denoise-tag">{t("dialogs.denoise.noMask")}</div>}
-            {holding && piece && <div className="denoise-tag">{t("dialogs.common.before")}</div>}
+          {canPreview && <div className="denoise-preview-col">
+            <div className={`denoise-view${compare === "split" ? " split" : ""}`}
+                 title={compare === "single" ? t("dialogs.denoise.holdToCompare") : undefined}
+                 onPointerDown={() => { if (compare === "single") setHolding(true); }}
+                 onPointerUp={() => setHolding(false)}
+                 onPointerLeave={() => setHolding(false)}>
+              <canvas ref={view} />
+              {(busy || error) && (
+                <div className={`denoise-state${error ? " error" : ""}`}>{error ?? t("dialogs.denoise.previewing")}</div>
+              )}
+              {noMask && <div className="denoise-tag">{t("dialogs.denoise.noMask")}</div>}
+              {compare === "single" && holding && piece && <div className="denoise-tag">{t("dialogs.common.before")}</div>}
+              {compare === "split" && piece && !maskOp && peek?.kind !== "gray" && <>
+                <div className="split-label left">{t("app.beforeAfter.before")}</div>
+                <div className="split-label right">{t("app.beforeAfter.after")}</div>
+                <div className="split-bar" style={{ left: `calc(50% + ${(split - 0.5) * pieceWidth}px)` }}
+                     role="slider" tabIndex={0} aria-label={t("dialogs.denoise.splitLabel")}
+                     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(split * 100)}
+                     onPointerDown={(e) => {
+                       e.stopPropagation();
+                       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                       setSliding(true);
+                       setSplit(splitAt(e.clientX));
+                     }}
+                     onPointerMove={(e) => { if (sliding) setSplit(splitAt(e.clientX)); }}
+                     onPointerUp={(e) => {
+                       if (!sliding) return;
+                       setSliding(false);
+                       setSplit(splitAt(e.clientX));
+                     }}
+                     onKeyDown={(e) => {
+                       if (e.code === "ArrowLeft") { e.preventDefault(); setSplit((s) => Math.max(0, +(s - 0.05).toFixed(2))); }
+                       else if (e.code === "ArrowRight") { e.preventDefault(); setSplit((s) => Math.min(1, +(s + 0.05).toFixed(2))); }
+                     }}>
+                  <div className="split-grip" />
+                </div>
+              </>}
+            </div>
+            <div className="denoise-compare-bar">
+              <SegmentedControl
+                size="small"
+                inline
+                label={t("dialogs.denoise.compareMode")}
+                value={compare}
+                onChange={chooseCompare}
+                options={[
+                  { value: "single", label: t("dialogs.denoise.viewSingle") },
+                  { value: "split", label: t("dialogs.denoise.viewSplit") },
+                ]}
+              />
+              <span className="note-plain">
+                {t(compare === "split" ? "dialogs.denoise.dragDivider" : "dialogs.denoise.holdToCompare")}
+              </span>
+            </div>
           </div>}
           <div className="denoise-side">
             {canPreview && <><div className="nav-image denoise-overview">
@@ -330,33 +403,30 @@ export function DenoiseDialog({ thumb, imgid, path, explain = String, batch, cen
                      onChange={(e) => setAmount(Number(e.target.value))} />
               <span className="num">{formatNumber(amount)}</span>
             </div>
+            <div className="row" title={t("dialogs.denoise.detailHint")}>
+              <label className="k" htmlFor="denoise-detail">{t("dialogs.denoise.detail")}</label>
+              <input id="denoise-detail" type="range" disabled={blocked} min={0} max={100} step={1} value={detail}
+                     onChange={(e) => setDetail(Number(e.target.value))} />
+              <span className="num">{formatNumber(detail)}</span>
+            </div>
             {colorNoise && <div className="row" title={t("dialogs.denoise.colorHint")}>
               <label className="k" htmlFor="denoise-color">{t("dialogs.denoise.color")}</label>
               <input id="denoise-color" type="range" disabled={blocked} min={0} max={100} step={1} value={color}
                      onChange={(e) => setColor(Number(e.target.value))} />
               <span className="num">{formatNumber(color)}</span>
             </div>}
-            <section className="denoise-more">
-              <button className="denoise-more-head" aria-expanded={more} onClick={toggleMore}>
-                <Chevron open={more} />{t("dialogs.denoise.more")}
+            {canPreview && !!sharpening?.controls.length && <section className="denoise-sharpening">
+              <button className="denoise-sharpening-head" aria-expanded={more} onClick={toggleMore}>
+                <Chevron open={more} />{t("dialogs.denoise.sharpening")}
               </button>
               <Collapse open={more}>
-                <div className="row" title={t("dialogs.denoise.detailHint")}>
-                  <label className="k" htmlFor="denoise-detail">{t("dialogs.denoise.detail")}</label>
-                  <input id="denoise-detail" type="range" disabled={blocked} min={0} max={100} step={1} value={detail}
-                         onChange={(e) => setDetail(Number(e.target.value))} />
-                  <span className="num">{formatNumber(detail)}</span>
-                </div>
-                {canPreview && !!sharpening?.controls.length && <section className="denoise-sharpening">
-                  <h3>{t("dialogs.denoise.sharpening")}</h3>
-                  {sharpening.controls.map((c) => (
-                    <Slider key={c.id} control={c} value={sharp[c.id] ?? sharpening.values[c.id]} neutral={sharpening.neutral[c.id]}
-                            values={{ ...sharpening.values, ...sharp }} disabled={false} onOption={peekOf(c)}
-                            onChange={(v) => setSharp((old) => ({ ...old, [c.id]: v }))} />
-                  ))}
-                </section>}
+                {sharpening.controls.map((c) => (
+                  <Slider key={c.id} control={c} value={sharp[c.id] ?? sharpening.values[c.id]} neutral={sharpening.neutral[c.id]}
+                          values={{ ...sharpening.values, ...sharp }} disabled={false} onOption={peekOf(c)}
+                          onChange={(v) => setSharp((old) => ({ ...old, [c.id]: v }))} />
+                ))}
               </Collapse>
-            </section>
+            </section>}
             {batch ? <>
               <p className="note-plain">{t(inPlace ? "dialogs.denoise.inplaceCount" : "dialogs.denoise.batchCount", {
                 n: batch.count, count: formatNumber(batch.count),

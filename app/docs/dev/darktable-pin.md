@@ -43,7 +43,13 @@ check the result.
   (`dt_exif_img_check_additional_tags`) and the preview fallback of sized
   thumbnails also use `_read_metadata`: it grows TIFF prefixes while
   Exiv2 reports missing metadata, ignoring missing pixel strips, then falls
-  back to a heap-backed read that reuses the prefix. For TIFF, ORF and RW2
+  back to a heap-backed read that reuses the prefix. A Fujifilm RAF has its
+  metadata in an embedded JPEG and at the head of the TIFF block that also
+  holds the sensor data, and Exiv2 reads both whole: `_read_raf_prefix` gives
+  it the start of each, with the block's length cut to match, so about 0.6 MB
+  is read instead of the file (`verify/raf-metadata.cc` compares every field
+  with a whole read). `dt_exif_open_metadata` hands the same reader to the
+  engine (`strip.cc`). For TIFF, ORF and RW2
   signatures that whole-file read is done before darktable's global
   `exiv2_threadsafe` lock is taken, so only the parse holds it and one large
   file does not stall other photos' metadata (`verify/exiv2-lock.py`). CRW
@@ -61,6 +67,11 @@ check the result.
   unless it is locked, without `dt_cache_remove`'s wait, so the engine can
   drop the pixels of a photo saved over by another program
   (`library_refresh_changed`) without waiting on a reader of them.
+  The display gamma module gets an OpenCL `process_cl`
+  (`src/iop/gamma.c`, kernel `gamma_copy_alpha` in
+  `data/kernels/basic.cl`): without one, every GPU frame was read back to
+  the host before gamma, the slowest step of a drag. Mask and channel views
+  still run gamma on the CPU.
   On Windows, darktable's lock check (`src/common/database.c`,
   `pid_is_alive`) counts only a running `darktable.exe` as the holder of
   `data.db.lock`; the patch also accepts `darktable-engine.exe`, so a
@@ -114,6 +125,27 @@ Upstream bugs are inherited, not patched. Do not fix a darktable bug in
 the submodule: Immage gets the fix when a pin move brings it. Report it upstream,
 and handle the Immage side (a workaround in Immage's own engine code, a known
 entry in a test, a note in the docs) instead.
+
+One such workaround: Flip maps a drawn mask's points with the scale it last
+processed at (`flip.c`, `_mirror`; darktable sets `processed_roi_out` only
+when a piece runs). A pipe keeps its cache when darktable rebuilds its nodes
+for an added, removed or moved instance (`dt_dev_pixelpipe_change`,
+`DT_DEV_PIPE_REMOVE`), and a pipe drawn at several sizes keeps lines of each.
+A run that starts from a cache line after Flip then mirrors the mask about
+another axis, and on a turned photo the feather lands a fraction of a pixel
+off, while an export or a reopened photo, on a fresh pipe, is right.
+`session_flip_current` (`session.c`), called before each run of the open
+photo's pipes, invalidates the cache from Flip on when Flip's processed scale
+is not the run's, so Flip runs again. Drop it once upstream keeps Flip's
+scale current.
+
+The patch also carries changes that leave every pixel as upstream renders it
+and only make the engine faster or stoppable. One is in `capture.c`: capture
+sharpening checks the pipe's `shutdown` between passes and stops for
+`DT_DEV_PIXELPIPE_STOP_NODES`, so a sharp frame a newer edit has made out of
+date stops within one pass (`cancel_render`, architecture.md). With no stop,
+the loop is unchanged; check that a pin move keeps `_module_pipe_stop`
+dropping the module's output for that stopper.
 
 Inspect upstream GUI changes alongside parameter declarations, defaults and
 conversions. Update exposed controls' mappings, ranges, choices and visibility
@@ -253,6 +285,10 @@ These break silently, and are the reason this page has a checklist:
   `important_input` the patch may still apply but no longer work: each
   GPU drag frame then reruns from the raw. The `heavydrag` benchmark
   shows it, at about 10 ms a frame with the hunk and 100 or more without.
+- **Drags spend time in `gamma` again.** With `-d perf`, a GPU drag
+  frame shows `gamma` on the CPU when gamma.c lost its `process_cl` or
+  `basic.cl` its `gamma_copy_alpha` kernel. A new kernel needs `cmake` re-run before it is in
+  the build tree (`FILE(COPY)` happens at configure time).
 - **The engine crashes when a share drops again.** A new
   `ImageFactory::open(path)` reading a photo in exif.cc, or a new
   `TIFFOpen` without `m`, maps the file again. The `fixes` check "a
@@ -281,6 +317,12 @@ These break silently, and are the reason this page has a checklist:
   arithmetic of its `process` with airemove.c's. Run
   `verify/aidenoise-inplace.py` and `verify/removal-inplace.py`. Then open a photo, turn AI Denoise on, prepare, save, close and reopen it, and check
   the render changes and the edit is still there.
+- **Shared thumbnails show the old look.** Thumbnails of edits are shared
+  through the Immage Accelerator with a renderer number, `RENDERER` in
+  `app/src-tauri/src/edited_thumbs.rs`. Raise it by one when a pin move or an
+  engine change alters how existing edits render, or other computers keep the
+  thumbnails made before. A module that newly reads a file from the user's
+  disk also needs its name in `_params_need_file` (`engine/files.c`).
 - **Old edits load differently.** A newer darktable reads older params
   through each module's `legacy_params()`, so this direction is usually
   safe. Check migrations and compare with target upstream; investigate old/new

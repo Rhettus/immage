@@ -480,8 +480,8 @@ test("Macro Studio's preset card exposes its supported controls and reflects sav
     "Name", "Application", "Processing strategy", "Look", "Default action", "If the default can’t run", "",
   ]);
   assert.match(legacy, /Macro Studio\.app.*Choose…/u);
-  assert.match(legacy, /Set by the Macro Studio preset\..*Focus Stacker/u);
-  assert.match(legacy, /Edit In › Macro Studio runs RAWs immediately\. Hold ⌥ Option to choose instead\./u);
+  assert.match(legacy, /aria-label="Help for Processing strategy".*Focus Stacker/u);
+  assert.match(legacy, /aria-label="Help for Default action"/u);
   assert.match(legacy, /The chooser opens and says why\. Immage never switches to another option on its own\./u);
   assert.deepEqual(segments(legacy, "Look"), [["Natural", false], ["Enhanced", false], ["Default", true]]);
   assert.deepEqual(selectOptions(legacy, "Default action for Macro Studio"), [
@@ -494,12 +494,12 @@ test("Macro Studio's preset card exposes its supported controls and reflects sav
   assert.deepEqual(selectOptions(edited, "Default action for Studio Stacking"), [
     ["Ask every time", false], ["RAWs", false], ["16-bit TIFFs", true],
   ]);
-  assert.match(edited, /Edit In › Studio Stacking runs 16-bit TIFFs immediately/u);
+  assert.match(edited, /aria-label="Help for Default action"/u);
   const ask = await render({ defaultAction: "ask", look: "natural" });
   assert.deepEqual(selectOptions(ask, "Default action for Macro Studio"), [
     ["Ask every time", true], ["RAWs", false], ["16-bit TIFFs", false],
   ]);
-  assert.match(ask, /Edit In › Macro Studio opens the chooser\./u);
+  assert.match(ask, /aria-label="Help for Default action"/u);
   assert.deepEqual(segments(ask, "Look"), [["Natural", true], ["Enhanced", false], ["Default", false]]);
 });
 
@@ -516,20 +516,20 @@ test("PureRAW's preset card reflects the default, results folder, and adjustment
   assert.deepEqual(selectOptions(defaults, "Default action for DxO PureRAW"), [
     ["Ask every time", false], ["Process Original RAW", true], ["Process a RAW Copy", false],
   ]);
-  assert.match(defaults, /Set by the DxO PureRAW preset\..*RAW Preprocessor/u);
-  assert.match(defaults, /Immage looks for results beside each RAW and in its DxO subfolder/u);
-  assert.match(defaults, /Hold ⌥ Option to choose instead\. Default is Process Original RAW/u);
+  assert.match(defaults, /aria-label="Help for Processing strategy".*RAW Preprocessor/u);
+  assert.match(defaults, /aria-label="Help for Results folder"/u);
+  assert.match(defaults, /aria-label="Help for Default action"/u);
   assert.match(defaults, /aria-label="Offer Process a RAW Copy" checked/u);
   const edited = await render({ name: "RAW Processing", outputDir: "/Results", rawCopy: false,
     defaultAction: "ask", onReturn: { lens: false, noise: false, sharpen: true } });
   assert.match(edited, /<h4>RAW Processing<\/h4>/u);
-  assert.match(edited, /Results go to this folder\..*value="\/Results"/u);
+  assert.match(edited, /aria-label="Help for Results folder".*value="\/Results"/u);
   assert.match(edited, /aria-label="Turn off sharpening" checked/u);
   assert.doesNotMatch(edited, /aria-label="(?:Offer Process a RAW Copy|Turn off lens corrections|Turn off noise reduction)" checked/u);
   assert.deepEqual(selectOptions(edited, "Default action for RAW Processing"), [
     ["Ask every time", true], ["Process Original RAW", false],
   ]);
-  assert.match(edited, /Edit In › RAW Processing opens the chooser/u);
+  assert.match(edited, /aria-label="Help for Default action"/u);
 });
 
 test("PureRAW offers only Original when the preset disables RAW copies", () => {

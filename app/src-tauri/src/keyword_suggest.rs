@@ -149,7 +149,7 @@ fn stored_vector(
         .or_else(remote)
 }
 
-fn lookup(app: &AppHandle, photos: &[KeywordPhoto]) -> Vec<KeywordScores> {
+pub(crate) fn lookup(app: &AppHandle, photos: &[KeywordPhoto]) -> Vec<KeywordScores> {
     let state = app.state::<crate::AppState>();
     let providers = state.clip_providers.resolve(app, &state.runtime);
     let morf = crate::morf_photo::load(&state.runtime);

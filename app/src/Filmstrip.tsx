@@ -7,7 +7,7 @@ import { type StackBadge } from "./stacking";
 import { ThumbnailMarks } from "./PhotoMarkControls";
 import { summarizeMarks, type PhotoMark } from "./photoMarks";
 import { starMeta } from "./starRating";
-import { CullingIcon, SlidersIcon } from "./icons";
+import { CullingIcon } from "./icons";
 import { anchorAt, arrowTarget, badgeOf, dockedRows, dockInsets, sectionScroll, nextSet, reasonOf, scrollFor, spotOf, type GroupedGeometry, type RowAnchor } from "./cullModel";
 import { GRID_GAP, GroupBands, useGroupedGrid, type Arranged } from "./CullGroups";
 import { useDecision, useHeld, useOpenSet, useSetNumber, useWaiting, springSection } from "./cullStore";
@@ -25,7 +25,9 @@ import { SecondaryClickGuard } from "./secondaryClick";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "./i18n";
 import { isOffline, type FolderSource } from "./folderSource";
-import { VideoBadge, VideoThumb } from "./VideoMedia";
+import { VideoThumb } from "./VideoMedia";
+import { EditedMark, OfflineDot, PhotoTileFace, ThumbCanvas, copyName } from "./PhotoTile";
+export { ThumbCanvas, copyName } from "./PhotoTile";
 import { fixedPlace, justifiedPlace, type GridPlace } from "./timeline";
 import { GridTimeline } from "./GridTimeline";
 import { type FilmWindow, cellStart, filmGeometry, filmWindow, revealAt } from "./filmWindow";
@@ -691,8 +693,8 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
   }, [more, images, grid, win.last]);
   // the open photo's index, to scroll to: its cell may not be drawn
   const activeIndex = () => {
-    if (current === null) return -1;
-    const index = indices?.get(current) ?? images.findIndex((i) => "imgid" in i && i.imgid === current);
+    const index = current === null ? -1
+      : indices?.get(current) ?? images.findIndex((i) => "imgid" in i && i.imgid === current);
     if (index >= 0 || !currentKey) return index;
     const known = indices?.get(currentKey) ?? images.findIndex((i) => !("imgid" in i) && knownKey(i) === currentKey);
     if (known >= 0) return known;
@@ -708,7 +710,20 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
     if (!root || (grid && (matchingSavedGrid || restoreGrid.current !== null || restoredGrid.current))) return;
     const index = activeIndex();
     if (index >= 0) reveal(root, index, false);
-  }, [current, grid, !!arranged, !!group.geo]);
+    followed.current = index < 0 ? "wanted" : scrollPos(root);
+  }, [current, currentKey, grid, !!arranged, !!group.geo]);
+  // a folder still being read puts photos in before the open one, or has not
+  // listed it yet: the strip goes with it, until the user scrolls away
+  const followed = useRef<number | "wanted" | null>(null);
+  useLayoutEffect(() => {
+    const root = strip.current, at = followed.current;
+    if (!root || grid || at === null) return;
+    if (at !== "wanted" && Math.abs(scrollPos(root) - at) > 1) { followed.current = null; return; }
+    const index = activeIndex();
+    if (index < 0) return;
+    reveal(root, index, false);
+    followed.current = scrollPos(root);
+  }, [images, pending]);
   // explicit jump ("Show in Library"): center the active thumbnail inside the
   // strip even if its numeric imgid did not change across folder reload
   useLayoutEffect(() => {
@@ -934,7 +949,7 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
       {marquee && <div className="cg-marquee" aria-hidden="true" style={{ left: marquee.x0, top: marquee.y0, width: marquee.x1 - marquee.x0, height: marquee.y1 - marquee.y0 }} />}
       {!justified && win.before > 0 && <div className="film-spacer" style={grid ? { height: win.before } : { width: win.before }} />}
       {drawn.map((i, offset) => !("imgid" in i)
-        ? <KnownCell key={`k${knownKey(i)}`} entry={i} loader={loader} cell={tile(first + offset)} open={openKnown} doubleOpens={grid}
+        ? <KnownCell key={`k${knownKey(i)}`} entry={i} loader={loader} cell={tile(first + offset)} open={openKnown} doubleOpens={grid} active={knownKey(i) === currentKey}
                      offline={isOffline(i.path, source)} />
         : (
         (() => {
@@ -953,18 +968,12 @@ export function Filmstrip({ images, stackBadges, pending, empty, current, loader
         })()
       ))}
       {!arranged && pending.slice(Math.max(0, first - images.length), Math.max(0, last - images.length))
-        .map((p, offset) => <GhostCell key={p} path={p} cell={tile(Math.max(first, images.length) + offset)} />)}
+        .map((p, offset) => <GhostCell key={p} path={p} cell={tile(Math.max(first, images.length) + offset)} active={`0:${p}` === currentKey} />)}
       {!arranged && more && last === count && <div ref={end} className="thumb ghost more" style={tile(count - 1)} />}
       {!justified && win.after > 0 && <div className="film-spacer" style={grid ? { height: win.after } : { width: win.after }} />}
     </div>
     {timed && <GridTimeline images={images} scroller={strip} place={place} layout={justified ?? `${cellSize}|${count}`} />}
   </>);
-}
-
-// a photo whose drive is offline: listed from the local copy of the catalog,
-// its original out of reach. the red of the drive heading's offline dot
-function OfflineDot() {
-  return <span className="thumb-offline" role="img" aria-label={t("library.filmstrip.offline")} title={t("library.filmstrip.offline")} />;
 }
 
 // `dogEar` turns the bottom left corner over, as Lightroom marks a virtual
@@ -1030,19 +1039,17 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
          onContextMenu={(e) => { clickGuard.current.contextMenu(e.button); e.stopPropagation(); on.current!.onMenu(e, i.imgid); }}>
       <div className="thumb-head">
         <span className="thumb-name">{i.filename.replace(/\.[^.]+$/, "")}</span>
-        {/* altered, as darktable counts it, so its lighttable agrees */}
-        {i.edited && <span className="thumb-edited" title={t("library.filmstrip.edited")}><SlidersIcon /></span>}
         {stack ? (
-          <button type="button" className="thumb-type thumb-stack-toggle"
+          <button type="button" className={`thumb-type thumb-stack-toggle${i.edited ? " edited" : ""}`}
                   aria-expanded={stack.expanded}
                   title={stack.expanded ? t("library.filmstrip.collapseStack") : t("library.filmstrip.expandStack", { types: stack.types })}
                   onPointerDown={(e) => e.stopPropagation()}
                   onDoubleClick={(e) => e.stopPropagation()}
                   onClick={(e) => { e.stopPropagation(); on.current!.onToggleStack?.(stack); }}>
-            {types}{copyName(i)}<span className="thumb-stack-chevron" aria-hidden="true">{stack.expanded ? "▾" : "▸"}</span>
+            {i.edited && <EditedMark />}{types}{copyName(i)}<span className="thumb-stack-chevron" aria-hidden="true">{stack.expanded ? "▾" : "▸"}</span>
           </button>
         ) : (
-          <span className="thumb-type">{types}{copyName(i)}</span>
+          <span className={`thumb-type${i.edited ? " edited" : ""}`}>{i.edited && <EditedMark />}{types}{copyName(i)}</span>
         )}
       </div>
       <div className="thumb-image">
@@ -1086,39 +1093,25 @@ export const FilmCell = memo(function FilmCell({ entry: i, loader, cell, on, sta
 
 // a photo known from the folder's last read, not yet read by this one: as
 // it was then, and read-only until it is read, when a FilmCell takes its place
-export const KnownCell = memo(function KnownCell({ entry: i, loader, cell, open, doubleOpens, offline = false }: {
-  entry: Known; loader: ThumbLoader; cell: React.CSSProperties; offline?: boolean;
+export const KnownCell = memo(function KnownCell({ entry: i, loader, cell, open, doubleOpens, offline = false, active = false }: {
+  entry: Known; loader: ThumbLoader; cell: React.CSSProperties; offline?: boolean; active?: boolean;
   open: React.RefObject<(k: Known, double: boolean) => void>; doubleOpens: boolean;
 }) {
   return (
-    <div className={`thumb known${i.rejected ? " rejected" : ""}${i.rating || i.rejected ? " rated" : ""}`} style={cell}
+    <div className={`thumb known${active ? " active" : ""}${i.rejected ? " rejected" : ""}${i.rating || i.rejected ? " rated" : ""}`} style={cell}
          title={i.filename} data-known={knownKey(i)} data-media-kind={isVideo(i) ? "video" : undefined} onClick={() => { if (!doubleOpens) open.current!(i, false); }}
          onDoubleClick={() => { if (doubleOpens) open.current!(i, true); }}>
-      <div className="thumb-head">
-        <span className="thumb-name">{i.filename.replace(/\.[^.]+$/, "")}</span>
-        {i.edited && <span className="thumb-edited" title={t("library.filmstrip.edited")}><SlidersIcon /></span>}
-        <span className="thumb-type">{(i.filename.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase()}{copyName(i)}</span>
-      </div>
-      <div className="thumb-image">{isVideo(i) ? <VideoBadge /> : <ThumbCanvas loader={loader} imgid={knownKey(i)} dogEar={!!i.copy} />}{offline && <OfflineDot />}</div>
-      <div className="thumb-foot read-only">
-        {i.rejected && <button className="thumb-reject on" disabled>✕</button>}
-        <span className="thumb-stars">
-          {[1, 2, 3, 4, 5].map((n) => <button key={n} className={!i.rejected && i.rating >= n ? "on" : ""} disabled>★</button>)}
-        </span>
-        <span className="labels">
-          {LABEL_COLORS.map((c, k) => (i.labels & (1 << k)
-            ? <span key={k} className="dot" style={{ background: c }} /> : null))}
-        </span>
-      </div>
+      <PhotoTileFace entry={i} picture={isVideo(i) ? null : <ThumbCanvas loader={loader} imgid={knownKey(i)} dogEar={!!i.copy} />}
+        overlay={offline && <OfflineDot />} />
     </div>
   );
 });
 
 // a file not yet read, shown as an empty cell
-export const GhostCell = memo(function GhostCell({ path, cell }: { path: string; cell: React.CSSProperties }) {
+export const GhostCell = memo(function GhostCell({ path, cell, active = false }: { path: string; cell: React.CSSProperties; active?: boolean }) {
   const name = baseName(path);
   return (
-    <div className="thumb ghost" style={cell} title={name}>
+    <div className={`thumb ghost${active ? " active" : ""}`} style={cell} title={name}>
       <div className="thumb-head">
         <span className="thumb-name">{name.replace(/\.[^.]+$/, "")}</span>
         <span className="thumb-type">{(name.match(/\.([^.]+)$/)?.[1] ?? "").toUpperCase()}</span>
@@ -1176,44 +1169,6 @@ export function CellCanvas({ loader, imgid, proof, proofKey, pixels }:
   </>;
 }
 
-export function ThumbCanvas({ loader, imgid, dogEar = false }: { loader?: ThumbLoader; imgid?: number | string; dogEar?: boolean }) {
-  const [bitmap, setBitmap] = useState(() => (imgid === undefined ? undefined : loader?.get(imgid)));
-  useEffect(() => {
-    if (!loader || imgid === undefined) return;
-    setBitmap(loader.get(imgid));
-    return loader.watch(imgid, () => setBitmap(loader.get(imgid)));
-  }, [loader, imgid]);
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const c = ref.current;
-    if (!c || !bitmap?.width) return;
-    c.width = bitmap.width;
-    c.height = bitmap.height;
-    // WebKitGTK stops showing GPU-backed thumbnail canvases once a photo is
-    // open, though their pixels are intact; unaccelerated ones are painted
-    // with the page
-    const g = c.getContext("2d", { willReadFrequently: true })!;
-    g.drawImage(bitmap, 0, 0);
-    if (!dogEar) return;
-    const d = Math.round(Math.max(c.width, c.height) * 0.09), h = c.height;
-    // the corner cut away, showing the cell behind, and the flap folded over
-    g.globalCompositeOperation = "destination-out";
-    g.beginPath(); g.moveTo(0, h - d); g.lineTo(d, h); g.lineTo(0, h); g.closePath(); g.fill();
-    g.globalCompositeOperation = "source-over";
-    g.fillStyle = "#d9d9d9";
-    g.beginPath(); g.moveTo(0, h - d); g.lineTo(d, h - d); g.lineTo(d, h); g.closePath(); g.fill();
-  }, [bitmap, dogEar]);
-  // a photo's outline until its thumbnail is built
-  return bitmap ? <canvas ref={ref} /> : (
-    <div className="placeholder">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
-           strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2" />
-        <circle cx="9" cy="10" r="1.6" /><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4" /></svg>
-    </div>
-  );
-}
-
-// a virtual copy's name after its file's, as Lightroom's "Copy 1"
 // the info over the photo, as Lightroom's I cycles it: 0 the file (its
 // folder, capture time and size), 1 the exposure and lens, 2 none
 export const INFO_MODE_KEY = "immage.infoMode";
@@ -1239,4 +1194,3 @@ export function InfoOverlay({ mode, name, dir, entry }: { mode: number; name: st
   );
 }
 
-export const copyName = (i: Known | null | undefined) => (i?.copy ? ` · Copy ${i.version}` : "");

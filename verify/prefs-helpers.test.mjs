@@ -26,6 +26,7 @@ registerHooks({
 await import('./load-app-ts.mjs');
 const { settings } = await import('../app/src/settings.ts');
 const LP = await import('../app/src/layoutPrefs.ts');
+const RP = await import('../app/src/railPrefs.ts');
 const MB = await import('../app/src/memoryBudget.ts');
 const LF = await import('../app/src/lutFolder.ts');
 
@@ -79,7 +80,7 @@ test('layoutPrefs: handles corrupt JSON, migrates old findWidth/find fallback, a
 test('memoryBudget: defaults before refresh, updates on success, keeps last budget on error', async () => {
   assert.equal(MB.currentMemoryBudget(), null);
   assert.equal(MB.loadFrameCacheMb(), 256);
-  assert.equal(MB.loadThumbMemoryMb(), 1024);
+  assert.equal(MB.loadThumbMemoryMb(), 512);
 
   globalThis.__invoke = async (cmd) => {
     if (cmd === 'settings_set') return null;
@@ -139,4 +140,31 @@ test('lutFolder: trims and removes empty setting, serializes IPC calls in order,
   LF.storeLutFolder('/luts/v2');
   for (let i = 0; i < 6; i++) await Promise.resolve();
   assert.equal(notified.length, 2, 'unsubscribed listener is not called');
+});
+
+test('railPrefs: validates hideable ids, persists in rail order, and removes key when empty', () => {
+  clearSettings();
+  assert.deepEqual([...RP.loadHiddenRailItems()], []);
+
+  // Corrupt JSON and unknown or essential ids are ignored.
+  settings.set(RP.HIDDEN_RAIL_KEY, '{bad');
+  assert.deepEqual([...RP.loadHiddenRailItems()], []);
+  settings.set(RP.HIDDEN_RAIL_KEY, JSON.stringify(['print', 'import', 'guide', 'map', 'unknown']));
+  assert.deepEqual(RP.hiddenRailItemsInOrder(RP.loadHiddenRailItems()), ['map', 'print']);
+
+  // Hide and save writes in canonical rail order.
+  let hidden = RP.hideRailItemInSet(new Set(), 'print');
+  hidden = RP.hideRailItemInSet(hidden, 'people');
+  hidden = RP.hideRailItemInSet(hidden, 'zones');
+  RP.saveHiddenRailItems(hidden);
+  assert.deepEqual(JSON.parse(settings.get(RP.HIDDEN_RAIL_KEY)), ['people', 'zones', 'print']);
+  assert.deepEqual(RP.hiddenRailItemsInOrder(RP.loadHiddenRailItems()), ['people', 'zones', 'print']);
+
+  // Showing items updates the set and removes the setting once empty.
+  hidden = RP.showRailItemInSet(hidden, 'zones');
+  RP.saveHiddenRailItems(hidden);
+  assert.deepEqual(JSON.parse(settings.get(RP.HIDDEN_RAIL_KEY)), ['people', 'print']);
+  hidden = RP.showRailItemInSet(RP.showRailItemInSet(hidden, 'people'), 'print');
+  RP.saveHiddenRailItems(hidden);
+  assert.equal(settings.get(RP.HIDDEN_RAIL_KEY), null);
 });

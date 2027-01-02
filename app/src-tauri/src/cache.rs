@@ -168,11 +168,11 @@ impl DiskCache {
         self.path(name).is_some_and(|p| p.is_file())
     }
 
-    pub(crate) fn prefix_matches(&self, name: &str, prefix: &[u8; 64]) -> bool {
+    pub(crate) fn prefix_matches(&self, name: &str, prefix: &[u8]) -> bool {
         let Some(path) = self.path(name) else { return false };
-        let mut stored = [0; 64];
+        let mut stored = vec![0; prefix.len()];
         std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut stored)).is_ok()
-            && &stored == prefix
+            && stored == prefix
     }
 
     // `name` becomes the photo's known thumbnail (known_name()); written
@@ -527,6 +527,12 @@ pub(crate) fn named(photo: &Path, version: i64, size: u32, (file, side): (String
     format!("{}.jpg", h.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
+/// The photo as it is now, file and sidecar, as one name: it changes when
+/// either does. None when the photo cannot be read.
+pub(crate) fn edit_stamp(photo: &Path, version: i64) -> Option<String> {
+    Some(named(photo, version, 0, stamps_now(photo, version)?))
+}
+
 // Long edge used by Auto Cull and the engine's original analysis export.
 pub(crate) const ANALYSIS_PREVIEW_EDGE: u32 = 1024;
 
@@ -608,8 +614,7 @@ pub(crate) fn transfer_thumbs(
 // time, its sidecar's (so an edit, here or in darktable, makes a new one)
 // and the size asked for. None when the photo is not there. the app names
 // them through listed_thumb_name() and refresh_sizes(), which must agree with it
-#[cfg(test)]
-fn thumb_name(photo: &Path, version: i64, size: u32) -> Option<String> {
+pub(crate) fn thumb_name(photo: &Path, version: i64, size: u32) -> Option<String> {
     Some(named(photo, version, size, stamps_now(photo, version)?))
 }
 

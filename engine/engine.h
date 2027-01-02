@@ -128,6 +128,13 @@ typedef struct dt_engine_follower_t
   int gen;
   // the main pipe's changes since this pipe's last frame
   dt_dev_pixelpipe_change_t pending;
+  // the drag pipe runs on the reduced raw (session_drag_ready())
+  gboolean small;
+  // on the reduced raw: the edit up to demosaic at the last frame, and
+  // whether demosaic may use the GPU when it is not held on the CPU
+  // (_follower_demosaic())
+  dt_hash_t raw_stage;
+  gboolean demosaic_cl;
 } dt_engine_follower_t;
 
 typedef struct dt_engine_session_t
@@ -139,11 +146,30 @@ typedef struct dt_engine_session_t
   // changes deferred on the main pipe until it renders or is queried (drags
   // render on `_s.drag` and do not need synchronous main-pipe commits)
   dt_dev_pixelpipe_change_t pipe_pending;
+  // a `set` is running: a new or moved instance waits in pipe_pending too, so
+  // a tool that adds several (Mood's seven, a Look's five) rebuilds the nodes
+  // once, not once each. every other command applies it first (_handle())
+  gboolean in_set;
   dt_mipmap_buffer_t buf;
+  // a reduced copy of a mosaic raw for the drag pipe (session_drag_ready())
+  // and previews, made at the first frame that can use it; `small_tried` once it was decided
+  void *small_buf;
+  int small_width, small_height;
+  float small_iscale;
+  gboolean small_tried;
   // a second, small pipe on the same develop for previews (`preview`), so
   // trying a setting never touches the edit or the main pipe's cache
   dt_dev_pixelpipe_t ppipe;
   gboolean ppipe_ok;
+  // the same for a `preview` well inside the reduced raw (session_preview()):
+  // on the full one the first tile of a Look or Mood waits for a demosaic of
+  // the whole sensor. apart from ppipe, which samples and mask maps keep on
+  // the full raw, so neither empties the other's cache
+  dt_dev_pixelpipe_t spipe;
+  gboolean spipe_ok;
+  int spipe_gen;
+  // the pipe of the preview being made, or made last
+  dt_dev_pixelpipe_t *preview;
   // a slider drag's smaller frames (`render` with "draft"): in the main
   // pipe they filled its 64 cachelines, and after some 30 of them the
   // release reran from the raw
@@ -376,10 +402,13 @@ gboolean engine_memory_pressure(void);
 // Platform C-library trim only: no pixelpipe or other session state. Safe to
 // call outside engine locks from the main or export thread.
 void engine_trim_memory(void);
+// the main loop does it once quiet: for a worker, after its last free
+void engine_trim_later(void);
 
 // session.c
 void session_changed(const dt_dev_pixelpipe_change_t flags);
 void session_pipe_ready(void);
+void session_flip_current(dt_dev_pixelpipe_t *pipe, float scale);
 // points through the open photo's `pipe` at full size, `back` toward the input,
 // for positions an edit stores or the page shows. flip mirrors about the last
 // pixel at the scale its piece last ran at (flip.c, _mirror), so darktable's own
@@ -402,6 +431,7 @@ void session_history_item(JsonBuilder *b, const char *op, const char *name, cons
 void session_saved_history(JsonBuilder *b);
 gboolean session_open_image(const char *path, const dt_imgid_t version, const char *pipe_kind,
                             const gboolean needs_decoded, char **err);
+gboolean session_reduced(void);
 dt_iop_module_t *session_module(const char *op, char **err);
 dt_iop_module_t *session_module_at(const char *op, const int priority, char **err);
 void *session_field_in(dt_iop_module_t *mod, void *base, const char *path,
@@ -472,6 +502,8 @@ gboolean files_read(dt_iop_module_t *mod, const char *name, const gboolean from_
 gboolean files_write(dt_iop_module_t *mod, const char *name, const double num, char **err);
 gboolean files_set_lut_folder(const char *folder);
 dt_hash_t files_frame_hash(dt_hash_t hash);
+// whether the edit uses a file another computer may not have (any thread)
+gboolean files_edit_needs_file(const dt_imgid_t imgid);
 gboolean files_lut(JsonObject *req, JsonBuilder *b, char **err);
 gboolean files_watermarks(JsonBuilder *b, char **err);
 gboolean files_rasterfile_info(const int priority, JsonBuilder *b, char **err);
@@ -590,7 +622,10 @@ gboolean session_color_profiles(JsonBuilder *b, char **err);
 dt_dev_pixelpipe_iop_t *session_piece(dt_dev_pixelpipe_t *pipe, const dt_iop_module_t *m);
 gboolean session_ppipe_ready(char **err);
 gboolean session_follower_ready(dt_engine_follower_t *f, char **err);
-void session_preview_commit(dt_iop_module_t *m, void *params, dt_develop_blend_params_t *blend,
+gboolean session_drag_ready(const gboolean diagnostic, const gboolean scaled, int *width, int *height,
+                            const gboolean reduced, const gboolean quick, char **err);
+// on one of the two preview pipes
+void session_preview_commit(dt_dev_pixelpipe_t *pipe, dt_iop_module_t *m, void *params, dt_develop_blend_params_t *blend,
                             const gboolean enabled);
 gboolean session_preview(JsonObject *req, int *ow, int *oh, char **err);
 gboolean session_save(char **err);
@@ -697,13 +732,24 @@ gboolean masks_zones(const int width, const int height, const float w, const _st
                      const char *out, JsonBuilder *b, char **err);
 gboolean masks_mask_map(const char *name, const char *op, const gboolean invert, int *width, int *height,
                         const double vscale, const int vx, const int vy, const char *out, char **err);
+void masks_detail_cache_clear(void);
 gboolean masks_attach_mask(dt_iop_module_t *m, const char *name, const gboolean invert, char **err);
 
 // library.c
 void library_prefetch(const dt_imgid_t *imgids, const guint n);
 void library_prefetch_wait(void);
+// main loop: the decoded pixels nobody reads go
+void library_pixels_release(const gboolean pressure);
 gboolean library_refresh_changed(const dt_imgid_t imgid);
-extern gchar *library_sidecar_error;
+// Why this thread's current sidecar attempt failed, with a fallback when clear.
+// Per-thread storage is cleared at the start of each attempt and at thread exit.
+// The returned pointer is borrowed: copy it before another attempt on this thread.
+void library_sidecar_error_clear(void);
+const char *library_sidecar_error(void);
+// Read-only inspection after a writer failure, or before a reset deletes
+// history: a newly allocated "unreadable metadata fields: ..." error, or NULL.
+// Uses blob lengths and UTF-8 validation only; no image or metadata lock.
+gchar *library_invalid_metadata_error(const dt_imgid_t imgid);
 // TRUE when the write FAILED (an error-style answer, _write_sidecar_location
 // in library.c), FALSE on success -- inverted from the usual gboolean
 gboolean library_write_sidecar(const dt_imgid_t imgid);
@@ -751,6 +797,12 @@ void library_snapshot_remove(const dt_imgid_t snap);
 // a snapshot with no edit, which darktable opens with the file's own defaults
 // and no automatic preset; and dropping a snapshot with its cached pixels
 dt_imgid_t library_snapshot_neutral(const dt_imgid_t imgid);
+uint8_t *library_camera_jpeg(const char *raw, const char *beside, int *width, int *height);
+
+// match.c
+// FALSE once a `cancel_base` stopped match `id`; `pipe`: the one it renders next
+gboolean engine_match_wanted(gint64 id, dt_dev_pixelpipe_t *pipe);
+gboolean match_camera(JsonObject *req, JsonBuilder *b, char **err);
 void library_snapshot_drop(const dt_imgid_t snap);
 gboolean library_write_reset_sidecar(const dt_imgid_t imgid, JsonObject *options, GBytes **dropped);
 void library_harmony_copy(const dt_imgid_t from, const dt_imgid_t to);
@@ -789,6 +841,8 @@ gboolean library_thumb(const dt_imgid_t imgid, const int size, const gboolean pr
 extern GThreadPool *library_thumb_pool;
 void library_thumb_run(gpointer data, gpointer user_data);
 gboolean library_thumb_queue(JsonParser *parser);
+// thumbnail and analysis jobs not yet done, those waiting included
+gint library_thumbs_queued(void);
 gint library_thumb_order(gconstpointer a, gconstpointer b, gpointer user_data);
 void library_thumb_wait(void);
 void library_thumb_threads(gint n);
@@ -796,6 +850,7 @@ void library_metadata_threads(gint n);
 JsonObject *library_preset_metadata(const dt_imgid_t imgid);
 gboolean library_preset_metadata_restore(const dt_imgid_t imgid, JsonObject *req, char **err);
 gboolean library_meta_set(const dt_imgid_t imgid, JsonObject *req, char **err);
+gboolean library_location_set(const dt_imgid_t imgid, JsonObject *req, JsonBuilder *b, char **err);
 gboolean library_capture_times(JsonObject *req, JsonBuilder *b, char **err);
 
 // roundtrip_test.c: the WP4 spike's no-op linear DNG round trip harness
@@ -844,6 +899,7 @@ gchar *enhance_mask_png(const uint8_t *mask, const int stride, const int x, cons
 void removals_init(void);
 // this thread's pipes see the photo with nothing removed
 void removals_hide(const gboolean hide);
+gboolean removals_hidden(void);
 const dt_airemove_patch_t *removals_acquire(const dt_imgid_t imgid, const dt_airemove_params_t *p);
 void removals_release(const dt_airemove_patch_t *patch);
 const dt_airemove_params_t *removals_of_pipe(const dt_dev_pixelpipe_t *pipe);
@@ -899,6 +955,31 @@ void ai_sweep(const dt_imgid_t imgid);
 void ai_outline_json(JsonBuilder *b, const char *member, const float *mask, const int w, const int h,
                      void (*xf)(float, float, float *, float *));
 void ai_denoise_forget(void);
+// main loop, between requests: the denoise models go once idle
+void ai_denoise_idle_release(void);
+// how long an AI model may go unused before it is let go
+gint64 ai_idle_us(void);
+// run(data) on a thread that then ends, and with it what ONNX Runtime keeps
+// for each thread that runs a model. the caller waits, and holds no lock
+// that `run` takes
+void engine_on_own_thread(void (*run)(gpointer), gpointer data);
+// dt_ai_run() on such a thread
+int engine_ai_run(dt_ai_context_t *ctx, dt_ai_tensor_t *in, const int nin, dt_ai_tensor_t *out, const int nout);
+// the same for a model run many times in a row on small inputs: the thread
+// takes a few runs before it ends. one caller at a time for each `kept`,
+// which is static and starts as zeros; its lock is held for no other
+typedef struct
+{
+  GMutex lock;
+  GCond asked, answered;
+  gpointer ask;
+  gboolean done, alive;
+} engine_ai_kept_t;
+int engine_ai_run_kept(engine_ai_kept_t *kept, dt_ai_context_t *ctx, dt_ai_tensor_t *in, const int nin,
+                       dt_ai_tensor_t *out, const int nout);
+// main loop, between requests: the upscale and CLIP models go once idle
+void export_upscale_idle_release(void);
+void clip_idle_release(void);
 // the denoise model's claim for an enhance_apply `job` (ai.c, _dn_busy):
 // taken on the main loop only, dropped by the export thread. FALSE while a
 // denoise holds it

@@ -102,8 +102,9 @@ export function summarize(key: CategoryKey, state: FindState, server: boolean, n
   }
 }
 
-export const rowId = (key: CategoryKey) => `find-row-${key}`;
-export const editorId = (key: CategoryKey) => `find-ed-${key}`;
+// `place` keeps a row shown outside Find (the Map panel's) apart from Find's own
+export const rowId = (key: CategoryKey, place = "find") => `${place}-row-${key}`;
+export const editorId = (key: CategoryKey, place = "find") => `${place}-ed-${key}`;
 
 // the rows of one group, under its title
 export function FilterGroup({ title, children }: { title: string; children: React.ReactNode }) {
@@ -117,8 +118,9 @@ export function FilterGroup({ title, children }: { title: string; children: Reac
 
 // one filter: its row, and while open its editor (the children) beneath it.
 // The clear button is the row's sibling, not inside the row's button
-export function FilterRow({ cat, title, summary, open, tag, excludes, onToggle, onClear, children }: {
+export function FilterRow({ cat, place, title, summary, open, tag, excludes, onToggle, onClear, children }: {
   cat: CategoryKey;
+  place?: string;                // where the row is, when not in Find
   title: string;
   summary: string;               // "" when the filter is off
   open: boolean;
@@ -133,8 +135,8 @@ export function FilterRow({ cat, title, summary, open, tag, excludes, onToggle, 
   return (
     <>
       <div className="fr-wrap">
-        <button id={rowId(cat)} type="button" className={`fr-row${active ? " on" : ""}${open ? " open" : ""}${active ? " has-x" : ""}`}
-                aria-expanded={open} aria-controls={open ? editorId(cat) : undefined} title={summary || undefined} onClick={onToggle}>
+        <button id={rowId(cat, place)} type="button" className={`fr-row${active ? " on" : ""}${open ? " open" : ""}${active ? " has-x" : ""}`}
+                aria-expanded={open} aria-controls={open ? editorId(cat, place) : undefined} title={summary || undefined} onClick={onToggle}>
           <span className="fr-main">
             <span className="fr-title">{title}</span>
             {tag && <span className="fr-tag">{tag}</span>}
@@ -150,7 +152,7 @@ export function FilterRow({ cat, title, summary, open, tag, excludes, onToggle, 
           </button>
         )}
       </div>
-      {open && <div className="fr-editor" id={editorId(cat)} role="group" aria-label={title}>{children}</div>}
+      {open && <div className="fr-editor" id={editorId(cat, place)} role="group" aria-label={title}>{children}</div>}
     </>
   );
 }

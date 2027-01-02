@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the Immage authors
+import { isMoodMask, MOOD_X } from "./moodModel";
+import { measureMood, pasteMoodValues } from "./moodMeasure";
+
 import type { Clip } from "./CopySettings";
 import { Session, instanceKey, mapOpOf } from "./session";
-import { CONVERSIONS, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn, type Values } from "./manifest";
+import { CONVERSIONS, PROFILE_MATCH, routeForNegative, TM_AGX, TM_SIGMOID, TONE_MAPPER_ALL_OPS, mapOf, modules, type Turn, type Values } from "./manifest";
 import { filterValuesForPhoto, withModuleChoices } from "./pasteDefaults";
 import { FACE_MODEL, FACE_MODEL_MISSING, withInstalledModel, withModel } from "./aiModel";
-import { NO_REFINE, type ObjectShape, type Backdrop, type PixelRef, type Mask } from "./masks";
+import { NO_REFINE, isPixel, isRange, type ObjectShape, type Backdrop, type PixelRef, type Mask, type Shape } from "./masks";
+import { AREA_KINDS } from "./maskReading";
 import { commands, type MetaImage, type PasteUpdate as NativePasteUpdate, type ResetOptions, type Value } from "./commands";
 import { t } from "./i18n";
-import { usableLensLabel } from "./library";
+import { metadataFieldId, metadataFieldIncomplete, usableLensLabel } from "./library";
 import { captureMillis } from "./captureTime";
 import type { ModulePresetRef } from "./Presets";
 import type { PresetMetadata } from "./presetMetadata";
 import { SF_PACK_FIELDS, sfId } from "./spektrafilm";
 import { anchored, cameraUsedAutoWB, neutralize, neutralizeNegative, whitePatch, wbConverged, NEGATIVE_WB_REFINEMENTS, WB_REFINEMENTS } from "./wb";
+
+// a clip with Mood in it
+const hasMood = (c: Clip) => MOOD_X in c.values;
 
 export type PasteTarget = { imgid: number; path: string };
 export type PasteUpdate = NativePasteUpdate & { metadataImage?: MetaImage };
@@ -25,7 +32,7 @@ export type PasteOptions = {
   rawOnly?: boolean;
 };
 
-async function applyPresetMetadata(imgid: number, options: PasteOptions): Promise<boolean> {
+export async function applyPresetMetadata(imgid: number, options: PasteOptions): Promise<boolean> {
   const { lens, metadata } = options;
   if (!lens && !metadata) return false;
   const { image } = await commands.meta(imgid);
@@ -33,16 +40,26 @@ async function applyPresetMetadata(imgid: number, options: PasteOptions): Promis
   const fields: Record<string, Value> = {};
   const current = { ...image.metadata, rating: image.rating, labels: image.labels, location: image.location };
   for (const [key, value] of Object.entries(requested)) {
+    const id = metadataFieldId(key);
+    const unreadable = id ? metadataFieldIncomplete(image, id) : false;
+    const clear = value === "" || value === null || ((key === "rating" || key === "labels") && value === 0);
+    // An explicit preset can replace an unreadable value. A clear cannot
+    // distinguish the substituted empty value from the unreadable original.
+    if (unreadable && clear) continue;
     const existing = current[key as keyof typeof current];
-    if (JSON.stringify(existing) !== JSON.stringify(value) || (key === "rating" && image.rejected)) fields[key] = value as Value;
+    if (unreadable || JSON.stringify(existing) !== JSON.stringify(value) || (key === "rating" && image.rejected))
+      fields[key] = value as Value;
   }
-  if (captureTime && captureMillis(captureTime) !== captureMillis(image.exif.datetime))
+  if (captureTime && (metadataFieldIncomplete(image, "exif.datetime")
+      || captureMillis(captureTime) !== captureMillis(image.exif.datetime)))
     fields.capture_time = captureTime;
   if (lens) {
     const name = lens.name.trim().slice(0, 255);
     if (!name) throw Error(t("dialogs.presets.lensNameEmpty"));
     const present = usableLensLabel(image.metadata.lens_override) || usableLensLabel(image.exif.lens);
-    if ((lens.replace || !present) && image.metadata.lens_override !== name) fields.lens_override = name;
+    const unreadable = metadataFieldIncomplete(image, "exif.lens", "metadata.lens_override");
+    if ((lens.replace || (!present && !unreadable)) && image.metadata.lens_override !== name)
+      fields.lens_override = name;
   }
   if (!Object.keys(fields).length) return false;
   await commands.metaSet(imgid, fields);
@@ -74,9 +91,11 @@ export function transformTargets<T extends PasteTarget>(
   return [...new Map(targets.filter(i => !remote(i) && !behindRaw.has(i.imgid)).map(i => [i.imgid, i])).values()];
 }
 
-export function replaceMasks(s: Session, target: Mask[]) {
+// `keep`: masks a paste leaves in place when the clip has none of that name
+// (Mood's subject, which belongs to its photo); undo passes none and restores all
+export function replaceMasks(s: Session, target: Mask[], keep: (name: string) => boolean = () => false) {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  for (const m of s.masks) if (!target.some(t => t.name === m.name)) s.deleteMask(m.name);
+  for (const m of s.masks) if (!target.some(t => t.name === m.name) && !keep(m.name)) s.deleteMask(m.name);
   for (const t of target) {
     const c = s.masks.find(m => m.name === t.name);
     if (!c) s.addMask(t.name, t.shapes);
@@ -135,7 +154,7 @@ export function applyClip(s: Session, c: Clip, reapplyLook = false) {
   if (c.customHsl !== undefined && JSON.stringify(c.customHsl) !== JSON.stringify(s.customHsl)) {
     s.setCustomHsl(structuredClone(c.customHsl), null);
   }
-  if (c.masks) replaceMasks(s, c.masks);
+  if (c.masks) replaceMasks(s, c.masks, isMoodMask);
 }
 
 // Recipes are required: a mask name is user-editable and cannot identify its AI tool.
@@ -145,9 +164,59 @@ export function validateAiPaste(c: Clip) {
       throw Error(`mask "${m.name}" has no saved AI selection; recreate it on the source photo before copying`);
 }
 
-export async function recalculateAiMasks(c: Clip): Promise<Clip> {
+// a whole-frame shape, for a mask that covers the whole photo once its
+// missing area is gone: radii are shares of the width, so 2 reaches every
+// corner of photos up to nearly 4:1
+const WHOLE_FRAME: Shape = { type: "ellipse", x: 0.5, y: 0.5, rx: 2, ry: 2, angle: 0, feather: 0 };
+
+// the clip without the shapes of the areas each photo lacks, as if they
+// covered nothing there (maskAt's sums): a mask is the same mask without
+// them, except that a missing first subtract made the mask start whole.
+// a mask whose area was the point, an added area with no other area added,
+// is left out, as brush strokes drawn beside that area mean little without
+// it; so is one that would cover nothing, or that only an engine mask of
+// nothing could keep (inverted, with ranges)
+export function withoutAbsent(c: Clip, absent: Map<Mask, Set<number>>): Clip {
+  const masks = (c.masks ?? []).flatMap((m): Mask[] => {
+    const gone = absent.get(m);
+    if (!gone) return [m];
+    const drawn = (s: Shape) => !isRange(s) && !isPixel(s);
+    // what the mask is at each step: nothing, everything, or shaped
+    let at: "none" | "whole" | "shaped" = m.shapes.find(drawn)?.mode === "subtract" ? "whole" : "none";
+    let areaGone = false;
+    const keep = new Set<number>();
+    for (const [i, s] of m.shapes.entries()) {
+      if (!drawn(s)) { keep.add(i); continue; }
+      const sub = s.mode === "subtract";
+      if (gone.has(i)) { if (!sub && at !== "whole") areaGone = true; continue; }
+      // an add over everything, or a subtract from nothing, does nothing
+      if (sub ? at === "none" : at === "whole") continue;
+      keep.add(i);
+      at = "shaped";
+    }
+    const shapes = m.shapes.filter((_, i) => keep.has(i));
+    const areas = shapes.some((s) => s.type === "object" && s.mode !== "subtract");
+    if (!m.invert && areaGone && !areas) return [];
+    if (at === "shaped") return [{ ...m, shapes }];
+    // nothing drawn is left: the mask is everything or nothing
+    const ranged = shapes.some(isRange);
+    if (at === "whole") return ranged ? [{ ...m, shapes }] : m.invert ? [] : [{ ...m, shapes: [WHOLE_FRAME] }];
+    return m.invert && !ranged ? [{ ...m, invert: false, shapes: [...shapes, WHOLE_FRAME] }] : [];
+  });
+  return { ...c, masks };
+}
+
+// a one-click area (Sky, Subject, ...): on a photo without it the shape is
+// left out, and its mask when nothing else adds to it, rather than failing the
+// whole paste. a face, a selected object or a depth range still fails it
+const isArea = (r: ObjectShape["ai"]) => !!r && !r.points?.length && !r.box && (r.kind in AREA_KINDS || r.kind === "background");
+
+// `skipped` gets the names of the masks left out for want of their area
+export async function recalculateAiMasks(c: Clip, skipped?: string[]): Promise<Clip> {
   validateAiPaste(c);
   const result = structuredClone(c);
+  // the shapes of areas this photo lacks
+  const absent = new Map<Mask, Set<number>>();
   for (const m of result.masks ?? []) for (const [i, shape] of m.shapes.entries()) {
     if (shape.type !== "object") continue;
     const recipe = shape.ai;
@@ -167,6 +236,10 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
       const reply = await (kind === "face" ? withInstalledModel(model, FACE_MODEL_MISSING, select) : withModel(model, select)) as ObjectShape["paths"]
         | { paths: ObjectShape["paths"]; backdrop: Backdrop | null; pixels?: PixelRef | null };
       const paths = Array.isArray(reply) ? reply : reply.paths;
+      if (!paths.length && kind !== "depth" && isArea(recipe)) {
+        absent.set(m, (absent.get(m) ?? new Set()).add(i));
+        continue;
+      }
       if (!paths.length) throw Error("nothing found");
       // the source photo's stored pixels stay with it. the engine stored this
       // photo's own (its `.dtdata`, written while the target is open), with
@@ -187,7 +260,10 @@ export async function recalculateAiMasks(c: Clip): Promise<Clip> {
       throw Error(`AI mask "${m.name}": ${said}`);
     }
   }
-  return result;
+  if (!absent.size) return result;
+  const kept = withoutAbsent(result, absent);
+  skipped?.push(...(result.masks ?? []).filter((m) => !kept.masks!.some((k) => k.name === m.name)).map((m) => m.name));
+  return kept;
 }
 
 // Analyze the destination before applying the clip. Temporary previews let
@@ -262,6 +338,10 @@ const hasCustomColors = (s: Session) => s.history.some((h) => (h.label ?? "").st
 export function editOnlyMode(c: Clip): "decoded" | "any" | null {
   // auto white balance measures each photo through a preview (estimatePasteWB)
   if (c.masks || c.customHsl?.length || c.advanced?.length || c.agx || c.autoWB) return null;
+  // Match Camera fits each photo, from the RAW
+  if (c.values.profile === PROFILE_MATCH) return null;
+  // Mood measures each photo it lands on (pasteMoodValues)
+  if (hasMood(c)) return null;
   if (CONVERSIONS.some(v => c.values[v.flag] === 1)) return null;
   const ids = Object.keys(c.values);
   return ids.every(id => !RAW_RECORD_CONTROLS.has(id) && !RAW_RECORD.has(mapOf.get(id)?.op ?? "")) ? "any" : "decoded";
@@ -288,6 +368,10 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
   const editOnly = modulePresets.length ? null : editOnlyMode(c);
   // photos Auto white balance left alone because they are uncropped negatives
   let unbalanced = 0;
+  // masks left out of photos that lack their area
+  const maskSkips: { path: string; masks: string[] }[] = [];
+  // and those with no camera JPEG for Match Camera
+  let unmatched = 0;
   const hasMetadata = !!(options.lens || options.metadata);
   const metadataOnly = hasMetadata && !modulePresets.length && !Object.keys(c.values).length && !c.masks?.length
     && !c.advanced?.length && c.customHsl === undefined && !c.look && !c.autoWB;
@@ -331,11 +415,16 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
         // frame; a positive is measured ahead of it
         const negative = (c.values.neg_on ?? s.values.neg_on) === 1;
         const wb = c.autoWB && !negative ? await estimatePasteWB(s) : null;
-        applyClip(s, { ...c, values: wb ? { ...c.values, ...wb } : c.values, masks: undefined }, true);
+        let matched = true;
+        let values = wb ? { ...c.values, ...wb } : c.values;
+        if (values.profile === PROFILE_MATCH) values = await s.withCameraMatch(values, () => { matched = false; });
+        if (!matched) unmatched++;
+        else if (c.agxRange) values = { ...values, agx_black: values.agx_black + c.agxRange[0], agx_white: values.agx_white + c.agxRange[1] };
+        applyClip(s, { ...c, values, masks: undefined }, true);
         await s.settled();
         if (failure) throw Error(failure);
         // a negative or a film simulation on the target keeps AgX off
-        if (c.agx && s.toneMappable && !CONVERSIONS.some(v => s.values[v.flag] === 1 && v.off.has("agx"))) {
+        if (c.agx && matched && s.toneMappable && !CONVERSIONS.some(v => s.values[v.flag] === 1 && v.off.has("agx"))) {
           s.setFields("agx", 0, c.agx);
           await s.settled();
           if (failure) throw Error(failure);
@@ -346,8 +435,18 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
           else if (nwb) { s.setMany(Object.entries(nwb)); await s.settled(); }
           if (failure) throw Error(failure);
         }
-        const calculated = await recalculateAiMasks(c).catch(e => { throw Error(`${target.path}: ${e}`); });
-        if (calculated.masks) replaceMasks(s, calculated.masks);
+        // Mood: the photo measured under the rest of the paste, with Mood itself neutral
+        if (hasMood(c)) {
+          const m = await measureMood(s, false);
+          if (!m) throw Error(`${target.path}: could not measure the photo for Mood`);
+          s.setMany(pasteMoodValues(c.values, m));
+          await s.settled();
+          if (failure) throw Error(failure);
+        }
+        const left: string[] = [];
+        const calculated = await recalculateAiMasks(c, left).catch(e => { throw Error(`${target.path}: ${e}`); });
+        if (left.length) maskSkips.push({ path: target.path, masks: left });
+        if (calculated.masks) replaceMasks(s, calculated.masks, isMoodMask);
         if (c.advanced) {
           const filtered = s.toneMappable ? c.advanced : c.advanced.filter((a) => !TONE_MAPPER_ALL_OPS.has(a.op));
           const pastedTm = filtered.find((a) => TONE_MAPPER_ALL_OPS.has(a.op) && a.state.enabled);
@@ -382,7 +481,7 @@ export async function runPaste(targets: PasteTarget[], clip: Clip,
     }
     await commands.pasteBatch("commit", token, null);
     progress(targets.length, targets.length);
-    return { token, error: null as string | null, recovery: false, unbalanced };
+    return { token, error: null as string | null, recovery: false, unbalanced, unmatched, maskSkips };
   } catch (e) {
     return rollbackBatch(token, e, saved);
   }
@@ -398,7 +497,7 @@ export async function runReset(
   saved: (update: PasteUpdate) => void,
   options: (target: PasteTarget) => Promise<ResetOptions>,
 ) {
-  const { token } = await commands.pasteBatch("begin-metadata", null, targets.map(i => i.imgid));
+  const { token } = await commands.pasteBatch("begin-reset", null, targets.map(i => i.imgid));
   if (token == null) throw Error("the engine gave no paste token");
   let kept = 0;
   try {

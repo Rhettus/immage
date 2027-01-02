@@ -957,7 +957,7 @@ C.append(comp('c-segmented','Atom','Segmented control','Mutually exclusive modes
  ex('Long module tabs wrap','<div class="segmented small module-card-tabs" style="width:240px" role="tablist" aria-label="Color calibration"><button role="tab" aria-selected="true" class="active">CAT</button><button role="tab" aria-selected="false">R</button><button role="tab" aria-selected="false">G</button><button role="tab" aria-selected="false">B</button><button role="tab" aria-selected="false">Colorfulness</button><button role="tab" aria-selected="false">Brightness</button><button role="tab" aria-selected="false">Gray</button></div>',dcls='on-card')],
  'Use <code>SegmentedControl</code> with <code>radiogroup</code> for modes, <code>tablist</code> for panel tabs, and <code>group</code> for action strips.','Use segmented controls for one-off commands.'))
 C.append(comp('c-swatch','Atom','Color swatch, tag, badge, kbd','Labels, theme picker, file-type badges and shortcut keys.',[('A11y','Toolbar swatches 15px with 3px margins (spacing exception). Name each color (aria-label).'),('Source','styles.css:847-872, 366, 3154, 631, 1556; library.ts:68')],
- [ex('Swatches and small labels','<span style="display:flex"><button class="swatch" style="background:#e5484d" aria-label="Red" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#f5c518" aria-label="Yellow" data-toggle aria-pressed="true"></button><button class="swatch" style="background:#46a758" aria-label="Green" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#3e7bfa" aria-label="Blue" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#9b5de5" aria-label="Purple" data-toggle aria-pressed="false"></button></span><div class="pref-swatches" role="radiogroup" aria-label="Theme"><button class="swatch" role="radio" aria-checked="true" style="background:#0e0e0e" aria-label="Dark"></button><button class="swatch" role="radio" aria-checked="false" style="background:#171819" aria-label="Graphite"></button><button class="swatch" role="radio" aria-checked="false" style="background:#e5e5e5" aria-label="Light"></button></div><span class="thumb-type">ARW</span><span class="tag">2 edits</span><span class="module-card-tag">1</span><kbd>⌘Z</kbd>',dcls='on-card')],
+ [ex('Swatches and small labels','<span style="display:flex"><button class="swatch" style="background:#e5484d" aria-label="Red" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#f5c518" aria-label="Yellow" data-toggle aria-pressed="true"></button><button class="swatch" style="background:#46a758" aria-label="Green" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#3e7bfa" aria-label="Blue" data-toggle aria-pressed="false"></button><button class="swatch" style="background:#9b5de5" aria-label="Purple" data-toggle aria-pressed="false"></button></span><div class="pref-swatches" role="radiogroup" aria-label="Theme"><button class="swatch" role="radio" aria-checked="true" style="background:#0e0e0e" aria-label="Dark"></button><button class="swatch" role="radio" aria-checked="false" style="background:#171819" aria-label="Graphite"></button><button class="swatch" role="radio" aria-checked="false" style="background:#e5e5e5" aria-label="Light"></button></div><span class="thumb-type">ARW</span><span class="thumb-type edited"><span class="thumb-edited" title="edited"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M2.5 7.5h9M19 7.5h2.5M2.5 16.5h2.5M12.5 16.5h9"/><circle cx="15.5" cy="7.5" r="3.2" fill="currentColor"/><circle cx="8.5" cy="16.5" r="3.2" fill="currentColor"/></svg></span>ARW</span><span class="tag">2 edits</span><span class="module-card-tag">1</span><kbd>⌘Z</kbd>',dcls='on-card')],
  'Give each swatch a name and a visible selected ring.','Rely on hue alone to tell labels apart.'))
 C.append(comp('c-help','Atom','Help button and tooltip','The "?" next to a Preferences label opens an explanation.',[('Behavior','Shows on hover, focus and click; Esc hides.'),('A11y','16px visible circle with a 24px hit area via <code>::after</code> at <code>inset: -5px</code> around its 14px padding box (WCAG 2.5.8). Four tooltip mechanisms exist.'),('Source','PrefsUI.tsx PrefHelp; styles.css:3441-3444')],
  [ex('Hover or Tab to it','<span class="pref-label-heading">Canvas <button class="pref-help" aria-label="Help for Canvas" aria-describedby-tip="tip1">?</button><span class="pref-help-tip" id="tip1" role="tooltip" hidden style="top:24px;left:0">Background behind the photo. L cycles colors.</span></span>',dcls='on-card')],
@@ -1359,6 +1359,175 @@ C.append(comp('c-assistant','Molecule','Assistant control','The Preferences setu
   ex('Toolbar indicator: idle and working',ASSIST_IND,'stack','on-panel'),
   ex('Indicator popover while an Auto adjustment is unfinished',ASSIST_MENU,'stack','on-panel')],
  'Show the assistant name as plain text and keep Turn off as the only action.','Add a second control row or render the name as markup.',seen='source (production)'))
+def geo_radio(label, labels, selected=0):
+    """SegmentedControl's default radiogroup semantics, as used by Map look and shape."""
+    buttons = ''.join(
+        f'<button type="button" role="radio" class="{"active" if i == selected else ""}" '
+        f'aria-checked="{str(i == selected).lower()}" tabindex="{0 if i == selected else -1}" '
+        f'data-value="{value}">{value}</button>'
+        for i, value in enumerate(labels)
+    )
+    return f'<div class="segmented" role="radiogroup" aria-label="{label}">{buttons}</div>'
+
+
+def geo_tabs():
+    """MapPanel's Places/Geotag SegmentedControl with tab semantics."""
+    return ('<div class="segmented" role="tablist" aria-label="Map mode">'
+            '<button type="button" role="tab" id="geo-places-tab" class="" aria-selected="false" '
+            'aria-controls="geo-places-panel" tabindex="-1" data-value="places">Places</button>'
+            '<button type="button" role="tab" id="geo-geotag-tab" class="active" aria-selected="true" '
+            'aria-controls="geo-geotag-panel" tabindex="0" data-value="geotag">Geotag</button></div>')
+
+
+def geo_target(name, status, detail='', action='', tone=''):
+    detail_html = f'<span class="geotag-target-detail">{detail}</span>' if detail else ''
+    action_html = f'<button type="button" class="btn small">{action}</button>' if action else ''
+    warn = ' warn' if tone == 'warn' else ''
+    return (f'<li class="geotag-target"><span class="geotag-target-name">{name}</span>'
+            f'<span class="geotag-target-status{warn}">{status}</span>{detail_html}{action_html}</li>')
+
+
+def geo_draft(id, title, coordinates, count, targets, approximate=False):
+    """One independent section inside the single Draft locations PanelCard."""
+    approximate_html = ('<p class="geotag-hint">Approximate location '
+                        '<button type="button" class="btn small">Refine</button></p>') if approximate else ''
+    return (f'<section class="geotag-draft"><div class="geotag-draft-heading">'
+            f'<button type="button" class="geotag-draft-main" data-geotag-draft-main>'
+            f'<strong>{title}</strong><span dir="ltr">{coordinates}</span></button>'
+            f'<span class="geotag-draft-count">{count}</span>'
+            '<button type="button" class="btn small">Remove group</button></div>'
+            + approximate_html
+            + group_heading('Target photos', id + '-targets', True, count)
+            + f'<div id="{id}-targets" class="collapse open"><div>'
+            + '<ul class="geotag-targets" tabindex="0" role="region" aria-label="Target photos">'
+            + targets + '</ul></div></div></section>')
+
+
+def geo_saved_choices():
+    """The bounded saved-place keyboard form; only one 24-choice page mounts."""
+    return ('<div class="geotag-map-choices" role="group" aria-label="Places">'
+            '<div class="geotag-map-pages">'
+            '<button type="button" class="btn small" aria-label="Previous saved places" title="Previous saved places">'
+            '<span aria-hidden="true">‹</span></button>'
+            '<span aria-live="polite">Page 2 of 6</span>'
+            '<button type="button" class="btn small" aria-label="Next saved places" title="Next saved places">'
+            '<span aria-hidden="true">›</span></button></div>'
+            '<button type="button" class="geotag-map-choice" data-geotag-map-choice="saved">Lagos · 6.524731°, 3.379241°</button>'
+            '<button type="button" class="geotag-map-choice" data-geotag-map-choice="saved">Lagos · 6.524800°, 3.379300°</button>'
+            '</div>')
+
+
+def geo_panel():
+    lagos = ''.join((
+        geo_target('IMG_0241.RAW', 'Ready to apply'),
+        geo_target('IMG_0242.RAW', 'Will replace existing location'),
+        geo_target('IMG_0243.RAW', 'Failed', 'The location could not be written', 'Review', 'warn'),
+    ))
+    porto = ''.join((
+        geo_target('IMG_0244.RAW', 'Already at this location'),
+        geo_target('IMG_0245.RAW', 'Will replace existing location'),
+        # The third row is outside this mounted window; its spacer preserves
+        # the full scroll height while the count and actions still cover it.
+        '<li aria-hidden="true" style="block-size:30px"></li>',
+    ))
+    drafts = ('<div class="panel geotag-drafts">'
+              + panel_head('Draft locations', 'geo-drafts-body', True,
+                           actions='<span class="geotag-draft-count">2</span>')
+              + '<div id="geo-drafts-body" class="collapse open"><div>'
+              + geo_draft('geo-lagos', 'Lagos', '6.524731, 3.379241', 3, lagos)
+              + geo_draft('geo-porto', 'Porto', '41.149913, -8.610723', 3, porto, True)
+              + '</div></div></div>')
+    return ('<div class="map-panel geotag-catalog-panel">'
+            + geo_tabs()
+            + '<div id="geo-places-panel" role="tabpanel" aria-labelledby="geo-places-tab" hidden>'
+            + '<p class="note-plain">Places retains place filtering, trip playback and video export.</p></div>'
+            + '<div id="geo-geotag-panel" role="tabpanel" aria-labelledby="geo-geotag-tab">'
+            + geo_saved_choices() + '<div class="geotag-panel">'
+            + '<section class="geotag-summary"><strong>6 photos selected</strong>'
+            + '<span>2 photos without a location · 3 photos already have a location · 1 ineligible photo</span>'
+            + '<span class="geotag-ineligible">1 remote Immich photo</span>'
+            + '<small>Exact selected versions only · 2 paired files not included</small></section>'
+            + '<p class="geotag-hint" id="geo-drag-instructions">Click the map or drag photos onto it to stage a location. Nothing is written until you apply.</p>'
+            + '<div class="geotag-form-actions"><button type="button" class="btn small" data-geotag-set-location>Set location</button>'
+            + '<button type="button" class="btn small">Clear draft</button></div>'
+            + drafts
+            + '<label class="row check geotag-replace"><input type="checkbox" checked> <span>Replace existing locations</span></label>'
+            + '<p class="geotag-hint warn">2 existing locations will be replaced. Review old and new values before applying.</p>'
+            + '<p class="geotag-hint">2 staged photos are not in this view</p>'
+            + '<div class="geotag-apply" tabindex="-1"><div class="geotag-apply-buttons">'
+            + '<button type="button" class="btn primary">Apply to 3 photos · replaces 2 existing locations</button>'
+            + '<button type="button" class="btn">Cancel</button>'
+            + '</div></div></div></div></div>')
+
+
+def geo_strip():
+    photos = (
+        ('IMG_0241.RAW', 'Lagos', 'Ready to apply', True, 'dusk', ''),
+        ('IMG_0242.RAW', 'Lagos', 'Will replace existing location', True, '', ''),
+        ('IMG_0243.RAW', 'Lagos', 'Failed', False, 'dusk', 'Failed'),
+        ('IMG_0246.RAW', 'Porto', 'Remote Immich; local original required', False, '', 'Skip'),
+    )
+    buttons = ''.join(
+        f'<button type="button" class="thumb geotag-strip-photo{" selected" if selected else ""}" '
+        f'style="inset-inline-start:{index * 136}px" data-geotag-target="" data-strip-index="{index}" '
+        f'aria-pressed="{str(selected).lower()}">'
+        f'<span class="thumb-head"><span class="thumb-name">{name.rsplit(".", 1)[0]}</span><span class="thumb-type">{name.rsplit(".", 1)[1]}</span></span>'
+        f'<span class="thumb-image" style="position:relative"><span class="pic{" b" if variant else ""}"></span>'
+        + (f'<span class="geotag-strip-badge">{badge}</span>' if badge else '')
+        + '</span><span class="thumb-foot"></span>'
+        + (f'<span class="geotag-strip-place" dir="ltr">{place}</span>' if place else '')
+        + (f'<span class="geotag-strip-status">{status}</span>' if status else '')
+        + '</button>'
+        for index, (name, place, status, selected, variant, badge) in enumerate(photos)
+    )
+    return ('<div class="geotag-target-strip" role="region" aria-label="Geotag target photos">'
+            '<div class="geotag-target-strip-head"><strong>Target photos</strong><span>2 photos selected</span>'
+            '<div class="geotag-target-strip-actions"><button type="button" class="btn small">Select all</button>'
+            '<button type="button" class="btn small">Needs location</button></div></div>'
+            '<div class="geotag-target-strip-list" tabindex="0" role="region" aria-label="Geotag target photos">'
+            f'<div class="geotag-target-strip-spacer" style="inline-size:{len(photos) * 136}px">{buttons}</div>'
+            '</div></div>')
+
+
+def geo_map(*, drop=False, strip=False):
+    """Schematic sample map; the drop and strip states use the production classes."""
+    classes = 'map-stage geotag-map-demo'
+    if drop:
+        classes += ' map-drop-ready'
+    if strip:
+        classes += ' geotag-map-large'
+    ready = ' data-drop-ready=""' if drop else ''
+    hint = '<p class="map-drag-hint">Drop on the map to stage the location.</p>' if drop else ''
+    return (f'<div class="{classes}"{ready}>'
+            '<svg class="geotag-map-drawing" viewBox="0 0 640 280" preserveAspectRatio="none" aria-hidden="true">'
+            '<path d="M-20 220C100 170 140 230 250 176S430 90 660 130M-20 70C120 130 220 20 350 70S520 190 660 150" '
+            'fill="none" stroke="var(--graph-grid)" stroke-width="2" vector-effect="non-scaling-stroke"/>'
+            '<path d="M80-20C120 70 60 150 130 300M510-20C460 80 560 170 500 300" '
+            'fill="none" stroke="var(--graph-grid)" stroke-width="2" vector-effect="non-scaling-stroke"/>'
+            '<g fill="var(--panel)" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke">'
+            '<circle cx="150" cy="88" r="7"/><circle cx="472" cy="76" r="7"/><circle cx="530" cy="194" r="7"/></g>'
+            '<circle cx="304" cy="148" r="8" fill="var(--card)" stroke="var(--accent)" stroke-width="2" '
+            'stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/></svg>'
+            + hint + (geo_strip() if strip else '') + '</div>')
+
+
+C.append(comp('c-geotag','Organism','Map · Geotag panel and target strip',
+ 'Stage locations for exact selected photo versions, review grouped drafts, then apply, retry or undo metadata writes without leaving the Map.',
+ [('Canonical anatomy','<code>MapPanel.tsx</code> uses <code>SegmentedControl</code> for Places/Geotag tabs (<code>role="tablist"</code>). <code>GeotagPanel.tsx</code> opens a labeled LTR coordinate dialog from <strong>Set location</strong> and uses shared buttons, a native replacement checkbox and canonical focus handling.'),
+  ('Grouped drafts','One <code>PanelCard</code> titled Draft locations contains independent draft sections. Each section has a label/coordinate button, count, Remove group action and a counted <code>GroupHeading</code> over its measured, windowed per-target list. Only visible rows plus overscan mount; spacers preserve scroll height and every count and action still covers all rows. Outer cards keep window state while folded, offsets survive remounts, explicit resets start at zero, and Done focuses only a measured row inside the scrollport. Review and retained Undo lists use the same pattern. The panel intentionally shares the draft-card and target-list open states. Failed targets open an explicit Review dialog. Stale, unknown and conflicted targets offer Re-read metadata; Retry remains unavailable until a reviewed outcome exists.'),
+  ('Apply and results','The sticky block-end area keeps progress, Stop, result counts, Apply/Retry, Cancel, Done and metadata Undo in wrapping shared-button rows. Retained Undo outcomes stay in their own card with per-target Review, Re-read metadata or Retry undo; the main Undo covers current pending targets only. Stale pending rows remain visible for Re-read with an unknown/stale status, never a false unchanged result; finished rows stay hidden.'),
+  ('Saved-place choices','Actual photo coordinates are grouped within the shared tolerance and mounted 24 at a time. Names are looked up for each page’s own coordinates, not an aggregate trip stop. Duplicate names receive six-decimal coordinate suffixes; unnamed places use precise coordinates. Previous/Next buttons keep the complete set, including undated photos, keyboard reachable without mounting every place or looking up every name.'),
+  ('Map drop state','Geotag photo dragging suspends map panning. Every visible pin glow, room, count and label layer keeps its target identity. Exact staging coordinates come from scene-owned photo, draft and stop records, never quantized rendered geometry. Clicks capture targets before asynchronous cluster reads, and a changed scene generation cannot commit late work. A valid point adds <code>.map-drop-ready</code>: a 3px inset <code>--accent</code> outline. <code>.map-drag-hint</code> is a pointer-transparent <code>--accent</code> plate with <code>--panel</code> text. Releasing outside the map cancels without changing the draft.'),
+  ('Large-map target strip','Only the large Geotag map portals <code>.geotag-target-strip</code> over the map above the credit. Rectangle-based windowing mounts only visible cells and uses the shared thumbnail cache. Each cell is the filmstrip\'s tile (<code>PhotoTileFace</code>, PhotoTile.tsx) with read-only marks, the Geotag badge on the picture and the place and status below. Arrow/Home/End navigation mirrors RTL; outcome-first badges retain draft and Undo results, including an unknown/stale badge for stale pending Undo while current pending rows stay with the main action. Selection uses <code>aria-pressed</code>, the filmstrip\'s <code>.thumb.selected</code> and <code>--focus</code>.'),
+  ('Tokens and RTL','Surfaces, copy, borders, status colors, type, spacing and radii all reuse existing theme/root tokens, including <code>--warn</code>, <code>--success</code> and <code>--error</code>; there are no Geotag-specific color tokens. Layout uses logical properties, and coordinate/place readouts stay <code>dir="ltr"</code>.'),
+  ('Source','GeotagPanel.tsx, geotag.css, geotagModel.ts, geotagStore.ts, MapPanel.tsx, map.css, tripScene.ts, photoDrag.ts; canonical SegmentedControl.tsx, PanelCard.tsx and GroupHeading.tsx. Map artwork and thumbnails in these examples are schematic sample data.')],
+ [ex('Production panel with saved-place paging and independent draft sections',geo_panel(),'stack','on-panel'),
+  ex('Valid photo drag: production drop outline and hint on a schematic map',geo_map(drop=True),'stack','on-panel'),
+  ex('Large Geotag map: windowed target strip with outcome badges and schematic artwork',geo_map(strip=True),'stack','on-panel')],
+ 'Stage exact selected versions in shared panel/group patterns, keep coordinates LTR, and preserve a form/button route for every map action.',
+ 'Write photos on drop, mount every saved place or a second Filmstrip visibility owner, or add Geotag-specific colors.',seen='source (production)'))
+
+
 def check(label, checked=False):
     return f'<label class="row check"><input type="checkbox"{" checked" if checked else ""}> {label}</label>'
 
@@ -1898,7 +2067,7 @@ cl = '<ol class="ds-cleanup">' + ''.join(
     f'<dt>Proposed change</dt><dd>{change}</dd><dt>Touches</dt><dd>{touches}</dd></dl></li>'
     for title, problem, change, touches in CL
 ) + '</ol>'
-TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-editing-presets','Editing Presets'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-look','Look pad and colors'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('c-tethering','Tethering controls'),('c-assistant','Assistant control'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
+TOC=[('overview','Overview'),('foundations','Foundations'),('atoms','Atoms'),('c-button','Button'),('c-tool','Icon button'),('c-field','Field and select'),('c-slider','Slider'),('c-switch','Switch, checkbox, radio'),('c-segmented','Segmented'),('c-swatch','Swatch, tag, kbd'),('c-help','Help tooltip'),('c-feedback','Spinner, status'),('c-warn','Warning banner'),('molecules','Molecules'),('c-panel','Panels and collapse'),('c-editing-presets','Editing Presets'),('c-module','Module card'),('c-pref','Preferences row'),('c-menu','Menus'),('c-search','Search and chips'),('c-graphs','Histogram and curve'),('c-look','Look pad and colors'),('c-radiocard','Radio card'),('organisms','Organisms'),('c-dialog','Dialog'),('c-prefs','Preferences sheet'),('c-shell','App shell'),('c-banner','Banner and tour'),('c-tethering','Tethering controls'),('c-assistant','Assistant control'),('c-geotag','Map · Geotag panel'),('patterns','Patterns'),('cleanup','Cleanup list'),('coverage','Seen vs inferred')]
 TOC = TOC[:TOC.index(('organisms','Organisms'))] + [(id, title) for id,title,_,_ in AUDIT_MOLECULES] + TOC[TOC.index(('organisms','Organisms')):]
 TOC = TOC[:TOC.index(('patterns','Patterns'))] + [(id, title) for id,title,_,_ in AUDIT_ORGANISMS] + TOC[TOC.index(('patterns','Patterns')):]
 TOC.insert(TOC.index(('patterns','Patterns')), ('c-captured-dialogs','Captured dialogs'))
@@ -1910,12 +2079,12 @@ mols += ''.join(component(id,'Molecule',title,purpose,demo) for id,title,purpose
 orgs += ''.join(component(id,'Organism',title,purpose,demo,label='Example' if id=='c-collections' else 'Try the controls') for id,title,purpose,demo in AUDIT_ORGANISMS)
 P = P.replace('</section>', ''.join(ex(label,demo,'stack') for label,demo in PATTERN_EXAMPLES) + '</section>')
 orgs += comp('c-captured-dialogs','Organism','Captured dialogs','Compare dialog widths, choices, and footer layouts.', [], [ex(label,demo,'stack') for label,demo in AUDIT_DIALOGS], 'Name the action on the primary button.', 'Use one width for every dialog.', seen='seen in audit captures')
-F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead">All values come from <code>app/src/styles.css</code> and <code>themes.ts</code>; see <code>css/tokens.css</code> for line refs. Swatches and ratios update with the theme picker.</p>
+F=f'''<section id="foundations"><h2 class="ds-h2">Foundations</h2><p class="lead">All values come from <code>app/src</code> stylesheets and <code>themes.ts</code>; see <code>css/tokens.css</code> for line refs. Swatches and ratios update with the theme picker.</p>
 <h3>Theme colors (18 tokens)</h3><div class="ds-swatches">{sw}</div><h3>Hard-coded colors</h3><div class="ds-swatches">{sw2}</div>
 <h3 id="contrast-title">Contrast (live, WCAG 2.2 AA)</h3><div class="ds-table-scroll" role="region" aria-labelledby="contrast-title" tabindex="0"><table class="ds-table"><tr><th></th><th>Use</th><th>Pair</th><th>Ratio</th><th>Needs</th><th>Result</th></tr>{ct}</table></div>
 <h3>Type</h3><p>Poppins (bundled by the app, OFL), default weight 500, line-height 1.4.</p>
 {''.join(f'<div class="ds-type-row"><span class="meta">--fs-{k} {v}px</span><span style="font-size:{v}px;font-weight:{w}">{s}</span><span class="meta">{u}</span></div>' for k,v,w,s,u in [('title',18,700,'Adjustments','panel and dialog titles, 700'),('card',15,600,'Basic','card titles, 600'),('body',13,500,'Exposure, menus, tabs','body, 500'),('small',12,500,'interface colors; applies immediately','hints, small buttons'),('caption',11,600,'<span style="letter-spacing:.06em;text-transform:uppercase">Workspace</span>','group labels, caps'),('micro',10,600,'ARW','badges')])}
-<h3>Spacing (observed; no tokens in source)</h3><div class="ds-scale">{''.join(f'<figure><div class="box" style="width:{v}px;height:{v}px"></div>{v}px</figure>' for v in [2,4,6,8,10,12,16,24])}</div>
+<h3>Spacing (source tokens)</h3><div class="ds-scale">{''.join(f'<figure><div class="box" style="width:{v}px;height:{v}px"></div>{v}px</figure>' for v in [2,4,6,8,10,12,16,24])}</div>
 <h3>Radius</h3><div class="ds-scale">{''.join(f'<figure><div class="ds-rad" style="border-radius:{v}"></div>{v}<br>{u}</figure>' for v,u in [('14px','panel'),('12px','card'),('9px','control'),('8px','menu'),('7px','segment, field'),('6px','most used'),('5px','menu item'),('999px','pill')])}</div>
 <h3>Elevation</h3><div class="ds-scale" style="gap:24px">{''.join(f'<div class="ds-elev" style="box-shadow:var(--shadow-{k})">{k}</div>' for k in ['tip','menu','banner','dialog'])}</div>
 <h3>Motion</h3><p>Fast 0.12s, base 0.15s, fade 0.18s, slide 0.22s with <code>cubic-bezier(0.2, 0.8, 0.2, 1)</code>; spinner 0.8s. Reduced motion honored only in Find and analysis spinners today.</p><div class="ds-motion-track" id="mt1" style="transition:none"><div class="ds-motion" style="transition:left .22s cubic-bezier(.2,.8,.2,1)"></div></div><p><button class="btn small" data-motion="mt1">Play 0.22s slide</button></p>
@@ -1926,7 +2095,7 @@ COV='''<section id="coverage"><h2 class="ds-h2">Seen vs inferred</h2>
 <p><b>Round 2 Preferences.</b> Seen in captures 39–41: Plugins empty state, the top of Immich and the top of Immage Accelerator. Plugin preset cards, Test results, stored-key pill, paste-code fields, and the Immich Duplicates and Opening Search Results cards are source-only. The Performance and Modules disclosures follow fresh installed-app captures and share one markup pattern with the reveal molecule. The inline help disclosure is a demo substitute for the app’s portal tooltip.</p>
 <p><b>Folder tree.</b> The three folder levels and selected row follow the installed-app capture. Hover the row to see Remove from List. The plus on the selected day-folder row was seen in the owner reference. Its action is illustrative. Keyboard navigation in this example is a recommendation.</p>
 <p><b>Seen dialogs.</b> Export, Rename, Capture Time, HDR Merge, Panorama Merge, Denoise, Backup, Keyboard Shortcuts, Support Bundle, Copy Settings, Module Order, Performance tuner, and the Film Negative warning. Move uses a native picker outside the browser example scope.</p>
-<p><b>Inferred.</b> Update banner, Film Simulation controls beyond loading, Reset Photos confirmation, expanded Keywording, toasts, toolbar tooltips, per-control focus states, individual module cards, Windows menubar, number field, color wheel, keyword chips, curve RGB channels, and preset and film tiles.</p></section>'''
+<p><b>Source (production).</b> The Geotag panel, grouped drafts, map drop state and large-map target strip follow current production source, not the 0.49.1 captures. Their map artwork and thumbnails are schematic sample data.</p>\n<p><b>Inferred.</b> Update banner, Film Simulation controls beyond loading, Reset Photos confirmation, expanded Keywording, toasts, toolbar tooltips, per-control focus states, individual module cards, Windows menubar, number field, color wheel, keyword chips, curve RGB channels, and preset and film tiles.</p></section>'''
 page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Immage design system</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/components.css"><link rel="stylesheet" href="css/site.css"></head>

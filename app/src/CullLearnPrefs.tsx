@@ -33,7 +33,7 @@ export function CullLearnPrefs() {
   };
   return (
     <PrefCard title={t("prefs.card.cullLearn")}>
-      <PrefRow id="Confirm merging dragged sets" label={t("prefs.row.cullMergeConfirm")} hint={t("prefs.row.cullMergeConfirm.hint")}>
+      <PrefRow id="Confirm merging dragged sets" label={t("prefs.row.cullMergeConfirm")} help={t("prefs.row.cullMergeConfirm.hint")}>
         <PrefSwitch aria-label={t("prefs.row.cullMergeConfirm")} checked={confirmMerge} onChange={(v) => { setConfirmMerge(v); storeMergeConfirm(v); }} />
       </PrefRow>
       <PrefRow id="Learn from my reviews" label={t("prefs.row.cullLearn")} summary={error ? <span role="alert">{t("prefs.cullLearn.error")}</span> : t(line.key, lineArgs)} hint={t("prefs.row.cullLearn.hint")}>

@@ -349,6 +349,13 @@ redo.
 
 ## Photo switch and grid cases
 
+Run `--case mask-match` on its own, with `app/sample/stairs-to-mountain.jpg`.
+It needs ImageMagick and the models `mask-subject-birefnet-lite` and
+`mask-scene-segformer-b2` in `build/ai-models/`, and `DT_ORT_LIBRARY` set to
+`build/_deps/onnxruntime/lib/libonnxruntime.so` for a development engine. It
+paints a sky and matches it in Copy Settings on a mirrored copy and on a crop
+without sky.
+
 Run `--case photo-switch` and `--case grid-hidden-photo`, each on its own. The runner adds a copy of the fixture as a
 second photo. The first makes the copied folder read-only and checks the question asked before an unsaved photo is
 left. The second turns a photo in the grid beside the open one, and checks that Delete Rejected keeps a file with a
@@ -1091,6 +1098,11 @@ outlined and that a right-click does not open the set, while Enter on the card
 afterwards does. Passed in run 2026-12-23T02-38-50.994Z_390b2e2b_79c43ca9 on
 Linux aarch64 with system WebKitGTK, maximized on workspace 9 at 2556×1252.
 
+`auto-cull-set-marks` uses the same photos for **Tag each set** and **Color-label
+each set** in the Apply dialog. It reads the sidecars and the grid's color dots
+after each Apply, a keep or reject after Apply, and each Undo, with an older set
+keyword on one photo and another photo rated after Apply.
+
 `auto-cull-keywords` uses the same photos for Keyword keepers. `run.mjs` stores a
 shipped word vector as each photo's Auto Cull embedding, so words are offered
 without a CLIP model. It checks the rows and their ticked words, applies ticked
@@ -1315,6 +1327,14 @@ same suite) check the mask tools. The last needs
 `build/ai-models/mask-object-sam21-small`, which the runner copies into the test profile, and is
 Blocked without it. `mask-reset-sliders` (specs/mask-menu.mjs, no assistant) moves a mask's sliders
 again after Reset Mask Adjustments; it has not passed yet (its Undo check fails).
+
+## Match Camera
+
+`node verify/gui/run.mjs --config <config with a RAW fixture> --case match-camera`
+picks **Basic › Profile › Match Camera**, checks that the picture changes and the
+sliders stay, and takes it through undo, redo, an Exposure change and another
+profile. It then sets Match Camera under **Preferences › New Photos › Profile**
+and opens a second copy of the photo for the first time. Runs alone.
 
 ## AgX presets saved in Advanced mode
 

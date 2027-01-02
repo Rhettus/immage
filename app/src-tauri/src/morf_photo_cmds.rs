@@ -9,6 +9,10 @@ use tauri::{AppHandle, Manager, State};
 #[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MorfPhotoStatus {
+    // whether thumbnails of edited photos are shared through the server
+    share_edited: bool,
+    // whether this computer makes those the server lacks while it is idle
+    fill_edited: bool,
     settings: Config,
     has_key: bool,
     has_stored_key: bool,
@@ -94,9 +98,59 @@ pub(crate) async fn morf_photo_thumbnail(
     Ok(crate::bindings::Frame(tauri::ipc::Response::new(jpeg)))
 }
 
+// an edited photo's thumbnail from the server, rendered by any Immage: a JPEG,
+// the byte 1 when the copy here (`known`) is current, 0 where none are shared,
+// else nothing. the page asks
+// before it looks at the photo on the share or has the engine render it
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn edited_thumbnail(
+    state: State<'_, crate::AppState>,
+    path: String,
+    version: i64,
+    size: u32,
+    known: bool,
+) -> Result<crate::bindings::Frame, String> {
+    state.tagged.mark_active();
+    let edited = state.edited_thumbs.clone();
+    let bytes = worker(move || Ok(match edited.ask(Path::new(&path), version, size, known) {
+        crate::edited_thumbs::Answer::None => Vec::new(),
+        crate::edited_thumbs::Answer::NotShared => vec![0],
+        crate::edited_thumbs::Answer::Current => vec![1],
+        crate::edited_thumbs::Answer::Jpeg(jpeg) => jpeg,
+    })).await?;
+    Ok(crate::bindings::Frame(tauri::ipc::Response::new(bytes)))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn morf_photo_set_share_edited(app: AppHandle, enabled: bool) -> Result<(), String> {
+    worker(move || {
+        app.state::<crate::settings::Settings>()
+            .set(crate::edited_thumbs::SETTING, if enabled { "true" } else { "false" })?;
+        app.state::<crate::AppState>().edited_thumbs.set_on(enabled);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn morf_photo_set_fill_edited(app: AppHandle, enabled: bool) -> Result<(), String> {
+    worker(move || {
+        app.state::<crate::settings::Settings>()
+            .set(crate::edited_thumbs::FILL_SETTING, if enabled { "true" } else { "false" })?;
+        app.state::<crate::AppState>().edited_thumbs.set_fill(enabled);
+        Ok(())
+    })
+    .await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn morf_photo_status(app: AppHandle) -> Result<MorfPhotoStatus, String> {
+    let edited = app.state::<crate::AppState>().edited_thumbs.clone();
+    let (share_edited, fill_edited) = (edited.on(), edited.fills());
     let runtime = app.state::<crate::AppState>().runtime.clone();
     worker(move || {
         let settings = morf_photo::load(&runtime);
@@ -110,6 +164,8 @@ pub(crate) async fn morf_photo_status(app: AppHandle) -> Result<MorfPhotoStatus,
             .is_some_and(|(credential, origin)| credential.origin == origin);
         Ok(MorfPhotoStatus {
             settings,
+            share_edited,
+            fill_edited,
             has_key,
             has_stored_key,
         })
@@ -253,6 +309,8 @@ fn identity(config: &Config) -> Option<(String, String)> {
 // a saved change of server or server folder empties the local catalog; any
 // save starts a sync, as it may have turned the Accelerator on
 fn changed_mirror(app: &AppHandle, previous: Option<(String, String)>, next: &Config) {
+    // a key the server did not take, or a server it is no longer
+    app.state::<crate::AppState>().edited_thumbs.reset();
     let mirror = &app.state::<crate::AppState>().mirror;
     if previous.is_some() && previous != identity(next) {
         mirror.request_reset();

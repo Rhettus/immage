@@ -13,9 +13,11 @@ const { transformSync } = await import(require.resolve('rolldown/experimental'))
 // Preferences.tsx and Toolbar.tsx pull in most of the app, so the code under
 // test is cut out of them by its markers and compiled on its own
 const stub = 'data:text/javascript,' + encodeURIComponent('export const invoke=async(c)=>c==="settings_all"?{}:null,listen=async()=>()=>{}');
+const i18nStub = 'data:text/javascript,' + encodeURIComponent('export const t = key => key;');
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec === '@tauri-apps/api/core' || spec === '@tauri-apps/api/event') return { url: stub, shortCircuit: true };
+    if (spec === './i18n') return { url: i18nStub, shortCircuit: true };
     if (spec === './immich' && ctx.parentURL?.endsWith('/library.ts')) return { url: 'data:text/javascript,export const fetchImmichThumb=async()=>null;', shortCircuit: true };
     if (spec.startsWith('./') || spec.startsWith('../')) for (const ext of ['.ts', '.tsx']) {
       const url = new URL(spec + ext, ctx.parentURL);

@@ -23,6 +23,7 @@ registerHooks({
 });
 globalThis.localStorage = { getItem() { return null; } };
 const { PixelWorker } = await import('../app/src/pixelWorker.ts');
+const { FrameGeneration } = await import('../app/src/canvasLayers.ts');
 const { runPixelTask } = await import('../app/src/pixelTasks.ts');
 const { computeHistogram } = await import('../app/src/histogram.ts');
 const { perf } = await import('../app/src/perf.ts');
@@ -160,6 +161,84 @@ test('same-size clipping results expire when their displayed surface changes', a
   worker.finish();
   assert.equal(shown.length, 1);
   queue.dispose();
+});
+
+test('canvas frame pixels can be reused only while their displayed dimensions still match', async () => {
+  const { CanvasFrames } = await import('../app/src/canvasLayers.ts');
+  const frames = new CanvasFrames();
+  const canvas = { width: 2, height: 1, getContext: () => ({ putImageData() {} }) };
+  const frame = { pixels, width: 2, height: 1 };
+  const previous = globalThis.ImageData;
+  try {
+    globalThis.ImageData = class {};
+    frames.draw(canvas, frame);
+    assert.equal(frames.retained(canvas), frame);
+    canvas.width = 3;
+    assert.equal(frames.retained(canvas), null);
+  } finally { globalThis.ImageData = previous; }
+});
+
+const appSource = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
+const clipStart = appSource.indexOf('  const paintClip = (layer: "base" | "sharp" | "both", frame?: Frame) => {');
+const clipEnd = appSource.indexOf('\n  useEffect(() => {\n    paintClip("both");', clipStart);
+assert.ok(clipStart >= 0 && clipEnd > clipStart);
+const clipCode = transformSync('clip.ts', appSource.slice(clipStart, clipEnd)).code;
+const createPaintClip = new Function('env', `with(env) { ${clipCode}; return paintClip; }`);
+const mutable = current => ({ current });
+function clipFixture() {
+  const jobs = [], shown = [], reads = [];
+  const sourceFrame = new Map();
+  const canvas = (name, frame) => {
+    const value = { name, width: frame.width, height: frame.height, getContext() { return {
+      clearRect() {}, getImageData() { reads.push(name); return { data: frame.pixels }; },
+      putImageData(result) { shown.push([name, result]); },
+    }; } };
+    sourceFrame.set(value, frame);
+    return value;
+  };
+  const baseFrame = { width: 2, height: 1, pixels: new Uint8ClampedArray(8) };
+  const sharpFrame = { ...baseFrame, pixels: baseFrame.pixels };
+  const base = canvas('base', baseFrame), sharp = canvas('sharp', sharpFrame);
+  const clipBase = canvas('clipBase', baseFrame), clipSharp = canvas('clipSharp', sharpFrame);
+  const generations = { base: new FrameGeneration(), sharp: new FrameGeneration() };
+  const env = {
+    baseCanvas: mutable(base), canvas: mutable(sharp), clipBase: mutable(clipBase), clipSharp: mutable(clipSharp),
+    clipRef: mutable({ low: true, high: false, mode: 'rgb' }), session: mutable({}), frameGenerations: generations,
+    canvasFrames: { retained: src => sourceFrame.get(src) ?? null, matches: (src, frame) => sourceFrame.get(src)?.pixels === frame.pixels },
+    perf: { time(_label, fn) { return fn(); } }, ImageData: class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } },
+    pixelsWorker: () => ({ cancel(key) { jobs.push({ kind: 'cancel', key }); }, submit(key, task, done) { jobs.push({ kind: 'submit', key, task, done }); } }),
+  };
+  return { env, jobs, shown, reads, baseFrame, sharpFrame, paint: createPaintClip(env) };
+}
+test('paintClip shares one clipping job for a fitted frame and publishes to both matching layers', () => {
+  const { env, jobs, shown, paint, sharpFrame } = clipFixture();
+  paint('both', sharpFrame);
+  const submitted = jobs.filter(job => job.kind === 'submit');
+  assert.equal(submitted.length, 1);
+  assert.equal(submitted[0].key, 'clipBoth');
+  const mask = new Uint8ClampedArray(8);
+  submitted[0].done(mask);
+  assert.deepEqual(shown.map(([name]) => name), ['clipBase', 'clipSharp']);
+  assert.ok(shown.every(([, image]) => image.data === mask));
+  assert.deepEqual(env.clipRef.current, { low: true, high: false, mode: 'rgb' });
+});
+for (const changed of ['base', 'sharp']) test('shared clipping skips a stale ' + changed + ' layer', () => {
+  const { env, jobs, shown, paint, sharpFrame } = clipFixture();
+  paint('both', sharpFrame);
+  env.frameGenerations[changed].next();
+  jobs.find(job => job.kind === 'submit').done(new Uint8ClampedArray(8));
+  assert.deepEqual(shown.map(([name]) => name), [changed === 'base' ? 'clipSharp' : 'clipBase']);
+});
+test('distinct clipping requests keep independent worker keys and canvases', () => {
+  const { jobs, shown, paint, baseFrame, sharpFrame } = clipFixture();
+  sharpFrame.pixels = new Uint8ClampedArray(8);
+  paint('both');
+  const submitted = jobs.filter(job => job.kind === 'submit');
+  assert.deepEqual(submitted.map(job => job.key), ['clipBase', 'clipSharp']);
+  submitted[1].done(new Uint8ClampedArray(8));
+  submitted[0].done(new Uint8ClampedArray(8));
+  assert.deepEqual(shown.map(([name]) => name), ['clipSharp', 'clipBase']);
+  assert.equal(baseFrame.pixels === sharpFrame.pixels, false);
 });
 
 test('histogram results expire before the newer cadence input dispatches', async t => {

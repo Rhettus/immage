@@ -36,7 +36,7 @@ globalThis.addEventListener ??= () => {};
 const app = readFileSync(new URL('../app/src/App.tsx', import.meta.url), 'utf8');
 
 test('Rotate in the grid turns the selected photos, not the open one', async () => {
-  const { gridTurnTargets } = await import('../app/src/gridTurn.ts');
+  const { gridTurnTargets, gridTurnTargetsFromBase } = await import('../app/src/gridTurn.ts');
   const photo = (imgid, extra = {}) => ({ imgid, ...extra });
   const open = photo(1), b = photo(2), c = photo(3), jpeg = photo(4), immich = photo(5, { away: true });
   const all = [open, b, c, jpeg, immich];
@@ -46,12 +46,18 @@ test('Rotate in the grid turns the selected photos, not the open one', async () 
   assert.deepEqual(ids(b, [2]), [2], 'B selected while A is open');
   assert.deepEqual(ids(b, [2, 3]), [2, 3]);
   assert.deepEqual(ids(b, [2, 4, 5], new Map([[2, [jpeg]]])), [2], 'no stacked JPEG, nothing off this computer');
+  const partners = new Map([[2, [jpeg]]]);
+  assert.deepEqual(gridTurnTargetsFromBase([b, jpeg, immich], partners, remote).map((p) => p.imgid), [2],
+    'an already scoped base keeps the same stack and remote eligibility');
+  assert.deepEqual(gridTurnTargetsFromBase([], partners, remote), []);
 });
 
 test('the rotate actions go to the selection in the grid', () => {
   for (const [id, how] of [['rotate-left', 'ccw'], ['rotate-right', 'cw']])
     assert.ok(app.includes(`"${id}": () => { rotate("${how}"); },`), id);
   assert.match(app, /const rotate = \(how: Turn\) => \{\s*if \(!gridRef\.current\) \{ void turn\(how\); return; \}/);
+  assert.ok(app.includes('gridTurnTargetsFromBase(ordinarySelectedPhotos({ from, selection: selectionRef.current })'),
+    'the grid rotate constructor scopes its base before eligibility filtering');
 });
 
 test('the right panel and the Heal keys leave the covered photo alone', () => {

@@ -27,11 +27,18 @@ registerHooks({
 });
 globalThis.localStorage={getItem:()=>null,setItem:()=>{}};
 globalThis.window=globalThis;
-const {GPU_CASES,resolveCase,verdict}=await import('../app/src/gpuCheck.ts');
+const {GPU_CASES,gpuName,resolveCase,verdict}=await import('../app/src/gpuCheck.ts');
 const {controlById,choiceShows,MODULE_CHOICES}=await import('../app/src/manifest.ts');
 
 const choices=new Map(MODULE_CHOICES.map(c=>[c.control,c]));
 const range=id=>controlById.get(id)??(choices.has(id)?{min:0,max:9}:undefined);
+
+test('a device name drops a platform it repeats and keeps any other',()=>{
+  assert.equal(gpuName('Apple Apple M4'),'Apple M4');
+  assert.equal(gpuName('NVIDIA CUDA NVIDIA GeForce RTX 4070'),'NVIDIA CUDA NVIDIA GeForce RTX 4070');
+  assert.equal(gpuName('rusticl AMD Radeon RX 7800 XT'),'rusticl AMD Radeon RX 7800 XT');
+  assert.equal(gpuName('Apple AppleGPU'),'Apple AppleGPU');
+});
 
 test('every case names real controls and choice values',()=>{
   for(const c of GPU_CASES)for(const step of c.steps){

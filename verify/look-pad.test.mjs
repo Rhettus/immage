@@ -375,11 +375,15 @@ test('after an edit the frames around the dot come first, nearest first, then th
     assert.deepEqual(L.mapOrderFrom(x, y).map(key).sort(), all);
 });
 
-test('a surface frame covers the pad at its own pixels, whatever the photo\'s shape', () => {
-  for (const [w, h] of [[270, 180], [540, 360]]) for (const a of [1.5, 4 / 3, 1, 2 / 3, 3]) {
+test('a surface frame shows the whole photo in the pad at its own pixels, whatever the photo\'s shape', () => {
+  for (const [w, h] of [[270, 180], [540, 360], [244, 244]]) for (const a of [1.5, 4 / 3, 1, 2 / 3, 3]) {
     const long = L.surfaceSize(w, h, a);
     const fw = a >= 1 ? long : long * a, fh = a >= 1 ? long / a : long;
-    assert.ok(fw >= w - 1e-6 && fh >= h - 1e-6, `${w}x${h} at ${a}: ${long}`);
+    // the frame fitted inside the pad meets its width or its height
+    const fit = Math.min(w, h * a);
+    assert.ok(fw >= fit - 1e-6 && fh >= fit / a - 1e-6, `${w}x${h} at ${a}: ${long}`);
+    // and is no more than a step of 50 past that
+    assert.ok(long < Math.max(200, Math.max(fit, fit / a) + 50), `${w}x${h} at ${a}: ${long} is larger than needed`);
   }
   // no size or shape known yet
   assert.equal(L.surfaceSize(0, 0, 0), 200);

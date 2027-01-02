@@ -306,7 +306,7 @@ export async function dngStacksView(t) {
   t.subcheck('7: lightbox choice on a stacked DNG cover', true);
 
   // 7b. stacking off: every file is its own tile and shows itself
-  const toggle = 'button[aria-label="stack RAW, JPEG and DNG versions in this view"]';
+  const toggle = 'button[aria-label="stack RAW, JPEG and DNG versions"]';
   await click(t, toggle);
   await settledTiles(t, 7, '7: unstacked');
   for (const name of ['A-removed.dng', 'A_raw-denoise.dng', 'C-removed.dng']) {

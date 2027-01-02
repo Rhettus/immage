@@ -1,0 +1,4896 @@
+{
+  "hardcover": {
+    "book": {
+      "binding": "hardcover",
+      "cover": {
+        "back": "plain",
+        "back_photo": null,
+        "photo": {
+          "focus": [
+            0.5,
+            0.5
+          ],
+          "ref": 0
+        },
+        "spine_text": true
+      },
+      "created": "2026-12-20T10:00:00Z",
+      "custom_size": null,
+      "first": {
+        "layout": "text",
+        "photos": [],
+        "text": "Autumn in the hills"
+      },
+      "format": 1,
+      "id": "b-harness",
+      "last": {
+        "layout": "blank",
+        "photos": [],
+        "text": ""
+      },
+      "lift": 0.0,
+      "paper": "",
+      "photos": [
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-01.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-02.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-03.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-04.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-05.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-06.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-07.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-08.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-09.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-10.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-11.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-12.jpg",
+          "version": 0,
+          "w": 2000
+        }
+      ],
+      "pool": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "revision": 3,
+      "size": "any.8x10",
+      "spreads": [
+        {
+          "across": null,
+          "id": "s-0",
+          "pages": [
+            {
+              "layout": "border",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 0
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "free",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    40.0,
+                    30.0,
+                    130.0,
+                    90.0
+                  ],
+                  "ref": 3
+                }
+              ],
+              "text": "Under the old oak"
+            }
+          ],
+          "reason": "Open wide: the valley at first light sets the place."
+        },
+        {
+          "across": {
+            "focus": [
+              0.5,
+              0.5
+            ],
+            "ref": 1
+          },
+          "id": "s-1",
+          "pages": null,
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-2",
+          "pages": [
+            {
+              "layout": "two",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 2
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 4
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "text",
+              "photos": [],
+              "text": "We walked until the light ran out."
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-3",
+          "pages": [
+            {
+              "layout": "border",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 5
+                }
+              ],
+              "text": "The last warm afternoon"
+            },
+            {
+              "layout": "four",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 6
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 7
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 8
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 9
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-4",
+          "pages": [
+            {
+              "layout": "collage",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 3
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 10
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 0
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "three",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 2
+                },
+                {
+                  "fit": "whole",
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 6
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 9
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-5",
+          "pages": [
+            {
+              "layout": "safe",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 7
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "free",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    30.0,
+                    40.0,
+                    120.0,
+                    80.0
+                  ],
+                  "ref": 4
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    80.0,
+                    110.0,
+                    90.0,
+                    110.0
+                  ],
+                  "ref": 5
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        }
+      ],
+      "subtitle": "October 2026",
+      "text_style": "classic",
+      "title": "Autumn in the hills",
+      "updated": "2026-12-27T09:30:00Z"
+    },
+    "checks": [
+      {
+        "code": "soft_cover",
+        "level": "warning",
+        "page": 0,
+        "text": "The cover photo may print soft (195 pixels per inch). Choose a sharper photo or a smaller size.",
+        "values": {
+          "ppi": "195"
+        }
+      },
+      {
+        "code": "soft",
+        "level": "warning",
+        "page": 4,
+        "text": "The photo on page 4 may print soft (185 pixels per inch). Use a white border to make it smaller.",
+        "values": {
+          "page": "4",
+          "ppi": "185"
+        }
+      },
+      {
+        "code": "fold",
+        "level": "warning",
+        "page": 4,
+        "text": "The photo on pages 4–5 crosses the fold. Check the fold, or use layflat or a white border.",
+        "values": {
+          "next": "5",
+          "page": "4"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 10,
+        "text": "The same photo is on pages 3 and 10.",
+        "values": {
+          "other": "10",
+          "page": "3"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 10,
+        "text": "The same photo is on pages 2 and 10.",
+        "values": {
+          "other": "10",
+          "page": "2"
+        }
+      },
+      {
+        "code": "fine",
+        "level": "note",
+        "page": 11,
+        "text": "The photo on page 11 has 297 pixels per inch. Usually fine; 300 is ideal.",
+        "values": {
+          "page": "11",
+          "ppi": "297"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 6 and 11.",
+        "values": {
+          "other": "11",
+          "page": "6"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 9 and 11.",
+        "values": {
+          "other": "11",
+          "page": "9"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 9 and 11.",
+        "values": {
+          "other": "11",
+          "page": "9"
+        }
+      },
+      {
+        "code": "fine",
+        "level": "note",
+        "page": 12,
+        "text": "The photo on page 12 has 217 pixels per inch. Usually fine; 300 is ideal.",
+        "values": {
+          "page": "12",
+          "ppi": "217"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 12,
+        "text": "The same photo is on pages 9 and 12.",
+        "values": {
+          "other": "12",
+          "page": "9"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 13,
+        "text": "The same photo is on pages 6 and 13.",
+        "values": {
+          "other": "13",
+          "page": "6"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 13,
+        "text": "The same photo is on pages 8 and 13.",
+        "values": {
+          "other": "13",
+          "page": "8"
+        }
+      }
+    ],
+    "geometry": {
+      "adapted": [],
+      "bleed_mm": 3.174999952316284,
+      "height_mm": 254.0,
+      "pages": [
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 209.5500030517578,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5365853905677795,
+                "x": 0.23170730471611023,
+                "y": 0.0
+              },
+              "keep": 0.5365853905677795,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 35.560001373291016,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 177.8000030517578
+              },
+              "kind": "text",
+              "role": "title",
+              "style": "classic",
+              "text": "Autumn in the hills"
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 213.36000061035156
+              },
+              "kind": "text",
+              "role": "subtitle",
+              "style": "classic",
+              "text": "October 2026"
+            }
+          ],
+          "layout": null,
+          "number": 0
+        },
+        {
+          "chosen": "text",
+          "items": [
+            {
+              "box": {
+                "h": 81.27999877929688,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 86.36000061035156
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "Autumn in the hills"
+            }
+          ],
+          "layout": "text",
+          "number": 1
+        },
+        {
+          "chosen": "border",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 114.05066680908203,
+                "w": 171.0760040283203,
+                "x": 14.223999977111816,
+                "y": 61.05455780029297
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 0
+            }
+          ],
+          "layout": "border",
+          "number": 2
+        },
+        {
+          "chosen": "free",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 90.0,
+                "w": 130.0,
+                "x": 40.0,
+                "y": 30.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.9629629254341125,
+                "x": 0.018518537282943726,
+                "y": 0.0
+              },
+              "keep": 0.9629629254341125,
+              "kind": "photo",
+              "photo": 3,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 130.0,
+                "x": 40.0,
+                "y": 123.80999755859375
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "Under the old oak"
+            }
+          ],
+          "layout": "free",
+          "number": 3
+        },
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": true,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 412.75,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.9461538791656494,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.026923060417175293
+              },
+              "keep": 0.9461538791656494,
+              "kind": "photo",
+              "photo": 1,
+              "slot": 0
+            }
+          ],
+          "layout": null,
+          "number": 4
+        },
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": true,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 412.75,
+                "x": -206.375,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.9461538791656494,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.026923060417175293
+              },
+              "keep": 0.9461538791656494,
+              "kind": "photo",
+              "photo": 1,
+              "slot": 0
+            }
+          ],
+          "layout": null,
+          "number": 5
+        },
+        {
+          "chosen": "two",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 72.33920288085938,
+                "x": 63.59239959716797,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 2,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 162.76321411132812,
+                "x": 18.380393981933594,
+                "y": 131.26719665527344
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 4,
+              "slot": 1
+            }
+          ],
+          "layout": "two",
+          "number": 6
+        },
+        {
+          "chosen": "text",
+          "items": [
+            {
+              "box": {
+                "h": 81.27999877929688,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 86.36000061035156
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "We walked until the light ran out."
+            }
+          ],
+          "layout": "text",
+          "number": 7
+        },
+        {
+          "chosen": "border",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 206.5019989013672,
+                "w": 137.66799926757812,
+                "x": 30.928001403808594,
+                "y": 14.224000930786133
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 5,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 137.66799926757812,
+                "x": 30.928001403808594,
+                "y": 224.53599548339844
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "The last warm afternoon"
+            }
+          ],
+          "layout": "border",
+          "number": 8
+        },
+        {
+          "chosen": "four",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 81.27080535888672,
+                "x": 17.899999618530273,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.49931928515434265,
+                "x": 0.2503403425216675,
+                "y": 0.0
+              },
+              "keep": 0.49931928515434265,
+              "kind": "photo",
+              "photo": 6,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 81.27080535888672,
+                "x": 107.70520782470703,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.49931928515434265,
+                "x": 0.2503403425216675,
+                "y": 0.0
+              },
+              "keep": 0.49931928515434265,
+              "kind": "photo",
+              "photo": 7,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 81.27080535888672,
+                "x": 17.899999618530273,
+                "y": 131.2672119140625
+              },
+              "crop": {
+                "h": 0.8901007175445557,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.05494964122772217
+              },
+              "keep": 0.8901007175445557,
+              "kind": "photo",
+              "photo": 8,
+              "slot": 2
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 81.27080535888672,
+                "x": 107.70520782470703,
+                "y": 131.2672119140625
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.49931928515434265,
+                "x": 0.2503403425216675,
+                "y": 0.0
+              },
+              "keep": 0.49931928515434265,
+              "kind": "photo",
+              "photo": 9,
+              "slot": 3
+            }
+          ],
+          "layout": "four",
+          "number": 9
+        },
+        {
+          "chosen": "collage",
+          "items": [
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 126.30912017822266,
+                "w": 106.06712341308594,
+                "x": 21.067039489746094,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5598282814025879,
+                "x": 0.22008585929870605,
+                "y": 0.0
+              },
+              "keep": 0.5598282814025879,
+              "kind": "photo",
+              "photo": 3,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 130.82015991210938,
+                "w": 112.91016387939453,
+                "x": 65.54680633544922,
+                "y": 104.4448013305664
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5753963589668274,
+                "x": 0.2123018205165863,
+                "y": 0.0
+              },
+              "keep": 0.5753963589668274,
+              "kind": "photo",
+              "photo": 10,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 90.2208023071289,
+                "w": 68.43040466308594,
+                "x": 113.44808197021484,
+                "y": 32.268157958984375
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5056513547897339,
+                "x": 0.24717432260513306,
+                "y": 0.0
+              },
+              "keep": 0.5056513547897339,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 2
+            }
+          ],
+          "layout": "collage",
+          "number": 10
+        },
+        {
+          "chosen": "three",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 134.55091857910156,
+                "w": 171.0760040283203,
+                "x": 17.899999618530273,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 0.5243319272994995,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.23783403635025024
+              },
+              "keep": 0.5243319272994995,
+              "kind": "photo",
+              "photo": 2,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 54.180538177490234,
+                "w": 81.27080535888672,
+                "x": 17.899999618530273,
+                "y": 171.45237731933594
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 6,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 82.46668243408203,
+                "w": 81.27080535888672,
+                "x": 107.70520782470703,
+                "y": 157.30931091308594
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.6569991111755371,
+                "x": 0.17150044441223145,
+                "y": 0.0
+              },
+              "keep": 0.6569991111755371,
+              "kind": "photo",
+              "photo": 9,
+              "slot": 2
+            }
+          ],
+          "layout": "three",
+          "number": 11
+        },
+        {
+          "chosen": "safe",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 234.0,
+                "w": 177.3000030517578,
+                "x": 10.0,
+                "y": 10.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5051282048225403,
+                "x": 0.24743589758872986,
+                "y": 0.0
+              },
+              "keep": 0.5051282048225403,
+              "kind": "photo",
+              "photo": 7,
+              "slot": 0
+            }
+          ],
+          "layout": "safe",
+          "number": 12
+        },
+        {
+          "chosen": "free",
+          "items": [
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 80.0,
+                "w": 120.0,
+                "x": 30.0,
+                "y": 40.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 4,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 110.0,
+                "w": 90.0,
+                "x": 80.0,
+                "y": 110.0
+              },
+              "crop": {
+                "h": 0.8148148655891418,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.09259256720542908
+              },
+              "keep": 0.8148148655891418,
+              "kind": "photo",
+              "photo": 5,
+              "slot": 1
+            }
+          ],
+          "layout": "free",
+          "number": 13
+        },
+        {
+          "chosen": "blank",
+          "items": [],
+          "layout": "blank",
+          "number": 14
+        }
+      ],
+      "width_mm": 203.1999969482422
+    },
+    "media": [
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "missing"
+      }
+    ],
+    "missing": [
+      11
+    ]
+  },
+  "layflat": {
+    "book": {
+      "binding": "layflat",
+      "cover": {
+        "back": "plain",
+        "back_photo": null,
+        "photo": {
+          "focus": [
+            0.5,
+            0.5
+          ],
+          "ref": 0
+        },
+        "spine_text": true
+      },
+      "created": "2026-12-20T10:00:00Z",
+      "custom_size": null,
+      "first": {
+        "layout": "text",
+        "photos": [],
+        "text": "Autumn in the hills"
+      },
+      "format": 1,
+      "id": "b-harness",
+      "last": {
+        "layout": "blank",
+        "photos": [],
+        "text": ""
+      },
+      "lift": 0.0,
+      "paper": "",
+      "photos": [
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-01.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-02.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-03.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-04.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-05.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-06.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-07.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-08.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-09.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-10.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-11.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-12.jpg",
+          "version": 0,
+          "w": 2000
+        }
+      ],
+      "pool": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "revision": 3,
+      "size": "any.8x10",
+      "spreads": [
+        {
+          "across": null,
+          "id": "s-0",
+          "pages": [
+            {
+              "layout": "blank",
+              "photos": [],
+              "text": ""
+            },
+            {
+              "layout": "free",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    40.0,
+                    30.0,
+                    130.0,
+                    90.0
+                  ],
+                  "ref": 3
+                }
+              ],
+              "text": "Under the old oak"
+            }
+          ],
+          "reason": "Open wide: the valley at first light sets the place."
+        },
+        {
+          "across": {
+            "focus": [
+              0.5,
+              0.5
+            ],
+            "ref": 1
+          },
+          "id": "s-1",
+          "pages": null,
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-2",
+          "pages": [
+            {
+              "layout": "two",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 2
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 4
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "text",
+              "photos": [],
+              "text": "We walked until the light ran out."
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-3",
+          "pages": [
+            {
+              "layout": "border",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 5
+                }
+              ],
+              "text": "The last warm afternoon"
+            },
+            {
+              "layout": "four",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 6
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 7
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 8
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 9
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-4",
+          "pages": [
+            {
+              "layout": "collage",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 3
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 10
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 0
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "three",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 2
+                },
+                {
+                  "fit": "whole",
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 6
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 9
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-5",
+          "pages": [
+            {
+              "layout": "safe",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 7
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "free",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    30.0,
+                    40.0,
+                    120.0,
+                    80.0
+                  ],
+                  "ref": 4
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    80.0,
+                    110.0,
+                    90.0,
+                    110.0
+                  ],
+                  "ref": 5
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-6",
+          "pages": [
+            {
+              "layout": "border",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 9
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "full",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 11
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        }
+      ],
+      "subtitle": "October 2026",
+      "text_style": "classic",
+      "title": "Autumn in the hills",
+      "updated": "2026-12-27T09:30:00Z"
+    },
+    "checks": [
+      {
+        "code": "missing",
+        "level": "must_fix",
+        "page": 15,
+        "text": "The photo synth-12.jpg on page 15 is missing or its drive is offline. Find it or replace it.",
+        "values": {
+          "name": "synth-12.jpg",
+          "page": "15"
+        }
+      },
+      {
+        "code": "soft_cover",
+        "level": "warning",
+        "page": 0,
+        "text": "The cover photo may print soft (195 pixels per inch). Choose a sharper photo or a smaller size.",
+        "values": {
+          "ppi": "195"
+        }
+      },
+      {
+        "code": "soft",
+        "level": "warning",
+        "page": 4,
+        "text": "The photo on page 4 may print soft (185 pixels per inch). Use a white border to make it smaller.",
+        "values": {
+          "page": "4",
+          "ppi": "185"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 10,
+        "text": "The same photo is on pages 3 and 10.",
+        "values": {
+          "other": "10",
+          "page": "3"
+        }
+      },
+      {
+        "code": "fine",
+        "level": "note",
+        "page": 11,
+        "text": "The photo on page 11 has 291 pixels per inch. Usually fine; 300 is ideal.",
+        "values": {
+          "page": "11",
+          "ppi": "291"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 6 and 11.",
+        "values": {
+          "other": "11",
+          "page": "6"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 9 and 11.",
+        "values": {
+          "other": "11",
+          "page": "9"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 9 and 11.",
+        "values": {
+          "other": "11",
+          "page": "9"
+        }
+      },
+      {
+        "code": "fine",
+        "level": "note",
+        "page": 12,
+        "text": "The photo on page 12 has 217 pixels per inch. Usually fine; 300 is ideal.",
+        "values": {
+          "page": "12",
+          "ppi": "217"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 12,
+        "text": "The same photo is on pages 9 and 12.",
+        "values": {
+          "other": "12",
+          "page": "9"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 13,
+        "text": "The same photo is on pages 6 and 13.",
+        "values": {
+          "other": "13",
+          "page": "6"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 13,
+        "text": "The same photo is on pages 8 and 13.",
+        "values": {
+          "other": "13",
+          "page": "8"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 14,
+        "text": "The same photo is on pages 9 and 14.",
+        "values": {
+          "other": "14",
+          "page": "9"
+        }
+      }
+    ],
+    "geometry": {
+      "adapted": [],
+      "bleed_mm": 3.174999952316284,
+      "height_mm": 254.0,
+      "pages": [
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 209.5500030517578,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5365853905677795,
+                "x": 0.23170730471611023,
+                "y": 0.0
+              },
+              "keep": 0.5365853905677795,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 35.560001373291016,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 177.8000030517578
+              },
+              "kind": "text",
+              "role": "title",
+              "style": "classic",
+              "text": "Autumn in the hills"
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 213.36000061035156
+              },
+              "kind": "text",
+              "role": "subtitle",
+              "style": "classic",
+              "text": "October 2026"
+            }
+          ],
+          "layout": null,
+          "number": 0
+        },
+        {
+          "chosen": "text",
+          "items": [
+            {
+              "box": {
+                "h": 81.27999877929688,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 86.36000061035156
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "Autumn in the hills"
+            }
+          ],
+          "layout": "text",
+          "number": 1
+        },
+        {
+          "chosen": "blank",
+          "items": [],
+          "layout": "blank",
+          "number": 2
+        },
+        {
+          "chosen": "free",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 90.0,
+                "w": 130.0,
+                "x": 40.0,
+                "y": 30.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.9629629254341125,
+                "x": 0.018518537282943726,
+                "y": 0.0
+              },
+              "keep": 0.9629629254341125,
+              "kind": "photo",
+              "photo": 3,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 130.0,
+                "x": 40.0,
+                "y": 123.80999755859375
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "Under the old oak"
+            }
+          ],
+          "layout": "free",
+          "number": 3
+        },
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": true,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 412.75,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.9461538791656494,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.026923060417175293
+              },
+              "keep": 0.9461538791656494,
+              "kind": "photo",
+              "photo": 1,
+              "slot": 0
+            }
+          ],
+          "layout": null,
+          "number": 4
+        },
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": true,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 412.75,
+                "x": -206.375,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.9461538791656494,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.026923060417175293
+              },
+              "keep": 0.9461538791656494,
+              "kind": "photo",
+              "photo": 1,
+              "slot": 0
+            }
+          ],
+          "layout": null,
+          "number": 5
+        },
+        {
+          "chosen": "two",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 72.33920288085938,
+                "x": 65.4303970336914,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 2,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 162.76321411132812,
+                "x": 20.21839141845703,
+                "y": 131.26719665527344
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 4,
+              "slot": 1
+            }
+          ],
+          "layout": "two",
+          "number": 6
+        },
+        {
+          "chosen": "text",
+          "items": [
+            {
+              "box": {
+                "h": 81.27999877929688,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 86.36000061035156
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "We walked until the light ran out."
+            }
+          ],
+          "layout": "text",
+          "number": 7
+        },
+        {
+          "chosen": "border",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 206.5019989013672,
+                "w": 137.66799926757812,
+                "x": 32.76599884033203,
+                "y": 14.224000930786133
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 5,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 137.66799926757812,
+                "x": 32.76599884033203,
+                "y": 224.53599548339844
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "The last warm afternoon"
+            }
+          ],
+          "layout": "border",
+          "number": 8
+        },
+        {
+          "chosen": "four",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 83.10880279541016,
+                "x": 14.223999977111816,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5106117129325867,
+                "x": 0.24469414353370667,
+                "y": 0.0
+              },
+              "keep": 0.5106117129325867,
+              "kind": "photo",
+              "photo": 6,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 83.10880279541016,
+                "x": 105.86720275878906,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5106117129325867,
+                "x": 0.24469414353370667,
+                "y": 0.0
+              },
+              "keep": 0.5106117129325867,
+              "kind": "photo",
+              "photo": 7,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 83.10880279541016,
+                "x": 14.223999977111816,
+                "y": 131.2672119140625
+              },
+              "crop": {
+                "h": 0.8704156875610352,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.06479215621948242
+              },
+              "keep": 0.8704156875610352,
+              "kind": "photo",
+              "photo": 8,
+              "slot": 2
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 83.10880279541016,
+                "x": 105.86720275878906,
+                "y": 131.2672119140625
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5106117129325867,
+                "x": 0.24469414353370667,
+                "y": 0.0
+              },
+              "keep": 0.5106117129325867,
+              "kind": "photo",
+              "photo": 9,
+              "slot": 3
+            }
+          ],
+          "layout": "four",
+          "number": 9
+        },
+        {
+          "chosen": "collage",
+          "items": [
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 126.30912017822266,
+                "w": 108.34623718261719,
+                "x": 21.214080810546875,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5718575716018677,
+                "x": 0.21407121419906616,
+                "y": 0.0
+              },
+              "keep": 0.5718575716018677,
+              "kind": "photo",
+              "photo": 3,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 130.82015991210938,
+                "w": 115.3363265991211,
+                "x": 66.64960479736328,
+                "y": 104.4448013305664
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5877602100372314,
+                "x": 0.20611989498138428,
+                "y": 0.0
+              },
+              "keep": 0.5877602100372314,
+              "kind": "photo",
+              "photo": 10,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 90.2208023071289,
+                "w": 69.90080261230469,
+                "x": 115.58015441894531,
+                "y": 32.268157958984375
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5165165066719055,
+                "x": 0.24174174666404724,
+                "y": 0.0
+              },
+              "keep": 0.5165165066719055,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 2
+            }
+          ],
+          "layout": "collage",
+          "number": 10
+        },
+        {
+          "chosen": "three",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 134.55091857910156,
+                "w": 174.7519989013672,
+                "x": 14.223999977111816,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 0.5133023262023926,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.2433488368988037
+              },
+              "keep": 0.5133023262023926,
+              "kind": "photo",
+              "photo": 2,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 55.40586853027344,
+                "w": 83.10880279541016,
+                "x": 14.223999977111816,
+                "y": 170.8397216796875
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 6,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 82.46668243408203,
+                "w": 83.10880279541016,
+                "x": 105.86720275878906,
+                "y": 157.30931091308594
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.6718575954437256,
+                "x": 0.1640712022781372,
+                "y": 0.0
+              },
+              "keep": 0.6718575954437256,
+              "kind": "photo",
+              "photo": 9,
+              "slot": 2
+            }
+          ],
+          "layout": "three",
+          "number": 11
+        },
+        {
+          "chosen": "safe",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 234.0,
+                "w": 183.1999969482422,
+                "x": 10.0,
+                "y": 10.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5219373106956482,
+                "x": 0.2390313446521759,
+                "y": 0.0
+              },
+              "keep": 0.5219373106956482,
+              "kind": "photo",
+              "photo": 7,
+              "slot": 0
+            }
+          ],
+          "layout": "safe",
+          "number": 12
+        },
+        {
+          "chosen": "free",
+          "items": [
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 80.0,
+                "w": 120.0,
+                "x": 30.0,
+                "y": 40.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 4,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 110.0,
+                "w": 90.0,
+                "x": 80.0,
+                "y": 110.0
+              },
+              "crop": {
+                "h": 0.8148148655891418,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.09259256720542908
+              },
+              "keep": 0.8148148655891418,
+              "kind": "photo",
+              "photo": 5,
+              "slot": 1
+            }
+          ],
+          "layout": "free",
+          "number": 13
+        },
+        {
+          "chosen": "border",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 116.50133514404297,
+                "w": 174.7519989013672,
+                "x": 14.223999977111816,
+                "y": 60.02527618408203
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 9,
+              "slot": 0
+            }
+          ],
+          "layout": "border",
+          "number": 14
+        },
+        {
+          "chosen": "full",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 209.5500030517578,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.8282828330993652,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.08585858345031738
+              },
+              "keep": 0.8282828330993652,
+              "kind": "photo",
+              "photo": 11,
+              "slot": 0
+            }
+          ],
+          "layout": "full",
+          "number": 15
+        },
+        {
+          "chosen": "blank",
+          "items": [],
+          "layout": "blank",
+          "number": 16
+        }
+      ],
+      "width_mm": 203.1999969482422
+    },
+    "media": [
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "missing"
+      }
+    ],
+    "missing": [
+      11
+    ]
+  },
+  "softcover": {
+    "book": {
+      "binding": "softcover",
+      "cover": {
+        "back": "plain",
+        "back_photo": null,
+        "photo": {
+          "focus": [
+            0.5,
+            0.5
+          ],
+          "ref": 0
+        },
+        "spine_text": true
+      },
+      "created": "2026-12-20T10:00:00Z",
+      "custom_size": null,
+      "first": {
+        "layout": "text",
+        "photos": [],
+        "text": "Autumn in the hills"
+      },
+      "format": 1,
+      "id": "b-harness",
+      "last": {
+        "layout": "blank",
+        "photos": [],
+        "text": ""
+      },
+      "lift": 0.0,
+      "paper": "",
+      "photos": [
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-01.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-02.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-03.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-04.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-05.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-06.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-07.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-08.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-09.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-10.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-11.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-12.jpg",
+          "version": 0,
+          "w": 2000
+        }
+      ],
+      "pool": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "revision": 3,
+      "size": "any.8x10",
+      "spreads": [
+        {
+          "across": null,
+          "id": "s-0",
+          "pages": [
+            {
+              "layout": "border",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 0
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "free",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    40.0,
+                    30.0,
+                    130.0,
+                    90.0
+                  ],
+                  "ref": 3
+                }
+              ],
+              "text": "Under the old oak"
+            }
+          ],
+          "reason": "Open wide: the valley at first light sets the place."
+        },
+        {
+          "across": {
+            "focus": [
+              0.5,
+              0.5
+            ],
+            "ref": 1
+          },
+          "id": "s-1",
+          "pages": null,
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-2",
+          "pages": [
+            {
+              "layout": "two",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 2
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 4
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "text",
+              "photos": [],
+              "text": "We walked until the light ran out."
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-3",
+          "pages": [
+            {
+              "layout": "border",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 5
+                }
+              ],
+              "text": "The last warm afternoon"
+            },
+            {
+              "layout": "four",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 6
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 7
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 8
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 9
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-4",
+          "pages": [
+            {
+              "layout": "collage",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 3
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 10
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 0
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "three",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 2
+                },
+                {
+                  "fit": "whole",
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 6
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 9
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-5",
+          "pages": [
+            {
+              "layout": "safe",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 7
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "free",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    30.0,
+                    40.0,
+                    120.0,
+                    80.0
+                  ],
+                  "ref": 4
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    80.0,
+                    110.0,
+                    90.0,
+                    110.0
+                  ],
+                  "ref": 5
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        }
+      ],
+      "subtitle": "October 2026",
+      "text_style": "classic",
+      "title": "Autumn in the hills",
+      "updated": "2026-12-27T09:30:00Z"
+    },
+    "checks": [
+      {
+        "code": "soft_cover",
+        "level": "warning",
+        "page": 0,
+        "text": "The cover photo may print soft (195 pixels per inch). Choose a sharper photo or a smaller size.",
+        "values": {
+          "ppi": "195"
+        }
+      },
+      {
+        "code": "soft",
+        "level": "warning",
+        "page": 4,
+        "text": "The photo on page 4 may print soft (185 pixels per inch). Use a white border to make it smaller.",
+        "values": {
+          "page": "4",
+          "ppi": "185"
+        }
+      },
+      {
+        "code": "fold",
+        "level": "warning",
+        "page": 4,
+        "text": "The photo on pages 4–5 crosses the fold. Check the fold, or use layflat or a white border.",
+        "values": {
+          "next": "5",
+          "page": "4"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 10,
+        "text": "The same photo is on pages 3 and 10.",
+        "values": {
+          "other": "10",
+          "page": "3"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 10,
+        "text": "The same photo is on pages 2 and 10.",
+        "values": {
+          "other": "10",
+          "page": "2"
+        }
+      },
+      {
+        "code": "fine",
+        "level": "note",
+        "page": 11,
+        "text": "The photo on page 11 has 297 pixels per inch. Usually fine; 300 is ideal.",
+        "values": {
+          "page": "11",
+          "ppi": "297"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 6 and 11.",
+        "values": {
+          "other": "11",
+          "page": "6"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 9 and 11.",
+        "values": {
+          "other": "11",
+          "page": "9"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 9 and 11.",
+        "values": {
+          "other": "11",
+          "page": "9"
+        }
+      },
+      {
+        "code": "fine",
+        "level": "note",
+        "page": 12,
+        "text": "The photo on page 12 has 217 pixels per inch. Usually fine; 300 is ideal.",
+        "values": {
+          "page": "12",
+          "ppi": "217"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 12,
+        "text": "The same photo is on pages 9 and 12.",
+        "values": {
+          "other": "12",
+          "page": "9"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 13,
+        "text": "The same photo is on pages 6 and 13.",
+        "values": {
+          "other": "13",
+          "page": "6"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 13,
+        "text": "The same photo is on pages 8 and 13.",
+        "values": {
+          "other": "13",
+          "page": "8"
+        }
+      }
+    ],
+    "geometry": {
+      "adapted": [],
+      "bleed_mm": 3.174999952316284,
+      "height_mm": 254.0,
+      "pages": [
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 209.5500030517578,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5365853905677795,
+                "x": 0.23170730471611023,
+                "y": 0.0
+              },
+              "keep": 0.5365853905677795,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 35.560001373291016,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 177.8000030517578
+              },
+              "kind": "text",
+              "role": "title",
+              "style": "classic",
+              "text": "Autumn in the hills"
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 213.36000061035156
+              },
+              "kind": "text",
+              "role": "subtitle",
+              "style": "classic",
+              "text": "October 2026"
+            }
+          ],
+          "layout": null,
+          "number": 0
+        },
+        {
+          "chosen": "text",
+          "items": [
+            {
+              "box": {
+                "h": 81.27999877929688,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 86.36000061035156
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "Autumn in the hills"
+            }
+          ],
+          "layout": "text",
+          "number": 1
+        },
+        {
+          "chosen": "border",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 114.05066680908203,
+                "w": 171.0760040283203,
+                "x": 14.223999977111816,
+                "y": 61.05455780029297
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 0
+            }
+          ],
+          "layout": "border",
+          "number": 2
+        },
+        {
+          "chosen": "free",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 90.0,
+                "w": 130.0,
+                "x": 40.0,
+                "y": 30.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.9629629254341125,
+                "x": 0.018518537282943726,
+                "y": 0.0
+              },
+              "keep": 0.9629629254341125,
+              "kind": "photo",
+              "photo": 3,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 130.0,
+                "x": 40.0,
+                "y": 123.80999755859375
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "Under the old oak"
+            }
+          ],
+          "layout": "free",
+          "number": 3
+        },
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": true,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 412.75,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.9461538791656494,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.026923060417175293
+              },
+              "keep": 0.9461538791656494,
+              "kind": "photo",
+              "photo": 1,
+              "slot": 0
+            }
+          ],
+          "layout": null,
+          "number": 4
+        },
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": true,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 412.75,
+                "x": -206.375,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.9461538791656494,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.026923060417175293
+              },
+              "keep": 0.9461538791656494,
+              "kind": "photo",
+              "photo": 1,
+              "slot": 0
+            }
+          ],
+          "layout": null,
+          "number": 5
+        },
+        {
+          "chosen": "two",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 72.33920288085938,
+                "x": 63.59239959716797,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 2,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 162.76321411132812,
+                "x": 18.380393981933594,
+                "y": 131.26719665527344
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 4,
+              "slot": 1
+            }
+          ],
+          "layout": "two",
+          "number": 6
+        },
+        {
+          "chosen": "text",
+          "items": [
+            {
+              "box": {
+                "h": 81.27999877929688,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 86.36000061035156
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "We walked until the light ran out."
+            }
+          ],
+          "layout": "text",
+          "number": 7
+        },
+        {
+          "chosen": "border",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 206.5019989013672,
+                "w": 137.66799926757812,
+                "x": 30.928001403808594,
+                "y": 14.224000930786133
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 5,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 137.66799926757812,
+                "x": 30.928001403808594,
+                "y": 224.53599548339844
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "The last warm afternoon"
+            }
+          ],
+          "layout": "border",
+          "number": 8
+        },
+        {
+          "chosen": "four",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 81.27080535888672,
+                "x": 17.899999618530273,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.49931928515434265,
+                "x": 0.2503403425216675,
+                "y": 0.0
+              },
+              "keep": 0.49931928515434265,
+              "kind": "photo",
+              "photo": 6,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 81.27080535888672,
+                "x": 107.70520782470703,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.49931928515434265,
+                "x": 0.2503403425216675,
+                "y": 0.0
+              },
+              "keep": 0.49931928515434265,
+              "kind": "photo",
+              "photo": 7,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 81.27080535888672,
+                "x": 17.899999618530273,
+                "y": 131.2672119140625
+              },
+              "crop": {
+                "h": 0.8901007175445557,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.05494964122772217
+              },
+              "keep": 0.8901007175445557,
+              "kind": "photo",
+              "photo": 8,
+              "slot": 2
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 81.27080535888672,
+                "x": 107.70520782470703,
+                "y": 131.2672119140625
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.49931928515434265,
+                "x": 0.2503403425216675,
+                "y": 0.0
+              },
+              "keep": 0.49931928515434265,
+              "kind": "photo",
+              "photo": 9,
+              "slot": 3
+            }
+          ],
+          "layout": "four",
+          "number": 9
+        },
+        {
+          "chosen": "collage",
+          "items": [
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 126.30912017822266,
+                "w": 106.06712341308594,
+                "x": 21.067039489746094,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5598282814025879,
+                "x": 0.22008585929870605,
+                "y": 0.0
+              },
+              "keep": 0.5598282814025879,
+              "kind": "photo",
+              "photo": 3,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 130.82015991210938,
+                "w": 112.91016387939453,
+                "x": 65.54680633544922,
+                "y": 104.4448013305664
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5753963589668274,
+                "x": 0.2123018205165863,
+                "y": 0.0
+              },
+              "keep": 0.5753963589668274,
+              "kind": "photo",
+              "photo": 10,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 90.2208023071289,
+                "w": 68.43040466308594,
+                "x": 113.44808197021484,
+                "y": 32.268157958984375
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5056513547897339,
+                "x": 0.24717432260513306,
+                "y": 0.0
+              },
+              "keep": 0.5056513547897339,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 2
+            }
+          ],
+          "layout": "collage",
+          "number": 10
+        },
+        {
+          "chosen": "three",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 134.55091857910156,
+                "w": 171.0760040283203,
+                "x": 17.899999618530273,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 0.5243319272994995,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.23783403635025024
+              },
+              "keep": 0.5243319272994995,
+              "kind": "photo",
+              "photo": 2,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 54.180538177490234,
+                "w": 81.27080535888672,
+                "x": 17.899999618530273,
+                "y": 171.45237731933594
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 6,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 82.46668243408203,
+                "w": 81.27080535888672,
+                "x": 107.70520782470703,
+                "y": 157.30931091308594
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.6569991111755371,
+                "x": 0.17150044441223145,
+                "y": 0.0
+              },
+              "keep": 0.6569991111755371,
+              "kind": "photo",
+              "photo": 9,
+              "slot": 2
+            }
+          ],
+          "layout": "three",
+          "number": 11
+        },
+        {
+          "chosen": "safe",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 234.0,
+                "w": 177.3000030517578,
+                "x": 10.0,
+                "y": 10.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5051282048225403,
+                "x": 0.24743589758872986,
+                "y": 0.0
+              },
+              "keep": 0.5051282048225403,
+              "kind": "photo",
+              "photo": 7,
+              "slot": 0
+            }
+          ],
+          "layout": "safe",
+          "number": 12
+        },
+        {
+          "chosen": "free",
+          "items": [
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 80.0,
+                "w": 120.0,
+                "x": 30.0,
+                "y": 40.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 4,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 110.0,
+                "w": 90.0,
+                "x": 80.0,
+                "y": 110.0
+              },
+              "crop": {
+                "h": 0.8148148655891418,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.09259256720542908
+              },
+              "keep": 0.8148148655891418,
+              "kind": "photo",
+              "photo": 5,
+              "slot": 1
+            }
+          ],
+          "layout": "free",
+          "number": 13
+        },
+        {
+          "chosen": "blank",
+          "items": [],
+          "layout": "blank",
+          "number": 14
+        }
+      ],
+      "width_mm": 203.1999969482422
+    },
+    "media": [
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "missing"
+      }
+    ],
+    "missing": [
+      11
+    ]
+  },
+  "zine": {
+    "book": {
+      "binding": "zine",
+      "cover": {
+        "back": "plain",
+        "back_photo": null,
+        "photo": {
+          "focus": [
+            0.5,
+            0.5
+          ],
+          "ref": 0
+        },
+        "spine_text": true
+      },
+      "created": "2026-12-20T10:00:00Z",
+      "custom_size": null,
+      "first": {
+        "layout": "text",
+        "photos": [],
+        "text": "Autumn in the hills"
+      },
+      "format": 1,
+      "id": "b-harness",
+      "last": {
+        "layout": "blank",
+        "photos": [],
+        "text": ""
+      },
+      "lift": 0.0,
+      "paper": "",
+      "photos": [
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-01.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-02.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-03.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-04.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-05.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-06.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-07.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-08.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-09.jpg",
+          "version": 0,
+          "w": 2000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-10.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 2000,
+          "path": "/harness/photos/synth-11.jpg",
+          "version": 0,
+          "w": 3000
+        },
+        {
+          "asset": null,
+          "h": 3000,
+          "path": "/harness/photos/synth-12.jpg",
+          "version": 0,
+          "w": 2000
+        }
+      ],
+      "pool": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "revision": 3,
+      "size": "any.8x10",
+      "spreads": [
+        {
+          "across": null,
+          "id": "s-0",
+          "pages": [
+            {
+              "layout": "blank",
+              "photos": [],
+              "text": ""
+            },
+            {
+              "layout": "free",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    40.0,
+                    30.0,
+                    130.0,
+                    90.0
+                  ],
+                  "ref": 3
+                }
+              ],
+              "text": "Under the old oak"
+            }
+          ],
+          "reason": "Open wide: the valley at first light sets the place."
+        },
+        {
+          "across": {
+            "focus": [
+              0.5,
+              0.5
+            ],
+            "ref": 1
+          },
+          "id": "s-1",
+          "pages": null,
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-2",
+          "pages": [
+            {
+              "layout": "two",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 2
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 4
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "text",
+              "photos": [],
+              "text": "We walked until the light ran out."
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-3",
+          "pages": [
+            {
+              "layout": "border",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 5
+                }
+              ],
+              "text": "The last warm afternoon"
+            },
+            {
+              "layout": "four",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 6
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 7
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 8
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 9
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-4",
+          "pages": [
+            {
+              "layout": "collage",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 3
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 10
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 0
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "three",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 2
+                },
+                {
+                  "fit": "whole",
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 6
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 9
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-5",
+          "pages": [
+            {
+              "layout": "safe",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 7
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "free",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    30.0,
+                    40.0,
+                    120.0,
+                    80.0
+                  ],
+                  "ref": 4
+                },
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "frame": [
+                    80.0,
+                    110.0,
+                    90.0,
+                    110.0
+                  ],
+                  "ref": 5
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        },
+        {
+          "across": null,
+          "id": "s-6",
+          "pages": [
+            {
+              "layout": "border",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 10
+                }
+              ],
+              "text": ""
+            },
+            {
+              "layout": "full",
+              "photos": [
+                {
+                  "focus": [
+                    0.5,
+                    0.5
+                  ],
+                  "ref": 11
+                }
+              ],
+              "text": ""
+            }
+          ],
+          "reason": ""
+        }
+      ],
+      "subtitle": "October 2026",
+      "text_style": "classic",
+      "title": "Autumn in the hills",
+      "updated": "2026-12-27T09:30:00Z"
+    },
+    "checks": [
+      {
+        "code": "missing",
+        "level": "must_fix",
+        "page": 15,
+        "text": "The photo synth-12.jpg on page 15 is missing or its drive is offline. Find it or replace it.",
+        "values": {
+          "name": "synth-12.jpg",
+          "page": "15"
+        }
+      },
+      {
+        "code": "soft_cover",
+        "level": "warning",
+        "page": 0,
+        "text": "The cover photo may print soft (195 pixels per inch). Choose a sharper photo or a smaller size.",
+        "values": {
+          "ppi": "195"
+        }
+      },
+      {
+        "code": "soft",
+        "level": "warning",
+        "page": 4,
+        "text": "The photo on page 4 may print soft (185 pixels per inch). Use a white border to make it smaller.",
+        "values": {
+          "page": "4",
+          "ppi": "185"
+        }
+      },
+      {
+        "code": "fold",
+        "level": "warning",
+        "page": 4,
+        "text": "The photo on pages 4–5 crosses the fold. Check the fold, or use layflat or a white border.",
+        "values": {
+          "next": "5",
+          "page": "4"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 10,
+        "text": "The same photo is on pages 3 and 10.",
+        "values": {
+          "other": "10",
+          "page": "3"
+        }
+      },
+      {
+        "code": "fine",
+        "level": "note",
+        "page": 11,
+        "text": "The photo on page 11 has 291 pixels per inch. Usually fine; 300 is ideal.",
+        "values": {
+          "page": "11",
+          "ppi": "291"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 6 and 11.",
+        "values": {
+          "other": "11",
+          "page": "6"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 9 and 11.",
+        "values": {
+          "other": "11",
+          "page": "9"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 11,
+        "text": "The same photo is on pages 9 and 11.",
+        "values": {
+          "other": "11",
+          "page": "9"
+        }
+      },
+      {
+        "code": "fine",
+        "level": "note",
+        "page": 12,
+        "text": "The photo on page 12 has 217 pixels per inch. Usually fine; 300 is ideal.",
+        "values": {
+          "page": "12",
+          "ppi": "217"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 12,
+        "text": "The same photo is on pages 9 and 12.",
+        "values": {
+          "other": "12",
+          "page": "9"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 13,
+        "text": "The same photo is on pages 6 and 13.",
+        "values": {
+          "other": "13",
+          "page": "6"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 13,
+        "text": "The same photo is on pages 8 and 13.",
+        "values": {
+          "other": "13",
+          "page": "8"
+        }
+      },
+      {
+        "code": "twice",
+        "level": "note",
+        "page": 14,
+        "text": "The same photo is on pages 10 and 14.",
+        "values": {
+          "other": "14",
+          "page": "10"
+        }
+      }
+    ],
+    "geometry": {
+      "adapted": [],
+      "bleed_mm": 3.174999952316284,
+      "height_mm": 254.0,
+      "pages": [
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 209.5500030517578,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5365853905677795,
+                "x": 0.23170730471611023,
+                "y": 0.0
+              },
+              "keep": 0.5365853905677795,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 35.560001373291016,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 177.8000030517578
+              },
+              "kind": "text",
+              "role": "title",
+              "style": "classic",
+              "text": "Autumn in the hills"
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 213.36000061035156
+              },
+              "kind": "text",
+              "role": "subtitle",
+              "style": "classic",
+              "text": "October 2026"
+            }
+          ],
+          "layout": null,
+          "number": 0
+        },
+        {
+          "chosen": "text",
+          "items": [
+            {
+              "box": {
+                "h": 81.27999877929688,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 86.36000061035156
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "Autumn in the hills"
+            }
+          ],
+          "layout": "text",
+          "number": 1
+        },
+        {
+          "chosen": "blank",
+          "items": [],
+          "layout": "blank",
+          "number": 2
+        },
+        {
+          "chosen": "free",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 90.0,
+                "w": 130.0,
+                "x": 40.0,
+                "y": 30.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.9629629254341125,
+                "x": 0.018518537282943726,
+                "y": 0.0
+              },
+              "keep": 0.9629629254341125,
+              "kind": "photo",
+              "photo": 3,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 130.0,
+                "x": 40.0,
+                "y": 123.80999755859375
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "Under the old oak"
+            }
+          ],
+          "layout": "free",
+          "number": 3
+        },
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": true,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 412.75,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.9461538791656494,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.026923060417175293
+              },
+              "keep": 0.9461538791656494,
+              "kind": "photo",
+              "photo": 1,
+              "slot": 0
+            }
+          ],
+          "layout": null,
+          "number": 4
+        },
+        {
+          "chosen": null,
+          "items": [
+            {
+              "across": true,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 412.75,
+                "x": -206.375,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.9461538791656494,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.026923060417175293
+              },
+              "keep": 0.9461538791656494,
+              "kind": "photo",
+              "photo": 1,
+              "slot": 0
+            }
+          ],
+          "layout": null,
+          "number": 5
+        },
+        {
+          "chosen": "two",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 72.33920288085938,
+                "x": 65.4303970336914,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 2,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 162.76321411132812,
+                "x": 20.21839141845703,
+                "y": 131.26719665527344
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 4,
+              "slot": 1
+            }
+          ],
+          "layout": "two",
+          "number": 6
+        },
+        {
+          "chosen": "text",
+          "items": [
+            {
+              "box": {
+                "h": 81.27999877929688,
+                "w": 154.4320068359375,
+                "x": 24.38399887084961,
+                "y": 86.36000061035156
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "We walked until the light ran out."
+            }
+          ],
+          "layout": "text",
+          "number": 7
+        },
+        {
+          "chosen": "border",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 206.5019989013672,
+                "w": 137.66799926757812,
+                "x": 32.76599884033203,
+                "y": 14.224000930786133
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 5,
+              "slot": 0
+            },
+            {
+              "box": {
+                "h": 15.239999771118164,
+                "w": 137.66799926757812,
+                "x": 32.76599884033203,
+                "y": 224.53599548339844
+              },
+              "kind": "text",
+              "role": "caption",
+              "style": "classic",
+              "text": "The last warm afternoon"
+            }
+          ],
+          "layout": "border",
+          "number": 8
+        },
+        {
+          "chosen": "four",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 83.10880279541016,
+                "x": 14.223999977111816,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5106117129325867,
+                "x": 0.24469414353370667,
+                "y": 0.0
+              },
+              "keep": 0.5106117129325867,
+              "kind": "photo",
+              "photo": 6,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 83.10880279541016,
+                "x": 105.86720275878906,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5106117129325867,
+                "x": 0.24469414353370667,
+                "y": 0.0
+              },
+              "keep": 0.5106117129325867,
+              "kind": "photo",
+              "photo": 7,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 83.10880279541016,
+                "x": 14.223999977111816,
+                "y": 131.2672119140625
+              },
+              "crop": {
+                "h": 0.8704156875610352,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.06479215621948242
+              },
+              "keep": 0.8704156875610352,
+              "kind": "photo",
+              "photo": 8,
+              "slot": 2
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 108.50880432128906,
+                "w": 83.10880279541016,
+                "x": 105.86720275878906,
+                "y": 131.2672119140625
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5106117129325867,
+                "x": 0.24469414353370667,
+                "y": 0.0
+              },
+              "keep": 0.5106117129325867,
+              "kind": "photo",
+              "photo": 9,
+              "slot": 3
+            }
+          ],
+          "layout": "four",
+          "number": 9
+        },
+        {
+          "chosen": "collage",
+          "items": [
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 126.30912017822266,
+                "w": 108.34623718261719,
+                "x": 21.214080810546875,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5718575716018677,
+                "x": 0.21407121419906616,
+                "y": 0.0
+              },
+              "keep": 0.5718575716018677,
+              "kind": "photo",
+              "photo": 3,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 130.82015991210938,
+                "w": 115.3363265991211,
+                "x": 66.64960479736328,
+                "y": 104.4448013305664
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5877602100372314,
+                "x": 0.20611989498138428,
+                "y": 0.0
+              },
+              "keep": 0.5877602100372314,
+              "kind": "photo",
+              "photo": 10,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 90.2208023071289,
+                "w": 69.90080261230469,
+                "x": 115.58015441894531,
+                "y": 32.268157958984375
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5165165066719055,
+                "x": 0.24174174666404724,
+                "y": 0.0
+              },
+              "keep": 0.5165165066719055,
+              "kind": "photo",
+              "photo": 0,
+              "slot": 2
+            }
+          ],
+          "layout": "collage",
+          "number": 10
+        },
+        {
+          "chosen": "three",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 134.55091857910156,
+                "w": 174.7519989013672,
+                "x": 14.223999977111816,
+                "y": 14.223999977111816
+              },
+              "crop": {
+                "h": 0.5133023262023926,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.2433488368988037
+              },
+              "keep": 0.5133023262023926,
+              "kind": "photo",
+              "photo": 2,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 55.40586853027344,
+                "w": 83.10880279541016,
+                "x": 14.223999977111816,
+                "y": 170.8397216796875
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 6,
+              "slot": 1
+            },
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 82.46668243408203,
+                "w": 83.10880279541016,
+                "x": 105.86720275878906,
+                "y": 157.30931091308594
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.6718575954437256,
+                "x": 0.1640712022781372,
+                "y": 0.0
+              },
+              "keep": 0.6718575954437256,
+              "kind": "photo",
+              "photo": 9,
+              "slot": 2
+            }
+          ],
+          "layout": "three",
+          "number": 11
+        },
+        {
+          "chosen": "safe",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 234.0,
+                "w": 183.1999969482422,
+                "x": 10.0,
+                "y": 10.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 0.5219373106956482,
+                "x": 0.2390313446521759,
+                "y": 0.0
+              },
+              "keep": 0.5219373106956482,
+              "kind": "photo",
+              "photo": 7,
+              "slot": 0
+            }
+          ],
+          "layout": "safe",
+          "number": 12
+        },
+        {
+          "chosen": "free",
+          "items": [
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 80.0,
+                "w": 120.0,
+                "x": 30.0,
+                "y": 40.0
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 4,
+              "slot": 0
+            },
+            {
+              "across": false,
+              "border": 2.4384000301361084,
+              "box": {
+                "h": 110.0,
+                "w": 90.0,
+                "x": 80.0,
+                "y": 110.0
+              },
+              "crop": {
+                "h": 0.8148148655891418,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.09259256720542908
+              },
+              "keep": 0.8148148655891418,
+              "kind": "photo",
+              "photo": 5,
+              "slot": 1
+            }
+          ],
+          "layout": "free",
+          "number": 13
+        },
+        {
+          "chosen": "border",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 116.50133514404297,
+                "w": 174.7519989013672,
+                "x": 14.223999977111816,
+                "y": 60.02527618408203
+              },
+              "crop": {
+                "h": 1.0,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.0
+              },
+              "keep": 1.0,
+              "kind": "photo",
+              "photo": 10,
+              "slot": 0
+            }
+          ],
+          "layout": "border",
+          "number": 14
+        },
+        {
+          "chosen": "full",
+          "items": [
+            {
+              "across": false,
+              "border": 0.0,
+              "box": {
+                "h": 260.3500061035156,
+                "w": 209.5500030517578,
+                "x": -3.174999952316284,
+                "y": -3.174999952316284
+              },
+              "crop": {
+                "h": 0.8282828330993652,
+                "w": 1.0,
+                "x": 0.0,
+                "y": 0.08585858345031738
+              },
+              "keep": 0.8282828330993652,
+              "kind": "photo",
+              "photo": 11,
+              "slot": 0
+            }
+          ],
+          "layout": "full",
+          "number": 15
+        },
+        {
+          "chosen": "blank",
+          "items": [],
+          "layout": "blank",
+          "number": 16
+        }
+      ],
+      "width_mm": 203.1999969482422
+    },
+    "media": [
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "saving"
+      },
+      {
+        "key": "",
+        "stamp": "",
+        "state": "missing"
+      }
+    ],
+    "missing": [
+      11
+    ]
+  }
+}

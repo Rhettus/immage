@@ -78,14 +78,13 @@ Use **Import theme…**, **Export**, or **Delete** (built-in themes stay). See [
 - **Generated positive format**: Choose lossless 16-bit float DNG (default) or 32-bit float TIFF for **Export to Library** in Negative and Film Simulation.
 - **Warn before converting a negative**: Shows Basic tools turned off by conversion.
 
-### Stack photos or search the map
+### Search the map
 
-- **Stack RAW, JPEG and DNG versions as one photo**: Groups a RAW with its JPEG, HEIF or OM System ORI and its denoised and removal files, with the finished DNG on top. Click the format badge in the grid or filmstrip to expand or collapse. See [Stacks](library.md#rawjpeg-pairs).
-- **Place search**: Enables place names on the Location map (requires Geoapify key). Place pin and select **Apply** to save. See [Keep the camera's aspect ratio](crop.md#keep-the-cameras-aspect-ratio).
+- **Place search**: Finds any place by name in [Map](map.md#go-to-a-place) and on the Location map (requires Geoapify key). Place pin and select **Apply** to save. See [Keep the camera's aspect ratio](crop.md#keep-the-cameras-aspect-ratio).
 
 ### Set up Smart search
 
-Use **Download or repair** in **Smart search (CLIP)** to get the local model (~608 MB). Without a model or connected service, Find searches file names. **Model check** tests the local model.
+Open **Preferences › General › AI models** and use **Download or repair** in **Smart search (CLIP)** to get the local model (~608 MB). Without a model or connected service, Find searches file names. **Model check** tests the local model.
 
 Immage uses Accelerator (if available), then Immich, then the local model.
 
@@ -93,7 +92,14 @@ To pause local analysis or clear saved embeddings, open **General › Library In
 
 ### Set up optional models
 
-Download optional models as needed:
+To get every model at once:
+
+1. Open **Preferences › General** and find **AI models**.
+2. Select **Agree & Download all models…**. A list shows the size and license of
+   each missing model. Select a license to read it.
+3. Select **Agree & Download**. You can keep working while the models download.
+
+To get one model, use the download button on its card:
 
 | Model | Download size | What it does |
 | --- | --- | --- |
@@ -105,6 +111,14 @@ Download optional models as needed:
 
 Use **Check files**, **Repair**, or **Show folder** as needed. Removing packs keeps cull results.
 All downloaded models are kept in the `models` folder inside Immage's data folder.
+
+### Reindex after a model download
+
+When the **Smart search** or **Faces** model finishes downloading, Immage asks
+whether to reindex your library. Select **Reindex** to check your indexed folders
+for new and changed photos and use the model on them. Select **Not now** to do it
+later from the folder icon: see [Library Index](library-index.md#what-indexing-does).
+The other models work on a photo when you ask for them, so Immage does not ask.
 
 ### Auto Cull merge confirmation
 
@@ -118,22 +132,38 @@ Turn on **Learn from my reviews** to let Auto Cull learn from reviewed sets (kee
 
 Turn on **Let an assistant edit the open photo** in the **AI assistant** card to
 let an assistant that supports MCP, such as Claude Code, change the photo open
-in the Immage window. The switch is off by default. Below it, the setup command
-adds Immage to Claude Code: select **Copy**, change the path to where Immage is
-on your computer, and run it in a terminal. For other assistants, see [Connect
-another assistant](ai-assistant.md#connect-another-assistant). While an
+in the Immage window. The switch is off by default. While an
 assistant is connected, the card shows its name. Another Immage window may
 already serve assistants. The card then says so, and you can turn the switch off
 there. See [Let the assistant edit the open
 photo](ai-assistant.md#let-the-assistant-edit-the-open-photo).
 
+Turn on **Let assistants see your library** to let an assistant look through
+one folder and make and change [books](books.md). Immage asks you to choose the
+folder, then asks whether to allow it; only **Allow** turns the switch on. The
+assistant sees that folder and its subfolders and nothing else; **Change…**
+below the switch shares another folder instead. It
+sees stars, picks, labels and the photos as edited, and changes none of them.
+The switch is off by default and works whether Immage is open or not. See
+[Make a photo book](ai-assistant.md#make-a-photo-book).
+
+**Connect AI apps** lists the AI apps found on this computer, such as Claude
+Desktop, Claude Code, ChatGPT Codex, Google Antigravity, Gemini CLI, Cursor,
+Windsurf, LM Studio and VS Code. Select **Connect** to add Immage to an app's
+settings, then restart the app; if **Let assistants see your library** is off,
+connecting asks you for its folder too. **Disconnect** takes Immage out again, and **Update** points an
+app at this copy of Immage after you moved it. Apps not on this computer are
+named in one line below. For any other app, **Show the command** has the
+terminal command. See [Connect your assistant to
+Immage](ai-assistant.md#connect-your-assistant-to-immage).
+
 ## Backup
 
 1. Open **General › Backup** and select **Back Up…**.
-2. Select components to include (preferences, library settings, Auto Cull learning, presets, looks, plugins, keywords/darktable data, People & face data). Every available part starts selected except **People & face data**.
+2. Select components to include (preferences, library settings, Auto Cull learning, presets, looks, plugins, keywords/darktable data, books, People & face data). Every available part starts selected except **People & face data**.
 3. Save the ZIP file.
 
-To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring.
+To restore, select **Restore…** and choose parts. Immage keeps the three newest pre-restore copies in `backups/`. Re-enter API keys after restoring. Books are merged: a restored book keeps the one it replaces as a version, and books made since the backup stay. A restore never turns on **Let assistants see your library** or changes its folder: those stay as they are on this computer.
 
 **People & face data** holds the names you gave people and the face data,
 which is biometric. Tick it only when you want it in the backup, and keep a
@@ -148,6 +178,8 @@ To save or restore backups in a script, see [Use Immage from the command line](c
 ### GPU
 
 - **Edit on the GPU**: Uses supported graphics card for editing (restart required).
+  The row names the card and how Immage uses it, such as **Using Apple M4 (OpenCL).**
+  Some editing steps still run on the CPU.
   If the graphics driver stops Immage's engine, Immage edits on the CPU until you
   quit and reopen Immage, and this row says why. See
   [The engine keeps restarting](troubleshooting.md#the-engine-keeps-restarting).
@@ -168,7 +200,7 @@ In **Advanced**, adjust draft settings or use the **Detail loupe** at 100% zoom.
 
 ### Memory and read ahead
 
-- **Memory**: Budget for previews/thumbnails (**Small**, **Default** (~half RAM), **Large** (~two thirds)). Select **Relaunch**.
+- **Memory**: How much memory Immage may use to render photos: **Small** (about ⅛ of system memory), **Default** (about half) or **Large** (about two thirds). The setting also limits the recent views and thumbnails kept ready: up to 384 MB with **Small**, 768 MB with **Default** and 1.5 GB with **Large**. Choose **Large** if you often scroll back and forth in large folders. Select **Relaunch** to apply the change.
 - **Read ahead**: Prepares upcoming photos (default 1). **Read ahead both ways** also prepares preceding photos.
 - **Library workers**: Concurrent thumbnails/metadata tasks (1–8, default 2).
 
@@ -194,7 +226,7 @@ See [Linux preview timing notes](dev/performance-tracing.md) and [Mac CPU profil
 
 | Setting | What it changes |
 | --- | --- |
-| **Profile** | Starting RAW color look (**AgX Default**). |
+| **Profile** | Starting RAW color look (**AgX Default**). [**Match Camera**](adjustments.md#match-the-cameras-jpeg) matches each new RAW photo to its camera JPEG just after it opens. |
 | **Lens correction method** | **Lensfun database** (default) or **Embedded metadata**. |
 | **Crop like the camera JPEG** | Crops new RAW to camera JPEG aspect ratio (default on). |
 | **Undo camera exposure bias** | Reverses exposure compensation set on the camera (off by default). See [Camera exposure compensation](#camera-exposure-compensation). |
@@ -249,7 +281,7 @@ In **Advanced modules**, hide/pin modules, save workspace presets, or set **3D L
 
 ## Immage Accelerator
 
-Set server address, key, and matching folder. Enable **Sync thumbnails for offline browsing** as needed. Use **Rescan library now** and **NAS activity**. See [Immage Accelerator](immage-accelerator.md).
+Set server address, key, and matching folder. Enable **Sync thumbnails for offline browsing** as needed. **Share thumbnails of edited photos** is on by default. **Render missing thumbnails while idle** is off by default. Use **Rescan library now** and **NAS activity**. See [Immage Accelerator](immage-accelerator.md).
 
 ## Tethering
 

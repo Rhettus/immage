@@ -56,13 +56,13 @@ ROOT = background.ROOT
 # every command the engine answers; keep in step with engine/main.c
 COMMANDS = sorted('''
 agx_auto agx_pick agx_presets ai_accel ai_denoise ai_denoise_preview ai_depth ai_mask aidenoise_cache aidenoise_cancel aidenoise_prepare aidenoise_status
-ai_object analysis_preview baseline_end borders_pick before cancel_base capture_times clip_embed close color_profiles enhance_apply enhance_check enhance_recipe
+ai_object analysis_preview baseline_end borders_pick before cancel_base cancel_render capture_times clip_embed close color_profiles enhance_apply enhance_check enhance_recipe
 checker_analyze colorchecker_pick colorbalance_lgg_pick colormapping_acquire combine copy data_backup dtdata_sweep export export_formats export_hold export_release exposure_info exposure_pick faces_infer filmic_pick folder fonts forget forget_folder get
-hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set look lut_files lut_folder look_amount mask
+hdr_merge history history_discard hsl_custom import instance instances keywords keywords_set lenses lama_apply lama_apply_check lama_identity_check lama_remove liquify_get liquify_set location_set look lut_files lut_folder look_amount mask match_camera
 mask_delete mask_map mask_rename masks merge_cancel meta meta_set module_schema module_state monochrome_pick
 open opencl order order_info pano_merge pano_preview parity paste_batch points prefetch preview
 colorbalance_pick colorequal_hue_pick colorequal_white_pick colorharmonizer_auto colorharmonizer_pick colorize_pick colorzones_pick channelmixerrgb_pick graduatednd_pick graduatednd_points presets print print_profile_add print_profiles printer printers profilegamma_auto profilegamma_pick quit range_map rasterfile_clear rasterfile_import rasterfile_info rawoverexposed
-removal_masks remove_copy remove_inplace render rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
+removal_masks remove_copy remove_inplace render rest rgblevels_pick rgbcurve_pick rgbcurve_set_values roundtrip_test sample satcurvergb_histogram satcurvergb_pick save set sidecars snapshot softproof spektra_fetch
 spektra_packs spektra_stocks splittoning_pick spot_source spots spots_enable spots_fill style_forget subject_mask thumb thumb_threads tone_key tonecurve_pick toneequal_auto watermark_pick watermarks wb_presets xmp_read
 unpack upright version zones
 '''.split())
@@ -181,6 +181,7 @@ def anywhere(img):
         R('import', files=['{tmp}/no-such.tif'], label='import missing'),
         R('prefetch', imgid=0),
         R('prefetch', imgids=[0, 0], label='prefetch list'),
+        R('rest', label='rest none'),
         R('meta', imgid=0, label='meta unknown'),
         R('aidenoise_status', imgids=[0], label='aidenoise_status unknown'),
         # not 0, which is the open photo: that one is prepared, and answers later
@@ -189,6 +190,7 @@ def anywhere(img):
         R('aidenoise_cancel', label='aidenoise_cancel idle'),
         R('keywords_set', imgid=0, add=['x'], label='keywords_set unknown'),
         R('meta_set', imgid=0, label='meta_set unknown'),
+        R('location_set', imgid=0, expected=None, after=None, label='location_set unknown'),
         R('capture_times', label='capture_times none'),
         R('capture_times', entries=[{'imgid': 0, 'before': '', 'after': ''}],
           label='capture_times stale'),
@@ -361,6 +363,7 @@ def photo_edits(img):
         R('colormapping_acquire', which='target', n=5, label='colormapping_acquire target'),
         R('colormapping_acquire', which='bogus', n=3, label='colormapping_acquire unknown side'),
         R('colormapping_acquire', which='source', n=9, label='colormapping_acquire too many clusters'),
+        R('match_camera', fields=['curve_gamma'], label='match_camera without a camera JPEG'),
         R('tone_key'), R('agx_auto', label='agx_auto without agx'),
         R('set', op='agx', enabled=True, params={}, label='set agx'), R('agx_auto'),
         R('upright', label='upright default'),
@@ -473,6 +476,7 @@ def tagged(img):
         T('import', files=['{tmp}/photos/a.tif'], job=3),
         T('import', files=['{tmp}/no-such.tif'], job=4, label='import tagged missing'),
         Req('cancel_base', {'cmd': 'cancel_base', 'id': 1}, silent=True),
+        Req('cancel_render', {'cmd': 'cancel_render', 'id': 1}, silent=True),
         Req('merge_cancel', {'cmd': 'merge_cancel', 'job': 1}, silent=True),
     ]
 
@@ -608,7 +612,10 @@ class Run:
         reply = self.fixture(reply)
         kept = self.fixtures.setdefault(cmd, [])
         sig = json.dumps(shape(reply), sort_keys=True)
-        if len(kept) < FIXTURE_KEEP and all(sig != k[0] for k in kept):
+        # location_set's outcomes carry different nullable before/after/current
+        # shapes; keep them all rather than letting the first four hide one.
+        limit = 8 if cmd == 'location_set' else FIXTURE_KEEP
+        if len(kept) < limit and all(sig != k[0] for k in kept):
             kept.append((sig, {'label': label, 'reply': reply}))
 
     def fill(self, value):
@@ -1463,6 +1470,9 @@ class Run:
         mask_l = render(colorzones_mask=target | {'mode': 0})
         assert mask_h != before and mask_l != before and mask_h != mask_l
         assert render(draft=True) == before and render(draft=False) == before
+        # a quick frame (session.ts, RAW_STAGE) only from a reduced raw, which a small TIFF has none of
+        quick = ask('render', width=64, height=48, draft=True, quick=True, rgba=str(frame), label='quick declined')
+        assert not quick['ok'] and 'no reduced raw' in quick['error'], quick
         assert ask('module_state', op='colorzones', priority=target['priority'])['now'] == params
         assert not ask('render', colorzones_mask=target | {'mode': 3}, label='bad channel')['ok']
         assert not ask('render', colorzones_mask=target | {'name': 'wrong', 'mode': 2}, label='stale target')['ok']
@@ -1729,6 +1739,44 @@ class Run:
         self.run_one('3 open', R('history_discard', imgid=1, label='history_discard order'))
         self.run_one('3 open', R('open', path=str(photo), label='open after order'))
 
+    def location_set_cases(self):
+        """Real location_set replies, including null locations and elevation."""
+        photo = Path(self.tmp) / 'location.tif'
+        photo.write_bytes(background.tiff(64, 48))
+        opened = self.run_one('15 Location set', R('open', path=str(photo)))[0]
+        assert opened['ok'], opened
+        imgid = opened['imgid']
+
+        def ask(label, expected, after, restoring=False):
+            reply = self.run_one('15 Location set', R(
+                'location_set', imgid=imgid, expected=expected, after=after,
+                restoring=restoring, force=False, label=label))[0]
+            assert reply['ok'], (label, reply)
+            return reply
+
+        initial = {'latitude': 40.0, 'longitude': -70.0, 'elevation': 50.0}
+        moved = {'latitude': 10.0, 'longitude': 20.0}
+        applied = ask('location_set applied', None, initial, True)
+        assert applied['outcome'] == 'applied' and applied['before'] is None
+        assert applied['after']['elevation'] == 50.0
+        conflict = ask('location_set conflict', None, moved)
+        assert conflict['outcome'] == 'conflict' and conflict['current']['elevation'] == 50.0
+        unchanged = ask('location_set unchanged', None, initial, True)
+        assert unchanged['outcome'] == 'unchanged'
+        removed = ask('location_set removed', initial, None)
+        assert removed['outcome'] == 'applied' and removed['after'] is None
+        reapplied = ask('location_set reapplied', None, initial, True)
+        assert reapplied['outcome'] == 'applied' and reapplied['before'] is None
+        moved_reply = ask('location_set moved', initial, moved)
+        assert moved_reply['outcome'] == 'applied' and moved_reply['after']['elevation'] is None
+        undone = ask('location_set undo', moved, initial, True)
+        assert undone['outcome'] == 'applied' and undone['after']['elevation'] == 50.0
+        invalid = self.run_one('15 Location set', R(
+            'location_set', imgid=imgid, expected=initial,
+            after={'latitude': 91.0, 'longitude': 0.0}, label='location_set invalid'))[0]
+        assert not invalid['ok'], invalid
+        self.run_one('15 Location set', R('close'))
+
     def snapshot_cases(self):
         """A snapshot's whole life, on a photo of its own as a restore leaves
         it with a history. Ids count from 1 in each engine run."""
@@ -1906,6 +1954,7 @@ class Run:
         self.lab_pick_and_contrast_cases()
         self.rasterfile_cases()
         self.liquify_cases()
+        self.location_set_cases()
         self.snapshot_cases()
         self.state('5 dated', [R('quit')])
 

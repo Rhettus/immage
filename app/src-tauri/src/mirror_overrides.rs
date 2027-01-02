@@ -26,8 +26,16 @@ pub(crate) const NEWER_AFTER: Duration = Duration::from_secs(60);
 /// No override outlives this, whatever the server says.
 pub(crate) const MAX_AGE: Duration = Duration::from_secs(30 * 60);
 
+/// How long after Immage wrote a photo's sidecar the server's reports of a
+/// changed sidecar are taken for that write. Longer than the server takes to
+/// index it plus the sync's own interval: one write can be reported more than
+/// once, and after its override has gone. An edit made elsewhere to the same
+/// photo or a virtual copy of it, reported within this time, is taken for ours
+/// too unless a field of its row changed: it shows at the next folder read.
+pub(crate) const OWN_WRITE: Duration = Duration::from_secs(5 * 60);
+
 /// A whole mirrored photo: the fields its versions share, and each version.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PhotoRow {
     pub(crate) exif: ExifFields,
     pub(crate) versions: Vec<VersionFields>,
@@ -161,6 +169,9 @@ pub(crate) struct Overrides {
     versions: HashMap<String, BTreeMap<u32, VersionOverride>>,
     // server path -> change of the whole file
     files: HashMap<String, FileEntry>,
+    // server path -> when Immage last wrote its sidecar. Not a change to lay
+    // over a row: it outlives the override, and no reader looks at it
+    written: HashMap<String, Instant>,
 }
 
 impl Overrides {
@@ -228,6 +239,7 @@ impl Overrides {
         if patch.is_empty() {
             return;
         }
+        self.written.insert(path.to_owned(), now);
         let entry = self
             .versions
             .entry(path.to_owned())
@@ -276,6 +288,7 @@ impl Overrides {
     pub(crate) fn clear(&mut self) {
         self.versions.clear();
         self.files.clear();
+        self.written.clear();
     }
 
     /// The photo at `path` as it is now: `base` (the server's row, if any) with
@@ -339,8 +352,14 @@ impl Overrides {
         }
     }
 
-    /// Drops what has stood for `MAX_AGE`.
+    /// Whether Immage wrote this photo's sidecar within `OWN_WRITE`.
+    pub(crate) fn wrote(&self, path: &str, now: Instant) -> bool {
+        self.written.get(path).is_some_and(|at| now.saturating_duration_since(*at) <= OWN_WRITE)
+    }
+
+    /// Drops what has stood for `MAX_AGE`, and writes older than `OWN_WRITE`.
     pub(crate) fn expire_age(&mut self, now: Instant) {
+        self.written.retain(|_, at| now.saturating_duration_since(*at) <= OWN_WRITE);
         let old = |made: Instant| now.saturating_duration_since(made) > MAX_AGE;
         self.files.retain(|_, e| !old(e.made));
         for changes in self.versions.values_mut() {

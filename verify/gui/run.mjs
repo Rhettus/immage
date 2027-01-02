@@ -54,7 +54,8 @@ const generativeRaw = selectedCases.includes('generative-remove-raw');
 const generativeCase = generativeRemove || generativeRaw || selectedCases.includes('generative-remove-virtual-copy');
 const sharedEnhanceRawCase = selectedCases.includes('shared-enhance-raw');
 const removalInPlaceCase = selectedCases.includes('removal-inplace');
-const generativeOrt = generativeCase || sharedEnhanceRawCase || removalInPlaceCase
+const removalInPlaceJpegCase = selectedCases.includes('removal-inplace-jpeg');
+const generativeOrt = generativeCase || sharedEnhanceRawCase || removalInPlaceCase || removalInPlaceJpegCase
   ? process.env.DT_ORT_LIBRARY ?? join(root, 'build/_deps/onnxruntime/lib/libonnxruntime.so')
   : null;
 if (exportFallback && !selectedCases.includes('export-dng'))
@@ -450,6 +451,19 @@ try {
     report.aiMaskModel = model;
     report.aiMaskRuntime = process.env.DT_ORT_LIBRARY ?? 'engine default';
   }
+  // mask-match reads a brushed sky with both area models, and pastes onto a photo with sky and one without
+  if (selectedCases.includes('mask-match')) {
+    const { cp } = await import('node:fs/promises');
+    const { matchPhotos, MATCH_SKY, MATCH_GROUND } = await import('./specs/mask-match.mjs');
+    if (report.fixture.name !== 'stairs-to-mountain.jpg') throw new Blocked('mask-match needs app/sample/stairs-to-mountain.jpg');
+    for (const model of ['mask-subject-birefnet-lite', 'mask-scene-segformer-b2']) {
+      const source = join(root, 'build/ai-models', model);
+      try { for (const file of ['config.json', 'model.onnx']) await access(join(source, file), constants.R_OK); }
+      catch (error) { throw new Blocked(`mask-match needs ${model} in build/ai-models (config.json, model.onnx): ${error.message}`); }
+      await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', model), { recursive: true, dereference: true });
+    }
+    matchPhotos(copiedFixture, join(fixtures, MATCH_SKY), join(fixtures, MATCH_GROUND));
+  }
   // Face masks: the portrait must be the configured fixture (calibrated to its bytes: the assertions read
   // where the face, lips and corners are), the no-face photo is app/sample/stairs-to-mountain.jpg copied beside it
   // and the model folder is staged like the other masks' models. face-mask-setup runs WITHOUT the model.
@@ -584,6 +598,24 @@ try {
     await copyFile(copiedFixture, join(fixtures, `removal-second${ext}`));
     report.removalInPlaceFixture = { extension: ext, second: `removal-second${ext}`, models: Object.keys(models), onnxRuntime: generativeOrt };
   }
+  if (removalInPlaceJpegCase) {
+    const ext = extname(copiedFixture);
+    if (!/^\.jpe?g$/i.test(ext))
+      throw new Blocked('removal-inplace-jpeg needs a configured JPEG fixture');
+    const { cp } = await import('node:fs/promises');
+    const source = join(root, 'build/ai-models/lama');
+    try {
+      for (const file of ['config.json', 'model.onnx']) await access(join(source, file), constants.R_OK);
+      await cp(source, join(profile, 'data', 'app.immage', 'models', 'darktable', 'lama'),
+        { recursive: true, dereference: true });
+    } catch (error) {
+      throw new Blocked(`removal-inplace-jpeg needs lama in build/ai-models (config.json, model.onnx): ${error.message}`);
+    }
+    try { await access(generativeOrt, constants.R_OK); }
+    catch (error) { throw new Blocked(`removal-inplace-jpeg needs ONNX Runtime at ${generativeOrt}: ${error.message}`); }
+    await copyFile(copiedFixture, join(fixtures, `removal-second${ext}`));
+    report.removalInPlaceFixture = { extension: ext, second: `removal-second${ext}`, models: ['lama'], onnxRuntime: generativeOrt };
+  }
   if (selectedCases.includes('shared-enhance-raw')) {
     const ext = extname(copiedFixture);
     if (!/\.(orf|arw|cr2|nef|rw2|raf|dng)$/i.test(ext))
@@ -637,9 +669,17 @@ try {
     report.lutFixture = await prepareLutFixture({ engine, work: join(out, 'lut-prep'), folder: join(fixtures, 'luts'), photo: copiedFixture });
   }
   // a second photo to switch to, or to turn beside the open one
-  if (selectedCases.includes('photo-switch') || selectedCases.includes('grid-hidden-photo')) {
+  if (['photo-switch', 'grid-hidden-photo', 'match-camera'].some(name => selectedCases.includes(name))) {
     const { secondPhoto } = await import('./specs/photo-switch.mjs');
     await copyFile(copiedFixture, join(fixtures, secondPhoto(basename(copiedFixture))));
+  }
+  if (selectedCases.includes('look-pad-leave')) {
+    const { dragSecond } = await import('./specs/look-pad.mjs');
+    await copyFile(copiedFixture, join(fixtures, dragSecond(basename(copiedFixture))));
+  }
+  if (selectedCases.includes('panel-follows')) {
+    const { followsSecond } = await import('./specs/panel-follows.mjs');
+    await copyFile(copiedFixture, join(fixtures, followsSecond(basename(copiedFixture))));
   }
   if (selectedCases.includes('quit-saves')) {
     const { quitSecond } = await import('./specs/quit-saves.mjs');
@@ -701,6 +741,11 @@ try {
       await copyFile(copiedFixture, file);
       await utimes(file, timelineDate(i), timelineDate(i));
     }
+  }
+  if (['map-view', 'map-one-place', 'geotag-strip', 'geotag-apply', 'geotag-replace'].some(c => selectedCases.includes(c))) {
+    const { mapFixtures } = await import('./specs/map-view.mjs');
+    report.mapFixtures = await mapFixtures(fixtures, copiedFixture);
+    if (selectedCases.includes('map-one-place')) await (await import('./specs/map-geotag.mjs')).onePlaceFixtures(fixtures, copiedFixture);
   }
   if (selectedCases.includes('fit-preview')) {
     const { fitPreviewFixtures } = await import('./specs/fit-preview.mjs');
@@ -792,7 +837,7 @@ with sqlite3.connect(sys.argv[1]) as db:
   }
   // auto-cull-sets: three sets of look-alikes (copies of the fixture, of one generated pattern and of another) and one
   // photo like none of them (the fixture flipped and inverted)
-  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-section-drag') || selectedCases.includes('auto-cull-resume') || selectedCases.includes('auto-cull-keywords')) {
+  if (selectedCases.includes('auto-cull-sets') || selectedCases.includes('auto-cull-sections') || selectedCases.includes('auto-cull-section-drag') || selectedCases.includes('auto-cull-resume') || selectedCases.includes('auto-cull-keywords') || selectedCases.includes('auto-cull-set-marks')) {
     const { SET_PHOTOS, SET_PATTERNS, SET_SINGLE } = await import('./specs/auto-cull-sets.mjs');
     const ext = basename(copiedFixture).match(/\.[^.]+$/)?.[0] ?? '';
     for (const name of SET_PHOTOS) await copyFile(copiedFixture, join(fixtures, name + ext));

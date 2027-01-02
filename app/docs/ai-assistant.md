@@ -6,60 +6,81 @@ sliders. By default no Immage window opens. You can also
 [let the assistant edit the photo open in Immage](#let-the-assistant-edit-the-open-photo),
 and watch it work.
 
-You need an assistant that can start a local MCP server, such as Claude Code,
-Claude Desktop, Codex CLI, Gemini CLI or Mistral Vibe. An assistant that runs
-only on a website cannot connect to Immage. The assistant works on one photo at
-a time, with the same adjustments you see in **Adjustments** and **Advanced
-mode**.
+You need an AI app on your computer that can start a local MCP server, such as
+Claude Desktop, Claude Code, ChatGPT Codex, Google Antigravity, Gemini CLI,
+Cursor, Windsurf, LM Studio or VS Code. Apps in a web browser, such as the
+ChatGPT and claude.ai websites, cannot reach apps on your computer: use their
+desktop apps instead. For a local model through Ollama or llama.cpp, use the
+chat in Books. The assistant works on one photo at a time, with the same
+adjustments you see in **Adjustments** and **Advanced mode**.
 
 ## Connect your assistant to Immage
 
-1. Find the command that starts Immage on your system. The list is on the
-   [command line page](command-line.md#start-the-command).
-
-   | System | Command |
-   | --- | --- |
-   | Linux | The path of your AppImage, such as `/home/you/Immage.AppImage` |
-   | macOS | `/Applications/Immage.app/Contents/MacOS/immage` |
-   | Windows | `immage-cli.exe` in the Immage installation folder |
-
-2. Add Immage to your assistant.
-
-   - In Claude Code, the simplest way is to copy the command from Immage. Open
-     Preferences, select **General**, and find **Setup command** in the
-     **AI assistant** card. Select **Copy**, then run the command in a terminal.
-     If you later move Immage, run `claude mcp remove immage` and add it again.
-
-     To write the command yourself, use this one. Replace `COMMAND` with the
-     command from step 1:
-
-     ```sh
-     claude mcp add immage -- COMMAND mcp
-     ```
-
-   - In Claude Desktop, open the configuration file and add Immage to
-     `mcpServers`. On Windows, write each `\` in the path as `\\`:
-
-     ```json
-     {
-       "mcpServers": {
-         "immage": {
-           "command": "COMMAND",
-           "args": ["mcp"]
-         }
-       }
-     }
-     ```
-
-   - For Codex CLI, Gemini CLI, Mistral Vibe or another assistant, see
-     [Connect another assistant](#connect-another-assistant).
-
-3. Restart the assistant. Ask it to list the Immage tools. You should see tools
+1. Open Preferences, select **General**, and find the **AI assistant** card.
+2. Under **Connect AI apps**, find your app and select **Connect**. Immage adds
+   itself to the app's settings. The book tools need **Let assistants see your
+   library**, so if it is off, Immage asks you to choose the folder an
+   assistant may see and asks whether to allow it.
+3. Restart the app. Ask it to list the Immage tools. You should see tools
    such as **open_photo**, **set_adjustments** and **export**.
+
+Each app found on your computer has its own row, with its state:
+
+- **Connected:** the app starts this Immage.
+- **Not connected:** select **Connect** to add Immage.
+- **Set up for another copy of Immage:** the app starts an Immage you moved or
+  replaced. Select **Update** to use this one.
+- **Its settings file could not be read:** the file has a mistake, or comments
+  that Immage does not read. Immage leaves it as it is. Fix the file, or add
+  Immage by hand as described below.
+
+**Disconnect** takes Immage out of the app's settings again. Immage changes
+only its own `immage` entry and keeps every other server and setting. Before it
+first changes a file, it saves a copy beside it, ending in `.immage-backup`.
+Point at a **Connect** button to see which file it changes.
+
+Apps Immage knows but cannot find are listed under **Not found on this
+computer**. Immage finds an app by its settings folder, so open an app once
+after you install it.
+
+If you move Immage, connect again: the row says **Set up for another copy of
+Immage** until you do.
+
+### Add Immage with a command
+
+For an app that is not listed, select **Show the command** in the **AI
+assistant** card. Add a local MCP server, also called a stdio server, that runs
+Immage with the argument `mcp`. The command shown adds it to Claude Code in a
+terminal; select **Copy**, then run it.
+
+The command that starts Immage depends on your system. The list is on the
+[command line page](command-line.md#start-the-command).
+
+| System | Command |
+| --- | --- |
+| Linux | The path of your AppImage, such as `/home/you/Immage.AppImage` |
+| macOS | `/Applications/Immage.app/Contents/MacOS/immage` |
+| Windows | `immage-cli.exe` in the Immage installation folder |
+
+In an app that keeps its servers in a JSON file, add Immage to `mcpServers`.
+Replace `COMMAND` with the command above. On Windows, write each `\` in the
+path as `\\`:
+
+```json
+{
+  "mcpServers": {
+    "immage": {
+      "command": "COMMAND",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
 ### Connect another assistant
 
-Replace `COMMAND` with the command that starts Immage on your system.
+These assistants have their own commands. Replace `COMMAND` with the command
+that starts Immage on your system.
 
 - **Codex CLI:** Run this command in a terminal:
 
@@ -74,7 +95,7 @@ Replace `COMMAND` with the command that starts Immage on your system.
   ```
 
 - **Gemini CLI:** Open `.gemini/settings.json` in your home folder. Add Immage
-  to `mcpServers`, as in the Claude Desktop example above.
+  to `mcpServers`, as in the example above.
 - **Other assistants:** Add a local MCP server, also called a stdio server.
   Use `COMMAND` as the command and `mcp` as its argument.
 
@@ -244,6 +265,103 @@ Immage does not save over a change you made elsewhere. If the photo's XMP file
 changed after the assistant opened the photo, the save is refused. Ask the
 assistant to open the photo again and repeat the edit.
 
+## Make a photo book
+
+An assistant can choose photos from your folders and lay them out as a
+[book](books.md). It works with Immage open or closed.
+
+1. Open Preferences, select **General**, and turn on **Let assistants see your
+   library** in the **AI assistant** card. The switch is off by default.
+2. Choose the folder the assistant may see. Immage then names the folder and
+   asks whether to let assistants see the photos in it and its subfolders.
+   Select **Allow**. If you select **Don't Allow** or close the window, the
+   switch stays off. To share another folder later, select **Change…** below
+   the switch.
+3. Ask the assistant for a book. For example: "Make a softcover book from my
+   starred photos in the kestrels folder, and leave out rejected ones."
+
+The assistant sees only the folder you allowed and its subfolders. Your
+**Folders** card and the folder open in Immage give it no other access, and a
+shortcut (symbolic link) inside the folder that leads out of it gives none
+either. Of your books, it sees only those whose photos are all in that folder:
+a book with any photo from elsewhere, or with no photos yet, is not there for
+it, so it can neither read, change, print nor delete it. The
+question comes from Immage, not from the assistant, so an assistant cannot
+answer it for you. Restoring a [backup](preferences.md#backup) never gives an assistant
+access: the switch and the folder stay as they are on this computer. It reads each photo's stars, pick flag, color
+labels, capture time and whether you edited it, and it sees the photos as you
+edited them. With [Faces](people.md) on, it also reads the names you gave people
+in **People** and which photos each person is in. Those names go to the company
+that runs the assistant, like everything else the assistant reads. It leaves out rejected photos unless you ask for them. It then
+makes the book, gives each spread a short reason, looks at the pages, and fixes
+what [Before you print](books.md#before-you-print) reports.
+
+If the book is open in Immage, the assistant's changes appear within a few
+seconds, and **Undo** reverses each change in one step. When the assistant asks
+Immage to show a book, Immage opens it in Books. If Immage is closed, the book
+is on the shelf the next time you open it.
+
+The assistant does not change your photos, ratings, keywords or edits, and it
+cannot order or upload a book. It deletes a book only when you ask, and a
+deleted book can come back until Immage next starts. File names, titles,
+captions and keywords only describe your photos: the assistant does not follow
+instructions written in them. The pictures it sees carry no location or other
+metadata.
+
+## Chat in Books
+
+Chat in Books is for people who want their photos to stay on their computer. It
+lets you ask for a book in plain words inside Immage, answered by a model that
+runs on your own computer, so no photo, file name or request leaves it. If you
+are happy to use a cloud assistant such as Claude, ChatGPT or Antigravity,
+connect it with the **Connect** buttons under **Connect AI apps** instead (see
+[Connect your assistant to Immage](#connect-your-assistant-to-immage)): those
+models are stronger at choosing photos.
+
+You need a model server running on this computer:
+
+- [Ollama](https://ollama.com), at `http://localhost:11434/v1`
+- the llama.cpp server (`llama-server`), at `http://localhost:8080/v1`
+- [LM Studio](https://lmstudio.ai)'s local server, at `http://localhost:1234/v1`
+- any other OpenAI-compatible server on this computer
+
+Choose a model that can call tools (function calling), such as Qwen 2.5 7B or
+larger in Ollama (`ollama pull qwen2.5:7b`).
+
+1. Open **Books** and select **Chat**, on the shelf or in the book editor's top
+   bar. The chat opens on the right.
+2. Select **Settings** and choose your server. The address is filled in; change
+   it if your server uses another port. Immage lists the models the server has;
+   pick one, or type its name.
+3. If the chat asks for a folder, select **Choose a folder…**, choose the
+   folder, and select **Allow**. This is the same switch as in Preferences:
+   the chat sees only that folder and its subfolders.
+4. Ask for a book. For example: "Make a 30-photo book of my best bird photos
+   from December." Press Enter to send, or Shift+Enter for a new line.
+
+Each step the model takes shows as one line, such as **▸ draft_book: "Birds",
+24 pages**. When it makes a book, select **Open** on that line to see it. The
+book editor shows the model's changes as they are made, and **Undo** reverses
+each one. **Stop** ends the reply; **New chat** starts over.
+
+The chat uses the same book tools, with the same limits, as an assistant
+connected through **Connect AI apps**: see [Make a photo book](#make-a-photo-book).
+A model may use up to 25 tools for one message; ask it to go on if it stops
+there.
+
+The chat only talks to a server on this computer (`localhost`, `127.0.0.1` or
+`[::1]`). Immage refuses any other address and does not follow a redirect away
+from it. It takes no API key.
+
+By default the model is sent the text the tools return, not their pictures
+(contact sheets and spreads). If your model takes images, turn on **The model
+can see pictures** in **Settings**; at most four pictures go with each step.
+
+Small local models are weaker than large cloud models at choosing and ordering
+photos, and may misread a request. Look at what the model made, and ask it to
+change what you would not have chosen, or use **Pick the best photos for me** in
+the new-book dialog, which does not need a model.
+
 ## What the assistant can do
 
 | Tool | Result |
@@ -260,12 +378,52 @@ assistant to open the photo again and repeat the edit.
 | `export` | Save a copy of the photo to a file or folder. |
 | `save_edits` | Save the edit to the photo's XMP file. Needs `--allow-save`. |
 
+For books, after you turn on **Let assistants see your library**:
+
+| Tool | Result |
+| --- | --- |
+| `list_folders`, `find_photos` | List the folder you allowed, and find photos in it or a subfolder by stars, picks, labels, edits, shape, date, keyword or person. |
+| `list_people` | List the people you named in **People**, with how many of their photos are in the folder you allowed. Needs Faces on. |
+| `contact_sheet`, `look_closer` | See up to 48 photos side by side, or up to 4 larger. |
+| `list_books`, `read_book`, `check_book` | List your books, read one page by page, and see what to fix before printing. |
+| `create_book`, `edit_book` | Make a book, or change one. A change made on an older copy of the book is refused. |
+| `draft_book` | Let Immage choose and lay out the photos, as **Pick the photos** does: by stars, picks, rejects, keywords, people, sharpness, exposure and look-alikes. See below. |
+| `show_spreads` | See up to 4 spreads or pages as laid out. |
+| `check_printers` | See which printers in **Send to printer** take the book as it is, and what stops the others. |
+| `export_book` | Write a printer's files, as **Send to printer** does, into the folder you last chose there. |
+| `list_versions`, `restore_version` | List the book's versions and put an earlier one back. The book as it was is kept as a version. |
+| `duplicate_book` | Copy a book to try another size, binding or edit. |
+| `open_in_immage` | Show a book in Immage's Books view. |
+| `delete_book`, `undelete_book` | Delete a book when you ask, and bring a deleted book back. `list_books` lists the deleted ones. |
+
+`edit_book` makes every change the book editor does:
+- page layouts, their photos and captions, a photo across both pages, and frames placed by hand
+- where a crop is centered, whether a photo fills its frame or shows whole, and which photo lies on top
+- adding, moving, copying and removing spreads, the cover photo, the title and subtitle
+- the binding, the size, the paper (for Blurb.com), the fonts and the print lift
+
+Each change is one step you can undo in Immage.
+
+`draft_book` measures each photo it could use, which takes a moment a photo.
+Photos Immage measured before, in the window or for the assistant, are not
+measured again. When there are many photos, the assistant's call stops after
+about 100 seconds without making a book, and the same call again goes on from
+there. Unlike **Pick the photos** in the window, it does not look for each
+photo's subject or check closed eyes itself: it uses the eye checks Faces
+already made, and judges the rest of each photo on the whole frame. It does not
+use the keywords Immage suggests either, only those you gave.
+
+`export_book` writes only into the folder you chose the last time you used
+**Send to printer**. Choose one there once before you ask. It writes a new
+folder inside it for each book and printer, and never uploads or orders: you
+send the files to the printer yourself.
+
 In the Immage window, the assistant cannot use **open_photo** for another photo,
 **reset_edits** or **export**, as
 [described above](#let-the-assistant-edit-the-open-photo).
 
 The assistant does not crop by drawing, remove spots,
-browse your Library, or change ratings, flags, keywords and other metadata. It has no
+browse folders you have not shared, or change ratings, flags, keywords and other metadata. It has no
 undo. It can use **reset_edits** to start over.
 
 You can use the assistant while Immage is open. Both then share the computer's

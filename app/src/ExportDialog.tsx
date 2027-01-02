@@ -32,7 +32,7 @@ import {
   canHdr, colorSpaces, hdrMode, isHdr, withHdrMode, clampPeak, PQ_PEAK_MIN, PQ_PEAK_MAX, type ColorSpace, type HdrMode, frameFor, hasQuality, readShared, sharedFile, loadPresets, presetsFailure, loadSettings,
   movePreset, newId, presetEdited, presetOf, savePresets, saveSettings, type BitDepth, type ExportPreset, type Settings,
 } from "./exportSettings";
-import { commands, type Album, type ExportReply, type Value } from "./commands";
+import { commands, type Album, type ExportReply, type TaggedOriginal, type Value } from "./commands";
 import { useExportFormats } from "./useExportFormats";
 
 export const FILE_MANAGER = navigator.userAgent.includes("Windows") ? "Explorer"
@@ -139,7 +139,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, unsavedRemo
   // a generative removal shown on the open photo but not saved, which no
   // export can include; saving is null while it cannot start
   unsavedRemoval?: { imgid: number; name: string; update: boolean; onSave: (() => void) | null } | null;
-  onKeywordsChanged?: () => void;         // the export added keywords to the originals
+  onKeywordsChanged?: (tagged: TaggedOriginal[]) => void; // the export added keywords to these originals
 }) {
   // with several photos selected the dialog starts on them, as Lightroom's
   const [saved, setS] = useState<Settings>(() => {
@@ -684,7 +684,7 @@ export function ExportDialog({ current, selected, shown, canUpscale, unsavedRemo
           keywordsOnOriginal: s.keywordsOnOriginal,
         }), summarize).then((r) => {
         if (!r) return;
-        if (keywordsChanged) onKeywordsChanged?.();
+        if (keywordsChanged) onKeywordsChanged?.(r.tagged ?? []);
         if (reveal && r.written.length) void revealItemInDir(r.written).catch(() => {});
       });
       onClose();

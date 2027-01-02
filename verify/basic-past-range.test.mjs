@@ -51,10 +51,10 @@ function baseState(overrides = {}) {
   return state;
 }
 
-async function openWith(overrides) {
+async function openWith(overrides, reply = {}, ...rest) {
   const state = baseState(overrides);
   globalThis.__invoke = async (cmd) => {
-    if (cmd === 'open_image') return { imgid: 1, sensor_width: 128, sensor_height: 96, orientation: 0, raw: true, ldr: false, fresh: false, edited: true, look: null };
+    if (cmd === 'open_image') return { imgid: 1, sensor_width: 128, sensor_height: 96, orientation: 0, raw: true, ldr: false, fresh: false, edited: true, look: null, ...reply };
     if (cmd === 'get_params') return { modules: state };
     if (cmd === 'history') return [];
     if (cmd === 'masks') return [];
@@ -62,8 +62,17 @@ async function openWith(overrides) {
     if (cmd === 'hsl_custom') return { colors: [] };
     return {};
   };
-  return Session.open('synthetic.arw', null, () => ({ width: 128, height: 96 }), () => {}, (e) => { throw Error(e); });
+  return Session.open('synthetic.arw', null, () => ({ width: 128, height: 96 }), () => {}, (e) => { throw Error(e); }, ...rest);
 }
+
+test("the pad's turn is offered only with a reduced raw, and not to a background photo", async () => {
+  const turn = async (reply, background = false) =>
+    (await openWith({}, reply, background, null, false, () => true)).padTurn;
+  assert.equal(await turn({ reduced: true }), 'due');
+  assert.equal(await turn({ reduced: false }), null);
+  assert.equal(await turn({}), null, 'an engine that does not say');
+  assert.equal(await turn({ reduced: true }, true), null);
+});
 
 // [module, its settings, the control moved, the settings that must stay]
 const CASES = [

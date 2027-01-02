@@ -213,6 +213,34 @@ export function MorfPhotoPrefs() {
     }
   }
 
+  async function setShareEdited(shareEdited: boolean) {
+    const show = (on: boolean) => setSaved(current => current && ({ ...current, shareEdited: on }));
+    setBusy("thumbnails");
+    show(shareEdited);
+    try {
+      await commands.morfPhotoSetShareEdited(shareEdited);
+    } catch {
+      show(!shareEdited);
+      setMessage({ text: t("morfphoto.shareEditedFailed"), error: true });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function setFillEdited(fillEdited: boolean) {
+    const show = (on: boolean) => setSaved(current => current && ({ ...current, fillEdited: on }));
+    setBusy("thumbnails");
+    show(fillEdited);
+    try {
+      await commands.morfPhotoSetFillEdited(fillEdited);
+    } catch {
+      show(!fillEdited);
+      setMessage({ text: t("morfphoto.fillEditedFailed"), error: true });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function rescanLibrary() {
     setBusy("rescan");
     setRescanMessage({ text: t("morfphoto.rescan.starting") });
@@ -236,9 +264,17 @@ export function MorfPhotoPrefs() {
         <PrefSwitch checked={form.enabled} onChange={enabled => { update({ enabled }); commit({ ...form, enabled }); }} disabled={!!busy}
                     aria-label={t("morfphoto.enable")} />
       </PrefRow>
-      <PrefRow label={t("morfphoto.syncThumbnails")} hint={t("morfphoto.syncThumbnailsHint")}>
+      <PrefRow label={t("morfphoto.syncThumbnails")} help={t("morfphoto.syncThumbnailsHint")}>
         <PrefSwitch checked={form.syncThumbnails} onChange={value => void setSyncThumbnails(value)} disabled={!!busy}
                     aria-label={t("morfphoto.syncThumbnails")} />
+      </PrefRow>
+      <PrefRow label={t("morfphoto.shareEdited")} help={t("morfphoto.shareEditedHint")}>
+        <PrefSwitch checked={saved.shareEdited} onChange={value => void setShareEdited(value)} disabled={!!busy}
+                    aria-label={t("morfphoto.shareEdited")} />
+      </PrefRow>
+      <PrefRow label={t("morfphoto.fillEdited")} help={t("morfphoto.fillEditedHint")}>
+        <PrefSwitch checked={saved.fillEdited} onChange={value => void setFillEdited(value)} disabled={!!busy || !saved.shareEdited}
+                    aria-label={t("morfphoto.fillEdited")} />
       </PrefRow>
       <PrefRow label={t("immich.row.url")} hint={/^http:\/\//i.test(settings.url)
         ? <span className="warn">{t("immich.row.url.hint")}</span> : undefined}>
@@ -246,7 +282,7 @@ export function MorfPhotoPrefs() {
                value={form.url} spellCheck={false} onChange={event => updateUrl(event.target.value)}
                onBlur={() => commit()} />
       </PrefRow>
-      <PrefRow label={t("morfphoto.paste.label")} hint={t("morfphoto.paste.hint")}>
+      <PrefRow label={t("morfphoto.paste.label")} help={t("morfphoto.paste.hint")}>
         <div className="pref-inline">
           {pasteOpen ? <>
             <input className="field" type="text" autoFocus spellCheck={false} disabled={!!busy}
@@ -265,7 +301,7 @@ export function MorfPhotoPrefs() {
         </div>
         {pasteError && <p role="alert" className="pref-hint warn">{pasteError}</p>}
       </PrefRow>
-      <PrefRow label={t("immich.row.key")} hint={t("morfphoto.keyHint")}>
+      <PrefRow label={t("immich.row.key")} help={t("morfphoto.keyHint")}>
         <div className="pref-inline">
           {storedForOrigin && !replace
             ? <><span className="pill ok">{t("immich.key.stored")}</span>
@@ -280,12 +316,12 @@ export function MorfPhotoPrefs() {
       </PrefRow>
     </PrefCard>
     <PrefCard title={t("morfphoto.mapping")}>
-      <PrefRow label={t("morfphoto.serverPath")} hint={t("morfphoto.serverPathHint")}>
+      <PrefRow label={t("morfphoto.serverPath")} help={t("morfphoto.serverPathHint")}>
         <input className="field" aria-label={t("morfphoto.serverPath")} disabled={!!busy} spellCheck={false}
                value={form.serverPath} onChange={event => update({ serverPath: event.target.value })}
                onBlur={() => commit()} />
       </PrefRow>
-      <PrefRow label={t("immich.row.local")} hint={t("morfphoto.localPathHint")}>
+      <PrefRow label={t("immich.row.local")} help={t("morfphoto.localPathHint")}>
         <div className="pref-inline">
           <input className="field" ref={localRef} aria-label={t("immich.row.local")} disabled={!!busy} spellCheck={false}
                  value={form.localPath} onChange={event => { update({ localPath: event.target.value }); setPasted(false); }}
@@ -304,7 +340,7 @@ export function MorfPhotoPrefs() {
       {settings.enabled && !ready && <p role="status" className="pref-hint warn">{t("morfphoto.incomplete")}</p>}
     </PrefCard>
     {saved.settings.enabled && <PrefCard title={t("morfphoto.rescan.title")}>
-      <PrefRow label={t("morfphoto.rescan.label")} hint={t("morfphoto.rescan.hint")}>
+      <PrefRow label={t("morfphoto.rescan.label")} help={t("morfphoto.rescan.hint")}>
         <button className="btn" disabled={!!busy || changed} onClick={() => void rescanLibrary()}>
           {busy === "rescan" ? t("morfphoto.rescan.starting") : t("morfphoto.rescan.button")}
         </button>

@@ -1266,6 +1266,38 @@ impl CatalogIndex {
         })
     }
 
+    /// Restore the real edited fingerprint after an incomplete reply without
+    /// publishing its partial JSON or capture values. The CAS rejects stale
+    /// replies. Last-good values survive only for the same file state; a changed
+    /// fingerprint drops them so folder reads cannot accept them as current.
+    pub fn finish_incomplete_metadata(&self, row: &PendingAnalysis, edited: &str) -> Result<bool, String> {
+        let edited = edited.to_string();
+        let row = row.clone();
+        self.db.exec_priority(move |conn| {
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            let updated = tx
+                .execute(
+                    "UPDATE variants SET edited_fingerprint=?1,
+                     metadata_json=CASE WHEN edited_fingerprint=?1 THEN metadata_json ELSE NULL END,
+                     capture_time_ns=CASE WHEN edited_fingerprint=?1 THEN capture_time_ns ELSE NULL END,
+                     capture_time_raw=CASE WHEN edited_fingerprint=?1 THEN capture_time_raw ELSE NULL END,
+                     tz_offset=CASE WHEN edited_fingerprint=?1 THEN tz_offset ELSE NULL END,
+                     metadata_refresh=1,updated_at=unixepoch()
+                     WHERE id=?2 AND photo_id=?3 AND edited_fingerprint=?4
+                     AND EXISTS(SELECT 1 FROM photos WHERE id=?3 AND original_fingerprint=?5)",
+                    params![edited, row.variant_id, row.asset_id, row.edited, row.original],
+                )
+                .map_err(|e| e.to_string())?
+                == 1;
+            if updated && edited != row.edited {
+                tx.execute("DELETE FROM analyses WHERE variant_id=?1 AND subject='edited'", [row.variant_id])
+                    .map_err(|e| e.to_string())?;
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+            Ok(updated)
+        })
+    }
+
     pub fn pending_analyses(&self, after: i64, limit: u32) -> Result<Vec<PendingAnalysis>, String> {
         let conn = self.db.read().map_err(|e| e.to_string())?;
         let roots = root_map(&conn)?;
@@ -1305,12 +1337,12 @@ impl CatalogIndex {
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
 
-    pub fn pending_analysis_paths(&self, after: i64, limit: u32) -> Result<Vec<(i64, String, bool, bool)>, String> {
+    pub fn pending_analysis_paths(&self, after: i64, limit: u32) -> Result<Vec<PendingAnalysis>, String> {
         let conn = self.db.read().map_err(|e| e.to_string())?;
         let roots = root_map(&conn)?;
         let mut query = conn
             .prepare(concat!(
-                "SELECT v.id,p.source_id,p.rel_path,(v.metadata_json IS NULL OR v.metadata_refresh),e.embedding IS NULL AND fe.owner_id IS NULL ",
+                "SELECT v.id,v.photo_id,p.source_id,p.rel_path,v.copy_key,COALESCE(p.original_fingerprint,''),v.edited_fingerprint,e.embedding IS NULL AND fe.owner_id IS NULL,(v.metadata_json IS NULL OR v.metadata_refresh) ",
                 pending_analysis_from!(),
                 " ORDER BY v.id LIMIT ?2"
             ))
@@ -1326,9 +1358,18 @@ impl CatalogIndex {
                     RENDER_FAILURE_RETRY.as_secs() as i64
                 ],
                 |r| {
-                    let sid: i64 = r.get(1)?;
-                    let rel: String = r.get(2)?;
-                    Ok((r.get(0)?, photo_abs_path(&roots, sid, &rel), r.get(3)?, r.get(4)?))
+                    let sid: i64 = r.get(2)?;
+                    let rel: String = r.get(3)?;
+                    Ok(PendingAnalysis {
+                        variant_id: r.get(0)?,
+                        asset_id: r.get(1)?,
+                        path: photo_abs_path(&roots, sid, &rel),
+                        copy_key: r.get(4)?,
+                        original: r.get(5)?,
+                        edited: r.get(6)?,
+                        needs_edited: r.get(7)?,
+                        needs_metadata: r.get(8)?,
+                    })
                 },
             )
             .map_err(|e| e.to_string())?;
@@ -2012,6 +2053,41 @@ mod tests {
             .unwrap();
         assert_eq!(retimed.capture_time_ns, None);
         assert_eq!(retimed.timezone_offset_seconds, None);
+    }
+
+    #[test]
+    fn incomplete_fingerprint_change_drops_stale_folder_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let photo = dir.path().join("a.jpg");
+        std::fs::write(&photo, b"photo").unwrap();
+        let path = photo.to_string_lossy().into_owned();
+        let cache = CatalogIndex::open(&dir.path().join("cache.sqlite")).unwrap();
+        let variant = cache
+            .upsert_variant(&path, "", "original", "edit-1", Some(12), Some("time1"), Some(60))
+            .unwrap();
+        cache.store_metadata(variant.id, "{\"rating\":4}").unwrap();
+        assert_eq!(cache.path_metadata(&path).unwrap().len(), 1);
+
+        let row = cache.pending_analyses(0, 8).unwrap().remove(0);
+        assert!(cache.finish_incomplete_metadata(&row, "edit-1").unwrap());
+        assert_eq!(cache.metadata(variant.id).unwrap().as_deref(), Some("{\"rating\":4}"),
+                   "the same file state keeps its last-good values");
+        let same = cache.variant(&path, "").unwrap().unwrap();
+        assert_eq!(same.capture_time_ns, Some(12));
+        assert_eq!(same.capture_time_raw.as_deref(), Some("time1"));
+        assert_eq!(same.timezone_offset_seconds, Some(60));
+
+        let row = cache.pending_analyses(0, 8).unwrap().remove(0);
+        assert!(cache.finish_incomplete_metadata(&row, "edit-2").unwrap());
+        assert_eq!(cache.metadata(variant.id).unwrap(), None,
+                   "a changed sidecar cannot inherit the old JSON");
+        let changed = cache.variant(&path, "").unwrap().unwrap();
+        assert_eq!(changed.edited_fingerprint, "edit-2");
+        assert_eq!(changed.capture_time_ns, None);
+        assert_eq!(changed.capture_time_raw, None);
+        assert_eq!(changed.timezone_offset_seconds, None);
+        assert!(cache.path_metadata(&path).unwrap().is_empty(),
+                "folder reads cannot accept stale JSON as current");
     }
 
     #[test]

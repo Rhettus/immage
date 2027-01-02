@@ -95,16 +95,20 @@ jobs:
       - run: sh scripts/build.sh configure
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: cmake --build build --target lib_darktable
+      # with its modules, which the metadata checks below load at run time;
+      # the engine target does not depend on them
+      - run: cmake --build build --target lib_darktable lib/darktable/plugins/all
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: c-cpp
           build-mode: manual
       # ccache off: a cache hit never runs the compiler, so CodeQL would not
       # see the file
-      - run: cmake --build build --target darktable-engine
+      - run: cmake --build build --target darktable-engine immage-thumbnail-check
         env:
           CCACHE_DISABLE: 1
+      - name: metadata regression checks
+        run: python3 -I verify/capture-metadata.py --engine build/bin/darktable-engine
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:c-cpp

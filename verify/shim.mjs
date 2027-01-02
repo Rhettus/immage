@@ -8,7 +8,7 @@
 // below does the same
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -84,6 +84,8 @@ export const enginePid = () => engine?.pid ?? null;
 
 // one request at a time, as the Rust layer's Mutex<Engine> serializes them
 let chain = Promise.resolve();
+// the sharp renders numbered so far (session_cmds.rs, render)
+let sharpRenders = 0;
 export function request(req) {
   const run = () => new Promise((resolve, reject) => {
     // an engine that has exited has already failed what it was waiting on,
@@ -100,6 +102,9 @@ export function request(req) {
   chain = p.catch(() => {});
   return p;
 }
+
+// a line the engine's reader takes at once, with no reply (cancel_base)
+export const sendAtOnce = (req) => { engine.stdin.write(JSON.stringify(req) + "\n"); };
 
 // a request the engine serves off its main loop (main.rs, Tagged): sent at
 // once, beside whatever request() waits on, and answered by its tag
@@ -200,6 +205,23 @@ const pdfChoice = (name) => {
   pdfDir ??= mkdtempSync(join(tmpdir(), "immage-pdf-"));
   return join(pdfDir, name);
 };
+// the engine's `set` request for a ModuleEdit, as ModuleEdit::request builds it
+const setRequest = ({ op, params, enabled, after, before, instance, priority, mask, anchored, invert, opacity, refine }) => {
+  const req = { cmd: "set", op, params, enabled };
+  if (after != null) req.after = after;
+  if (before != null) req.before = before;
+  if (instance != null) req.instance = instance;
+  if (priority != null) req.priority = priority;
+  if (anchored != null) req.anchored = anchored;
+  if (mask != null) {
+    req.mask = mask;
+    req.invert = invert ?? false;
+    if (opacity != null) req.opacity = opacity;
+    if (refine != null) req.refine = refine;
+  }
+  return req;
+};
+
 const COMMANDS = {
   display_scale: () => (screen.scale === "error" ? Promise.reject(new Error("not on a screen yet")) : screen.scale),
   meta: ({ imgid }) => request({ cmd: "meta", imgid }),
@@ -215,7 +237,21 @@ const COMMANDS = {
     ...(editOnly ? { pipe: "none", needs_decoded: editOnly === "decoded" } : {}) }),
   close_image: () => request({ cmd: "close" }).catch((e) => { if (e?.message !== "no image open") throw e; }),
   module_schema: ({ op }) => request({ cmd: "module_schema", op }),
+  // the size, the reply's statistics, then the map, as edit_cmds.rs frames them
+  zones: async ({ width, height, transition, stage }) => {
+    const stats = Buffer.from(JSON.stringify(await request({ cmd: "zones", width, height, transition, stage, out: range })));
+    const head = Buffer.alloc(12);
+    [width, height, stats.length].forEach((v, k) => head.writeUInt32LE(v, 4 * k));
+    return new Uint8Array(Buffer.concat([head, stats, readFileSync(range)])).buffer;
+  },
+  agx_auto: () => request({ cmd: "agx_auto" }),
+  match_camera: ({ imgid, exposure, fields }) => request({ cmd: "match_camera", imgid, exposure, fields }),
   get_params: ({ modules }) => request({ cmd: "get", modules }),
+  // session_cmds.rs match_stamp
+  match_stamp: ({ path }) => ["", "JPG", "jpg", "JPEG", "jpeg", "Jpg"].map((ext) => {
+    const m = statSync(ext ? path.replace(/[^.]*$/, ext) : path, { throwIfNoEntry: false });
+    return m ? `${m.size}:${m.mtimeMs}` : "";
+  }).join("|"),
   color_profiles: () => request({ cmd: "color_profiles" }),
   history: async ({ saved } = {}) => (await request({ cmd: "history", saved: saved ?? false })).items,
   presets: ({ op, priority, action, name, version, imgid }) => request({ cmd: "presets", op, priority, action, name, version, imgid }),
@@ -247,34 +283,22 @@ const COMMANDS = {
     return r;
   },
   combine: ({ name, members, ranges }) => request({ cmd: "combine", name, members, ranges: ranges ?? null }),
-  set_params: ({ edit: { op, params, enabled, after, before, instance, priority, mask, anchored, invert, opacity, refine } }) => {
-    const req = { cmd: "set", op, params, enabled };
-    if (after != null) req.after = after;
-    if (before != null) req.before = before;
-    if (instance != null) req.instance = instance;
-    if (priority != null) req.priority = priority;
-    if (anchored != null) req.anchored = anchored;
-    if (mask != null) {
-      req.mask = mask;
-      req.invert = invert ?? false;
-      if (opacity != null) req.opacity = opacity;
-      if (refine != null) req.refine = refine;
-    }
-    return request(req);
-  },
-  // a move's module edits go first, as set_params would send them
-  render: async ({ request: { width, height, scale, x, y, skip, draft, have, edits } }) => {
-    for (const e of edits ?? []) {
-      const set = { cmd: "set" };
-      for (const k of ["op", "params", "enabled", "after", "before", "instance"]) if (e[k] != null) set[k] = e[k];
-      await request(set);
-    }
-    const req = { cmd: "render", width, height, rgba: frame };
+  set_params: ({ edit }) => request(setRequest(edit)),
+  // a move's module edits go first, as set_params sends them
+  render: async ({ request: { width, height, scale, x, y, skip, draft, reduced, quick, warmup, have, edits, cancelable } }) => {
+    // numbered before it waits, as session_cmds.rs does, so cancel_render reaches it
+    const id = cancelable && !draft ? ++sharpRenders : 0;
+    for (const e of edits ?? []) await request(setRequest(e));
+    const req = { cmd: "render", width, height, ...(warmup ? { warmup } : { rgba: frame }) };
+    if (id) req.id = id;
     if (skip) req.skip = skip;
     if (draft) req.draft = true;
+    if (draft && reduced) req.reduced = true;
+    if (draft && quick) req.quick = true;
     if (have) req.have = have;
     if (scale != null) Object.assign(req, { scale, x: x ?? 0, y: y ?? 0 });
-    return framed(await request(req));
+    const reply = await request(req);
+    return framed(warmup ? { ...reply, kept: true, width: 0, height: 0 } : reply);
   },
   // an 8-byte header, width and height, then RGBA
   preview: async ({ size, edits, withLook, look }) => {
@@ -309,6 +333,14 @@ const COMMANDS = {
   look_apply: async ({ path }) => (await request({ cmd: "look", path })).look,
   // only the idle base can be canceled, and the harness never asks for one
   cancel_base: () => Promise.resolve(),
+  // installed: in startEngine's models folder
+  ai_model_status: async ({ id }) => ({ installed: !!models.dir && existsSync(join(models.dir, id, "config.json")), bytes: 0, download_bytes: 0 }),
+  // the tests that need the Subject model run it whatever is free
+  subject_model_fits: async () => true,
+  // written past the queue, as engine.rs does: the render it stops holds the engine
+  cancel_render: async () => {
+    if (sharpRenders) engine.stdin.write(JSON.stringify({ cmd: "cancel_render", id: sharpRenders }) + "\n");
+  },
   // a model is copied from models.source in place of the download
   ai_model_ensure: async ({ id }) => {
     if (!existsSync(join(models.dir, id, "config.json"))) cpSync(join(models.source, id), join(models.dir, id), { recursive: true });
@@ -324,6 +356,11 @@ const COMMANDS = {
   // the main loop renders the model's input and answers, then the AI thread
   ai_object: ({ points, box, inset, backdrop, pixels }) =>
     aiOutline({ cmd: "ai_object", points, ...(box ? { box } : {}), ...(inset === false ? { inset } : {}) }, backdrop, pixels),
+  // Mood's subject: the object and the model's other candidates (ai_cmds.rs)
+  ai_object_candidates: async ({ points, box, pixels }) => {
+    const r = await onEngineThread({ cmd: "ai_object", points, candidates: true, ...(box ? { box } : {}), ...(pixels ? { pixels: true } : {}) });
+    return { paths: r.paths, pixels: r.pixels ?? null, candidates: r.candidates ?? null, chosen: r.chosen ?? null };
+  },
   ai_mask: ({ kind, range, inset, backdrop, pixels }) =>
     aiOutline({ cmd: "ai_mask", kind, ...(range ? { range } : {}), ...(inset === false ? { inset } : {}) }, backdrop, pixels),
   ai_depth: ({ size }) => onEngineThread({ cmd: "ai_depth", size }),
@@ -333,6 +370,18 @@ const COMMANDS = {
   pano_merge: ({ imgids, projection, crop }) => requestTagged({ cmd: "pano_merge", imgids, projection, crop }),
   pano_can_merge: async () => (await request({ cmd: "version" })).pano ?? false,
   meta_set: ({ imgid, fields }) => request({ cmd: "meta_set", imgid, ...fields }),
+  // Engine-level checks supply the current imgid; the app's Rust commands
+  // resolve their cached path+version handle before sending these requests.
+  location_get: async ({ imgid }) => {
+    const location = (await request({ cmd: "meta", imgid })).image.location;
+    return { current: location ? {
+      latitude: location.latitude, longitude: location.longitude, elevation: location.elevation ?? null,
+    } : null };
+  },
+  location_set: ({ imgid, path, version, epoch, expected, after, restoring, force }) => request({
+    cmd: "location_set", imgid, path, version, epoch, expected, after,
+    restoring: restoring ?? false, force: force ?? false,
+  }),
   // the Print panel, as main.rs sends it (engine/print.c)
   rasterfile_info: ({ priority }) => request({ cmd: "rasterfile_info", priority }),
   rasterfile_import: ({ priority, path }) => request({ cmd: "rasterfile_import", priority, ...(path != null ? { path } : {}) }),

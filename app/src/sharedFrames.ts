@@ -91,6 +91,8 @@ export async function renderFrame(args: RenderRequest): Promise<ArrayBuffer> {
     });
     return reply;
   };
+  // A warm-up has no pixels and does not change the active transport.
+  if (args.warmup) return call(args);
   if (!sharedFramesAvailable || failed || !loadSharedFrames()) {
     last = "invoke";
     event("transport.selected", { transport:"invoke", available:sharedFramesAvailable, failed });

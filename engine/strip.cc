@@ -30,6 +30,7 @@
 #include <stdexcept>
 #include <string>
 #include <map>
+#include <memory>
 #include <algorithm>
 #include <initializer_list>
 #include <utility>
@@ -44,8 +45,13 @@
 #pragma GCC diagnostic pop
 
 #include "common/darktable.h"
+#include "common/datetime.h"
 #include "recipe.h"
 #include "strip.h"
+
+// exif.cc: the photo's metadata, from the start of the file alone where its
+// format allows. holds darktable's exiv2 lock only while it parses
+std::unique_ptr<Exiv2::Image> dt_exif_open_metadata(const char *path);
 
 // darktable's exiv2 calls hold this lock (exif.cc's Lock): exiv2 is not
 // safe to call from two threads, and the engine's prefetch reads raws on
@@ -1137,6 +1143,27 @@ static bool _sidecar_content(const char *path, std::map<std::string, std::string
   return true;
 }
 
+gboolean metadata_same_shot(const char *raw, const char *jpeg)
+{
+  try
+  {
+    _lock lock;
+    auto a = Exiv2::ImageFactory::open(raw), b = Exiv2::ImageFactory::open(jpeg);
+    a->readMetadata();
+    b->readMetadata();
+    for(const char *name : { "Exif.Image.Model", "Exif.Photo.DateTimeOriginal", "Exif.Image.Software" })
+    {
+      const auto x = a->exifData().findKey(Exiv2::ExifKey(name)), y = b->exifData().findKey(Exiv2::ExifKey(name));
+      const std::string p = x == a->exifData().end() ? "" : x->toString(), q = y == b->exifData().end() ? "" : y->toString();
+      // some cameras pad their names with spaces or NULs, in one of the two
+      const auto end = [](const std::string &s) { return s.find_last_not_of(std::string(" \0", 2)) + 1; };
+      if(p.substr(0, end(p)) != q.substr(0, end(q))) return FALSE;
+    }
+    return TRUE;
+  }
+  catch(const std::exception &) { return FALSE; }
+}
+
 gboolean sidecar_adds_nothing(const char *path, const char *fresh)
 {
   try
@@ -1150,16 +1177,44 @@ gboolean sidecar_adds_nothing(const char *path, const char *fresh)
 
 // Called on request/import threads. Cache source metadata across virtual copies
 // and repeated meta replies; source changes invalidate it, sidecar edits do not.
-char *camera_source_metadata(const char *path, char **capture, char **offset)
+// Exiv2 strings are byte sequences. Check their length before converting to
+// C strings, where an embedded NUL would silently truncate the value.
+gboolean metadata_text_valid(const char *text, gssize length)
+{
+  if(!text || !g_utf8_validate(text, length, nullptr)) return FALSE;
+  // An explicit length is a bound, not a promise of a terminating NUL;
+  // g_utf8_validate rejects a NUL inside that bound. Keep the old stop-at-NUL
+  // control scan for C strings without reading past either form.
+  if(length < 0)
+  {
+    for(const char *p = text; *p; p++)
+      if(g_ascii_iscntrl(*p) && *p != '\n' && *p != '\r' && *p != '\t') return FALSE;
+  }
+  else
+  {
+    for(gssize i = 0; i < length && text[i]; i++)
+      if(g_ascii_iscntrl(text[i]) && text[i] != '\n' && text[i] != '\r' && text[i] != '\t') return FALSE;
+  }
+  return TRUE;
+}
+
+static bool valid_offset(const std::string &s)
+{
+  return s.size() == 6 && (s[0] == '+' || s[0] == '-') && s[3] == ':'
+         && g_ascii_isdigit(s[1]) && g_ascii_isdigit(s[2]) && s.compare(1, 2, "23") <= 0
+         && g_ascii_isdigit(s[4]) && s[4] <= '5' && g_ascii_isdigit(s[5]);
+}
+
+char *camera_source_metadata(const char *path, char **capture, char **offset, const char **issue, guint *issues)
 {
   if(capture) *capture = g_strdup("");
   if(offset) *offset = g_strdup("");
+  if(issues) *issues = 0;
   // A stale or offline NAS path can block in stat; do not hold the global
   // Exiv2/cache lock while waiting on filesystem metadata.
   GStatBuf st;
   if(g_stat(path, &st)) return g_strdup("");
-  _lock lock; // Protect both Exiv2 and the cache across request/import threads.
-  struct Entry { std::string stamp, serial, capture, offset; };
+  struct Entry { std::string stamp, serial, capture, offset; const char *issue; guint issues; };
   static std::map<std::string, Entry> cache;
   std::string stamp = std::to_string(st.st_mtime) + ":" + std::to_string(st.st_ctime) + ":" + std::to_string(st.st_size);
 #if defined(__APPLE__)
@@ -1167,20 +1222,39 @@ char *camera_source_metadata(const char *path, char **capture, char **offset)
 #elif defined(G_OS_UNIX)
   stamp += ":" + std::to_string(st.st_mtim.tv_nsec) + ":" + std::to_string(st.st_ctim.tv_nsec);
 #endif
-  const auto hit = cache.find(path);
-  if(hit != cache.end() && hit->second.stamp == stamp)
   {
-    if(capture) { g_free(*capture); *capture = g_strdup(hit->second.capture.c_str()); }
-    if(offset) { g_free(*offset); *offset = g_strdup(hit->second.offset.c_str()); }
-    return g_strdup(hit->second.serial.c_str());
+    _lock lock; // the cache is shared by the request and import threads
+    const auto hit = cache.find(path);
+    if(hit != cache.end() && hit->second.stamp == stamp)
+    {
+      if(issue && hit->second.issue) *issue = hit->second.issue;
+      if(issues) *issues = hit->second.issues;
+      if(capture) { g_free(*capture); *capture = g_strdup(hit->second.capture.c_str()); }
+      if(offset) { g_free(*offset); *offset = g_strdup(hit->second.offset.c_str()); }
+      return g_strdup(hit->second.serial.c_str());
+    }
   }
+  // takes Exiv2's lock itself, and only while it parses, not while it reads
+  std::unique_ptr<Exiv2::Image> image;
+  bool unread = false;
+  try { image = dt_exif_open_metadata(path); }
+  catch(const Exiv2::Error &e)
+  {
+    unread = e.code() != Exiv2::ErrorCode::kerFileContainsUnknownImageType;
+  }
+  catch(const std::exception &) { unread = true; }
+  _lock lock; // Protect both Exiv2 and the cache across request/import threads.
   std::string serial, raw, zone;
+  const char *bad = nullptr;
+  guint found = 0;
+  const auto mark = [&](const char *field, guint bit) { bad = field; found |= bit; };
+  // Immage can read formats Exiv2 does not know. Missing metadata support is
+  // not damage; genuine Exiv2 read/parse failures still mark the source.
+  if(unread) mark("EXIF", CAMERA_SOURCE_ISSUE_EXIF);
   try
   {
-    auto image = Exiv2::ImageFactory::open(path);
     if(image)
     {
-      image->readMetadata();
       const auto &exif = image->exifData();
       auto it = exif.findKey(Exiv2::ExifKey("Exif.Photo.BodySerialNumber"));
       if(it == exif.end()) it = exif.findKey(Exiv2::ExifKey("Exif.Image.CameraSerialNumber"));
@@ -1193,13 +1267,43 @@ char *camera_source_metadata(const char *path, char **capture, char **offset)
       raw = text("Exif.Photo.DateTimeOriginal");
       if(raw.empty()) raw = text("Exif.Image.DateTimeOriginal");
       auto subsec = text("Exif.Photo.SubSecTimeOriginal");
-      if(!raw.empty() && !subsec.empty() && subsec.size() <= 32
-         && subsec.find_first_not_of("0123456789") == std::string::npos) raw += "." + subsec;
+      // A camera whose clock was never set uses either all zeroes or blanks.
+      // These are absent values, not damage; library.c supplies file mtime.
+      if(raw == "0000:00:00 00:00:00" || raw == "    :  :     :  :  ") raw.clear();
+      if(!raw.empty())
+      {
+        dt_datetime_t date;
+        if(raw.size() != 19 || raw[4] != ':' || raw[7] != ':' || raw[10] != ' '
+           || !metadata_text_valid(raw.c_str(), raw.size()) || !dt_datetime_exif_to_numbers(&date, raw.c_str()))
+        {
+          mark("capture_time_raw", CAMERA_SOURCE_ISSUE_CAPTURE_TIME);
+          raw.clear();
+        }
+        else if(!subsec.empty())
+        {
+          if(subsec.size() <= 32 && subsec.find_first_not_of("0123456789") == std::string::npos)
+            raw += "." + subsec;
+          else mark("SubSecTimeOriginal", CAMERA_SOURCE_ISSUE_SUBSEC);
+        }
+      }
       zone = text("Exif.Photo.OffsetTimeOriginal");
 
     }
   }
-  catch(const Exiv2::Error &) { /* Missing or unsupported metadata is unknown. */ }
+  catch(const std::exception &) { mark("EXIF", CAMERA_SOURCE_ISSUE_EXIF); }
+  // EXIF uses spaces for an unknown offset. Preserve the original sentinel.
+  if(!zone.empty() && zone != "   :  " && !valid_offset(zone))
+  {
+    zone.clear();
+    mark("capture_offset", CAMERA_SOURCE_ISSUE_OFFSET);
+  }
+  if(!metadata_text_valid(serial.c_str(), serial.size()))
+  {
+    serial.clear();
+    mark("body_serial", CAMERA_SOURCE_ISSUE_SERIAL);
+  }
+  if(issue && bad) *issue = bad;
+  if(issues) *issues = found;
   gchar *trimmed = g_strdup(serial.c_str());
   g_strstrip(trimmed);
   serial = trimmed;
@@ -1208,10 +1312,10 @@ char *camera_source_metadata(const char *path, char **capture, char **offset)
   if(serial == "n/a" || serial == "Unknown" || serial == "unknown"
      || (!serial.empty() && serial.find_first_not_of("0 ") == std::string::npos)) serial.clear();
   if(cache.size() >= 4096) cache.clear();
-  cache[path] = { stamp, serial, raw, zone };
+  cache[path] = { stamp, serial, raw, zone, bad, found };
   if(capture) { g_free(*capture); *capture = g_strdup(raw.c_str()); }
   if(offset) { g_free(*offset); *offset = g_strdup(zone.c_str()); }
   return g_strdup(serial.c_str());
 }
 
-char *camera_body_serial(const char *path) { return camera_source_metadata(path, nullptr, nullptr); }
+char *camera_body_serial(const char *path) { return camera_source_metadata(path, nullptr, nullptr, nullptr, nullptr); }

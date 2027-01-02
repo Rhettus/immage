@@ -79,7 +79,7 @@ KNOWN = {
 # not fuzzed: real printing, network, ends the session
 SKIP_FUZZ = {'print', 'spektra_fetch', 'quit'}
 # answered by nobody: the reader thread takes them and writes no reply
-NO_REPLY = {'cancel_base', 'merge_cancel'}
+NO_REPLY = {'cancel_base', 'cancel_render', 'merge_cancel'}
 TAGGED_FUZZ = {'thumb', 'export', 'import', 'hdr_merge', 'pano_merge', 'pano_preview'}
 
 
@@ -458,6 +458,8 @@ MALFORMED = [
     (b'{"cmd":"thumb","tag":"x"}\n', 'tagged thumb, tag a string, no fields'),
     (b'{"cmd":"cancel_base","id":"x"}\n', 'cancel_base with a string id'),
     (b'{"cmd":"cancel_base"}\n', 'cancel_base alone'),
+    (b'{"cmd":"cancel_render","id":"x"}\n', 'cancel_render with a string id'),
+    (b'{"cmd":"cancel_render"}\n', 'cancel_render alone'),
     (b'{"cmd":"merge_cancel","job":[]}\n', 'merge_cancel with an array job'),
     (b'{"cmd":"no_such_command","tag":1}\n', 'tagged unknown command'),
     (b'{"cmd":"import","tag":3,"files":"x"}\n', 'tagged import, files a string'),
@@ -482,7 +484,7 @@ def run_malformed(eng, report, timeout):
     for data, what in MALFORMED:
         label = f'malformed line: {what}'
         expect = 2 if what.startswith('two requests') else 1
-        lax = any(w in data[:200].decode('latin-1') for w in ('"tag"', 'cancel_base', 'merge_cancel'))
+        lax = any(w in data[:200].decode('latin-1') for w in ('"tag"', 'cancel_base', 'cancel_render', 'merge_cancel'))
         try:
             before = getattr(eng, 'stale', 0)
             eng.send_raw(data)

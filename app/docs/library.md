@@ -16,7 +16,7 @@ Browse folders in the grid or filmstrip, rate, label, keyword, edit, and organiz
 <a id="folders"></a>
 ## Add and browse folders
 
-- **Add:** Click **+ Add folder…** in the **Folders** card or drag folders into Immage. **Include subfolders** is off by default. Use refresh for external changes.
+- **Add:** Click **+ Add folder…** in the **Folders** card or drag folders into Immage. **Include subfolders** is off by default. Use refresh for external changes. If you fold the **Folders** card, it opens again at the folder you are viewing.
 - **Folder menu:** Right-click for **New Folder…**, **Show in Finder** (Explorer on Windows, file manager on Linux), **Add to Library Index…** ([Library Index](library-index.md)), or **Remove from List**.
 - **Network shares:** Mapped to Immich or Immage Accelerator. Without Accelerator, disconnected shares are unbrowsable. With Accelerator, synced offline thumbnails appear.
 - **Performance:** Slow shares prioritize your active photo or edits; background reads yield to editing.
@@ -33,16 +33,33 @@ See [Tethering](tethering.md) for camera pairing, live view, capture review, sho
 ### Folder details kept between visits
 
 - Keeps a rebuildable local index of metadata, ratings, labels, keywords, camera details, and Smart search embeddings.
-- **Preferences › General › Library Index:** Manage automatic indexing, excluded folders, background analysis, clearing embeddings, and rebuilding the index. Background Smart search uses **Preferences › General › Smart search (CLIP)**.
+- **Preferences › General › Library Index:** Manage automatic indexing, excluded folders, background analysis, clearing embeddings, and rebuilding the index. Background Smart search uses **Preferences › General › AI models › Smart search (CLIP)**.
 - **Find:** Searches local metadata without servers. Smart search uses Accelerator, Immich, then local CLIP. **Show more like this** excludes the source photo and virtual copies.
 
 <a id="thumbnail-previews"></a>
 ### View photo previews
 
-Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back to smaller embedded previews (softer, uneditable). Edited photos require rendered thumbnails. Immage saves each one and shows it at once the next time. If the photo has changed, the old thumbnail stays until the new one is ready.
+Uses embedded JPEG/TIFF previews in grid/filmstrip. Unsupported RAWs fall back to smaller embedded previews (softer, uneditable). Edited photos require rendered thumbnails. Immage saves each one and shows it at once the next time. If the photo has changed, the old thumbnail stays until the new one is ready. A solid file type tag with a sliders icon shows that a photo has edits.
 
 <a id="metadata-reads-and-library-workers"></a>
 ### Metadata and worker settings
+
+If Immage can’t read part of a photo’s metadata, the photo stays in the grid.
+You can open and edit it. After the folder loads, the notice names the affected
+photo. For several photos, choose **Show filenames**. Files Immage skips are
+listed separately. Choose **Dismiss** to close the notice.
+A readable format without metadata support does not produce this warning.
+Immage leaves unreadable information out of the display. It makes no automatic
+repairs to the photo or its sidecar. Preferences does not fill an unreadable
+Creator or Copyright field or change an unreadable keyword list, but can still
+fill other readable fields.
+
+If an unreadable field prevents saving, the error names each affected field.
+In the **Metadata** panel, type a new value for each named field and save again.
+A failed save leaves the original photo and the previous sidecar unchanged.
+The same named fields must be replaced before **Start over** or
+**Reset Adjustments**. Immage checks every selected photo before removing any
+history; see [Start over](history-and-sync.md#start-over).
 
 **Preferences > Performance > Memory > Library workers** sets concurrent metadata reads, thumbnails, and transfers (default 2). Unanswered photos timeout at 30 seconds.
 
@@ -189,13 +206,13 @@ Named searches accessible via sidebar or shortcuts. Right-click for rename, upda
 
 A stack keeps a RAW photo, its camera JPEG or HEIF, and the DNG made by **AI Denoise** or generative removal together. For Bayer and X-Trans RAWs, both tools update the same enhanced DNG.
 
-- Turn on **Stack RAW, JPEG and DNG versions as one photo** in **Preferences › General**.
+- Select the stack button in the bottom toolbar of the Library grid to stack or unstack all photos. Immage remembers this choice on startup and uses it in both the grid and the editor, including the filmstrip and arrow keys.
 - The top photo of a stack is the finished DNG when there is one. The grid shows it, opens it and exports it. If your filters hide every DNG, the RAW is on top.
 - To get back to the RAW or the JPEG, click the format badge (`DNG+ARW ▸`) and expand the stack. Click the badge again to collapse the stack.
 - A rating, color label, reject or delete on a collapsed stack changes every file in the stack. In an expanded stack, it changes only the files you select.
 - Batch **AI Denoise**, DxO PureRAW and HDR merge use the camera's RAW from a collapsed stack, even when a DNG is on top. **AI Denoise** in the editor uses the photo that is open.
 - **Auto Cull** compares the camera's RAW photos.
-- Use the bottom toolbar button to stack or unstack all photos in the view. When you unstack photos in a filter or in search results, the grid shows every file of each matching photo, even when only one file matches. Filters for file type and rejected photos still hide files.
+- When you unstack photos in a filter or in search results, the grid shows every file of each matching photo, even when only one file matches. Filters for file type and rejected photos still hide files.
 
 <a id="virtual-copies"></a>
 ## Create virtual copies
@@ -263,7 +280,81 @@ Select photos, choose **Adjust Capture Time…**, enter correct time for referen
 <a id="location"></a>
 ### Set a photo’s location
 
-Enter lat/long decimal degrees in the Metadata panel or use **Show map** (expand/collapse). Apply saves to XMP sidecar. Optional Geoapify API key in **Preferences › General › Map search** enables place-name search.
+Add or correct the coordinates saved with a local photo.
+
+1. Select the photo and open the **Metadata** card.
+2. Under **Location**, enter the latitude and longitude in decimal degrees.
+   Or select **Show map**, then click the map or drag the pin. Place-name search
+   needs a Geoapify API key in **Preferences › General › Map search**.
+3. Select **Apply**. Immage saves the location in the photo’s XMP sidecar. Select
+   **Remove location** to clear it.
+
+With several photos selected, **Metadata** can apply one shared location after
+confirmation. To stage different places and review each photo’s result, use
+**Geotag** instead.
+
+#### Set several photos’ locations
+
+Stage the exact selected versions as one or more draft places, then apply them
+after review.
+
+1. Select photos in the grid. Open **Map** under **People** and choose
+   **Geotag**. Map browsing and trip playback remain in **Places**.
+2. Enter coordinates and select **Set location**, click a saved pin or an empty
+   point on the map, or drag photos onto the map. A drag from a selected photo
+   uses the whole selection; a drag from an unselected photo uses that photo
+   alone. Select **Large map** to drag from the target strip along the bottom.
+   Selected versions hidden by filters or collapsed stacks remain targets,
+   although the strip shows only the current view.
+3. Check the draft targets. Repeat assignments to reuse a place at the same
+   coordinates or create independent places at different coordinates. Only the
+   exact selected versions are included; RAW+JPEG partners and other versions
+   are not added silently. The drafts do not change photo locations until you
+   select **Apply**.
+4. Leave **Replace existing locations** off to skip photos that already have a
+   location. It is off by default. Turn it on to replace them, then select
+   **Apply**. **Apply** and **Retry** each show their own replacement count.
+   Immage writes one photo at a time, in order, with an outcome for
+   each target. **Stop** lets the current photo finish and prevents the next
+   write.
+5. Select **Review** for each failed or conflicted photo, then **Retry** the
+   eligible photos. Select **Re-read metadata** when an outcome is unknown or
+   conflicted, or when an engine restart leaves a stale row after automatic
+   recovery could not finish. Immage and the photo’s drive must be available.
+   A changed value still requires **Review** before another write, even after
+   repeated restarts. Automatic recovery skips photos that cannot be written and
+   continues after an individual read failure. A stale row does not block later
+   current rows, and a stale Undo that had not started keeps **Re-read metadata**
+   when reading it can help. Permanent remote entries and videos do not offer
+   that action; temporary offline and index-only rows keep it.
+   **Done** keeps unresolved outcomes and brings the first unresolved row into
+   view. **Undo location changes** restores the previous locations from the
+   latest Apply and any Retry that follows it. Photo edits are not undone.
+   An unresolved Undo keeps its own actions on the photo’s row; the main Undo
+   button does not retry it implicitly.
+
+Moving a photo to a new position clears elevation saved at the old position.
+**Undo location changes** restores the complete previous value, including
+elevation when it was captured. Saved-place choices appear 24 at a time, with
+previous and next buttons for the rest. Names use each choice’s own coordinates;
+duplicate names and coordinate fallbacks use six decimal places. Draft, Review
+and Undo lists load rows as you scroll, with counts and actions for every target.
+Reopening a list keeps your scroll position.
+
+While the **Geotag** grid is open, other grid actions use only photos shown in
+the current view, apart from stack partners an action intentionally includes.
+Filter-hidden selections remain Geotag targets, not hidden open-photo fallbacks
+for those actions.
+
+Press **Escape** or release a photo drag outside the map to cancel without
+changing the drafts. A drop on a zoomed-out **Globe** is marked
+**Approximate location**; zoom in and stage the point again for more
+precision.
+
+The **Geotag** tab does not use Immich reference photos or GPX tracks, and it
+cannot write to Immich entries. Videos, Immich entries, and photos known only
+from the Library Index are skipped with a reason. See [Add locations to selected
+photos](map.md#add-locations-to-selected-photos) for the complete Map workflow.
 
 <a id="keywords"></a>
 ## Add keywords
@@ -315,6 +406,11 @@ open -a Immage /path/to/photo.arw     # macOS
 
 Or drag and drop files/folders onto Immage.
 
+When Immage is already open, the photo or folder opens in that window, which
+comes to the front. This includes photos opened from your file manager on Linux
+(Immage set as the app for them, or **Open With**) and from Finder on macOS. On
+Windows, a second Immage still says that Immage is already open.
+
 ### Auto Cull
 
 Review blur and look-alikes in current folder. Proposes keepers and rejects for review.
@@ -354,6 +450,27 @@ The grid has three sections. Select a heading to fold or open its section. The o
 - **No look-alikes:** sharp photos with nothing similar to compare. Auto Cull keeps them all.
 
 **Reviewed** and **No look-alikes** start folded. When you choose **Keep**, **Reject** or another filter in the review bar, all sections open. After you apply the cull, the sets are in one list.
+
+#### Keep look-alike sets visible after Apply
+
+Mark each set of look-alikes, so you can still find the sets after the cull.
+
+1. Select **Apply** in the review bar.
+2. Under **Look-alike sets**, select one or both choices:
+   - **Tag each set** adds a keyword to every photo in a set, such as
+     `Look-alikes > Set 1`. Kept and rejected photos both get the keyword.
+   - **Color-label each set** gives every photo in a set the same color label.
+     The colors repeat after the last one. A color you chose for **Highlights**
+     is not used for sets.
+3. Select **Apply**. Immage remembers your choices for the next cull.
+
+To find a set later, open its folder and filter by its keyword in **Find**. Each
+cull numbers its sets from 1, so other folders can have the same set keywords.
+If you cull a set again with **Tag each set**, its new keyword replaces the old
+set keyword.
+
+**Undo** takes back the keywords and color labels that **Apply** added, and
+returns any set keyword it replaced. Your other keywords do not change.
 
 #### Move a photo to a set in another section
 

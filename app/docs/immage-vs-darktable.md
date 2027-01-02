@@ -35,7 +35,7 @@ For sidecar compatibility and the tool-to-module mapping, see
 | **Raster masks** | ✅ | ✅ | Immage imports PNG/PFM raster masks in **Advanced mode**, preserves and displays darktable raster masks, and excludes them from presets/sync. |
 | **Snapshots** | ✅ | ✅ | Compare the edit with named snapshots and restore one, until the app closes. Immage lists only the open photo’s snapshots, up to 10. darktable can also use one on another photo. |
 | **Lua scripting** | ❌ | ✅ | User scripts, custom workflows, and community plugins. |
-| **Photo map** | ✅ | ✅ | Immage maps your photos in **Statistics**. darktable has a separate map view. |
+| **Photo map** | ✅ | ✅ | Immage has a [map of the open folder](map.md), which can also play a trip and export it as a video, and a map in **Statistics**. darktable has a separate map view. |
 | **Slideshow view** | ❌ | ✅ | Play photos full screen, one after another. |
 | **Broad export targets** | ❌ | ✅ | Includes PFM and community export targets. |
 | **Stable release compatibility** | ✅ | ✅ | As of 0.52.0, Immage follows the latest stable darktable release (currently 5.8). |

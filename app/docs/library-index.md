@@ -48,6 +48,7 @@ Hidden folders (starting with `.`) and system directories (`lost+found`, `System
 You can continue using Immage during indexing. Click a folder icon to view speed, time remaining, and controls:
 - **Pause** / **Resume**: Pause or continue indexing.
 - **Stop**: Cancel the task. If Immage has not found all photos yet, the folder shows as paused. Select **Resume** to scan the folder again.
+- **Reindex**: Read the details of every photo in the folder again, for example when filters show wrong or missing details. Your files, ratings, and edits do not change. On a NAS, this can take a long time.
 - **Check for changes**: Manually scan for new, modified, or deleted files. Immage does not auto-check.
 
 Errors appear in plain text without marking files missing. Click **Try again** to retry.
@@ -57,6 +58,8 @@ Progress also appears in the **Folders** card title when collapsed.
 ## Offline drives
 
 Offline folders appear dimmed under their drive name with preserved counts and subfolders. Click for last-checked timestamps, or click **Check again** to reconnect. Photos cannot be opened or viewed in the grid until the drive reconnects.
+
+When you plug a drive in again, its folders come back online, even if the drive now has another name or place on your computer, such as **Extreme SSD 1**. Immage recognizes the drive by its identity and by the photos it found there before, with their sizes and dates. A different drive with the same name stays separate, and so does a camera card whose files have the same names as another card's. A folder with no photos indexed yet has nothing to be recognized by, so it stays offline. To bring it back, [remove the folder](#remove-a-folder) and [add it](#add-a-folder) again.
 
 ## Exclude a folder
 

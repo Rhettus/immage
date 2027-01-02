@@ -298,18 +298,22 @@ export class PreviewCache {
   // renders asked for and not yet begun
   get queued() { return this.queue.length; }
 
+  // one of the renders asked for last failed
+  failed = false;
+
   // the bitmap was rendered for the current version, not an earlier one
   isFresh(key: string) { return this.fresh.has(key) && this.bitmaps.has(key); }
 
   // these, in this order, in place of whatever was waiting
   request(jobs: PreviewJob[]) {
     this.queue = jobs.filter((j) => !this.fresh.has(j.key));
+    this.failed = false;
     void this.run();
   }
 
   // stale: what was waiting is dropped too, as its jobs were made for the
   // old state (sizes, values); the callers request again
-  invalidate() { this.version++; this.fresh.clear(); this.queue = []; }
+  invalidate() { this.version++; this.fresh.clear(); this.queue = []; this.failed = false; }
 
   // these are shown until rendered again, by the next request for them
   expire(keys: string[]) { for (const k of keys) this.fresh.delete(k); }
@@ -348,7 +352,7 @@ export class PreviewCache {
     this.running = true;
     try {
       while (this.queue.length) {
-        while (!this.isIdle()) await new Promise((r) => setTimeout(r, 80));
+        while (this.queue.length && !this.isIdle()) await new Promise((r) => setTimeout(r, 80));
         // invalidate() or clear() may have emptied the queue during the wait
         const job = this.queue.shift();
         if (!job) break;
@@ -356,6 +360,7 @@ export class PreviewCache {
         const version = this.version, generation = this.generation;
         try {
           const f = await job.run();
+          if (generation !== this.generation || version !== this.version) continue;
           const bitmap = await createImageBitmap(new ImageData(f.pixels, f.width, f.height));
           // cleared while it rendered: another photo's, never shown
           if (generation !== this.generation) { bitmap.close(); continue; }
@@ -366,6 +371,7 @@ export class PreviewCache {
           this.onLoaded();
         } catch {
           // a preview that fails keeps its placeholder
+          if (version === this.version) this.failed = true;
         }
       }
     } finally {

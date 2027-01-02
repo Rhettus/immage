@@ -131,6 +131,16 @@ pub struct ExportReply {
     pub duplicates: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album: Option<String>,
+    // the originals the export added its keywords to, with all they now have
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[specta(optional)]
+    pub tagged: Vec<TaggedOriginal>,
+}
+
+#[derive(Serialize, Type)]
+pub struct TaggedOriginal {
+    pub imgid: i64,
+    pub keywords: Vec<String>,
 }
 
 // a photo the engine wrote beside an original and put in the library: AI

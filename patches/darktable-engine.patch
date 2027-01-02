@@ -15,6 +15,123 @@ index 7ec40992ce..8d595f19f4 100644
  # have a command line utility to generate all the thumbnails
  add_subdirectory(generate-cache)
  
+diff --git a/src/common/ai/segmentation.c b/src/common/ai/segmentation.c
+index 421f46d65a..b7f8c6e600 100644
+--- a/src/common/ai/segmentation.c
++++ b/src/common/ai/segmentation.c
+@@ -878,11 +878,17 @@ dt_seg_encode_image(dt_seg_context_t *ctx,
+   return TRUE;
+ }
+ 
+-float *dt_seg_compute_mask(dt_seg_context_t *ctx,
+-                           const dt_seg_point_t *points,
+-                           const int n_points,
+-                           int *out_width,
+-                           int *out_height)
++// with `all`, every mask the decoder gave, one after another, their count
++// in *out_count and their predicted IoU in out_iou (MAX_NUM_MASKS long);
++// prev_mask is the best one's either way
++static float *_compute_masks(dt_seg_context_t *ctx,
++                             const dt_seg_point_t *points,
++                             const int n_points,
++                             const gboolean all,
++                             int *out_count,
++                             float *out_iou,
++                             int *out_width,
++                             int *out_height)
+ {
+   if(!ctx || !ctx->image_encoded || !points || n_points <= 0)
+     return NULL;
+@@ -1116,12 +1122,31 @@ float *dt_seg_compute_mask(dt_seg_context_t *ctx,
+   }
+ 
+   const float mask_scale = ctx->scale * (float)dec_h / (float)ctx->input_size;
+-  _crop_resize_mask(masks + (size_t)best * per_mask,
+-                    dec_w, dec_h,
+-                    result, final_w, final_h,
+-                    mask_scale, is_sam,
+-                    ctx->encoded_rgb, ctx->encoded_width, ctx->encoded_height,
+-                    0.1f);
++  const int count = all && is_sam ? nm : 1;
++  if(count > 1)
++  {
++    float *grown = g_try_realloc(result, (size_t)count * result_size * sizeof(float));
++    if(!grown)
++    {
++      g_free(result);
++      g_free(masks);
++      return NULL;
++    }
++    result = grown;
++  }
++  for(int k = 0; k < count; k++)
++  {
++    const int m = count > 1 ? k : best;
++    _crop_resize_mask(masks + (size_t)m * per_mask,
++                      dec_w, dec_h,
++                      result + (size_t)k * result_size, final_w, final_h,
++                      mask_scale, is_sam,
++                      ctx->encoded_rgb, ctx->encoded_width, ctx->encoded_height,
++                      0.1f);
++    if(out_iou) out_iou[k] = is_sam ? iou_pred[m] : 1.0f;
++  }
++  if(out_count)
++    *out_count = count;
+   // SegNext decoder already outputs sigmoid probabilities; SAM outputs logits
+   dt_print(DT_DEBUG_AI,
+            "[segmentation] resized mask (%dx%d -> %dx%d, scale=%.4f)",
+@@ -1137,6 +1162,26 @@ float *dt_seg_compute_mask(dt_seg_context_t *ctx,
+   return result;
+ }
+ 
++float *dt_seg_compute_mask(dt_seg_context_t *ctx,
++                           const dt_seg_point_t *points,
++                           const int n_points,
++                           int *out_width,
++                           int *out_height)
++{
++  return _compute_masks(ctx, points, n_points, FALSE, NULL, NULL, out_width, out_height);
++}
++
++float *dt_seg_compute_masks(dt_seg_context_t *ctx,
++                            const dt_seg_point_t *points,
++                            const int n_points,
++                            int *out_count,
++                            float *out_iou,
++                            int *out_width,
++                            int *out_height)
++{
++  return _compute_masks(ctx, points, n_points, TRUE, out_count, out_iou, out_width, out_height);
++}
++
+ gboolean dt_seg_is_encoded(dt_seg_context_t *ctx)
+ {
+   return ctx ? ctx->image_encoded : FALSE;
+diff --git a/src/common/ai/segmentation.h b/src/common/ai/segmentation.h
+index a8e40554a9..8a8e043f5c 100644
+--- a/src/common/ai/segmentation.h
++++ b/src/common/ai/segmentation.h
+@@ -107,6 +107,20 @@ float *dt_seg_compute_mask(dt_seg_context_t *ctx,
+  * @param ctx Segmentation context.
+  * @return TRUE if image embeddings are cached, FALSE otherwise.
+  */
++// every candidate mask of the prompt (SAM gives several, from a part to
++// the whole; other models one), each out_width x out_height, one after
++// another, *out_count of them, with each one's predicted IoU in out_iou,
++// which holds DT_SEG_MAX_CANDIDATES. prev_mask is set as by
++// dt_seg_compute_mask(). free with g_free()
++#define DT_SEG_MAX_CANDIDATES 8
++float *dt_seg_compute_masks(dt_seg_context_t *ctx,
++                            const dt_seg_point_t *points,
++                            const int n_points,
++                            int *out_count,
++                            float *out_iou,
++                            int *out_width,
++                            int *out_height);
++
+ gboolean dt_seg_is_encoded(dt_seg_context_t *ctx);
+ 
+ /**
 diff --git a/src/common/cache.c b/src/common/cache.c
 index d6196071c0..5d5b6ba4ea 100644
 --- a/src/common/cache.c
@@ -104,7 +221,7 @@ index 30f0812a73..9839c70e3f 100644
      g_free(filename);
      CloseHandle(h);
 diff --git a/src/common/exif.cc b/src/common/exif.cc
-index af5673480a..4806ff0412 100644
+index dc10ef6d06..c5f799463c 100644
 --- a/src/common/exif.cc
 +++ b/src/common/exif.cc
 @@ -30,6 +30,9 @@
@@ -117,7 +234,7 @@ index af5673480a..4806ff0412 100644
  #include <cassert>
  #include <cmath>
  #include <cstdlib>
-@@ -432,6 +435,227 @@ public:
+@@ -433,6 +436,315 @@ public:
    image->writeMetadata();                                     \
  }
  
@@ -198,6 +315,100 @@ index af5673480a..4806ff0412 100644
 +  std::vector<Exiv2::byte> _data;
 +};
 +
++// the metadata in the bytes `file` holds of a photo, or null when they do not
++// hold all of it
++static std::unique_ptr<Exiv2::Image> _parse_prefix(const FileData &file)
++{
++  std::unique_ptr<Exiv2::Image> image;
++  bool complete = false;
++  Lock lock;
++  _reading_prefix = true;
++  _prefix_incomplete = false;
++  try
++  {
++    image = Exiv2::ImageFactory::open((const Exiv2::byte *)file.data, file.size);
++    if(image) image->readMetadata();
++    complete = image && !_prefix_incomplete;
++  }
++  catch(const Exiv2::AnyError &) {}
++  catch(...) { _reading_prefix = false; throw; }
++  _reading_prefix = false;
++  if(!complete) image.reset();
++  return image;
++}
++
++// the photo behind `io` with the metadata read from its prefix. preview JPEGs
++// may be outside the prefix: keep the file's real extent and let the thumbnail
++// reader seek to their bytes
++template <typename Io>
++static std::unique_ptr<Exiv2::Image> _with_metadata(Io io, Exiv2::Image &image)
++{
++  std::unique_ptr<Exiv2::Image> source(Exiv2::ImageFactory::open(std::move(io)));
++  // not setExifData() and the like: RafImage refuses them, as it cannot write
++  source->exifData() = image.exifData();
++  source->iptcData() = image.iptcData();
++  source->xmpData() = image.xmpData();
++  source->setByteOrder(image.byteOrder());
++  return source;
++}
++
++static uint32_t _be32(const gchar *data)
++{
++  uint32_t v;
++  memcpy(&v, data, sizeof(v));
++  return GUINT32_FROM_BE(v);
++}
++
++// whether a JPEG's segments up to its picture data are all in `size` bytes
++static bool _jpeg_headers_in(const unsigned char *jpeg, const size_t size)
++{
++  size_t at = 2;
++  while(at + 4 <= size && jpeg[at] == 0xff)
++  {
++    const unsigned char marker = jpeg[at + 1];
++    if(marker == 0xff) { at++; continue; }
++    if(marker == 0xda) return true;
++    at += 2 + (((size_t)jpeg[at + 2] << 8) | jpeg[at + 3]);
++  }
++  return false;
++}
++
++// a Fujifilm RAF keeps its metadata in the headers of its embedded JPEG and at
++// the start of a TIFF block whose rest is the sensor data. Exiv2 reads both
++// whole, the entire file, which over a network takes seconds for each photo.
++// `file` gets the RAF with `limit` bytes of each, zeros for the rest of the
++// JPEG, and the TIFF block's length cut to what is there, so that Exiv2
++// reports a directory or value that lies past it. false when more is needed,
++// or the file is not laid out like this
++static bool _read_raf_prefix(Exiv2::BasicIo &io, const size_t length, const size_t limit, FileData &file)
++{
++  const size_t head = 108;
++  gchar fixed[head];
++  if(length < head || io.seek(0, Exiv2::BasicIo::beg)
++     || (size_t)io.read((Exiv2::byte *)fixed, (ReadCount)head) != head)
++    return false;
++  const size_t jpeg = _be32(fixed + 84), jpeg_size = _be32(fixed + 88);
++  const size_t tiff = _be32(fixed + 100), tiff_size = _be32(fixed + 104);
++  if(jpeg < head || jpeg_size < 12 || tiff < jpeg + jpeg_size || tiff > 64 * 1024 * 1024
++     || tiff_size <= limit || tiff + tiff_size > length)
++    return false;
++
++  const size_t front = jpeg + MIN(jpeg_size, limit);
++  g_free(file.data);
++  file.size = tiff + limit;
++  file.data = (gchar *)g_malloc0(file.size);
++  if(io.seek(0, Exiv2::BasicIo::beg)
++     || (size_t)io.read((Exiv2::byte *)file.data, (ReadCount)front) != front)
++    throw Exiv2::Error(Exiv2::ErrorCode::kerInputDataReadFailed);
++  if(!_jpeg_headers_in((const unsigned char *)file.data + jpeg, front - jpeg)) return false;
++  if(io.seek((SeekOffset)tiff, Exiv2::BasicIo::beg)
++     || (size_t)io.read((Exiv2::byte *)file.data + tiff, (ReadCount)limit) != limit)
++    throw Exiv2::Error(Exiv2::ErrorCode::kerInputDataReadFailed);
++  const uint32_t cut = GUINT32_TO_BE((uint32_t)limit);
++  memcpy(file.data + 104, &cut, sizeof(cut));
++  return true;
++}
++
 +static std::unique_ptr<Exiv2::Image> _read_metadata(const char *path, FileData &file)
 +{
 +  // FileIo reads JPEG segments and CR3 boxes by seeking; only TIFF-like
@@ -227,34 +438,21 @@ index af5673480a..4806ff0412 100644
 +         || (size_t)io->read((Exiv2::byte *)file.data + used, (ReadCount)(limit - used)) != limit - used)
 +        throw Exiv2::Error(Exiv2::ErrorCode::kerInputDataReadFailed);
 +      used = file.size = limit;
-+      std::unique_ptr<Exiv2::Image> image;
-+      bool complete = false;
-+      {
-+        Lock lock;
-+        _reading_prefix = true;
-+        _prefix_incomplete = false;
-+        try
-+        {
-+          image = Exiv2::ImageFactory::open((const Exiv2::byte *)file.data, file.size);
-+          if(image) image->readMetadata();
-+          complete = image && !_prefix_incomplete;
-+        }
-+        catch(const Exiv2::AnyError &) {}
-+        catch(...) { _reading_prefix = false; throw; }
-+        _reading_prefix = false;
-+      }
-+      if(complete)
-+      {
-+        // preview JPEGs may be outside the metadata prefix: keep the file's
-+        // real extent and let the thumbnail reader seek to their bytes
-+        std::unique_ptr<Exiv2::Image> source(Exiv2::ImageFactory::open(std::move(io)));
-+        source->setExifData(image->exifData());
-+        source->setIptcData(image->iptcData());
-+        source->setXmpData(image->xmpData());
-+        source->setByteOrder(image->byteOrder());
-+        return source;
-+      }
++      const std::unique_ptr<Exiv2::Image> image = _parse_prefix(file);
++      if(image) return _with_metadata(std::move(io), *image);
 +    }
++  }
++  if(have_header && !memcmp(header, "FUJI", 4) && Exiv2::LogMsg::level() <= Exiv2::LogMsg::warn)
++  {
++    for(size_t limit = 256 * 1024; limit <= 4 * 1024 * 1024; limit *= 4)
++    {
++      if(!_read_raf_prefix(*io, length, limit, file)) continue;
++      const std::unique_ptr<Exiv2::Image> image = _parse_prefix(file);
++      if(image) return _with_metadata(std::move(io), *image);
++    }
++    // not a prefix of the file: nothing to start the whole read from
++    g_clear_pointer(&file.data, g_free);
++    file.size = 0;
 +  }
 +  static_cast<ReadFileIo *>(io.get())->cache_prefix(file.data, file.size);
 +  g_clear_pointer(&file.data, g_free);
@@ -269,6 +467,13 @@ index af5673480a..4806ff0412 100644
 +  if(!image) throw Exiv2::Error(Exiv2::ErrorCode::kerFileContainsUnknownImageType);
 +  read_metadata_threadsafe(image);
 +  return image;
++}
++
++// for the engine (strip.cc), which reads fields darktable does not keep
++std::unique_ptr<Exiv2::Image> dt_exif_open_metadata(const char *path)
++{
++  FileData file;
++  return _read_metadata(path, file);
 +}
 +
 +struct dt_exif_prefetch_t
@@ -345,7 +550,7 @@ index af5673480a..4806ff0412 100644
  static void _exif_import_tags(dt_image_t *img, Exiv2::XmpData::iterator &pos);
  
  static void _read_xmp_timestamps(Exiv2::XmpData &xmpData,
-@@ -2117,9 +2341,11 @@ void dt_exif_img_check_additional_tags(dt_image_t *img,
+@@ -2118,9 +2430,11 @@ void dt_exif_img_check_additional_tags(dt_image_t *img,
  
    try
    {
@@ -359,7 +564,7 @@ index af5673480a..4806ff0412 100644
      Exiv2::ExifData &exifData = image->exifData();
      if(!exifData.empty())
      {
-@@ -3273,19 +3499,157 @@ gboolean dt_exif_read_from_blob(dt_image_t *img,
+@@ -3274,19 +3588,157 @@ gboolean dt_exif_read_from_blob(dt_image_t *img,
    }
  }
  
@@ -525,7 +730,7 @@ index af5673480a..4806ff0412 100644
  
      // Get a list of preview images available in the image. The list is sorted
      // by the preview image pixel size, starting with the smallest preview.
-@@ -3298,10 +3662,14 @@ gboolean dt_exif_get_thumbnail(const char *path,
+@@ -3299,10 +3751,14 @@ gboolean dt_exif_get_thumbnail(const char *path,
        return TRUE;
      }
  
@@ -543,7 +748,7 @@ index af5673480a..4806ff0412 100644
  
      // Get the selected preview image
      Exiv2::PreviewImage preview = loader.getPreviewImage(selected);
-@@ -3332,6 +3700,11 @@ gboolean dt_exif_get_thumbnail(const char *path,
+@@ -3333,6 +3789,11 @@ gboolean dt_exif_get_thumbnail(const char *path,
    }
  }
  
@@ -555,7 +760,7 @@ index af5673480a..4806ff0412 100644
  /* Read the metadata of an image.
   * XMP data trumps IPTC data trumps EXIF data.
   */
-@@ -3354,9 +3727,28 @@ gboolean dt_exif_read(dt_image_t *img,
+@@ -3355,9 +3816,28 @@ gboolean dt_exif_read(dt_image_t *img,
  
    try
    {
@@ -587,7 +792,7 @@ index af5673480a..4806ff0412 100644
      bool res = true;
  
      // EXIF metadata
-@@ -3419,9 +3811,9 @@ gboolean dt_exif_get_dimensions(const char *path, int *width, int *height)
+@@ -3420,9 +3900,9 @@ gboolean dt_exif_get_dimensions(const char *path, int *width, int *height)
  {
    try
    {
@@ -599,7 +804,7 @@ index af5673480a..4806ff0412 100644
      const int w = (int)image->pixelWidth();
      const int h = (int)image->pixelHeight();
      if(w <= 0 || h <= 0) return FALSE;
-@@ -3446,7 +3838,6 @@ gboolean dt_exif_xmp_write_neural_restore(const char *path, const char *task)
+@@ -3447,7 +3927,6 @@ gboolean dt_exif_xmp_write_neural_restore(const char *path, const char *task)
    {
      std::unique_ptr<Exiv2::Image> image(Exiv2::ImageFactory::open(WIDEN(path)));
      if(!image.get()) return FALSE;
@@ -607,7 +812,7 @@ index af5673480a..4806ff0412 100644
      image->xmpData()["Xmp.darktable.neural_restore"] = task;
      write_metadata_threadsafe(image);
      return TRUE;
-@@ -3469,7 +3860,6 @@ int dt_exif_write_blob(uint8_t *blob,
+@@ -3470,7 +3949,6 @@ int dt_exif_write_blob(uint8_t *blob,
    {
      std::unique_ptr<Exiv2::Image> image(Exiv2::ImageFactory::open(WIDEN(path)));
      assert(image.get() != 0);
@@ -615,7 +820,7 @@ index af5673480a..4806ff0412 100644
      Exiv2::ExifData &imgExifData = image->exifData();
      Exiv2::ExifData blobExifData;
      Exiv2::ExifParser::decode(blobExifData, blob, size);
-@@ -3550,7 +3940,8 @@ int dt_exif_read_blob(uint8_t **buf,
+@@ -3551,7 +4029,8 @@ int dt_exif_read_blob(uint8_t **buf,
    *buf = NULL;
    try
    {
@@ -625,7 +830,7 @@ index af5673480a..4806ff0412 100644
      assert(image.get() != 0);
      read_metadata_threadsafe(image);
      Exiv2::ExifData &exifData = image->exifData();
-@@ -6649,8 +7040,9 @@ gboolean dt_exif_xmp_attach_export(const dt_imgid_t imgid,
+@@ -6653,8 +7132,9 @@ gboolean dt_exif_xmp_attach_export(const dt_imgid_t imgid,
      try
      {
        // Initialize XMP and IPTC data with the one from the original file.
@@ -636,7 +841,7 @@ index af5673480a..4806ff0412 100644
        if(input_image.get() != 0)
        {
          read_metadata_threadsafe(input_image);
-@@ -7117,6 +7509,15 @@ void dt_exif_get_basic_data(const uint8_t *data,
+@@ -7121,6 +7601,15 @@ void dt_exif_get_basic_data(const uint8_t *data,
  static void _exif_log_handler(const int log_level,
                                const char *message)
  {
@@ -2864,3 +3069,110 @@ index e241b2985b..12d1ce310f 100644
  
    if(image->buf_dsc.datatype != TYPE_UINT16 || !image->buf_dsc.filters) piece->enabled = FALSE;
  }
+diff --git a/src/iop/gamma.c b/src/iop/gamma.c
+index 18f7bb2..3763b18 100644
+--- a/src/iop/gamma.c
++++ b/src/iop/gamma.c
+@@ -37,6 +37,11 @@ typedef struct dt_iop_gamma_params_t
+   float gamma, linear;
+ } dt_iop_gamma_params_t;
+ 
++typedef struct dt_iop_gamma_global_data_t
++{
++  int kernel_gamma_copy_alpha;
++} dt_iop_gamma_global_data_t;
++
+ const char *name()
+ {
+   return C_("modulename", "display encoding");
+@@ -330,6 +335,43 @@ void process(dt_iop_module_t *self,
+     dt_dev_pixelpipe_invalidate_cacheline(piece->pipe, i, "gamma mask display");
+ }
+ 
++#ifdef HAVE_OPENCL
++int process_cl(dt_iop_module_t *self,
++               dt_dev_pixelpipe_iop_t *piece,
++               cl_mem dev_in,
++               cl_mem dev_out,
++               const dt_iop_roi_t *const roi_in,
++               const dt_iop_roi_t *const roi_out)
++{
++  // the mask and channel views draw their UI tones on the CPU
++  if(piece->pipe->mask_display != DT_DEV_PIXELPIPE_DISPLAY_NONE
++     || roi_in->width != roi_out->width || roi_in->height != roi_out->height)
++    return DT_OPENCL_PROCESS_CL;
++
++  const dt_iop_gamma_global_data_t *gd = self->global_data;
++  return dt_opencl_enqueue_kernel_2d_args(piece->pipe->devid, gd->kernel_gamma_copy_alpha,
++                                          roi_out->width, roi_out->height,
++                                          CLARG(dev_in), CLARG(dev_out),
++                                          CLARG(roi_out->width), CLARG(roi_out->height));
++}
++#endif
++
++void init_global(dt_iop_module_so_t *self)
++{
++  const int program = 2; // basic.cl, from programs.conf
++  dt_iop_gamma_global_data_t *gd = malloc(sizeof(dt_iop_gamma_global_data_t));
++  self->data = gd;
++  gd->kernel_gamma_copy_alpha = dt_opencl_create_kernel(program, "gamma_copy_alpha");
++}
++
++void cleanup_global(dt_iop_module_so_t *self)
++{
++  dt_iop_gamma_global_data_t *gd = self->data;
++  dt_opencl_free_kernel(gd->kernel_gamma_copy_alpha);
++  free(self->data);
++  self->data = NULL;
++}
++
+ void init(dt_iop_module_t *self)
+ {
+   self->params = calloc(1, sizeof(dt_iop_gamma_params_t));
+diff --git a/data/kernels/basic.cl b/data/kernels/basic.cl
+index 3c4df4d..0ae7c6f 100644
+--- a/data/kernels/basic.cl
++++ b/data/kernels/basic.cl
+@@ -229,6 +229,18 @@ invert_4f(read_only image2d_t in, write_only image2d_t out, const int width, con
+   write_imagef (out, (int2)(x, y), pixel);
+ }
+ 
++// gamma.c: the display copy, with channel 3 (mask data in the pipe) made opaque
++kernel void
++gamma_copy_alpha(read_only image2d_t in, write_only image2d_t out, const int width, const int height)
++{
++  const int x = get_global_id(0);
++  const int y = get_global_id(1);
++  if(x >= width || y >= height) return;
++  float4 pixel = Areadpixel(in, x, y);
++  pixel.w = 1.0f;
++  write_imagef(out, (int2)(x, y), pixel);
++}
++
+ kernel void
+ whitebalance_1f(read_only image2d_t in, write_only image2d_t out, const int width, const int height, global float *coeffs,
+     const unsigned int filters, global const unsigned char (*const xtrans)[6])
+diff --git a/src/iop/demosaicing/capture.c b/src/iop/demosaicing/capture.c
+index 57b4d74a58..5f2e84d305 100644
+--- a/src/iop/demosaicing/capture.c
++++ b/src/iop/demosaicing/capture.c
+@@ -926,6 +926,10 @@ static void _capture_sharpen(dt_iop_module_t *self,
+ 
+   for(int iter = 0; iter < d->cs_iter; iter++)
+   {
++    // Immage: stop between passes when the frame is no longer wanted. only
++    // STOP_NODES, which _module_pipe_stop (pixelpipe_hb.c) never ignores this
++    // early in the pipe and which drops demosaic's partly sharpened output
++    if(dt_atomic_get_int(&piece->pipe->shutdown) == DT_DEV_PIXELPIPE_STOP_NODES) break;
+     _blur_div(tmp1, tmp2, luminance, blendmask, gd->gauss_coeffs, gauss_idx, width, height);
+     _blur_mul(tmp2, tmp1, blendmask, gd->gauss_coeffs, gauss_idx, width, height);
+   }
+@@ -1153,6 +1157,8 @@ static int _capture_sharpen_cl(dt_iop_module_t *self,
+ 
+   for(int iter = 0; iter < d->cs_iter; iter++)
+   {
++    // Immage: as on the CPU, stop between passes for STOP_NODES only
++    if(dt_atomic_get_int(&piece->pipe->shutdown) == DT_DEV_PIXELPIPE_STOP_NODES) break;
+     err = dt_opencl_enqueue_kernel_2d_args(devid, gd->gaussian_9x9_div, width, height,
+       CLARG(tmp1), CLARG(tmp2), CLARG(luminance), CLARG(blendmask),
+       CLARG(gcoeffs), CLARG(gauss_idx), CLARG(width), CLARG(height));

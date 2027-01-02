@@ -256,17 +256,83 @@ static void capture_metadata_check(const std::string &dir)
     exif["Exif.Photo.SubSecTimeOriginal"] = "123456789";
     exif["Exif.Photo.OffsetTimeOriginal"] = "-07:30";
     image->writeMetadata();
+    write(dir + "/no-tags.jpg", jpeg(32, 24));
+    const auto bad = dir + "/bad-offset.jpg";
+    write(bad, jpeg(32, 24));
+    auto malformed = Exiv2::ImageFactory::open(bad);
+    exif["Exif.Photo.OffsetTimeOriginal"] = "-07:00\xde";
+    malformed->setExifData(exif);
+    malformed->writeMetadata();
   }
   for(int n = 0; n < 2; n++)
   {
     char *raw = nullptr, *offset = nullptr;
-    char *serial = camera_source_metadata(path.c_str(), &raw, &offset);
+    char *serial = camera_source_metadata(path.c_str(), &raw, &offset, nullptr, nullptr);
     require(!g_strcmp0(serial, "BODY-123"), "capture read lost body serial");
     require(!g_strcmp0(raw, "2026:11:15 12:34:56.123456789"), "capture fraction lost");
     require(!g_strcmp0(offset, "-07:30"), "capture offset lost");
     g_free(serial); g_free(raw); g_free(offset);
   }
-  std::cout << "PASS precise capture source metadata and cached reread" << std::endl;
+  // No terminating NUL is present in `bounded`: length 3 must not inspect the
+  // control byte at index 3, while length 4 must reject it. The -1 case keeps
+  // the old stop-at-NUL behavior for C strings.
+  const char bounded[4] = { 'A', 'B', 'C', '\x01' };
+  require(metadata_text_valid(bounded, 3), "validator read past its explicit length");
+  require(!metadata_text_valid(bounded, 4), "validator missed a bounded control byte");
+  const char terminated[] = { 'A', 'B', 0, '\x01' };
+  require(metadata_text_valid(terminated, -1), "validator changed C-string NUL semantics");
+  require(!metadata_text_valid(terminated, 4), "validator accepted a NUL inside its explicit length");
+  require(metadata_text_valid(terminated, 2), "validator read past the bound before a NUL");
+  const char control[] = { 'A', '\x01', 0 };
+  require(!metadata_text_valid(control, -1), "validator missed a C-string control byte before NUL");
+  // A tiny file makes Exiv2 fail its short probe with kerInputDataReadFailed.
+  // This is large enough to reach the unknown-image-type response instead.
+  const uint8_t header[] = {
+    'P', '6', '\n', '1', '6', ' ', '1', '6', '\n', '2', '5', '5', '\n'
+  };
+  std::vector<uint8_t> ppm(sizeof(header) + 16 * 16 * 3, 127);
+  memcpy(ppm.data(), header, sizeof(header));
+  const auto plain = dir + "/plain.ppm";
+  write(plain, ppm);
+  for(int n = 0; n < 2; n++)
+  {
+    const char *issue = nullptr;
+    guint issues = 0;
+    char *capture = nullptr, *offset = nullptr;
+    char *serial = camera_source_metadata(plain.c_str(), &capture, &offset, &issue, &issues);
+    require(!issue && issues == 0 && !g_strcmp0(serial, "") && !g_strcmp0(capture, "")
+            && !g_strcmp0(offset, ""), "Exiv2-unknown valid PPM was marked as damage");
+    g_free(serial); g_free(capture); g_free(offset);
+  }
+  auto truncated = jpeg(32, 24);
+  truncated.resize(truncated.size() / 2);
+  const auto broken = dir + "/truncated.jpg";
+  write(broken, truncated);
+  const char *issue = nullptr;
+  guint issues = 0;
+  char *serial = camera_source_metadata(broken.c_str(), nullptr, nullptr, &issue, &issues);
+  require(!g_strcmp0(issue, "EXIF") && issues == CAMERA_SOURCE_ISSUE_EXIF,
+          "a real Exiv2 read failure was not marked");
+  g_free(serial);
+  std::cout << "PASS precise capture source metadata, bounded validation and cached reread" << std::endl;
+}
+
+static void iptc_fixture(const std::string &path, const std::string &raw)
+{
+  write(path, jpeg(32, 24));
+  auto image = Exiv2::ImageFactory::open(path);
+  image->readMetadata();
+  auto &iptc = image->iptcData();
+  iptc["Iptc.Application2.Copyright"].setValue(raw);
+  iptc["Iptc.Application2.Byline"].setValue(raw);
+  image->writeMetadata();
+}
+
+static void iptc_fixtures(const std::string &dir)
+{
+  iptc_fixture(dir + "/latin1.jpg", std::string("A\xe9" "B", 3));
+  iptc_fixture(dir + "/control.jpg", std::string("A\x01" "B", 3));
+  std::cout << "PASS actual IPTC Latin-1 and control-character fixtures" << std::endl;
 }
 
 int main(int argc, char **argv)
@@ -278,13 +344,15 @@ int main(int argc, char **argv)
   char *args[] = { argv[0], (char *)"--library", (char *)":memory:", (char *)"--configdir",
                    (char *)config.c_str(), (char *)"--cachedir", (char *)cache.c_str(),
                    (char *)"--conf", (char *)"write_sidecar_files=never",
-                   (char *)"--conf", (char *)"opencl=false" };
-  if(dt_init(11, args, FALSE, TRUE, nullptr)) return 3;
+                   (char *)"--conf", (char *)"opencl=false", (char *)"--disable-opencl" };
+  if(dt_init(12, args, FALSE, TRUE, nullptr)) return 3;
   int result = 0;
   try
   {
     if(argc == 3 && !g_strcmp0(argv[2], "--capture-only"))
     { capture_metadata_check(dir); dt_cleanup(); return 0; }
+    if(argc == 3 && !g_strcmp0(argv[2], "--iptc-only"))
+    { iptc_fixtures(dir); dt_cleanup(); return 0; }
     for(const bool late : {false, true})
     {
       const auto path = dir + (late ? "/late.tif" : "/bounded.tif");

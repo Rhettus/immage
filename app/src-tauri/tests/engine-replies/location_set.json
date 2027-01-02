@@ -1,0 +1,97 @@
+[
+ {
+  "label": "15 Location set / location_set applied",
+  "reply": {
+   "after": {
+    "elevation": 50.0,
+    "latitude": 40.0,
+    "longitude": -70.0
+   },
+   "before": null,
+   "ms": 0.0,
+   "ok": true,
+   "outcome": "applied"
+  }
+ },
+ {
+  "label": "15 Location set / location_set conflict",
+  "reply": {
+   "current": {
+    "elevation": 50.0,
+    "latitude": 40.0,
+    "longitude": -70.0
+   },
+   "ms": 0.0,
+   "ok": true,
+   "outcome": "conflict"
+  }
+ },
+ {
+  "label": "15 Location set / location_set unchanged",
+  "reply": {
+   "after": {
+    "elevation": 50.0,
+    "latitude": 40.0,
+    "longitude": -70.0
+   },
+   "before": {
+    "elevation": 50.0,
+    "latitude": 40.0,
+    "longitude": -70.0
+   },
+   "ms": 0.0,
+   "ok": true,
+   "outcome": "unchanged"
+  }
+ },
+ {
+  "label": "15 Location set / location_set removed",
+  "reply": {
+   "after": null,
+   "before": {
+    "elevation": 50.0,
+    "latitude": 40.0,
+    "longitude": -70.0
+   },
+   "ms": 0.0,
+   "ok": true,
+   "outcome": "applied"
+  }
+ },
+ {
+  "label": "15 Location set / location_set moved",
+  "reply": {
+   "after": {
+    "elevation": null,
+    "latitude": 10.0,
+    "longitude": 20.0
+   },
+   "before": {
+    "elevation": 50.0,
+    "latitude": 40.0,
+    "longitude": -70.0
+   },
+   "ms": 0.0,
+   "ok": true,
+   "outcome": "applied"
+  }
+ },
+ {
+  "label": "15 Location set / location_set undo",
+  "reply": {
+   "after": {
+    "elevation": 50.0,
+    "latitude": 40.0,
+    "longitude": -70.0
+   },
+   "before": {
+    "elevation": null,
+    "latitude": 10.0,
+    "longitude": 20.0
+   },
+   "ms": 0.0,
+   "ok": true,
+   "outcome": "applied"
+  }
+ }
+]

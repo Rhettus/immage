@@ -1151,6 +1151,7 @@ pub(crate) async fn export_images(
     let ext = extension(&options.format);
     let path_text = |p: &Path| p.to_string_lossy().into_owned();
     let (mut written, mut skipped, mut failed) = (Vec::<String>::new(), Vec::<String>::new(), Vec::<ExportFailure>::new());
+    let mut keyworded = Vec::<crate::typed_export::TaggedOriginal>::new();
     let (mut uploaded, mut duplicates, mut ids) = (0u64, 0u64, Vec::<String>::new());
     let total = items.len();
     let keywords = options.keywords.clone().unwrap_or_default();
@@ -1270,7 +1271,8 @@ pub(crate) async fn export_images(
                             error: format!("exported, but the keywords were not added to the original: {e}") }),
                         Ok(reply) => if let Ok(reply) = serde_json::from_value::<crate::typed_library::KeywordsReply>(reply) {
                             crate::mirror_notes::fields(&state, state.tagged.known_photo(item.imgid),
-                                crate::mirror_notes::keywords_fields(reply.keywords));
+                                crate::mirror_notes::keywords_fields(reply.keywords.clone()));
+                            keyworded.push(crate::typed_export::TaggedOriginal { imgid: item.imgid, keywords: reply.keywords });
                         },
                     }
                 }
@@ -1316,10 +1318,10 @@ pub(crate) async fn export_images(
             failed.push(ExportFailure { file: String::new(), error: e });
         }
         return Ok(ExportReply { written: vec![], skipped, failed, dir: None, cancelled, uploaded: Some(uploaded),
-                                duplicates: Some(duplicates), album: options.immich_album, });
+                                duplicates: Some(duplicates), album: options.immich_album, tagged: keyworded });
     }
     Ok(ExportReply { written, skipped, failed, dir: items.iter().all(|item| item.source_path.is_none()).then(|| path_text(&dir)), cancelled, uploaded: None, duplicates: None,
-                     album: None })
+                     album: None, tagged: keyworded })
 }
 
 // removes an export job's cancel flag when it goes out of scope
