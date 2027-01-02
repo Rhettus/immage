@@ -139,10 +139,13 @@ test('RemoveSourceDialog disables Remove until preview resolves, guards busy sta
   await flush();
   assert.equal(goBtn().props.disabled, false);
   assert.match(textOf(m.tree), /123/);
+  assert.match(textOf(m.tree), /\/photos\/Trips/, 'dialog displays the full folder path');
 
-  // Start remove: busy blocks Escape and backdrop close.
+  // Start remove: busy blocks Escape and backdrop close, and shows progress status.
   const goPromise = goBtn().props.onClick();
   assert.equal(goBtn().props.disabled, true);
+  assert.match(textOf(goBtn()), /Removing/i);
+  assert.equal(findAll(m.tree, (n) => n.props?.role === 'status').length, 1);
   const backdrop = () => findAll(m.tree, (n) => n.props?.className === 'modal-backdrop')[0];
   backdrop().props.onKeyDown({ key: 'Escape', stopPropagation() {} });
   backdrop().props.onMouseDown({ target: 'bg', currentTarget: 'bg' });

@@ -23,7 +23,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
 pub const FILE: &str = "catalog.sqlite";
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 /// Rows (photos, plus one per directory) per write transaction. The NAS
 /// baseline recommends 500-2000.
 pub const BATCH_ROWS: usize = 1000;
@@ -82,7 +82,7 @@ pub type Step = fn(&Transaction) -> rusqlite::Result<()>;
 
 /// Step N takes the database from user_version N-1 to N. Append only: a step
 /// that has shipped is never edited.
-pub const LADDER: &[Step] = &[v1, v2_metadata, v3_search_and_variants];
+pub const LADDER: &[Step] = &[v1, v2_metadata, v3_search_and_variants, v4_cascade_indexes];
 
 fn v1(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch(
@@ -311,6 +311,18 @@ fn v3_search_and_variants(tx: &Transaction) -> rusqlite::Result<()> {
           failed_at INTEGER NOT NULL DEFAULT (unixepoch()),
           PRIMARY KEY(subject, owner_id)
         ) WITHOUT ROWID;
+        ",
+    )
+}
+
+/// Non-partial indexes on foreign keys with `ON DELETE CASCADE` so deleting a
+/// source or photo never falls back to a full table scan of `analyses` or `jobs`.
+fn v4_cascade_indexes(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "
+        CREATE INDEX IF NOT EXISTS analyses_photo ON analyses(photo_id);
+        CREATE INDEX IF NOT EXISTS analyses_variant ON analyses(variant_id);
+        CREATE INDEX IF NOT EXISTS jobs_source ON jobs(source_id);
         ",
     )
 }
@@ -1703,5 +1715,36 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    fn v4_indexes_prevent_full_scans_on_analysis_cascade() {
+        let dir = temp();
+        let path = dir.path().join(FILE);
+        // Migrate from v3 to v4 and verify the new non-partial indexes exist and are used.
+        {
+            let mut c = Connection::open(&path).unwrap();
+            configure(&c).unwrap();
+            migrate(&mut c, &LADDER[..3], None).unwrap();
+            assert_eq!(user_version(&c).unwrap(), 3);
+        }
+        let db = CatalogDb::open(&path).unwrap();
+        let c = db.read().unwrap();
+        assert_eq!(user_version(&c).unwrap(), SCHEMA_VERSION);
+        let plan = |sql: &str| -> String {
+            c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map([], |r| r.get::<_, String>(3))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        };
+        let by_photo = plan("DELETE FROM analyses WHERE photo_id = 1");
+        let by_variant = plan("DELETE FROM analyses WHERE variant_id = 1");
+        let by_job = plan("DELETE FROM jobs WHERE source_id = 1");
+        assert!(by_photo.contains("INDEX analyses_photo"), "unexpected plan: {by_photo}");
+        assert!(by_variant.contains("INDEX analyses_variant"), "unexpected plan: {by_variant}");
+        assert!(by_job.contains("INDEX jobs_source"), "unexpected plan: {by_job}");
     }
 }

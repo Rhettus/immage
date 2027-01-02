@@ -58,7 +58,7 @@ To enter details manually, type the server URL (e.g., `http://nas-hostname:8793`
 
 Settings save automatically. Video catalog entries require video support on the server. Culling marks save to `<filename>.<ext>.xmp` on writable shares or the local catalog otherwise.
 
-Use **Replace** to update the key, **Forget** to remove it and disable the integration, or turn off **Enable Immage Accelerator** to keep the key while using file browsing. Refresh Library folders to apply changes.
+Use **Replace** to update the key, **Forget** to remove it and disable the integration, or turn off **Enable Immage Accelerator** to keep the key while using file browsing. Changes apply to your **Folders** list automatically.
 
 <a id="offline-thumbnail-browsing"></a>
 ## Browse with offline thumbnails

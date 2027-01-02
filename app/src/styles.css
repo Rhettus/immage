@@ -5377,8 +5377,11 @@ button.idx-icon:hover { background: var(--hover); color: var(--text); }
 }
 .cat-x:hover, .cat-x:focus-visible { opacity: 1; background: var(--hover); color: var(--text); }
 .cat-dialog { width: min(520px, calc(100vw - 32px)); }
-.cat-note, .cat-warn { margin: 6px 0 0; min-height: 34px; font-size: var(--fs-small); line-height: 1.45; color: var(--text-3); }
+.cat-path { margin: 0 0 8px; font-family: var(--mono); font-size: var(--fs-small); line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; }
+.cat-note, .cat-warn, .cat-busy { margin: 6px 0 0; min-height: 34px; font-size: var(--fs-small); line-height: 1.45; color: var(--text-3); }
 .cat-warn { color: var(--cat-warn); }
+.cat-busy { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
+.cat-busy.hidden { margin: 0; min-height: 0; height: 0; overflow: hidden; }
 .pref-card .cat-confirm { display: flex; gap: 8px; align-items: center; }
 .pref-card .cat-confirm span { font-size: var(--fs-small); color: var(--text-2); }
 .cat-card .btn { background: var(--hover); }

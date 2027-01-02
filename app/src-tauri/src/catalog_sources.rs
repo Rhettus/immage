@@ -1043,9 +1043,16 @@ pub(crate) fn rescan_key(id: i64) -> String {
 
 /// Deletes the source's row and what no foreign key takes with it. In a transaction of the caller's.
 pub(crate) fn delete_source(c: &Connection, id: i64) -> Result<(), String> {
-    // scan_gone and scan_notes carry no foreign key (they are run-scoped)
+    // scan_gone, scan_notes and render_failures carry no foreign key
     c.execute("DELETE FROM scan_gone WHERE run_id IN (SELECT id FROM scan_runs WHERE source_id=?1)", [id]).map_err(|e| e.to_string())?;
     c.execute("DELETE FROM scan_notes WHERE source_id=?1", [id]).map_err(|e| e.to_string())?;
+    c.execute(
+        "DELETE FROM render_failures
+         WHERE (subject='original' AND owner_id IN (SELECT id FROM photos WHERE source_id=?1))
+            OR (subject='edited' AND owner_id IN (SELECT v.id FROM variants v JOIN photos p ON p.id=v.photo_id WHERE p.source_id=?1))",
+        [id],
+    )
+    .map_err(|e| e.to_string())?;
     // ids are used again: the next source must not inherit the mark
     c.execute("DELETE FROM meta WHERE key=?1", [rescan_key(id)]).map_err(|e| e.to_string())?;
     c.execute("DELETE FROM sources WHERE id=?1", [id]).map(|_| ()).map_err(|e| e.to_string())
@@ -1631,6 +1638,61 @@ mod tests {
         assert_eq!(remove_preview(&c, 1).unwrap().photos, 0);
         remove_source(&db, 1).unwrap();
         assert!(get_source(&db.read().unwrap(), 1).unwrap().is_none());
+    }
+
+    #[test]
+    fn remove_source_cleans_analyses_and_render_failures_without_touching_other_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = CatalogDb::open(&dir.path().join("catalog.sqlite")).unwrap();
+        let (s1, s2): (i64, i64) = db
+            .exec(|c| {
+                c.execute("INSERT INTO sources(name,volume_key,created_at) VALUES('NAS','v1',1)", []).unwrap();
+                let s1 = c.last_insert_rowid();
+                c.execute("INSERT INTO sources(name,volume_key,created_at) VALUES('SSD','v2',1)", []).unwrap();
+                let s2 = c.last_insert_rowid();
+                for sid in [s1, s2] {
+                    c.execute("INSERT INTO dirs(source_id,rel_path) VALUES(?1,'')", [sid]).unwrap();
+                    let did = c.last_insert_rowid();
+                    c.execute(
+                        "INSERT INTO photos(source_id,dir_id,name,rel_path,ext,size,mtime_ns,discovered_at,seen_at)
+                         VALUES(?1,?2,'a.jpg','a.jpg','jpg',10,1,1,1)",
+                        params![sid, did],
+                    )
+                    .unwrap();
+                    let pid = c.last_insert_rowid();
+                    c.execute("INSERT INTO variants(photo_id,copy_key,edited_fingerprint) VALUES(?1,'','fp')", [pid]).unwrap();
+                    let vid = c.last_insert_rowid();
+                    c.execute(
+                        "INSERT INTO analyses(photo_id,variant_id,subject,analysis_version,model_version,embedding)
+                         VALUES(?1,NULL,'original',1,'m',X'0102')",
+                        [pid],
+                    )
+                    .unwrap();
+                    c.execute(
+                        "INSERT INTO analyses(photo_id,variant_id,subject,analysis_version,model_version,embedding)
+                         VALUES(?1,?2,'edited',1,'m',X'0304')",
+                        params![pid, vid],
+                    )
+                    .unwrap();
+                    c.execute(
+                        "INSERT INTO render_failures(subject,owner_id,fingerprint,analysis_version,model_version,app_version)
+                         VALUES('original',?1,'fp',1,'m','0.56.0'), ('edited',?2,'fp',1,'m','0.56.0')",
+                        params![pid, vid],
+                    )
+                    .unwrap();
+                }
+                Ok((s1, s2))
+            })
+            .unwrap();
+        remove_source(&db, s1).unwrap();
+        let c = db.read().unwrap();
+        assert!(get_source(&c, s1).unwrap().is_none());
+        assert!(get_source(&c, s2).unwrap().is_some());
+        let count = |t: &str| c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(count("photos"), 1);
+        assert_eq!(count("variants"), 1);
+        assert_eq!(count("analyses"), 2);
+        assert_eq!(count("render_failures"), 2);
     }
 
     #[test]

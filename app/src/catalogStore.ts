@@ -26,22 +26,34 @@ export const getCatalog = () => state;
 
 const message = (e: unknown) => String(e instanceof Error ? e.message : e);
 
-let refreshSeq = 0;
+let inFlight: Promise<void> | null = null;
+let refreshQueued = false;
 
 export async function refresh(): Promise<void> {
-  const seq = ++refreshSeq;
-  try {
-    const [sources, status, settings] = await Promise.all([
-      commands.sourcesList(),
-      commands.catalogStatus(),
-      commands.catalogSettingsGet(),
-    ]);
-    if (seq !== refreshSeq) return;
-    set({ loaded: true, sources, status, settings, error: null });
-  } catch (e) {
-    if (seq !== refreshSeq) return;
-    set({ loaded: true, error: message(e) });
+  if (inFlight) {
+    refreshQueued = true;
+    return inFlight;
   }
+  const run = async (): Promise<void> => {
+    try {
+      const [sources, status, settings] = await Promise.all([
+        commands.sourcesList(),
+        commands.catalogStatus(),
+        commands.catalogSettingsGet(),
+      ]);
+      set({ loaded: true, sources, status, settings, error: null });
+    } catch (e) {
+      set({ loaded: true, error: message(e) });
+    } finally {
+      inFlight = null;
+      if (refreshQueued) {
+        refreshQueued = false;
+        void refresh();
+      }
+    }
+  };
+  inFlight = run();
+  return inFlight;
 }
 
 function feed(ev: CatalogEvent) {
@@ -70,6 +82,7 @@ function start() {
     void on<ScanDone>("catalog://scan-finished", (s) => ({ kind: "scan-finished", s }));
     void on<MetaProgress>("catalog://metadata-progress", (p) => ({ kind: "metadata-progress", p }));
     void on<MetaDone>("catalog://metadata-finished", (s) => ({ kind: "metadata-finished", s }));
+    void listen("catalog://sources-changed", () => { void refresh(); });
   }).catch(() => { /* no Tauri (a harness): the page is fed by hand */ });
   // jobs that were running before this page opened (a reload)
   void Promise.all([commands.jobsActive(), commands.metadataJobsActive()]).then(([a, b]) => {

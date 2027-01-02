@@ -591,11 +591,44 @@ fn accelerator(app: &AppHandle) -> Option<PathBuf> {
     crate::catalog_container::accelerator_root(&app.state::<AppState>().runtime)
 }
 
-/// Keeps catalog.sqlite's Accelerator source in step with the Accelerator's setting.
+/// Serializes reading the Accelerator setting and syncing `catalog.sqlite`'s Accelerator source
+/// (never nested with `SYNC_LOCK`, `Catalog.scans`, or `Catalog.metas`).
+static ACCEL_SYNC_LOCK: Mutex<()> = Mutex::new(());
+
+/// Keeps catalog.sqlite's Accelerator source and `CatalogIndex` in step with the Accelerator's setting.
 fn sync_accelerator(app: &AppHandle, cat: &Catalog) -> Result<(), String> {
-    crate::catalog_container::sync(&cat.db, accelerator(app).as_deref())?;
+    let _guard = ACCEL_SYNC_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let root = accelerator(app);
+    if let Some(index) = app.state::<AppState>().catalog_index.as_ref() {
+        index.set_accelerator(root.clone());
+    }
+    crate::catalog_container::sync(&cat.db, root.as_deref())?;
     cat.accel_source_id.store(lookup_accel_source_id(&cat.db), Ordering::Release);
     Ok(())
+}
+
+/// Immediately updates `CatalogIndex`'s in-memory Accelerator root, then syncs `catalog.sqlite`
+/// and auto-indexed sources off the save/forget path and notifies the page when done.
+pub(crate) fn sync_accelerator_now(app: &AppHandle) {
+    let root = accelerator(app);
+    if let Some(index) = app.state::<AppState>().catalog_index.as_ref() {
+        index.set_accelerator(root);
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(cat) = catalog_if_open() {
+            if let Err(e) = sync_accelerator(&app, &cat) {
+                eprintln!("[catalog] accelerator sync failed: {e}");
+                return;
+            }
+            let accel = accelerator(&app);
+            match sync_sources(Some(&cat), &cat.db, &app.state::<crate::settings::Settings>(), accel.as_deref()) {
+                Ok(ids) => start_auto_scans(&app, ids),
+                Err(e) => eprintln!("[catalog] auto-source sync after accelerator change failed: {e}"),
+            }
+            let _ = app.emit("catalog://sources-changed", ());
+        }
+    });
 }
 
 fn is_accelerator(src: &Source) -> bool {

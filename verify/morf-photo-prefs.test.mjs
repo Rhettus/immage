@@ -23,6 +23,7 @@ const mockCommands = {
   morfPhotoRescan: async () => true,
 };
 let mockOpen = async () => null;
+let catalogRefreshes = 0;
 
 const reactState = { slots: [], i: 0, pendingEffects: [] };
 function resetHooks() {
@@ -59,6 +60,7 @@ function cleanupAllEffects() {
 globalThis.__morfPrefsMock = {
   commands: mockCommands,
   open: (opts) => mockOpen(opts),
+  refreshCatalog: async () => { catalogRefreshes++; },
   react: {
     useState(init) {
       const idx = reactState.i++;
@@ -101,6 +103,7 @@ registerHooks({
     if (specifier === './MorfPhotoMetrics') return { url: 'stub:metrics', shortCircuit: true };
     if (specifier === './MorfPhotoMirror') return { url: 'stub:mirror', shortCircuit: true };
     if (specifier === './PrefsUI') return { url: 'stub:prefsui', shortCircuit: true };
+    if (specifier === './catalogStore') return { url: 'stub:catalogStore', shortCircuit: true };
     return next(specifier, context);
   },
   load(url, context, next) {
@@ -161,6 +164,13 @@ export const jsxs = jsx;`,
         source: `export const PrefCard = (props) => ({ type: 'PrefCard', props });
 export const PrefRow = (props) => ({ type: 'PrefRow', props });
 export const PrefSwitch = (props) => ({ type: 'PrefSwitch', props });`,
+      };
+    }
+    if (url === 'stub:catalogStore') {
+      return {
+        format: 'module',
+        shortCircuit: true,
+        source: `export const refresh = () => globalThis.__morfPrefsMock.refreshCatalog();`,
       };
     }
     return next(url, context);
@@ -418,11 +428,13 @@ test('MorfPhotoPrefs: paste connection code, choose folder, sync thumbnails roll
   assert.equal(savedCalls.length, 2);
   assert.equal(savedCalls[1].settings.localPath, '/Volumes/NAS/Photos');
 
-  // Enable accelerator so Rescan card appears
+  // Enable accelerator so Rescan card appears, and verify catalog refreshes immediately
+  const refreshesBeforeEnable = catalogRefreshes;
   find(tree, (n) => n.type === 'PrefSwitch' && n.props['aria-label'] === t('morfphoto.enable')).props.onChange(true);
   await flush();
   tree = render(localEl);
   assert.equal(stored.settings.enabled, true);
+  assert.equal(catalogRefreshes, refreshesBeforeEnable + 1);
 
   // Sync thumbnails failure rolls back switch to savedSettings.syncThumbnails (false)
   syncShouldFail = true;
@@ -481,9 +493,11 @@ test('MorfPhotoPrefs: paste connection code, choose folder, sync thumbnails roll
   tree = render(localEl);
   assert.ok(find(tree, (n) => n.props?.role === 'status' && textOf(n) === t('morfphoto.rescan.failed') && n.props.className.includes('warn')));
 
-  // Forget resets enabled, clears key, shows forgotten status
+  // Forget resets enabled, clears key, refreshes catalog, and shows forgotten status
+  const refreshesBeforeForget = catalogRefreshes;
   await find(tree, (n) => n.type === 'button' && textOf(n) === t('immich.key.forget')).props.onClick();
   await flush();
+  assert.equal(catalogRefreshes, refreshesBeforeForget + 1);
   tree = render(localEl);
   assert.equal(forgetCalls, 1);
   assert.equal(

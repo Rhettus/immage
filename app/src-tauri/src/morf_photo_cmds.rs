@@ -243,6 +243,7 @@ pub(crate) async fn morf_photo_save(
             app.state::<crate::AppState>().clip_providers.invalidate_morfphoto();
             crate::clip_providers::refresh_share_roots(&app, &runtime);
             changed_mirror(&app, previous_identity, &settings);
+            crate::catalog_cmds::sync_accelerator_now(&app);
             return Ok(());
         }
         if settings.enabled {
@@ -260,6 +261,7 @@ pub(crate) async fn morf_photo_save(
         app.state::<crate::AppState>().clip_providers.invalidate_morfphoto();
         crate::clip_providers::refresh_share_roots(&app, &runtime);
         changed_mirror(&app, previous_identity, &settings);
+        crate::catalog_cmds::sync_accelerator_now(&app);
         Ok(())
     })
     .await
@@ -294,10 +296,12 @@ pub(crate) async fn morf_photo_forget(
         offline.clear();
         app.state::<crate::AppState>().clip_providers.invalidate_morfphoto();
         crate::clip_providers::refresh_share_roots(&app, &runtime);
-        match morf_photo::entry()?.delete_credential() {
+        let result = match morf_photo::entry()?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err("Could not remove Immage Accelerator API key".into()),
-        }
+        };
+        crate::catalog_cmds::sync_accelerator_now(&app);
+        result
     })
     .await
 }

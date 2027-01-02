@@ -9,6 +9,7 @@ import { t } from "./i18n";
 import { MorfPhotoMetrics } from "./MorfPhotoMetrics";
 import { MorfPhotoMirror } from "./MorfPhotoMirror";
 import { parseConnectionCode, serverOrigin as origin } from "./accelConnection";
+import { refresh as refreshCatalog } from "./catalogStore";
 
 type Status = Awaited<ReturnType<typeof commands.morfPhotoStatus>>;
 type Settings = Required<Status["settings"]>;
@@ -82,6 +83,7 @@ export function MorfPhotoPrefs() {
     saves = saves.then(async () => {
       try {
         await commands.morfPhotoSave(settings, keyText || null);
+        void refreshCatalog();
         const status = await commands.morfPhotoStatus();
         setSaved(status);
         // the key was stored: the field gives way to the stored-key pill,
@@ -158,6 +160,7 @@ export function MorfPhotoPrefs() {
       }
       await saves;
       await commands.morfPhotoForget();
+      void refreshCatalog();
       const status = await commands.morfPhotoStatus();
       setSaved(status);
       sent.current = "";

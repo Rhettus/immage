@@ -60,7 +60,7 @@ pub fn sync(db: &CatalogDb, root: Option<&Path>) -> Result<(), String> {
         .or_else(|| want.clone())
         .unwrap_or_default();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    db.exec(move |c| {
+    db.exec_priority(move |c| {
         let e = |e: rusqlite::Error| e.to_string();
         let tx = c.transaction().map_err(e)?;
         tx.execute("DELETE FROM sources WHERE kind=?1 AND id IS NOT ?2", params![KIND, keep]).map_err(e)?;

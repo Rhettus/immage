@@ -14,6 +14,12 @@ Improvements
 
 Bug fixes
 
+- **Immage Accelerator & Library Index removal:** Turning off Immage
+  Accelerator now updates the Folders list immediately without needing a
+  restart. Fixed a bug that could cause removing a large indexed folder from
+  the Library Index to stall, and updated the confirmation dialog to show the
+  folder path, what is removed, and a **Removing…** progress indicator. Thanks
+  to @ssarangi (#210).
 - **Add folder:** Clicking **Add folder** again while its window is open no
   longer opens a second one. Thanks to @ssarangi (#207).
 - **darktable masks:** Paths and circles added in darktable to an Immage mask
