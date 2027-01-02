@@ -7,7 +7,7 @@
     "linux": {
       "appimage": {
         "files": {
-          "/usr/share/metainfo/Immage.appdata.xml": "linux/Immage.appdata.xml"
+          "/usr/share/metainfo/app.immage.Immage.appdata.xml": "linux/Immage.appdata.xml"
         }
       }
     }

@@ -251,7 +251,9 @@ image to `ghcr.io/<repo>/linux-ci`.
   Linux dependency scripts (or a manual `workflow_dispatch`, optionally with
   `no_cache: true`) publish a new multi-arch tag `ubuntu22-<hash>` plus
   `:latest`, and print the pinned `@sha256:...` digest in the `manifest` job
-  summary.
+  summary. Update the pinned `container.image` digest in
+  `.github/workflows/build.yml` (`linux`) and `.github/workflows/codeql.yml`
+  (`engine`) to adopt the new image.
 - **Prebuilt script hooks**: `build_opencv.sh`, `build_gst_libav.sh`,
   `build_libgphoto2.sh`, `bundle_gstreamer.py`, and `notices.mjs` automatically
   reuse the pre-staged files under `/opt/immage-deps/` and
