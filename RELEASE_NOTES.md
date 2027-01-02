@@ -107,6 +107,8 @@ Bug fixes
 - **Photos with damaged metadata:** A single damaged file no longer stops a
   folder from loading, unreadable files are listed clearly, and save errors name
   the field that needs fixing. Thanks to @mtomcal (#198).
+- **Add folder:** Clicking **Add folder** again while its window is open no
+  longer opens a second one. Thanks to @ssarangi.
 - **External drives and folders:** Reconnecting an external drive (such as an
   exFAT SSD on Mac) brings it back online in the **Library Index**. Reopening
   the **Folders** card opens at your current folder without re-reading all open
