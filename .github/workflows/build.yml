@@ -734,6 +734,8 @@ jobs:
       CXX: ${{ matrix.cxx }}
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: true
       # Tauri bundles with linuxdeploy, itself an AppImage, which otherwise
       # needs FUSE
       APPIMAGE_EXTRACT_AND_RUN: 1
