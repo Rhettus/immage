@@ -50,11 +50,61 @@ jobs:
     if: ${{ inputs.appimagehub_check }}
     uses: $/.github/workflows/appimagehub-check.yml
 
-  checks:
+  changes:
+    if: ${{ !inputs.checks_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - name: classify changed files
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] && [ "$EVENT_NAME" != "push" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            files=$(git diff --name-only HEAD^1 HEAD)
+          elif [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] \
+               || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            files=$(git diff --name-only "$BEFORE_SHA" "$HEAD_SHA")
+          fi
+          if [ -z "$files" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Skip heavy native platform builds when only documentation or design
+          # catalog files changed; checks still run.
+          code=false
+          while IFS= read -r f; do
+            case "$f" in
+              app/docs/*|design-system/*|notes/*) ;;
+              */*) code=true; break ;;
+              *.md|LICENSE*) ;;
+              *) code=true; break ;;
+            esac
+          done <<EOF
+          $files
+          EOF
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  checks-meta:
     if: ${{ !inputs.windows_arm64 }}
     runs-on: ubuntu-24.04
-    # usually about 6 minutes, and up to 30 without a Rust cache
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,16 +148,20 @@ jobs:
         env:
           # for its online audits: known-vulnerable and impostor action pins
           GH_TOKEN: ${{ github.token }}
+
+  checks-frontend:
+    if: ${{ !inputs.windows_arm64 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
           cache: ${{ github.event_name != 'pull_request' && 'npm' || '' }}
           cache-dependency-path: app/package-lock.json
-      - name: system packages for tauri
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev
       - run: sh app/scripts/fetch_immporter.sh
       - run: npm ci
         working-directory: app
@@ -350,6 +404,22 @@ jobs:
             verify/upgrade-paths.test.mjs
       - run: npm audit --omit=dev --audit-level=high
         working-directory: app
+
+  checks-rust:
+    if: ${{ !inputs.windows_arm64 }}
+    runs-on: ubuntu-24.04
+    # usually about 5 minutes, and up to 30 without a Rust cache
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: system packages for tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev
+      - run: sh app/scripts/fetch_immporter.sh
       # Caches are saved by pushes and dispatched builds, not by pull requests (except
       # the WebKitGTK build, see there): a
       # PR's entries are readable only by that PR, and Dependabot's PRs helped push the
@@ -391,8 +461,25 @@ jobs:
           tar -xzf "$RUNNER_TEMP/cargo-audit.tgz" -C "$RUNNER_TEMP" --strip-components 1 "cargo-audit-$t-v$v/cargo-audit"
           "$RUNNER_TEMP/cargo-audit" audit
 
+  # Stable aggregate status check name for branch protection.
+  checks:
+    needs: [checks-meta, checks-frontend, checks-rust]
+    if: ${{ always() && !inputs.windows_arm64 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: verify parallel check jobs
+        env:
+          META: ${{ needs.checks-meta.result }}
+          FRONTEND: ${{ needs.checks-frontend.result }}
+          RUST: ${{ needs.checks-rust.result }}
+        run: |
+          echo "checks-meta=$META checks-frontend=$FRONTEND checks-rust=$RUST"
+          [ "$META" = "success" ] && [ "$FRONTEND" = "success" ] && [ "$RUST" = "success" ]
+
   macos:
-    if: ${{ !inputs.diagnostic_x64 && !inputs.windows_arm64 && !inputs.checks_only }}
+    needs: [changes]
+    if: ${{ !inputs.diagnostic_x64 && !inputs.windows_arm64 && !inputs.checks_only && needs.changes.outputs.code == 'true' }}
     # each architecture is built natively: Apple silicon on macos-15, Intel on
     # macos-15-intel. scripts/build.sh picks the CPU flags and ONNX Runtime for
     # the machine it runs on
@@ -458,6 +545,23 @@ jobs:
         with:
           workspaces: app/src-tauri
           save-if: ${{ github.event_name != 'pull_request' && !inputs.release }}
+      # Prebuilt third-party dependencies (OpenCV, libgphoto2, ONNX Runtime) so
+      # macOS runs skip rebuilding OpenCV and fetching from SourceForge/NuGet.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: macos-opencv-cache
+        with:
+          path: build/opencv/install
+          key: opencv-macos-${{ matrix.arch }}-${{ hashFiles('app/scripts/build_opencv.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: macos-libgphoto2-cache
+        with:
+          path: build/libgphoto2
+          key: libgphoto2-macos-${{ matrix.arch }}-${{ hashFiles('app/scripts/build_libgphoto2.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: macos-onnx-cache
+        with:
+          path: build/_deps
+          key: onnxruntime-macos-${{ matrix.arch }}-${{ hashFiles('scripts/fetch_onnxruntime.py') }}
       - run: npm ci
         working-directory: app
       - run: sh scripts/build.sh
@@ -470,6 +574,21 @@ jobs:
           IMMAGE_TAURI_CONFIG: ${{ inputs.release && format('{0}/app/src-tauri/tauri.release.conf.json', github.workspace) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ steps.macos-opencv-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && !inputs.release }}
+        with:
+          path: build/opencv/install
+          key: opencv-macos-${{ matrix.arch }}-${{ hashFiles('app/scripts/build_opencv.sh') }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ steps.macos-libgphoto2-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && !inputs.release }}
+        with:
+          path: build/libgphoto2
+          key: libgphoto2-macos-${{ matrix.arch }}-${{ hashFiles('app/scripts/build_libgphoto2.sh') }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ steps.macos-onnx-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && !inputs.release }}
+        with:
+          path: build/_deps
+          key: onnxruntime-macos-${{ matrix.arch }}-${{ hashFiles('scripts/fetch_onnxruntime.py') }}
       - name: the command line runs its presets script
         run: |
           # embedded by the build (cli_js.rs) and run in QuickJS
@@ -485,7 +604,8 @@ jobs:
 
   # each architecture natively; windows_arm64 builds that one alone
   windows:
-    if: ${{ !inputs.diagnostic_x64 && !inputs.checks_only }}
+    needs: [changes]
+    if: ${{ !inputs.diagnostic_x64 && !inputs.checks_only && (inputs.windows_arm64 || needs.changes.outputs.code == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -497,7 +617,7 @@ jobs:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: ${{ github.workspace }}\.ccache
-      CCACHE_MAXSIZE: 2G
+      CCACHE_MAXSIZE: 1G
     steps:
       # the runner's git turns LF into CRLF on checkout, which breaks the
       # shell scripts and makes the darktable patch fail to apply
@@ -523,11 +643,16 @@ jobs:
       # restore and save as separate steps: actions/cache only saves when the
       # job succeeds, and a failed engine build is when the cache helps most
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: webkit-cache
+        id: ccache-restore
         with:
           path: .ccache
           key: ccache-windows-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-windows-${{ matrix.arch }}-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: windows-opencv-cache
+        with:
+          path: build/opencv/install
+          key: opencv-windows-${{ matrix.arch }}-${{ hashFiles('app/scripts/build_opencv.sh') }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
@@ -551,6 +676,11 @@ jobs:
         with:
           path: .ccache
           key: ccache-windows-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ steps.windows-opencv-cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request' && !inputs.release }}
+        with:
+          path: build/opencv/install
+          key: opencv-windows-${{ matrix.arch }}-${{ hashFiles('app/scripts/build_opencv.sh') }}
       - name: the app and its installers
         run: |
           cd immporter; npm ci
@@ -586,7 +716,8 @@ jobs:
           if-no-files-found: error
 
   linux:
-    if: ${{ !inputs.windows_arm64 && !inputs.checks_only }}
+    needs: [changes]
+    if: ${{ !inputs.windows_arm64 && !inputs.checks_only && needs.changes.outputs.code == 'true' }}
     name: Linux (${{ matrix.arch }})
     strategy:
       fail-fast: false

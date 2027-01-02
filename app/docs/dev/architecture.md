@@ -3677,6 +3677,18 @@ jobs can reuse these caches when dispatched on the branch that owns them; see
 [Releasing](releasing.md).
 WebKit compilation uses two jobs and the Linux job allows six hours.
 
+To isolate Linux CI from Launchpad PPA outages, SourceForge downloads, and
+10 GB Actions cache eviction of WebKitGTK, `docker/linux-ci.Dockerfile` and
+`.github/workflows/ci-image.yml` build and publish a multi-arch (`amd64` +
+`arm64`) Ubuntu 22.04 image (`ghcr.io/<repo>/linux-ci`) with the PPA packages,
+`build_linux_deps.sh`, WebKitGTK 2.54.2 (with its `NOTICE` under
+`/usr/share/doc/immage-webkitgtk/NOTICE`), pre-extracted `gst-plugins-bad`
+files, and prebuilt OpenCV, `gst-libav`, and `libgphoto2` staged under
+`/opt/immage-deps/`. The build scripts (`build_opencv.sh`, `build_gst_libav.sh`,
+`build_libgphoto2.sh`, `bundle_gstreamer.py`, `notices.mjs`) reuse those
+pre-staged artifacts when present and matching, and fall back to building or
+downloading when absent.
+
 Video in the bundled runtime: the bundled WebKit links the build system's
 GStreamer (1.20 on ARM64; 1.24 from the savoury PPA on x86-64) and GLib 2.72,
 and a newer host's plugins need functions those lack (on Ubuntu 24.04, 99 of the 103 base and good plugins), so videos showed

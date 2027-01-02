@@ -88,7 +88,7 @@ jobs:
       # the build job's cache, read only
       - uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2.28
         with:
-          key: linux-x64
+          key: linux-ubuntu22-webkit254-x64
           max-size: 2G
           save: false
       - run: sh app/scripts/build_linux_deps.sh

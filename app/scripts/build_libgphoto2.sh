@@ -15,6 +15,26 @@ version=2.5.34
 archive="libgphoto2-$version.tar.bz2"
 url="https://downloads.sourceforge.net/project/gphoto/libgphoto/$version/$archive"
 sha=5df9e774eb4ab6087a193afff84dcafe9f666e3443fe29e73e6779f659ff7f28
+script_hash=$(shasum -a 256 "$0" | cut -c1-12)
+stamp_text="$version $script_hash"
+
+if [ "$#" -lt 2 ]; then
+    if [ "$(head -n 1 "$destination/.immage-libgphoto2-stamp" 2>/dev/null)" = "$stamp_text" ]; then
+        echo "libgphoto2 $version already staged in $destination"
+        exit 0
+    fi
+    prebuilt=${IMMAGE_LIBGPHOTO2_PREBUILT:-/opt/immage-deps/libgphoto2}
+    if [ "$destination" != "$prebuilt" ] \
+       && [ "$(head -n 1 "$prebuilt/.immage-libgphoto2-stamp" 2>/dev/null)" = "$stamp_text" ]; then
+        echo "libgphoto2 $version: using prebuilt copy from $prebuilt"
+        if [ -e "$destination" ]; then
+            [ -f "$destination/.immage-libgphoto2" ] || { echo "refusing to overwrite non-libgphoto2 staging directory: $destination" >&2; exit 1; }
+            rm -rf "$destination"
+        fi
+        cp -a "$prebuilt" "$destination"
+        exit 0
+    fi
+fi
 
 case "$(uname -s)" in
     Linux)
@@ -244,3 +264,4 @@ if destination.exists():
 stage.rename(destination)
 print(f"Staged libgphoto2 {version} in {destination}")
 PY
+printf '%s\n' "$stamp_text" > "$destination/.immage-libgphoto2-stamp"

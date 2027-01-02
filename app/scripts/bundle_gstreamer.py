@@ -71,7 +71,12 @@ def linuxdeploy(appdir):
 
 
 def bad_files(work):
-    """Extract plugins-bad's few files from its packages."""
+    """Extract plugins-bad's few files from its packages, or reuse a pre-staged copy."""
+    prebuilt = os.environ.get('IMMAGE_GST_BAD_DIR') or '/opt/immage-deps/gst-bad'
+    prebuilt_lib = Path(prebuilt) / 'usr/lib' / triplet()
+    if all((prebuilt_lib / 'gstreamer-1.0' / f'libgst{n}.so').is_file() for n in BAD_PLUGINS) \
+            and all((prebuilt_lib / n).is_file() for n in BAD_LIBRARIES):
+        return prebuilt_lib
     subprocess.run(['apt-get', 'download', *BAD_PACKAGES], cwd=work, check=True)
     root = work / 'root'
     for deb in work.glob('*.deb'):

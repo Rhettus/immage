@@ -1,0 +1,150 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 the Immage authors
+
+# Builds and publishes the multi-arch (linux/amd64, linux/arm64) Ubuntu 22.04
+# CI image to GitHub Container Registry (ghcr.io/<repo>/linux-ci).
+#
+# Normal CI builds consume a pinned digest of this image rather than hitting
+# Launchpad PPAs, SourceForge, or rebuilding WebKitGTK when the 10 GB Actions
+# cache evicts it. BuildKit's registry cache keeps the WebKitGTK layer cached
+# in GHCR across rebuilds of later layers.
+name: linux ci image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docker/linux-ci.Dockerfile
+      - .github/ubuntu-packages.txt
+      - .github/workflows/ci-image.yml
+      - app/scripts/build_linux_deps.sh
+      - app/scripts/build_webkitgtk.sh
+      - patches/webkitgtk-*.patch
+      - app/scripts/build_opencv.sh
+      - app/scripts/build_gst_libav.sh
+      - app/scripts/build_libgphoto2.sh
+  workflow_dispatch:
+    inputs:
+      no_cache:
+        description: Rebuild all layers from scratch (ignore registry build cache)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-ci-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: log in to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+      - name: build and push ${{ matrix.arch }} image by digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          NO_CACHE: ${{ inputs.no_cache }}
+        run: |
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')/linux-ci"
+          cache_ref="${image}:buildcache-${ARCH}"
+          docker buildx create --name immage --driver docker-container --use
+          set -- \
+            --file docker/linux-ci.Dockerfile \
+            --platform "linux/${ARCH}" \
+            --metadata-file "$RUNNER_TEMP/metadata.json" \
+            --output "type=image,name=${image},push-by-digest=true,name-canonical=true,push=true" \
+            --cache-to "type=registry,ref=${cache_ref},mode=max"
+          if [ "$NO_CACHE" = "true" ]; then
+            set -- "$@" --no-cache
+          else
+            set -- "$@" --cache-from "type=registry,ref=${cache_ref}"
+          fi
+          docker buildx build "$@" .
+          digest=$(jq -r '.["containerimage.digest"]' "$RUNNER_TEMP/metadata.json")
+          [ -n "$digest" ] && [ "$digest" != "null" ] || { echo "missing image digest"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s\n' "$digest" > "$RUNNER_TEMP/digests/${ARCH}.digest"
+          echo "Pushed ${image}@${digest}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-ci-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}.digest
+          if-no-files-found: error
+
+  manifest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-ci-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - name: log in to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+      - name: publish multi-arch manifest
+        run: |
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')/linux-ci"
+          amd64=$(cat "$RUNNER_TEMP/digests/amd64.digest")
+          arm64=$(cat "$RUNNER_TEMP/digests/arm64.digest")
+          input_hash=$(
+            sha256sum \
+              docker/linux-ci.Dockerfile \
+              .github/ubuntu-packages.txt \
+              app/scripts/build_linux_deps.sh \
+              app/scripts/build_webkitgtk.sh \
+              patches/webkitgtk-*.patch \
+              app/scripts/build_opencv.sh \
+              app/scripts/build_gst_libav.sh \
+              app/scripts/build_libgphoto2.sh \
+            | sha256sum | cut -c1-12
+          )
+          tag="ubuntu22-${input_hash}"
+          docker buildx imagetools create \
+            -t "${image}:${tag}" \
+            -t "${image}:latest" \
+            "${image}@${amd64}" \
+            "${image}@${arm64}"
+          manifest_digest=$(docker buildx imagetools inspect "${image}:${tag}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          {
+            echo "### Published Linux CI image"
+            echo ""
+            echo "- Multi-arch tag: \`${image}:${tag}\`"
+            echo "- Pinned digest: \`${image}@${manifest_digest}\`"
+            echo "- amd64: \`${amd64}\`"
+            echo "- arm64: \`${arm64}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

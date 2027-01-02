@@ -1,0 +1,10 @@
+# Only send the files docker/linux-ci.Dockerfile copies into the image.
+*
+!.github/ubuntu-packages.txt
+!app/scripts/build_linux_deps.sh
+!app/scripts/build_webkitgtk.sh
+!app/scripts/build_opencv.sh
+!app/scripts/build_gst_libav.sh
+!app/scripts/build_libgphoto2.sh
+!app/scripts/check_libgphoto2.py
+!patches/webkitgtk-*.patch
