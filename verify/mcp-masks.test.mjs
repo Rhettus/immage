@@ -308,3 +308,42 @@ test('face and depth components, and traced replies say so', async () => {
   assert.match(r.edges, /traced outlines/);
   assert.equal(s.masks[3].shapes[0].pixels, undefined);
 });
+
+test('path components accept plain [x, y] points (auto curves) and 6-number Bézier points', async () => {
+  const { s, ctx } = photo();
+  // Plain [x, y] points -> Immage computes smooth Bézier curves
+  const added = await addMask(ctx, {
+    parts: [{ type: 'path', points: [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]], feather: 0.01 }],
+  });
+  assert.equal(added.mask.name, 'Path');
+  assert.equal(added.mask.parts[0].type, 'path');
+  assert.equal(added.mask.parts[0].point_count, 4);
+  assert.equal(added.mask.parts[0].feather, 0.01);
+  const stored = s.masks[0].shapes[0];
+  assert.equal(stored.type, 'path');
+  assert.equal(stored.points.length, 4);
+  assert.equal(stored.points[0].length, 6);
+  assert.deepEqual(stored.smooth, [true, true, true, true]);
+  // Auto handles are distinct from anchor corners
+  assert.ok(Math.hypot(stored.points[0][4] - stored.points[0][0], stored.points[0][5] - stored.points[0][1]) > 0.05);
+
+  // edit_mask replaces with explicit 6-number points and corner smooth flags
+  await editMask(ctx, {
+    mask: 'Path',
+    replace_part: {
+      index: 0,
+      part: {
+        type: 'path',
+        points: [[0.1, 0.1, 0.1, 0.1, 0.1, 0.1], [0.9, 0.1, 0.9, 0.1, 0.9, 0.1], [0.5, 0.9, 0.5, 0.9, 0.5, 0.9]],
+        smooth: [false, false, false],
+        feather: 0.02,
+      },
+    },
+  });
+  assert.equal(s.masks[0].shapes[0].points.length, 3);
+  assert.equal(s.masks[0].shapes[0].feather, 0.02);
+  assert.equal(s.masks[0].shapes[0].smooth, undefined);
+
+  // Fewer than 3 points is refused
+  await refused(addMask(ctx, { parts: [{ type: 'path', points: [[0.1, 0.1], [0.9, 0.9]] }] }), '3 to');
+});

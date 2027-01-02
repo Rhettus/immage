@@ -134,6 +134,19 @@ export async function assistantMask(t) {
     await namesAre(t, [], 'Redo removes it');
     assert(!(await historyRows(t)).at(-1).undone, 'the delete step applies again');
     await settledPhoto(t, p => meanError(p, baseline) < 1);
+
+    // Path component from plain [x, y] points (Immage computes curves)
+    const pathAdded = await c.call('add_mask', {
+      parts: [{ type: 'path', points: [[0.1, 0.05], [0.9, 0.05], [0.9, 0.35], [0.1, 0.35]], feather: 0.01 }],
+      values: { l_exposure: -2 },
+    });
+    assert(!pathAdded.isError && pathAdded.json?.mask?.parts?.[0]?.type === 'path',
+      `add_mask path answered (${pathAdded.text})`);
+    const pathName = pathAdded.json.mask.name;
+    await namesAre(t, [pathName], 'the path mask is listed in the Masks panel');
+    const pathDel = await c.call('delete_mask', { mask: pathName });
+    assert(!pathDel.isError, `delete_mask path answered (${pathDel.text})`);
+    await namesAre(t, [], 'the path mask is deleted');
   });
   await openTool(t, 'adjust');
 }

@@ -539,11 +539,12 @@ Pasting a mask that is itself a Subject selection still runs the model.
 
 `maskReading.ts` does the rest without the engine:
 
-- `planOf` reads masks of brushes and hard ellipses (`drawn`), and AI area
+- `planOf` reads masks of brushes, hard ellipses and hard paths (`drawn`), and AI area
   masks that carry other shapes (`ai`). Masks with ranges, pixel or raster
   members, depth ranges, faces or Select Object are pasted as before. A
-  drawn mask with a gradient or an ellipse feathered over more than 10% of its
-  radius (`isSoft`), or with brushes of different densities, is copied in
+  drawn mask with a gradient, an ellipse feathered over more than 10% of its
+  radius, or a path feathered over more than 2% of the photo's shorter side
+  (`isSoft`), or with brushes of different densities, is copied in
   place; one shared density goes across as a share of the mask's opacity. A
   mask starting with a subtract starts whole at full strength, so a lighter
   brush on it counts as a second density.
@@ -619,7 +620,7 @@ same `mask`, `set` and `mask_delete` requests as from the panel.
 - `edit_mask` applies `duplicate_as`, then components, then the mask's
   settings and Reset, then sliders and the new name. It waits for the engine
   after a copy and after a Reset, as those are sent after slider edits.
-- Existing components other than radial, linear, brush, luminance and color are
+- Existing components other than radial, linear, brush, path, luminance and color are
   kept as they are (the same objects go back), and can only be removed. Sliders are
   written with `setLocalMany`, which sends only the changed fields, so Advanced
   settings on the mask stay.

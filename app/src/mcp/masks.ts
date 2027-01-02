@@ -24,7 +24,8 @@ import { AI_KINDS, aiShape, depthBandAt, depthShape, FACE_PARTS, faceFault, face
 import { commands } from "../commands";
 import { localControlById, LOCAL_CONTROLS, localMaps, MASK_MODULE_CHOICES, choiceOn, type Values } from "../manifest";
 import { aiRefine, flipMode, isPixel, isRange, maskKindName, neutralLocal, nextMaskName, NO_REFINE, sampledRange,
-         type Mask, type Refine, type Shape } from "../masks";
+         type Mask, type Path, type Refine, type Shape } from "../masks";
+import { DEFAULT_PATH_FEATHER, makePath, recomputeSmooth } from "../pathModel";
 import { LOCAL_GROUPS, maskHasAdjustments, maskSliderIds, MONO_GROUPS } from "../maskSliders";
 import { loadModuleChoice } from "../moduleChoice";
 import { fitMaskName } from "../maskName";
@@ -34,7 +35,7 @@ import type { Ctx, Request } from "./tools";
 
 const EPS = 1e-9;
 const MAX_PARTS = 32, MAX_POINTS = 2000, SHOWN_POINTS = 20, MAX_NAME = 60;
-const EDITABLE = new Set(["ellipse", "gradient", "brush", "luminance", "color"]);
+const EDITABLE = new Set(["ellipse", "gradient", "brush", "path", "luminance", "color"]);
 // the AI selections a new component can be
 const AI_PARTS = [...Object.keys(AI_KINDS), "object", "face", "depth"];
 const aiLabel = (type: string): string | null => Object.prototype.hasOwnProperty.call(AI_KINDS, type)
@@ -101,13 +102,16 @@ function partOf(m: Mask, p: Shape, index: number): Obj {
     size: round(p.size), hardness: round(p.hardness), density: round(p.density), point_count: p.points.length,
     ...(p.points.length <= SHOWN_POINTS ? { points: p.points.map(([x, y]) => [round(x), round(y)]) } : {}),
   });
+  else if (p.type === "path") Object.assign(out, {
+    feather: round(p.feather), point_count: p.points.length,
+    ...(p.points.length <= SHOWN_POINTS ? { points: p.points.map(([x, y]) => [round(x), round(y)]) } : {}),
+  });
   else if (p.type === "luminance") Object.assign(out, { lo: p.lo === null ? null : round(p.lo, 2), hi: p.hi === null ? null : round(p.hi, 2), feather: round(p.feather, 2) });
   else if (p.type === "color") Object.assign(out, { hue: round(p.hue), width: round(p.width), feather: round(p.feather), chroma: round(p.chroma) });
   else {
     out.editable = false;
     if (p.type === "object") Object.assign(out, { kind: p.depth ? "depth" : p.ai?.kind ?? "object" });
     else if (p.type === "parametric") out.channels = Object.keys(p.channels);
-    else if (p.type === "path") Object.assign(out, { point_count: p.points.length, feather: round(p.feather) });
     else if (p.name) out.name = p.name;
   }
   return out;
@@ -208,6 +212,7 @@ const PART_KEYS: Record<string, string[]> = {
   ellipse: ["x", "y", "rx", "ry", "angle", "feather"],
   gradient: ["x", "y", "angle", "width", "curvature"],
   brush: ["points", "size", "hardness", "density"],
+  path: ["points", "smooth", "feather"],
   luminance: ["lo", "hi", "feather", "at", "half_width"],
   color: ["hue", "width", "feather", "chroma", "at"],
   ...Object.fromEntries(Object.keys(AI_KINDS).map((k) => [k, []])),
@@ -309,6 +314,36 @@ function part(v: unknown, at: string, faults: string[]): Part | null {
       else points = v.points.map(([x, y]) => [x, y] as [number, number]);
     }
     shape = { type, points, size: n("size", 0.005, 0.4, 0.05), hardness: n("hardness", 0, 1, 0.5), density: n("density", 0.01, 1, 1) };
+  } else if (type === "path") {
+    const feather = n("feather", 0, 1, DEFAULT_PATH_FEATHER);
+    let smooth: boolean[] | undefined;
+    if (!Array.isArray(v.points) || v.points.length < 3 || v.points.length > MAX_POINTS) {
+      faults.push(`${at}.points is a list of 3 to ${MAX_POINTS} [x, y] or 6-number Bézier points`);
+      shape = { type: "path", points: [], feather };
+    } else {
+      const bad = v.points.findIndex((p) => !Array.isArray(p) || (p.length !== 2 && p.length !== 6)
+        || p.some((c) => typeof c !== "number" || !Number.isFinite(c) || c < -1 || c > 2));
+      if (bad >= 0) {
+        faults.push(`${at}.points[${bad}] is not [x, y] or [x, y, c1x, c1y, c2x, c2y] with numbers from -1 to 2`);
+        shape = { type: "path", points: [], feather };
+      } else {
+        if (v.smooth !== undefined) {
+          if (!Array.isArray(v.smooth) || v.smooth.length !== v.points.length || v.smooth.some((b) => typeof b !== "boolean"))
+            faults.push(`${at}.smooth must be a list of ${v.points.length} booleans`);
+          else smooth = v.smooth.slice();
+        }
+        const allPlain = v.points.every((p: number[]) => p.length === 2);
+        if (allPlain && !smooth) {
+          shape = makePath(v.points.map(([x, y]: number[]) => [x, y] as [number, number]), feather);
+        } else {
+          const effSmooth = smooth ?? v.points.map((p: number[]) => p.length === 2);
+          const raw = v.points.map((p: number[]) => p.length === 2 ? [p[0], p[1], p[0], p[1], p[0], p[1]] : p.slice(0, 6));
+          const built: Path = { type: "path", points: recomputeSmooth(raw, effSmooth), feather };
+          if (effSmooth.some(Boolean)) built.smooth = effSmooth;
+          shape = built;
+        }
+      }
+    }
   } else if (type === "luminance") {
     let lo: number | null = null, hi: number | null = null;
     if (v.at !== undefined) {

@@ -264,3 +264,22 @@ test('the density goes across once: a kept dab is at full strength under the hal
   assert.equal(R.keptOf(meaning), 1);
   assert.equal(R.shapesOf(meaning, true)[1].density, 1);
 });
+
+test('a hard-edged path reads like an ellipse, while a wide-feathered path is soft and stays in place', () => {
+  const pts = [
+    [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    [1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
+    [1.0, 0.4, 1.0, 0.4, 1.0, 0.4],
+    [0.0, 0.4, 0.0, 0.4, 0.0, 0.4],
+  ];
+  const hard = { type: 'path', points: pts, feather: 0.005 };
+  const soft = { type: 'path', points: pts, feather: 0.05 };
+  assert.equal(R.isSoft(hard), false);
+  assert.equal(R.isSoft(soft), true);
+  assert.equal(R.planOf({ shapes: [soft] }), null);
+  const plan = R.planOf({ shapes: [hard] });
+  assert.ok(plan && plan.kind === 'drawn');
+  const meaning = R.meaningOf(plan, [sky], scene);
+  assert.ok(R.isMeaning(meaning));
+  assert.deepEqual(meaning.read, [{ desc: { kind: 'area', area: 'sky' }, subtract: false }]);
+});

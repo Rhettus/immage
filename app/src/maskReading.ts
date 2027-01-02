@@ -71,6 +71,7 @@ const TONE_SHARE = [0.03, 0.8];
 const WHOLE = 0.85;
 // an ellipse feathered over more than this share of its radius is soft
 const SOFT_FEATHER = 0.1;
+const PATH_SOFT_FEATHER = 0.02;
 // a stroke with less than this share inside what the mask was read as is
 // away from it
 const INSIDE = 0.5;
@@ -297,8 +298,10 @@ export function readStroke(before: Float32Array, stroke: Float32Array, subtract:
 }
 
 // ------------------------------------------------------------ masks
-// a shape whose falloff a reading would lose: a gradient, a feathered ellipse
-export const isSoft = (s: Drawn) => s.type === "gradient" || (s.type === "ellipse" && s.feather > SOFT_FEATHER);
+// a shape whose falloff a reading would lose: a gradient, a feathered ellipse or path
+export const isSoft = (s: Drawn) => s.type === "gradient"
+  || (s.type === "ellipse" && s.feather > SOFT_FEATHER)
+  || (s.type === "path" && s.feather > PATH_SOFT_FEATHER);
 
 // the shapes a mask is read from. a mask with ranges, pixels, a depth range
 // or a face or object selection is left as it is: those are pasted by what
@@ -314,7 +317,7 @@ export type MaskPlan =
 export function planOf(m: Mask): MaskPlan {
   // an inverted mask with a range is (1 - shapes) * (1 - range) (masks.ts,
   // combineRanged), so a reading pasted as a range would mean something else
-  if (m.invert || m.shapes.some((s) => isRange(s) || isPixel(s) || s.type === "path")) return null;
+  if (m.invert || m.shapes.some((s) => isRange(s) || isPixel(s))) return null;
   const drawn = m.shapes as Drawn[];
   if (!drawn.length) return null;
   const objects = drawn.filter((s): s is ObjectShape => s.type === "object");
