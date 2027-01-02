@@ -14,6 +14,8 @@ registerHooks({
 });
 
 await import('./load-app-ts.mjs');
+const { createElement } = await import('../app/node_modules/react/index.js');
+const { renderToStaticMarkup } = await import('../app/node_modules/react-dom/server.js');
 const { settings } = await import('../app/src/settings.ts');
 const K = await import('../app/src/Keywording.tsx');
 
@@ -66,4 +68,21 @@ test('rememberKeywords prepends, deduplicates, caps at 9, and unhides remembered
   assert.deepEqual(K.loadRecentKeywords(), ['k9', 'k3', 'k10', 'k1', 'k2', 'k4', 'k5', 'k6', 'k7']);
   assert.equal(K.loadRecentKeywords().length, 9);
   assert.deepEqual(JSON.parse(settings.get(HIDDEN_KEY) ?? '[]'), ['stay-hidden']);
+});
+
+test('KeywordingPanel stays mounted while loading a photo so panels below do not jump', () => {
+  resetStorage();
+  const base = { known: [], onAdd: () => {}, onRemove: () => {}, open: true, onToggle: () => {} };
+
+  const none = renderToStaticMarkup(createElement(K.KeywordingPanel, { ...base, keywords: null }));
+  assert.equal(none, '');
+
+  const loading = renderToStaticMarkup(createElement(K.KeywordingPanel, { ...base, keywords: null, loading: true }));
+  assert.match(loading, /class="panel keywording"/);
+  assert.match(loading, /aria-busy="true"/);
+  assert.doesNotMatch(loading, /No keywords/);
+
+  const loaded = renderToStaticMarkup(createElement(K.KeywordingPanel, { ...base, keywords: ['Places|Paris'], loading: false }));
+  assert.match(loaded, /class="panel keywording"/);
+  assert.match(loaded, /Paris/);
 });

@@ -677,8 +677,10 @@ export default function App() {
   };
   const [filter, setFilter] = useState<Filter>(() => localFilterFromSearch(loadSearch()));
   const [metaText, setMetaText] = useState<TextFields | null>(null);
-  // the open photo's keywords, and every keyword ever used
-  const [keywords, setKeywords] = useState<string[] | null>(null);
+  // the open photo's keywords, tagged by imgid so switching photos never drops
+  // the panel or flashes the previous photo's tags
+  const [keywordsState, setKeywordsState] = useState<{ imgid: number; list: string[] } | null>(null);
+  const setKeywordsFor = (imgid: number, list: string[]) => setKeywordsState({ imgid, list });
   const [knownKeywords, setKnownKeywords] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
   // Copy Settings: the dialog, what it copied, and the last photo's whole
@@ -7795,7 +7797,7 @@ export default function App() {
       setOpenCell(fresh);
       if (inspectedIdRef.current === fresh.imgid) {
         setMetaText(fresh.metadata);
-        setKeywords(fresh.keywords);
+        setKeywordsFor(fresh.imgid, fresh.keywords);
       }
     }
     for (const image of imagesRef.current) {
@@ -9359,7 +9361,7 @@ export default function App() {
         if (entry.exif.datetime !== exif.datetime) updateImages(byCaptureTime(imagesRef.current));
         if (inspectedIdRef.current === i.imgid) {
           setMetaText(metadata);
-          setKeywords(keywords);
+          setKeywordsFor(i.imgid, keywords);
         }
         return true;
       };
@@ -9387,7 +9389,7 @@ export default function App() {
     // fresh flags rather than letting a same-render save use the previous ones.
     if (i.keywords) {
       patchImage(i.imgid, { keywords: i.keywords });
-      if (inspectedIdRef.current === i.imgid) setKeywords(i.keywords);
+      if (inspectedIdRef.current === i.imgid) setKeywordsFor(i.imgid, i.keywords);
     } else {
       void metadataReady.then((ready) => {
         if (!ready) return;
@@ -13311,7 +13313,7 @@ export default function App() {
           ...(c.keywords != null ? { keywords: c.keywords } : {}),
         });
         // the Keywording card holds its own copy for the selected photo
-        if (c.keywords != null && inspectedIdRef.current === hit.imgid) setKeywords(c.keywords);
+        if (c.keywords != null && inspectedIdRef.current === hit.imgid) setKeywordsFor(hit.imgid, c.keywords);
       }
       if (c.keywords) for (const kw of c.keywords) addedKw.add(kw);
     }
@@ -13630,10 +13632,15 @@ export default function App() {
   const inspectedId = inspectedEntry && canMark(inspectedEntry) ? inspectedEntry.imgid : undefined;
   const inspectedIdRef = useRef(inspectedId);
   inspectedIdRef.current = inspectedId;
+  const keywords = inspectedId === undefined ? null
+    : keywordsState?.imgid === inspectedId ? keywordsState.list
+    : inspectedEntry?.keywords ?? null;
   useEffect(() => {
     setMetaText(null);
-    setKeywords(null);
-    if (inspectedId === undefined) return;
+    if (inspectedId === undefined) {
+      setKeywordsState(null);
+      return;
+    }
     let stale = false;
     const entry = entryOf(inspectedId);
     const read = entry && isVideo(entry) ? commands.videoMetadata(...videoIdentity(entry)).then((metadata) => ({
@@ -13642,7 +13649,7 @@ export default function App() {
     read.then((metadata) => {
       if (stale) return;
       setMetaText(metadata.metadata);
-      setKeywords(metadata.keywords);
+      setKeywordsFor(inspectedId, metadata.keywords);
       if ("imgid" in metadata) patchImage(inspectedId, {
         metadata_incomplete: metadata.metadata_incomplete,
         metadata_incomplete_fields: metadata.metadata_incomplete_fields,
@@ -13664,7 +13671,7 @@ export default function App() {
     if (id && entry && localPhoto(entry))
       commands.meta(id).then((r) => {
         if (inspectedIdRef.current !== id) return;
-        setKeywords(r.image.keywords);
+        setKeywordsFor(id, r.image.keywords);
         patchImage(id, {
           metadata_incomplete: r.image.metadata_incomplete,
           metadata_incomplete_fields: r.image.metadata_incomplete_fields,
@@ -13674,10 +13681,11 @@ export default function App() {
   };
   // into the filmstrip's entry too, which the Filters popup reads
   useEffect(() => {
-    if (!keywords || inspectedId === undefined) return;
-    const e = imagesRef.current.find((i) => i.imgid === inspectedId);
-    if (e && e.keywords?.join("\n") !== keywords.join("\n")) patchImage(inspectedId, { keywords });
-  }, [keywords]);
+    if (!keywordsState) return;
+    const { imgid, list } = keywordsState;
+    const e = imagesRef.current.find((i) => i.imgid === imgid);
+    if (e && e.keywords?.join("\n") !== list.join("\n")) patchImage(imgid, { keywords: list });
+  }, [keywordsState]);
   // Preferences' keywords for edited photos: on once a save finds the photo
   // edited, off again once one finds it unedited
   const syncEditedKeywords = async (imgid: number, edited: boolean) => {
@@ -13697,7 +13705,7 @@ export default function App() {
       const remove = edited ? [] : wanted.filter((k) => image.keywords.includes(k));
       if (!add.length && !remove.length) return;
       const now = await commands.keywordsSet(imgid, add, remove);
-      if (session.current?.imgid === imgid) setKeywords(now);
+      if (session.current?.imgid === imgid) setKeywordsFor(imgid, now);
       patchImage(imgid, { keywords: now });
       if (add.length) setKnownKeywords((k) => [...new Set([...k, ...add])].sort((a, b) => a.localeCompare(b)));
     } catch (e) {
@@ -13773,7 +13781,7 @@ export default function App() {
       setOpenCell((image) => image ? withKeywords(image) : image);
       const inspected = inspectedIdRef.current;
       const list = inspected === undefined ? undefined : updated.get(inspected);
-      if (list) setKeywords(list);
+      if (list && inspected !== undefined) setKeywordsFor(inspected, list);
       const added = changes.flatMap((change) => change.add);
       if (added.length) setKnownKeywords((k) => [...new Set([...k, ...added])].sort((a, b) => a.localeCompare(b)));
     }
@@ -14213,7 +14221,7 @@ export default function App() {
           keywords: list,
           ...clearedMetadataFields(entryOf(id) ?? {}, ["keywords"]),
         });
-        if (id === inspectedId) setKeywords(list);
+        if (id === inspectedId) setKeywordsFor(id, list);
         // new words are suggested at once: the known ones are read only once
         setKnownKeywords((k) => list.every((w) => k.includes(w)) ? k
           : [...new Set([...k, ...list])].sort((a, b) => a.localeCompare(b)));
@@ -14306,7 +14314,7 @@ export default function App() {
                            ?? inspectedEntry.metadata ?? metaText;
                          void setMeta(inspectedEntry.imgid, { [field]: value }, { metadata: { ...metadata, [field]: value } });
                        }} />
-        <KeywordingPanel keywords={inspectedId !== undefined ? keywords : null} known={knownKeywords}
+        <KeywordingPanel keywords={keywords} loading={inspectedId !== undefined && keywords === null} known={knownKeywords}
                          open={leftOpen.has("keywording")} onToggle={(alt) => toggleLeft("keywording", alt)}
                          suggest={{
                            photos: inspectedEntry && inspectedId !== undefined && keywords ? [{
