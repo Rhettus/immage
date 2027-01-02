@@ -4,8 +4,8 @@
 // with stand-ins: removing the open virtual copy, a drag of the Graduated
 // density line and its undo step, a cull's photos in another folder, a new
 // raw's camera JPEG crop set up by a paste, a slider's value editor, what
-// puts Heal's eyedropper away, when a pad's blend leaves the photo, and when
-// the editor around the panels follows a slider's drag.
+// puts Heal's eyedropper away, when a pad's blend leaves the photo, when the
+// editor around the panels follows a slider's drag, and Add folder's one dialog.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -771,4 +771,26 @@ test('an undo, a reset, a preset and a tone mapper drop a match still under way'
     } catch (e) { assert.match(String(e), /far enough/, name); }
     assert.equal(profilePick.current, 1, name);
   }
+});
+
+test('Add folder opens one dialog at a time, and again once it is answered, canceled or fails', async () => {
+  const at = app.indexOf('  const addFolderOpen = '), source = app.slice(at, app.indexOf('\n  };\n', at) + 5);
+  const dialogs = [], added = [], noop = () => {};
+  const addFolder = run(source, 'addFolder', {
+    useRef: (current) => ({ current }), open: () => new Promise((resolve, reject) => dialogs.push({ resolve, reject })),
+    folders: ['/a'], setFolders: (next) => added.push(next), saveLibrary: noop, unhide: noop, indexOnly: false,
+    showIndexOnly: noop, showFolder: async () => {}, setGrid: noop,
+  });
+  const first = addFolder();
+  void addFolder(); void addFolder();
+  assert.equal(dialogs.length, 1, 'clicks while it is open');
+  dialogs[0].resolve('/b'); await first;
+  assert.deepEqual(added, [['/a', '/b']]);
+  const second = addFolder();
+  dialogs[1].resolve(null); await second;
+  assert.equal(added.length, 1, 'canceled');
+  const third = addFolder();
+  dialogs[2].reject(Error('no dialog')); await assert.rejects(third);
+  void addFolder();
+  assert.equal(dialogs.length, 4, 'after a failure');
 });

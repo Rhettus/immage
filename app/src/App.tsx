@@ -5998,8 +5998,18 @@ export default function App() {
     }
   };
 
+  // the folder dialog does not block the page: each click on Add folder (the
+  // button, the File menu, Statistics) would open another
+  const addFolderOpen = useRef(false);
   const addFolder = async () => {
-    const dir = await open({ directory: true });
+    if (addFolderOpen.current) return;
+    addFolderOpen.current = true;
+    let dir: string | string[] | null;
+    try {
+      dir = await open({ directory: true });
+    } finally {
+      addFolderOpen.current = false;
+    }
     if (typeof dir !== "string") return;
     const next = folders.includes(dir) ? folders : [...folders, dir];
     setFolders(next);
