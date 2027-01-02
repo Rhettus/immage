@@ -314,7 +314,7 @@ export type MaskPlan =
 export function planOf(m: Mask): MaskPlan {
   // an inverted mask with a range is (1 - shapes) * (1 - range) (masks.ts,
   // combineRanged), so a reading pasted as a range would mean something else
-  if (m.invert || m.shapes.some((s) => isRange(s) || isPixel(s))) return null;
+  if (m.invert || m.shapes.some((s) => isRange(s) || isPixel(s) || s.type === "path")) return null;
   const drawn = m.shapes as Drawn[];
   if (!drawn.length) return null;
   const objects = drawn.filter((s): s is ObjectShape => s.type === "object");

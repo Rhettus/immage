@@ -107,6 +107,7 @@ function partOf(m: Mask, p: Shape, index: number): Obj {
     out.editable = false;
     if (p.type === "object") Object.assign(out, { kind: p.depth ? "depth" : p.ai?.kind ?? "object" });
     else if (p.type === "parametric") out.channels = Object.keys(p.channels);
+    else if (p.type === "path") Object.assign(out, { point_count: p.points.length, feather: round(p.feather) });
     else if (p.name) out.name = p.name;
   }
   return out;

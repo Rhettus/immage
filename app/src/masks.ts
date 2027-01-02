@@ -22,6 +22,13 @@ export type Gradient = { type: "gradient"; x: number; y: number; angle: number; 
                          curvature?: number; fade?: "sigmoid" } & Mode;
 export type Brush = { type: "brush"; points: [number, number][]; size: number; hardness: number;
                       density: number } & Mode;
+// a closed hand-drawn Bézier path, saved as darktable's own DT_MASKS_PATH:
+// each point [x, y, ctrl1x, ctrl1y, ctrl2x, ctrl2y] in shown-image units
+// (at least 3), optional `smooth` (darktable's NORMAL vs USER state), outward
+// `feather` (border as a share of the input's shorter side), and optional
+// per-point `borders` carried from darktable edits with uneven borders
+export type Path = { type: "path"; points: number[][]; smooth?: boolean[]; feather: number;
+                     borders?: [number, number][] } & Mode;
 // range components narrow the drawn shapes (or, alone, the whole image) to
 // a band of scene luminance in EV, or of hue (0-1 around the circle), as
 // darktable's parametric masks; their values come from the engine's sample
@@ -69,7 +76,7 @@ export type ObjectShape = { type: "object"; paths: ObjectPath[]; ai?: AiRecipe; 
 // mask: kept as it is and listed, never drawn or edited here; its pixels belong
 // to this photo's sidecar, so it is not copied to other photos
 export type PixelShape = { type: "pixel" | "raster"; id: number; name?: string } & Mode;
-export type Shape = Ellipse | Gradient | Brush | Range | ObjectShape | PixelShape;
+export type Shape = Ellipse | Gradient | Brush | Path | Range | ObjectShape | PixelShape;
 export type Drawn = Exclude<Shape, Range | PixelShape>;
 // a face the engine found, as [x, y, w, h] in fractions of the shown image,
 // and the one a click at (x, y) is on: the nearest whose box, half as large
@@ -207,7 +214,7 @@ export function nextMaskName(masks: Mask[], base = "Mask"): string {
 
 // what a mask is called after its first shape
 export const MASK_KIND_NAMES: Record<Shape["type"], string> = {
-  ellipse: "Radial", gradient: "Linear", brush: "Brush", color: "Color Range", luminance: "Luminance Range",
+  ellipse: "Radial", gradient: "Linear", brush: "Brush", path: "Path", color: "Color Range", luminance: "Luminance Range",
   parametric: "Parametric", object: "Object", pixel: "AI object", raster: "Raster mask",
 };
 export const maskKindName = (s: Shape) => (s.type === "object" && s.depth ? "Depth" : MASK_KIND_NAMES[s.type]);
@@ -217,7 +224,7 @@ export const maskKindName = (s: Shape) => (s.type === "object" && s.depth ? "Dep
 export const flipMode = (mode: Shape["mode"]): Shape["mode"] => (mode === "subtract" ? "add" : "subtract");
 
 export const SHAPE_LABELS: Record<Shape["type"], string> = {
-  ellipse: "Radial Gradient", gradient: "Linear Gradient", brush: "Brush",
+  ellipse: "Radial Gradient", gradient: "Linear Gradient", brush: "Brush", path: "Path",
   color: "Color Range", luminance: "Luminance Range", parametric: "Parametric", object: "Object",
   pixel: "AI object (darktable)", raster: "Raster mask (darktable)",
 };
@@ -240,21 +247,17 @@ const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // _OBJECT_FEATHER): a share of the image's shorter side
 const OBJECT_FEATHER = 0.003;
 
-// an object's coverage of a grid, drawn at the grid's own size, so a zoomed
-// overlay's edge is as smooth as a fitted one's: its Bézier paths as
-// darktable draws them (a segment runs from a corner by its ctrl2 and the
-// next corner's ctrl1), filled by the even-odd rule, which leaves holes
-// out, with each pixel's share of the fill. darktable's feather (path.c)
-// then falls linearly from the outline to nothing at its width, outward
-function objectCover(s: ObjectShape, g: Grid): Uint8Array {
+// closed Bézier paths' coverage of a grid, drawn at the grid's own size, so a
+// zoomed overlay's edge is as smooth as a fitted one's: segments run from a
+// corner by its ctrl2 and the next corner's ctrl1, filled by the even-odd rule
+// (as darktable's path.c), with each pixel's share of the fill. darktable's
+// feather then falls linearly from the outline to nothing at its width, outward
+function pathsCover(paths: number[][][], feather: number, g: Grid): Uint8Array {
   const { w, h, at: [x0, y0, x1, y1], W, H } = g;
   const gx = (u: number) => ((u - x0) / (x1 - x0)) * w, gy = (v: number) => ((v - y0) / (y1 - y0)) * h;
   // the outline as straight edges, in grid pixels
   const edges: number[] = [];
-  // with a backdrop, the plain outline: the engine's map shows the mask
-  // that uses the backdrop (readsBackdrop)
-  for (const p of s.backdrop?.plain ?? s.paths) {
-    const pts = p.points;
+  for (const pts of paths) {
     if (pts.length < 2) continue;
     for (let k = 0; k < pts.length; k++) {
       const a = pts[k], b = pts[(k + 1) % pts.length];
@@ -294,7 +297,7 @@ function objectCover(s: ObjectShape, g: Grid): Uint8Array {
         acc[j * w + ib] += (b - ib) / S;
       }
     }
-  const border = (s.feather ?? OBJECT_FEATHER) * Math.min(W, H) * (w / ((x1 - x0) * W));
+  const border = feather * Math.min(W, H) * (w / ((x1 - x0) * W));
   if (border > 0.25) {
     // each pixel's distance to the outline, where under the feather's width
     const dist = new Float32Array(w * h).fill(border);
@@ -317,14 +320,25 @@ function objectCover(s: ObjectShape, g: Grid): Uint8Array {
   return cov;
 }
 
-// an object's coverage of the whole image, small, for maskAt()
+function objectCover(s: ObjectShape, g: Grid): Uint8Array {
+  // with a backdrop, the plain outline: the engine's map shows the mask
+  // that uses the backdrop (readsBackdrop)
+  return pathsCover((s.backdrop?.plain ?? s.paths).map((p) => p.points), s.feather ?? OBJECT_FEATHER, g);
+}
+
+function pathCover(s: Path, g: Grid): Uint8Array {
+  return pathsCover([s.points], s.feather, g);
+}
+
+// an object's or path's coverage of the whole image, small, for maskAt()
 const OBJECT_RASTER = 512;
-const objectRasters = new WeakMap<ObjectShape, { w: number; h: number; a: Uint8Array }>();
-function objectRaster(s: ObjectShape, W: number, H: number) {
+const objectRasters = new WeakMap<ObjectShape | Path, { w: number; h: number; a: Uint8Array }>();
+function objectRaster(s: ObjectShape | Path, W: number, H: number) {
   const hit = objectRasters.get(s);
   if (hit) return hit;
   const w = OBJECT_RASTER, h = Math.max(1, Math.round((OBJECT_RASTER * H) / W));
-  const r = { w, h, a: objectCover(s, gridOf(w, h, [0, 0, 1, 1], W, H)) };
+  const g = gridOf(w, h, [0, 0, 1, 1], W, H);
+  const r = { w, h, a: s.type === "path" ? pathCover(s, g) : objectCover(s, g) };
   objectRasters.set(s, r);
   return r;
 }
@@ -342,7 +356,7 @@ function erf(x: number): number {
 // how strongly a shape covers the point (u, v) of a W x H image (u, v in
 // 0-1); lengths are measured in pixels so circles stay round
 function coverage(s: Drawn, u: number, v: number, W: number, H: number): number {
-  if (s.type === "object") {
+  if (s.type === "object" || s.type === "path") {
     const r = objectRaster(s, W, H);
     const i = Math.min(r.w - 1, Math.floor(u * r.w)), j = Math.min(r.h - 1, Math.floor(v * r.h));
     return r.a[j * r.w + i] / 255;
@@ -496,6 +510,7 @@ function cover(s: Drawn, g: Grid): Uint8Array {
   let cov: Uint8Array;
   if (s.type === "brush") cov = brushCover(s, g);
   else if (s.type === "object") cov = objectCover(s, g);
+  else if (s.type === "path") cov = pathCover(s, g);
   else {
     const { w, h, at: [x0, y0, x1, y1], W, H } = g;
     cov = new Uint8Array(w * h);
@@ -513,6 +528,7 @@ export function shapeCoverage(s: Drawn, w: number, h: number, W: number, H: numb
   const g = gridOf(w, h, [0, 0, 1, 1], W, H);
   let cov: Uint8Array;
   if (s.type === "object") cov = objectCover(s, g);
+  else if (s.type === "path") cov = pathCover(s, g);
   else if (s.type === "brush") {
     const st: Stroke = { points: s.points, size: s.size, hardness: s.hardness, density: s.density,
                          dist: new Float32Array(w * h).fill(Infinity), cov: new Uint8Array(w * h) };

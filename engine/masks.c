@@ -578,6 +578,45 @@ static void _to_input_vec(const float x, const float y, const float dx, const fl
 //             for darktable's soft fade, linear without it)
 //   brush:   points [[x, y], ...], size (fraction of the shown width),
 //            hardness (0-1), density (0-1)
+//   path:    points [[x, y, ctrl1x, ctrl1y, ctrl2x, ctrl2y], ...] (closed,
+//            at least 3), feather (border as a fraction of the input's
+//            shorter side, outward), optional smooth [bool, ...] (TRUE for
+//            darktable's NORMAL auto-curve state, FALSE for USER) and
+//            optional borders [[b0, b1], ...] when points have uneven borders
+static dt_masks_form_t *_path_form(JsonArray *pts, JsonArray *smooth, JsonArray *borders, const float feather)
+{
+  const guint n = pts ? json_array_get_length(pts) : 0;
+  if(n < 3) return NULL;
+  const guint sn = smooth ? json_array_get_length(smooth) : 0;
+  const guint bn = borders ? json_array_get_length(borders) : 0;
+  dt_masks_form_t *f = _new_form(DT_MASKS_PATH);
+  for(guint j = 0; j < n; j++)
+  {
+    JsonArray *c = json_array_get_array_element(pts, j);
+    if(!c || json_array_get_length(c) < 6)
+    {
+      dt_masks_free_form(f);
+      return NULL;
+    }
+    dt_masks_point_path_t *pt = calloc(1, sizeof(dt_masks_point_path_t));
+    _to_input(json_array_get_double_element(c, 0), json_array_get_double_element(c, 1), &pt->corner[0], &pt->corner[1]);
+    _to_input(json_array_get_double_element(c, 2), json_array_get_double_element(c, 3), &pt->ctrl1[0], &pt->ctrl1[1]);
+    _to_input(json_array_get_double_element(c, 4), json_array_get_double_element(c, 5), &pt->ctrl2[0], &pt->ctrl2[1]);
+    JsonArray *b = j < bn ? json_array_get_array_element(borders, j) : NULL;
+    if(b && json_array_get_length(b) >= 2)
+    {
+      pt->border[0] = CLAMP(json_array_get_double_element(b, 0), 0.0, 1.0);
+      pt->border[1] = CLAMP(json_array_get_double_element(b, 1), 0.0, 1.0);
+    }
+    else
+      pt->border[0] = pt->border[1] = feather;
+    pt->state = (j < sn && json_array_get_boolean_element(smooth, j))
+      ? DT_MASKS_POINT_STATE_NORMAL : DT_MASKS_POINT_STATE_USER;
+    f->points = g_list_append(f->points, pt);
+  }
+  return f;
+}
+
 static dt_masks_form_t *_shape(JsonObject *o, char **err)
 {
   const char *type = json_object_get_string_member_with_default(o, "type", "");
@@ -665,6 +704,20 @@ static dt_masks_form_t *_shape(JsonObject *o, char **err)
     _brush_second_point(f);
     return f;
   }
+  if(!g_strcmp0(type, "path"))
+  {
+    JsonArray *pts = json_object_has_member(o, "points") ? json_object_get_array_member(o, "points") : NULL;
+    JsonArray *smooth = json_object_has_member(o, "smooth") ? json_object_get_array_member(o, "smooth") : NULL;
+    JsonArray *borders = json_object_has_member(o, "borders") ? json_object_get_array_member(o, "borders") : NULL;
+    const float feather = CLAMP(json_object_get_double_member_with_default(o, "feather", 0.005), 0.0, 1.0);
+    dt_masks_form_t *f = _path_form(pts, smooth, borders, feather);
+    if(!f)
+    {
+      *err = g_strdup("a path needs at least 3 points");
+      return NULL;
+    }
+    return f;
+  }
   *err = g_strdup_printf("unknown shape '%s'", type);
   return NULL;
 }
@@ -682,20 +735,8 @@ static gboolean _object_paths(dt_masks_form_t *grp, JsonArray *paths, const char
   {
     JsonObject *po = json_array_get_object_element(paths, i);
     JsonArray *pts = json_object_get_array_member(po, "points");
-    const guint n = pts ? json_array_get_length(pts) : 0;
-    if(n < 3) continue;
-    dt_masks_form_t *f = _new_form(DT_MASKS_PATH);
-    for(guint j = 0; j < n; j++)
-    {
-      JsonArray *c = json_array_get_array_element(pts, j);
-      dt_masks_point_path_t *pt = calloc(1, sizeof(dt_masks_point_path_t));
-      _to_input(json_array_get_double_element(c, 0), json_array_get_double_element(c, 1), &pt->corner[0], &pt->corner[1]);
-      _to_input(json_array_get_double_element(c, 2), json_array_get_double_element(c, 3), &pt->ctrl1[0], &pt->ctrl1[1]);
-      _to_input(json_array_get_double_element(c, 4), json_array_get_double_element(c, 5), &pt->ctrl2[0], &pt->ctrl2[1]);
-      pt->border[0] = pt->border[1] = feather;
-      pt->state = DT_MASKS_POINT_STATE_USER;
-      f->points = g_list_append(f->points, pt);
-    }
+    dt_masks_form_t *f = _path_form(pts, NULL, NULL, feather);
+    if(!f) continue;
     // the name keeps which component a path belongs to, and whether it is a
     // hole, for reading the component back
     const gboolean hole = json_object_get_boolean_member_with_default(po, "hole", FALSE);
@@ -1629,6 +1670,24 @@ void masks_add_num(JsonBuilder *b, const char *name, const double v)
   json_builder_add_double_value(b, v);
 }
 
+static void _path_points_json(JsonBuilder *b, const dt_masks_form_t *f)
+{
+  json_builder_set_member_name(b, "points");
+  json_builder_begin_array(b);
+  for(const GList *q = f->points; q; q = g_list_next(q))
+  {
+    const dt_masks_point_path_t *pp = q->data;
+    float c[6];
+    _to_shown(pp->corner[0], pp->corner[1], &c[0], &c[1]);
+    _to_shown(pp->ctrl1[0], pp->ctrl1[1], &c[2], &c[3]);
+    _to_shown(pp->ctrl2[0], pp->ctrl2[1], &c[4], &c[5]);
+    json_builder_begin_array(b);
+    for(int j = 0; j < 6; j++) json_builder_add_double_value(b, c[j]);
+    json_builder_end_array(b);
+  }
+  json_builder_end_array(b);
+}
+
 // one shape as _shape() takes it
 static void _shape_json(JsonBuilder *b, const dt_masks_form_t *f, const gboolean subtract)
 {
@@ -1670,6 +1729,65 @@ static void _shape_json(JsonBuilder *b, const dt_masks_form_t *f, const gboolean
     _to_shown_vec(e->center[0], e->center[1], -e->radius[1] * imin * sinf(r), e->radius[1] * imin * cosf(r), &len, &ang);
     masks_add_num(b, "ry", len * k / pw);
     masks_add_num(b, "feather", 1.0f - 1.0f / k);
+  }
+  else if((f->type & DT_MASKS_CIRCLE) && f->points)
+  {
+    const dt_masks_point_circle_t *c = f->points->data;
+    const float k = 1.0f + c->border / fmaxf(1e-6f, c->radius);
+    _to_shown(c->center[0], c->center[1], &x, &y);
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "ellipse");
+    masks_add_num(b, "x", x);
+    masks_add_num(b, "y", y);
+    _to_shown_vec(c->center[0], c->center[1], c->radius * imin, 0.0f, &len, &ang);
+    masks_add_num(b, "rx", len * k / pw);
+    masks_add_num(b, "angle", ang);
+    _to_shown_vec(c->center[0], c->center[1], 0.0f, c->radius * imin, &len, &ang);
+    masks_add_num(b, "ry", len * k / pw);
+    masks_add_num(b, "feather", 1.0f - 1.0f / k);
+  }
+  else if((f->type & DT_MASKS_PATH) && f->points)
+  {
+    const dt_masks_point_path_t *p0 = f->points->data;
+    const float b0 = p0->border[0];
+    float max_b = 0.0f;
+    gboolean uneven = FALSE, any_smooth = FALSE;
+    for(const GList *q = f->points; q; q = g_list_next(q))
+    {
+      const dt_masks_point_path_t *pp = q->data;
+      if(pp->state & DT_MASKS_POINT_STATE_NORMAL) any_smooth = TRUE;
+      if(fabsf(pp->border[0] - b0) > 1e-5f || fabsf(pp->border[1] - b0) > 1e-5f) uneven = TRUE;
+      max_b = fmaxf(max_b, fmaxf(pp->border[0], pp->border[1]));
+    }
+    json_builder_set_member_name(b, "type");
+    json_builder_add_string_value(b, "path");
+    _path_points_json(b, f);
+    if(any_smooth)
+    {
+      json_builder_set_member_name(b, "smooth");
+      json_builder_begin_array(b);
+      for(const GList *q = f->points; q; q = g_list_next(q))
+      {
+        const dt_masks_point_path_t *pp = q->data;
+        json_builder_add_boolean_value(b, (pp->state & DT_MASKS_POINT_STATE_NORMAL) != 0);
+      }
+      json_builder_end_array(b);
+    }
+    masks_add_num(b, "feather", uneven ? max_b : b0);
+    if(uneven)
+    {
+      json_builder_set_member_name(b, "borders");
+      json_builder_begin_array(b);
+      for(const GList *q = f->points; q; q = g_list_next(q))
+      {
+        const dt_masks_point_path_t *pp = q->data;
+        json_builder_begin_array(b);
+        json_builder_add_double_value(b, pp->border[0]);
+        json_builder_add_double_value(b, pp->border[1]);
+        json_builder_end_array(b);
+      }
+      json_builder_end_array(b);
+    }
   }
   else if((f->type & DT_MASKS_GRADIENT) && f->points)
   {
@@ -3273,20 +3391,7 @@ static void _object_path_json(JsonBuilder *b, const dt_masks_form_t *f, const gb
   json_builder_begin_object(b);
   json_builder_set_member_name(b, "hole");
   json_builder_add_boolean_value(b, hole);
-  json_builder_set_member_name(b, "points");
-  json_builder_begin_array(b);
-  for(const GList *q = f->points; q; q = g_list_next(q))
-  {
-    const dt_masks_point_path_t *pp = q->data;
-    float c[6];
-    _to_shown(pp->corner[0], pp->corner[1], &c[0], &c[1]);
-    _to_shown(pp->ctrl1[0], pp->ctrl1[1], &c[2], &c[3]);
-    _to_shown(pp->ctrl2[0], pp->ctrl2[1], &c[4], &c[5]);
-    json_builder_begin_array(b);
-    for(int j = 0; j < 6; j++) json_builder_add_double_value(b, c[j]);
-    json_builder_end_array(b);
-  }
-  json_builder_end_array(b);
+  _path_points_json(b, f);
   json_builder_end_object(b);
 }
 

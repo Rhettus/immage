@@ -9,6 +9,9 @@ Bug fixes
 
 - **Add folder:** Clicking **Add folder** again while its window is open no
   longer opens a second one. Thanks to @ssarangi (#207).
+- **darktable masks:** Paths and circles added in darktable to an Immage mask
+  are now read back and kept when you edit the mask in Immage instead of
+  failing with an unknown-shape error.
 
 ## 0.55.0
 
