@@ -125,6 +125,9 @@ Bug fixes
 - **Keywording panel:** Switching between photos keeps the **Keywording** panel
   in place instead of hiding and reopening it, so the **Folders** panel below it
   no longer jumps up and down.
+- **AI models:** While **Agree & Download all models…** is running, individual
+  model download and remove buttons are disabled until the batch finishes or is
+  stopped.
 - **Linux:** Opening a photo from your file manager while Immage is already
   running opens it in the existing window instead of showing an "already open"
   message. Thanks to @ssarangi.

@@ -14,6 +14,7 @@ import { packView, uiFmt } from "./aiPacks";
 import { usePacks } from "./aiPacks";
 import { formatNumber, t } from "./i18n";
 import { PackCard } from "./PackCard";
+import { useInstall } from "./modelInstall";
 import { PackConsentDialog } from "./PackDialogs";
 import { Modal } from "./PeopleModal";
 import { PrefCard, PrefRow, PrefSwitch } from "./PrefsUI";
@@ -37,6 +38,7 @@ export function FacesPrefs({ onOpenPeople }: { onOpenPeople?: () => void }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { all } = useInstall();
   const [flash, setFlash] = useState<string | null>(null);
   // what the recognition settings are now (re-read after each change), a thoroughness change waiting for its confirmation, and the note after a reprocess
   const [cfg, setCfg] = useState<FacesSettings | null>(null);
@@ -168,7 +170,7 @@ export function FacesPrefs({ onOpenPeople }: { onOpenPeople?: () => void }) {
       <PrefCard title={t("prefs.faces.model")} card="faces/model">
         {pack && view ? (
           <PackCard info={pack} view={view} name={t("aimodels.faces.name")} does={t("aimodels.faces.does")} usedFor={t("aimodels.faces.usedFor")} photos={t("aimodels.faces.photos")} card="faces/pack"
-                    busy={busy} flash={flash} onAction={(a) => onPack(a)} />
+                    busy={busy || all.running} flash={flash} onAction={(a) => onPack(a)} />
         ) : <p className="faces-line">{t("people.consent.reading")}</p>}
       </PrefCard>
 

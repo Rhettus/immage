@@ -33,7 +33,7 @@ export type ModelItem = {
 export type AllState = {
   running: boolean;
   /** the model being downloaded, and its place among them */
-  at: { name: string; i: number; n: number } | null;
+  at: { key: ModelKey; name: string; i: number; n: number } | null;
   failed: { name: string; why: string }[];
   done: number;
 };
@@ -110,7 +110,7 @@ export async function downloadAll(items: ModelItem[]): Promise<void> {
   for (const [i, m] of items.entries()) {
     if (stopped) break;
     current = m.key;
-    set({ all: { running: true, at: { name: m.name, i: i + 1, n: items.length }, failed, done } });
+    set({ all: { running: true, at: { key: m.key, name: m.name, i: i + 1, n: items.length }, failed, done } });
     try {
       await install[m.key]();
       done++;

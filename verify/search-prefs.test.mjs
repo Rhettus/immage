@@ -16,7 +16,7 @@ registerHooks({
    if(spec==='react')return {url:data('export const useState=(v)=>globalThis.__searchPrefs.state(v);export const useEffect=(f)=>globalThis.__searchPrefs.effect(f);'),shortCircuit:true};
    if(spec==='./i18n')return {url:i18nMock,shortCircuit:true};
    if(spec==='./commands')return {url:data('export const commands=new Proxy({}, {get:(_,key)=>(...args)=>globalThis.__searchPrefs.commands[key](...args)});'),shortCircuit:true};
-   if(spec==='./modelInstall')return {url:data('export const offerReindex=(...args)=>globalThis.__searchPrefs.calls.push(["offerReindex",...args]);'),shortCircuit:true};
+   if(spec==='./modelInstall')return {url:data('export const offerReindex=(...args)=>globalThis.__searchPrefs.calls.push(["offerReindex",...args]);export const useInstall=()=>globalThis.__searchPrefs.install;'),shortCircuit:true};
    if(spec==='./PrefsUI')return {url:data('export const PrefCard="card",PrefRow="row";'),shortCircuit:true};
    if(spec==='@tauri-apps/plugin-opener')return {url:data('export const openUrl=()=>{};'),shortCircuit:true};
    if(spec==='./PackCard')return {url:data('export const PillIconSvg="icon";'),shortCircuit:true};
@@ -32,7 +32,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture(Comp=SearchAnalysisRows){
  const calls=[],slots=[],effects=[];let index=0,mounted=false;
  const status={counts:{assets:3,variants:4,metadata:4,analyses:2,analysed_photos:2},roots:[{path:'/photos',state:'offline',error:'unmounted'}],clip_providers:[{path:'/photos',provider:'local'},{path:'/nas',provider:'morfPhoto'}],remote_clip:true,queue:{paused:false,active:0,queued:0},model:{bytes:607974672,verified:true,downloading:false,error:null}};
- const f={calls,status,commands:{
+ const f={calls,status,install:{all:{running:false,at:null,failed:[],done:0},offer:null},commands:{
   async searchStatus(){calls.push(['status']);return structuredClone(status);},
   async searchPause(v){calls.push(['pause',v]);status.queue.paused=v;},
   async catalogClearEmbeddings(){calls.push(['clearEmbeddings']);status.counts.analyses=0;status.counts.analysed_photos=0;},
@@ -57,4 +57,7 @@ test('download errors are visible and do not start inference',async()=>{
 });
 test('directory status renders per-folder CLIP provider badges including remote-only roots',async()=>{
  const f=fixture(SearchAnalysisRows);try{await f.mount();const all=nodes(f.render());const badges=all.filter(n=>typeof n.props?.className==='string'&&n.props.className.includes('cache-directory-provider')).map(n=>n.props.children);assert.deepEqual(badges,['Immage Accelerator','Local']);}finally{f.cleanup();}
+});
+test('download-all disables CLIP Download and Check buttons while running',async()=>{
+ const f=fixture(ClipPrefs);f.install={all:{running:true,at:{key:'faces',name:'Faces',i:2,n:5},failed:[],done:1},offer:null};try{await f.mount();assert.equal(button(f,'Download or repair').disabled,true);assert.equal(button(f,'Check').disabled,true);}finally{f.cleanup();}
 });

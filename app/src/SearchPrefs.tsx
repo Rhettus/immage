@@ -6,7 +6,7 @@ import { commands, type SearchStatus } from "./commands";
 import { PrefRow } from "./PrefsUI";
 import { PillIconSvg } from "./PackCard";
 import { sizeLabel, uiFmt } from "./aiPacks";
-import { offerReindex } from "./modelInstall";
+import { offerReindex, useInstall } from "./modelInstall";
 import { t } from "./i18n";
 
 export function useSearchStatus() {
@@ -81,10 +81,11 @@ const CLIP_REPO = "https://github.com/openai/CLIP";
 
 export function ClipPrefs() {
   const { status, busy, error, setError, run } = useSearchStatus();
+  const { all } = useInstall();
   const [probe, setProbe] = useState("");
   const model = status?.model;
   const queue = status?.queue;
-  const downloading = !!model?.downloading;
+  const downloading = !!model?.downloading || (all.running && all.at?.key === "clip");
   const installed = !!model?.verified;
   const size = sizeLabel(model?.bytes || 608_000_000, uiFmt);
   const pill = downloading ? { kind: "prog", icon: "spinner" as const, text: t("aimodels.subject.downloading") }
@@ -123,7 +124,7 @@ export function ClipPrefs() {
         <span className="pack-acts-grow" />
         {installed && !downloading && (
           <button className="btn small pack-btn" title={t("library.cache.modelCheckHint")}
-                  disabled={busy || !!queue?.paused} onClick={() => void run(async () => {
+                  disabled={busy || all.running || !!queue?.paused} onClick={() => void run(async () => {
             setProbe(""); const result = await commands.searchModelProbe();
             setProbe(t("library.cache.probe", { text: result.dimensions, image: result.image_dimensions, timing: result.elapsed_ms === null ? t("library.cache.timingUnavailable") : t("library.cache.elapsed", { ms: Math.round(result.elapsed_ms) }) }));
           })}>{t("library.cache.check")}</button>
@@ -133,7 +134,7 @@ export function ClipPrefs() {
             {t("library.cache.cancel")}
           </button>
         )}
-        <button className={`btn small pack-btn${!installed ? " primary" : ""}`} disabled={busy || downloading || !model} onClick={() => void run(async () => {
+        <button className={`btn small pack-btn${!installed ? " primary" : ""}`} disabled={busy || downloading || all.running || !model} onClick={() => void run(async () => {
           const had = status!.model_installed;
           await commands.searchModelDownload(true);
           window.dispatchEvent(new Event("ai-models-changed"));

@@ -16,6 +16,7 @@ import { PackCard } from "./PackCard";
 import { EyesModel, FaceModel, LamaModel, SubjectModel } from "./ModelCard";
 import { ClipPrefs } from "./SearchPrefs";
 import { AllModels } from "./AllModels";
+import { useInstall } from "./modelInstall";
 import { PackConsentDialog, PackRemoveDialog } from "./PackDialogs";
 import { packView, summaryOf, uiFmt, usePacks, sizeLabel, type ActionId } from "./aiPacks";
 import { t } from "./i18n";
@@ -90,6 +91,7 @@ export function AiModelsView(p: ViewProps) {
 const FLASH_MS = 6000;
 
 export function AiModelsPrefs() {
+  const { all } = useInstall();
   const { packs, error: listError, refresh } = usePacks();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [flash, setFlash] = useState<Partial<Record<PackId, string>>>({});
@@ -122,7 +124,7 @@ export function AiModelsPrefs() {
       showFlash(id, r.failed.length ? t("aimodels.check.bad", { bad: r.failed.length, n: r.files }) : t("aimodels.check.ok", { n: r.files }));
     });
   };
-  return <AiModelsView packs={packs ?? []} flash={flash} busy={busy} error={error || listError} dialog={dialog}
+  return <AiModelsView packs={packs ?? []} flash={flash} busy={busy || all.running} error={error || listError} dialog={dialog}
     onAction={onAction}
     onShowFolder={() => { const folder = packs?.find((p) => p.bytes_on_disk > 0)?.folder; if (folder) void revealItemInDir(folder).catch(() => {}); }}
     onConsent={(id) => { setDialog(null); void guard(async () => { await commands.packDownload(id, true); }); }}

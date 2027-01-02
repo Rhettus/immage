@@ -90,6 +90,8 @@ test('Stop ends the model being downloaded and starts no other', async () => {
   replies.search_model_cancel = () => { end('Model download cancelled'); };
   const run = I.downloadAll(items.filter((m) => m.key === 'clip' || m.key === 'lama'));
   await new Promise((r) => setTimeout(r, 0));
+  assert.equal(I.getInstall().all.running, true);
+  assert.equal(I.getInstall().all.at?.key, 'clip');
   await I.stopAll();
   await run;
   assert.equal(asked('ai_model_ensure').length, 0);
