@@ -9662,5 +9662,7 @@
   "aimodels.all.lead": "En téléchargeant, vous acceptez la licence de chaque modèle ci-dessous. Sélectionnez une licence pour la lire. Les modèles fonctionnent sur cet ordinateur et vos photos ne sont jamais envoyées.",
   "aimodels.all.licenseOf": "{name} : licence {licence}",
   "aimodels.all.restricted": "Les modèles marqués Non commercial sont réservés à la recherche et à l’enseignement non commerciaux.",
-  "aimodels.all.confirm": "Accepter et télécharger {size}"
+  "aimodels.all.confirm": "Accepter et télécharger {size}",
+  "dialogs.shortcuts.masks.path": "Tracé",
+  "fields.text.Path": "Tracé"
 }

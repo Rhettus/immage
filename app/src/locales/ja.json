@@ -9662,5 +9662,7 @@
   "aimodels.all.lead": "ダウンロードすると、以下の各モデルのライセンスに同意したことになります。ライセンスを選択すると内容を読めます。モデルはこのコンピューターで動作し、写真がアップロードされることはありません。",
   "aimodels.all.licenseOf": "{name}: ライセンス {licence}",
   "aimodels.all.restricted": "「非商用」のモデルは、非商用の研究および教育目的でのみ使用できます。",
-  "aimodels.all.confirm": "同意して {size} をダウンロード"
+  "aimodels.all.confirm": "同意して {size} をダウンロード",
+  "dialogs.shortcuts.masks.path": "パス",
+  "fields.text.Path": "パス"
 }

@@ -9662,5 +9662,7 @@
   "aimodels.all.lead": "Mit dem Herunterladen stimmen Sie der Lizenz jedes unten aufgeführten Modells zu. Wählen Sie eine Lizenz aus, um sie zu lesen. Die Modelle laufen auf diesem Computer, und Ihre Fotos werden nie hochgeladen.",
   "aimodels.all.licenseOf": "{name}: Lizenz {licence}",
   "aimodels.all.restricted": "Als nicht kommerziell gekennzeichnete Modelle sind nur für nicht kommerzielle Forschung und Bildung bestimmt.",
-  "aimodels.all.confirm": "Zustimmen und {size} herunterladen"
+  "aimodels.all.confirm": "Zustimmen und {size} herunterladen",
+  "dialogs.shortcuts.masks.path": "Pfad",
+  "fields.text.Path": "Pfad"
 }

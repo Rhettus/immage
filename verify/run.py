@@ -60,6 +60,7 @@ ENGINE_SCRIPTS = [
     ("new-photo-reopen.test.mjs", []),
     ("camera-bias.test.mjs", []),
     ("curved-gradient.test.mjs", []),
+    ("path-mask.test.mjs", []),
     ("turned-positions.test.mjs", []),
     ("negative-export.test.mjs", []),
     ("camera-match.test.mjs", []),

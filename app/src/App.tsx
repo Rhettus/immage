@@ -156,7 +156,7 @@ import { engineText, isEngineExit, reopenPlan, reopening, START as ENGINE_START,
          type EngineEvent, type EngineState, type Notice as EngineNotice } from "./engineState";
 import { ImportView } from "./ImportView";
 import type { ImportResult } from "@immporter/embed";
-import { MaskOverlay, type BrushSettings, type MaskTool, type ObjectPrompt } from "./MaskOverlay";
+import { MaskOverlay, type BrushSettings, type MaskTool, type ObjectPrompt, type PathKeyActions } from "./MaskOverlay";
 import { MasksPanel, type AiKind, type ToolTarget } from "./MasksPanel";
 import { AI_KINDS, aiShape, DEPTH_MODEL, depthBandAt, depthShape, FACE_PARTS, faceFault, faceRecipe, OBJECT_MODEL, objectRecipe,
          outlineReply, takesBackdrop, type FacePart, type Outline } from "./aiSelect";
@@ -1398,6 +1398,8 @@ export default function App() {
   const [maskSel, setMaskSel] = useState<string | null>(null);
   const [shapeSel, setShapeSel] = useState(0);
   const [maskTool, setMaskTool] = useState<MaskTool | null>(null);
+  const pathActionsRef = useRef<PathKeyActions | null>(null);
+  const maskDragGesture = useRef(0);
   const [toolTarget, setToolTarget] = useState<ToolTarget>("new");
   // the parametric component's pickers: show reads the photo under the
   // pointer onto its slider; set range is a tool, for one channel
@@ -12508,7 +12510,7 @@ export default function App() {
       },
       "preferences": () => { setPrefsOpen(true); },
       "import": openImport,
-      "undo": () => { if (gridRef.current && keywordUndoNext(cullState())) void undoKeywords(); else if (gridRef.current && gridPresetUndo.current.past.length) void stepGridPreset(true); else if (!undoRemovalStepRef.current()) void stepHistory(true); },
+      "undo": () => { if (gridRef.current && keywordUndoNext(cullState())) void undoKeywords(); else if (gridRef.current && gridPresetUndo.current.past.length) void stepGridPreset(true); else if (masksModeRef.current && pathActionsRef.current?.undoPoint()) return; else if (!undoRemovalStepRef.current()) void stepHistory(true); },
       "redo": () => { if (gridRef.current && gridPresetUndo.current.future.length) void stepGridPreset(false); else void stepHistory(false); },
       // in the grid, the thumbnails' size rather than the photo hidden under it
       "zoom-in": () => { if (gridRef.current) stepGridSize(1); else if (session.current) stepZoom(1); },
@@ -12753,7 +12755,14 @@ export default function App() {
         return;
       }
       if (masksModeRef.current) {
-        if (e.key === "Escape") { setMaskTool(null); return; }
+        if (e.key === "Escape") {
+          if (pathActionsRef.current?.cancel()) { e.preventDefault(); return; }
+          setMaskTool(null);
+          return;
+        }
+        if (e.key === "Enter" && pathActionsRef.current?.finish()) { e.preventDefault(); return; }
+        if (e.key === "Backspace" && pathActionsRef.current?.undoPoint()) { e.preventDefault(); return; }
+        if ((e.key === "Delete" || e.key === "Backspace") && pathActionsRef.current?.deleteSelectedPoint()) { e.preventDefault(); return; }
         if (e.code === "KeyO") {
           if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
             if (hslRangeKeyRef.current(!e.repeat)) return;
@@ -12793,7 +12802,7 @@ export default function App() {
         return;
       }
       if (e.shiftKey && (e.key === "q" || e.key === "Q")) { pickToolRef.current("luminance"); return; }
-      if (e.key === "k" || e.key === "K") { pickToolRef.current("brush"); return; }
+      if (e.code === "KeyK" || e.key === "k" || e.key === "K") { pickToolRef.current(e.shiftKey ? "path" : "brush"); return; }
       if (e.key === "m" || e.key === "M") { pickToolRef.current(e.shiftKey ? "ellipse" : "gradient"); return; }
       if (e.key === "r" || e.key === "R") { run("crop"); return; }
       if ((e.key === "q" || e.key === "Q") && session.current) { run("heal"); return; }
@@ -14574,9 +14583,12 @@ export default function App() {
                              newMask={toolTarget === "new" && !!maskTool}
                              subtract={toolTarget === "subtract" && !!maskTool}
                              onSelect={setShapeSel}
-                             onChange={(shapes) => {
+                             pathActionsRef={pathActionsRef}
+                             photoKey={current.path}
+                             onChange={(shapes, done) => {
                                if (!maskSel) return;
-                               record([`mask:drag:${maskSel}`]);
+                               record([`mask:drag:${maskSel}`], undefined, maskDragGesture.current);
+                               if (done) maskDragGesture.current++;
                                session.current?.setShapes(maskSel, shapes);
                                syncMasks();
                              }}

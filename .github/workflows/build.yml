@@ -141,6 +141,7 @@ jobs:
             verify/photo-drag-map.test.mjs \
             verify/look-pad-map.test.mjs \
             verify/mood-model.test.mjs \
+            verify/path-model.test.mjs \
             verify/books-model.test.mjs \
             verify/snapshots-state.test.mjs \
             verify/pending-auto-mix.test.mjs \

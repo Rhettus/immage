@@ -38,9 +38,14 @@ the engine writes flexi groups itself, which loading leaves alone. Its
 readers (`_flatten`, `_shape_json`) walk any flexi tree back to the panel's
 list of added and subtracted shapes, so an edit saved under the earlier
 pin, which darktable migrates on load, reopens with the shapes it was made
-with. Brush,
-linear and radial gradients become darktable's brush, gradient and ellipse
-forms. A linear gradient's `curvature` and `fade` are darktable's `curvature`
+with. Brush, path,
+linear and radial gradients become darktable's brush, path, gradient and ellipse
+forms. Hand-drawn paths (`Path` in `masks.ts`, geometry in `pathModel.ts`) are
+named `#k` (so `masks_masks` does not mistake them for AI object paths `#k.i`),
+keep darktable's per-point `NORMAL`/`USER` state (`smooth`) and uneven borders
+(`borders`) across round trips, and feather outward only as darktable renders
+them. A `DT_MASKS_CIRCLE` added in darktable to an Immage mask is read back as
+an equal-radius ellipse (`_shape_json`). A linear gradient's `curvature` and `fade` are darktable's `curvature`
 and `state`; both are left out at their defaults. The bend is a length over a
 length squared in shown-image diagonals, so the engine scales it by the inverse
 of the width's factor (`_shape`, `_shape_json`), and a crop can take it past

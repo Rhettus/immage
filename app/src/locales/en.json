@@ -9662,5 +9662,7 @@
   "aimodels.all.lead": "By downloading, you agree to the license of each model below. Select a license to read it. The models run on this computer, and your photos are never uploaded.",
   "aimodels.all.licenseOf": "{name}: {licence} license",
   "aimodels.all.restricted": "Models marked Non-commercial are only for non-commercial research and educational use.",
-  "aimodels.all.confirm": "Agree & Download {size}"
+  "aimodels.all.confirm": "Agree & Download {size}",
+  "dialogs.shortcuts.masks.path": "Path",
+  "fields.text.Path": "Path"
 }

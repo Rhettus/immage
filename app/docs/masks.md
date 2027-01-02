@@ -6,8 +6,8 @@ row in the Masks panel whose darktable module is active opens, scrolls to, and
 highlights that mask module card in Advanced mode.
 
 **If you've used another editor:** Immage includes AI selections (Subject,
-Sky, Background, People, Face, Select Object), shapes (brush, linear and radial
-gradients), and ranges (color, luminance, depth). Keys: `K` brush, `M` linear,
+Sky, Background, People, Face, Select Object), shapes (brush, path, linear and radial
+gradients), and ranges (color, luminance, depth). Keys: `K` brush, `⇧K` path, `M` linear,
 `⇧M` radial, `⇧J` color range, `⇧Q` luminance range, `O` overlay.
 
 Open **Masks** on the rail or press a tool key.
@@ -19,14 +19,14 @@ Open **Masks** on the rail or press a tool key.
 
 1. Open **Masks** on the rail and select **Create New Mask**.
 2. Choose an AI tool (**Subject**, **Sky**, etc.) or shape (**Brush**,
-   **Linear Gradient**, **Radial Gradient**).
+   **Path**, **Linear Gradient**, **Radial Gradient**).
 3. Check the red overlay on the photo and add or subtract shapes if needed.
 4. Adjust **Exposure** or other local controls.
 
 | Group | Tools |
 | --- | --- |
 | AI | **Subject**, **Sky**, **Background**, **People**, **Face** (parts of all faces, or of the faces you pick), **Landscape** ▸ (**Sky**, **Water**, **Vegetation**, **Mountains**, **Natural Ground**, **Architecture**, **Artificial Ground**), **Select Object** |
-| Shapes | **Brush** (`K`), **Linear Gradient** (`M`), **Radial Gradient** (`⇧M`) |
+| Shapes | **Brush** (`K`), **Path** (`⇧K`), **Linear Gradient** (`M`), **Radial Gradient** (`⇧M`) |
 | Ranges | **Color Range** (`⇧J`), **Luminance Range** (`⇧Q`), **Parametric**, **Depth Range** |
 
 - **AI**: automated selections. First use downloads models, except **Face**,
@@ -34,12 +34,42 @@ Open **Masks** on the rail or press a tool key.
   **Select Object**: click or drag a box over the object. **Background**:
   inverted subject outline.
 - **Brush**: paint; hold `⌥` to erase.
+- **Path**: click points or drag a freehand outline, then edit points and
+  curves (see [Draw around an area](#draw-around-an-area)).
 - **Linear Gradient**: drag across the photo. To follow a hill or a curved
   horizon, [bend it](#bend-a-linear-gradient).
 - **Radial Gradient**: drag an ellipse or click for a circle.
 - **Ranges**: click the photo on the target color, brightness, or distance.
 
 New masks are named by kind (e.g., **Sky**, **Radial 1**, **Radial 2**).
+
+## Draw around an area
+
+Outline a shape by clicking points or drawing freehand, then refine its edges.
+
+1. Open **Masks** on the rail, select **Create New Mask**, and choose **Path**
+   (`⇧K`). To add or subtract a path on an existing mask, select **Add** or
+   **Subtract**, then **Path**.
+2. Click along the edge of the area to place points. Immage fits a smooth curve
+   through the points. To draw freehand instead, press and drag around the area
+   and release to close the outline automatically.
+3. Click the first point, double-click, or press `Enter` once you have at least
+   three points. The outline closes and shows its edit handles.
+4. Refine the shape on the photo:
+   - Drag any point to move it, or drag the center handle to move the whole
+     path.
+   - Click a point to show its curve handles, then drag a handle to bend the
+     curve. Hold `⌥` while dragging to move one handle on its own.
+   - Click anywhere on the outline to add a point without changing the curve.
+   - Double-click a point to switch between a smooth curve and a sharp corner.
+   - Select a point and press `Delete` to remove it (a path keeps at least
+     three points).
+5. Adjust **Feather** under **Mask** to soften the edge outward. The dashed
+   guide shows where the feather ends.
+
+While drawing, press `Backspace` or Undo to remove the last point. Press `Esc`
+once to drop an unfinished path, and `Esc` again to put the **Path** tool away.
+Switching photos, masks, or tools drops an unfinished path.
 
 ## Mask faces
 

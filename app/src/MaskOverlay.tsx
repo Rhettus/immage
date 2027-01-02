@@ -6,13 +6,25 @@
 // placeLayers), so a point here is simply a fraction of the image
 import { useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
-import { flipMode, isRange, mapPixels, overlayPixels, type Rgb, type Brush, type Ellipse, type Gradient, type Mask, type RangeMap,
-         isPixel, type FaceBox, type Region, type Shape } from "./masks";
+import { flipMode, isRange, mapPixels, overlayPixels, type Rgb, type Brush, type Ellipse, type Gradient, type Mask, type Path,
+         type RangeMap, isPixel, type FaceBox, type Region, type Shape } from "./masks";
+import { DEFAULT_PATH_FEATHER, deletePoint, insertPointOnSegment, makePath, MAX_FREEHAND_POINTS, moveHandle, movePath,
+         movePoint, nearestOnPath, openPreviewPoints, pathCenter, simplifyFreehand, svgFeatherGuideD, svgPathD, toggleSmooth,
+         type Pt } from "./pathModel";
 
 // parametric is made from the menu at once; picker is its set range picker
 // face opens the Face card, and picks its faces by a click on each
-export type MaskTool = "ellipse" | "gradient" | "brush" | "color" | "luminance" | "parametric" | "object" | "depth"
+export type MaskTool = "ellipse" | "gradient" | "brush" | "path" | "color" | "luminance" | "parametric" | "object" | "depth"
   | "picker" | "face";
+// Keyboard actions claimed by Path drawing/editing while Masks is active.
+export type PathKeyActions = {
+  drawing: () => boolean;
+  hasSelectedPoint: () => boolean;
+  finish: () => boolean;
+  undoPoint: () => boolean;
+  cancel: () => boolean;
+  deleteSelectedPoint: () => boolean;
+};
 // what the AI object tool asks for: a click, or a box dragged around it
 export type ObjectPrompt = { points?: [number, number, number][]; box?: [number, number, number, number] };
 // the faces the Face card outlines, those it masks marked; onToggle while
@@ -24,7 +36,7 @@ const HANDLE = 6; // CSS pixels
 const BEND_MAX = 2; // a gradient's curvature either way, darktable's own limit
 
 export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, awaitFinal, shaping, tool, brush, showOverlay, adding, newMask, subtract, selected,
-                              onSelect, onChange, onCreate, onPick, onObject, onPickArea, onHoverPick, color, overlayColor, faces }: {
+                              onSelect, onChange, onCreate, onPick, onObject, onPickArea, onHoverPick, color, overlayColor, faces, pathActionsRef, photoKey }: {
   boxRef: React.RefObject<HTMLDivElement | null>;
   image: { w: number; h: number };       // the shown image at 100%, for its aspect
   region: Region | null;                 // zoomed in, the part of the image the sharp render shows
@@ -51,6 +63,8 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   color: Rgb | null;                     // the selected mask's overlay in another color than its own
   overlayColor: Rgb;                     // the overlay's color, from Preferences
   faces?: FaceOutlines | null;           // the Face card is open
+  pathActionsRef?: React.MutableRefObject<PathKeyActions | null>;
+  photoKey?: string | number;
 }) {
   const W = image.w, H = image.h, diag = Math.hypot(W, H);
   const svg = useRef<SVGSVGElement>(null);
@@ -59,6 +73,12 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   const [cssWidth, setCssWidth] = useState(1);
   const [draft, setDraft] = useState<Shape | null>(null);
   const [cursor, setCursor] = useState<[number, number] | null>(null);
+  // Path drawing state (page-only until closed; never reaches the engine)
+  const [drawPts, setDrawPts] = useState<Pt[]>([]);
+  const [freehand, setFreehand] = useState<Pt[] | null>(null);
+  const freehandRef = useRef<Pt[]>([]);
+  // Selected vertex index of the currently selected Path shape (only its curve handles show)
+  const [selPt, setSelPt] = useState<number | null>(null);
   // ⌥ held: the brush takes away, as its erase switch does
   const [alt, setAlt] = useState(false);
   // a press on the image or a handle: the overlay shows whatever its toggle
@@ -89,7 +109,25 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
       window.removeEventListener("pointermove", onMove);
     };
   }, [boxRef]);
-  const drag = useRef<{ kind: string; k: number; start: [number, number]; shape: Shape } | null>(null);
+  const drag = useRef<{ kind: string; k: number; start: [number, number]; shape: Shape; pt?: number } | null>(null);
+
+  // Drop unfinished path when switching photo, tool, or mask
+  useEffect(() => {
+    if (tool !== "path") {
+      setDrawPts([]);
+      setFreehand(null);
+      freehandRef.current = [];
+    }
+  }, [tool]);
+  useEffect(() => {
+    setDrawPts([]);
+    setFreehand(null);
+    freehandRef.current = [];
+    setSelPt(null);
+  }, [photoKey, mask?.name]);
+  useEffect(() => {
+    setSelPt(null);
+  }, [selected]);
 
   useEffect(() => {
     const el = boxRef.current;
@@ -176,6 +214,49 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   const shapes = mask?.shapes ?? [];
   const sel = shapes[selected];
 
+  // Wire keyboard actions for App.tsx (Enter, Backspace/Undo, Escape, Delete)
+  const commitDrawPath = (pts: Pt[]) => {
+    if (pts.length < 3) return false;
+    const p = makePath(pts, DEFAULT_PATH_FEATHER, subtract ? "subtract" : "add");
+    setDrawPts([]);
+    setFreehand(null);
+    freehandRef.current = [];
+    onCreate(p);
+    return true;
+  };
+  useEffect(() => {
+    if (!pathActionsRef) return;
+    pathActionsRef.current = {
+      drawing: () => tool === "path" && drawPts.length > 0,
+      hasSelectedPoint: () => !tool && sel?.type === "path" && selPt !== null && selPt < sel.points.length,
+      finish: () => (tool === "path" && drawPts.length >= 3 ? commitDrawPath(drawPts) : false),
+      undoPoint: () => {
+        if (tool !== "path" || drawPts.length === 0) return false;
+        setDrawPts((prev) => prev.slice(0, -1));
+        return true;
+      },
+      cancel: () => {
+        if (tool !== "path" || (drawPts.length === 0 && !freehand)) return false;
+        setDrawPts([]);
+        setFreehand(null);
+        freehandRef.current = [];
+        drag.current = null;
+        return true;
+      },
+      deleteSelectedPoint: () => {
+        if (tool || sel?.type !== "path" || selPt === null || selPt >= sel.points.length) return false;
+        if (sel.points.length <= 3) return true; // claim Delete so it never deletes the mask/photo
+        const nextPath = deletePoint(sel, selPt);
+        const next = shapes.slice();
+        next[selected] = nextPath;
+        setSelPt(Math.min(selPt, nextPath.points.length - 1));
+        onChange(next, true);
+        return true;
+      },
+    };
+    return () => { pathActionsRef.current = null; };
+  });
+
   // where along a gradient's edge its bend handle sits, in diagonals from the
   // center: halfway to the photo's border on the side with more photo, clear
   // of the other handles
@@ -189,9 +270,16 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   };
 
   // dragging a handle of the selected shape
-  const editShape = (kind: string, s: Shape, from: [number, number], to: [number, number]): Shape => {
+  const editShape = (kind: string, s: Shape, from: [number, number], to: [number, number], ptIdx?: number, altKey = false): Shape => {
     const dx = to[0] - from[0], dy = to[1] - from[1];
-    if (isRange(s) || isPixel(s) || s.type === "object" || s.type === "path") return s;
+    if (isRange(s) || isPixel(s) || s.type === "object") return s;
+    if (s.type === "path") {
+      if (kind === "move") return movePath(s, dx, dy);
+      if (kind === "pt" && ptIdx !== undefined) return movePoint(s, ptIdx, to[0], to[1]);
+      if (kind === "c1" && ptIdx !== undefined) return moveHandle(s, ptIdx, 1, to[0], to[1], !altKey);
+      if (kind === "c2" && ptIdx !== undefined) return moveHandle(s, ptIdx, 2, to[0], to[1], !altKey);
+      return s;
+    }
     if (kind === "move" && s.type !== "brush") return { ...s, x: s.x + dx, y: s.y + dy };
     if (kind === "move" && s.type === "brush")
       return { ...s, points: s.points.map(([x, y]) => [x + dx, y + dy] as [number, number]) };
@@ -218,15 +306,18 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
     return s;
   };
 
-  const handle = (kind: string, x: number, y: number, k: number, cls = "", hint?: string, onReset?: () => void) => (
-    <circle key={kind} className={`mh ${cls}`} cx={x} cy={y} r={hr}
+  const handle = (kind: string, x: number, y: number, k: number, cls = "", hint?: string, onReset?: () => void,
+                  ptIdx?: number, r = hr) => (
+    <circle key={ptIdx !== undefined ? `${kind}-${ptIdx}` : kind} className={`mh ${cls}`} cx={x} cy={y} r={r}
             onDoubleClick={onReset && ((e) => { e.stopPropagation(); onReset(); })}
             onPointerDown={(e) => {
               e.stopPropagation();
               (e.target as Element).setPointerCapture(e.pointerId);
               setPressed(true);
               onSelect(k);
-              drag.current = { kind, k, start: at(e), shape: shapes[k] };
+              if (ptIdx !== undefined) setSelPt(ptIdx);
+              else if (shapes[k]?.type === "path") setSelPt(null);
+              drag.current = { kind, k, start: at(e), shape: shapes[k], pt: ptIdx };
             }}>
       {hint && <title>{hint}</title>}
     </circle>
@@ -279,11 +370,64 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
       };
       return <g className="guide">{line(-half, "")}{line(0, "feather")}{line(half, "")}</g>;
     }
+    if (s.type === "path") {
+      const outline = svgPathD(s.points, W, H, true);
+      const featherD = svgFeatherGuideD(s, W, H);
+      return (
+        <g className="guide">
+          <path className="path-outline" d={outline} />
+          {featherD && <path className="feather" d={featherD} />}
+          {!tool && (
+            <path className="path-hit" d={outline}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    const p = at(e);
+                    const hit = nearestOnPath(s, p[0], p[1], W / H);
+                    const { path: nextPath, index } = insertPointOnSegment(s, hit.seg, hit.t);
+                    const next = shapes.slice();
+                    next[selected] = nextPath;
+                    setSelPt(index);
+                    onChange(next, true);
+                  }} />
+          )}
+        </g>
+      );
+    }
     return null;
   };
 
   const handles = (s: Shape, k: number) => {
-    if (isRange(s) || isPixel(s) || s.type === "object" || s.type === "path") return [];
+    if (isRange(s) || isPixel(s) || s.type === "object") return [];
+    if (s.type === "path") {
+      const [cx, cy] = pathCenter(s);
+      const out: React.ReactNode[] = [handle("move", cx * W, cy * H, k, "center")];
+      if (selPt !== null && selPt >= 0 && selPt < s.points.length) {
+        const pt = s.points[selPt];
+        const ax = pt[0] * W, ay = pt[1] * H;
+        const c1x = pt[2] * W, c1y = pt[3] * H, c2x = pt[4] * W, c2y = pt[5] * H;
+        const hasC1 = Math.hypot(c1x - ax, c1y - ay) > 0.5 * unit;
+        const hasC2 = Math.hypot(c2x - ax, c2y - ay) > 0.5 * unit;
+        if (hasC1) {
+          out.push(<line key="arm1" className="path-arm" x1={ax} y1={ay} x2={c1x} y2={c1y} />);
+          out.push(handle("c1", c1x, c1y, k, "path-ctrl", undefined, undefined, selPt, hr * 0.8));
+        }
+        if (hasC2) {
+          out.push(<line key="arm2" className="path-arm" x1={ax} y1={ay} x2={c2x} y2={c2y} />);
+          out.push(handle("c2", c2x, c2y, k, "path-ctrl", undefined, undefined, selPt, hr * 0.8));
+        }
+      }
+      s.points.forEach((pt, i) => {
+        const isSmooth = Boolean(s.smooth?.[i]);
+        const cls = `path-pt${selPt === i ? " sel" : ""}${isSmooth ? "" : " corner"}`;
+        out.push(handle("pt", pt[0] * W, pt[1] * H, k, cls, undefined, () => {
+          const next = shapes.slice();
+          next[k] = toggleSmooth(s, i);
+          setSelPt(i);
+          onChange(next, true);
+        }, i));
+      });
+      return out;
+    }
     if (s.type === "ellipse") {
       const a = (s.angle * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
       const cx = s.x * W, cy = s.y * H, rx = s.rx * W, ry = s.ry * W, inner = 1 - s.feather;
@@ -310,15 +454,21 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
   };
 
   const painting = tool === "brush";
+  const pathDrawing = tool === "path";
   const boxing = tool === "object" || tool === "picker";
   const [box, setBox] = useState<[number, number, number, number] | null>(null);
   const picking = tool === "color" || tool === "luminance" || tool === "depth" || tool === "face";
+  const closeHover = pathDrawing && drawPts.length >= 3 && !!cursor
+    && Math.hypot((cursor[0] - drawPts[0][0]) * W, (cursor[1] - drawPts[0][1]) * H) <= Math.max(12, HANDLE * 2) * unit;
   return (
     <>
       <canvas ref={overlay} className="mask-tint" />
       <canvas ref={fine} className="mask-tint" />
       <svg ref={svg} className={`mask-svg${tool ? " drawing" : ""}${picking ? " picking" : ""}`} viewBox={`0 0 ${W} ${H}`}
            preserveAspectRatio="none"
+           onDoubleClick={(e) => {
+             if (pathDrawing) e.stopPropagation();
+           }}
            onPointerDown={(e) => {
              if (!tool) return;
              // drawing, not panning the viewer underneath
@@ -336,6 +486,36 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
                setBox([p[0], p[1], p[0], p[1]]);
                return;
              }
+             if (pathDrawing) {
+               const p = at(e);
+               // Click near the first point closes the path (3+ points)
+               if (drawPts.length >= 3
+                   && Math.hypot((p[0] - drawPts[0][0]) * W, (p[1] - drawPts[0][1]) * H) <= Math.max(12, HANDLE * 2) * unit) {
+                 commitDrawPath(drawPts);
+                 return;
+               }
+               // Double-click closes the path (3+ points)
+               if (e.detail >= 2 && drawPts.length >= 3) {
+                 const last = drawPts[drawPts.length - 1], prev = drawPts[drawPts.length - 2];
+                 const trimmed = drawPts.length > 3 && Math.hypot((last[0] - prev[0]) * W, (last[1] - prev[1]) * H) < 6 * unit
+                   ? drawPts.slice(0, -1) : drawPts;
+                 commitDrawPath(trimmed);
+                 return;
+               }
+               if (drawPts.length === 0) {
+                 // First press may become a freehand drag or a single click point
+                 (e.target as Element).setPointerCapture(e.pointerId);
+                 freehandRef.current = [p];
+                 drag.current = { kind: "path-start", k: -1, start: p, shape: shapes[0] };
+                 return;
+               }
+               // Avoid adding a duplicate point on the second click of a double-click
+               const last = drawPts[drawPts.length - 1];
+               if (Math.hypot((p[0] - last[0]) * W, (p[1] - last[1]) * H) >= 2 * unit) {
+                 setDrawPts([...drawPts, p]);
+               }
+               return;
+             }
              (e.target as Element).setPointerCapture(e.pointerId);
              const p = at(e);
              // marked from the start, so the overlay clears as it is painted
@@ -349,9 +529,22 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
            }}
            onPointerMove={(e) => {
              const p = at(e);
-             if (painting) { setCursor(p); setAlt(e.altKey); }
+             if (painting || pathDrawing) { setCursor(p); setAlt(e.altKey); }
              const d = drag.current;
              if (!d) return;
+             if (d.kind === "path-start" || d.kind === "path-freehand") {
+               if (d.kind === "path-start") {
+                 if (Math.hypot((p[0] - d.start[0]) * W, (p[1] - d.start[1]) * H) < 6 * unit) return;
+                 d.kind = "path-freehand";
+               }
+               const pts = freehandRef.current;
+               const last = pts[pts.length - 1];
+               if (Math.hypot((p[0] - last[0]) * W, (p[1] - last[1]) * H) >= 3 * unit) {
+                 pts.push(p);
+                 setFreehand(pts.slice());
+               }
+               return;
+             }
              if (d.kind === "box") {
                setBox([d.start[0], d.start[1], p[0], p[1]]);
                return;
@@ -372,7 +565,7 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
                return;
              }
              const next = shapes.slice();
-             next[d.k] = editShape(d.kind, d.shape, d.start, p);
+             next[d.k] = editShape(d.kind, d.shape, d.start, p, d.pt, e.altKey);
              onChange(next, false);
            }}
            onPointerUp={(e) => {
@@ -380,6 +573,21 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
              drag.current = null;
              setPressed(false);
              if (!d) return;
+             if (d.kind === "path-start") {
+               freehandRef.current = [];
+               setFreehand(null);
+               setDrawPts([d.start]);
+               return;
+             }
+             if (d.kind === "path-freehand") {
+               const pts = freehandRef.current.slice();
+               freehandRef.current = [];
+               setFreehand(null);
+               const s = simplifyFreehand(pts, W / H, 0.008, MAX_FREEHAND_POINTS, DEFAULT_PATH_FEATHER,
+                                          subtract ? "subtract" : "add");
+               if (s) onCreate(s);
+               return;
+             }
              if (d.kind === "box") {
                const [x0, y0] = onPhoto(d.start), [x1, y1] = onPhoto(at(e));
                setBox(null);
@@ -441,6 +649,23 @@ export function MaskOverlay({ boxRef, image, region, mask, peek, ranges, final, 
         {box && (
           <rect className="object-box" x={Math.min(box[0], box[2]) * W} y={Math.min(box[1], box[3]) * H}
                 width={Math.abs(box[2] - box[0]) * W} height={Math.abs(box[3] - box[1]) * H} />
+        )}
+        {/* Path being drawn: open click-by-click curve or live freehand loop */}
+        {pathDrawing && drawPts.length > 0 && (
+          <g className="guide path-drawing">
+            <path className="path-draft"
+                  d={svgPathD(openPreviewPoints(cursor && !closeHover ? [...drawPts, cursor] : drawPts), W, H, closeHover)} />
+            {drawPts.map(([px, py], i) => (
+              <circle key={i} className={`mh path-pt${i === 0 && closeHover ? " path-close" : ""}`}
+                      cx={px * W} cy={py * H} r={i === 0 && closeHover ? hr * 1.45 : hr} />
+            ))}
+          </g>
+        )}
+        {pathDrawing && freehand && freehand.length > 1 && (
+          <g className="guide path-drawing">
+            <path className="path-draft"
+                  d={freehand.map(([px, py], i) => `${i ? "L" : "M"}${px * W},${py * H}`).join(" ") + " Z"} />
+          </g>
         )}
         {/* Lightroom's brush: its edge, the inner circle where the feather
             starts, and a minus while it takes away */}

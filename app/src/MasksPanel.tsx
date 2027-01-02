@@ -19,6 +19,7 @@ import { ModuleSwitch } from "./ModuleSwitch";
 import { GradingWheels, type WheelMode } from "./ColorWheel";
 import { isPixel, isRange, maskThumb, minChromaControl, NO_REFINE, shapeLabel, type BlendifChannel, type Mask, type ParametricRange,
          type Range, type RangeMap, type Refine, type Shape } from "./masks";
+import { scaleFeather } from "./pathModel";
 import { DROPPER, ParametricEditor, type Picked } from "./ParametricEditor";
 import { useEffect, useRef, useState } from "react";
 import { RemoveButton } from "./RemoveButton";
@@ -43,7 +44,7 @@ const LANDSCAPE: [LandscapeKind, string][] = [
 ];
 
 const TOOLS: [MaskTool, string, string][] = [
-  ["brush", "Brush", "K"], ["gradient", "Linear Gradient", "M"], ["ellipse", "Radial Gradient", "⇧M"],
+  ["brush", "Brush", "K"], ["path", "Path", "⇧K"], ["gradient", "Linear Gradient", "M"], ["ellipse", "Radial Gradient", "⇧M"],
 ];
 const AI_TOOLS: [MaskTool, string, string][] = [["object", "Select Object", "click it, or drag a box around it"]];
 // a range by what it picks, but a shape to darktable: it adds and
@@ -92,6 +93,8 @@ const AI_ICONS = {
 export const TOOL_ICONS: Record<MaskTool, React.ReactNode> = {
   brush: svg(<><path d="M18.4 3.6a2 2 0 0 1 2.8 2.8L12 15.6 8.4 12z" />
                <path d="M8.4 12c-2.3 0-3.9 1.6-3.9 3.9 0 1.6-.7 2.7-2 3.6 4.4.6 8.2-.4 9.5-3.9z" /></>),
+  path: svg(<><path d="M5 17C5 9 11 5 19 6c0 8-4 13-14 11z" />
+              <circle cx="5" cy="17" r="1.8" fill="currentColor" /><circle cx="19" cy="6" r="1.8" fill="currentColor" /></>),
   gradient: svg(<><defs><linearGradient id="mt-lg" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0" stopColor="currentColor" stopOpacity="0.9" />
                   <stop offset="1" stopColor="currentColor" stopOpacity="0" /></linearGradient></defs>
@@ -512,6 +515,14 @@ export function MasksPanel({ fold, onAnyOpen, masks, selected, shape, tool, targ
                     return feather(r.feather * 100, 50, (v) => onFeather(shape, { feather: Math.min(0.95, v / 100) }));
                   if (r?.type === "brush")
                     return feather((1 - r.hardness) * 100, 50, (v) => onFeather(shape, { hardness: 1 - v / 100 }));
+                  if (r?.type === "path") {
+                    const v = Math.round(r.feather * 2000), max = Math.max(100, v);
+                    return renderSlider({ id: "s_feather", label: "Feather", min: 0, max, step: 1, neutral: 10, format: pct },
+                                        v, (n) => {
+                                          const scaled = scaleFeather(r, n / 2000);
+                                          onFeather(shape, { feather: scaled.feather, borders: scaled.borders });
+                                        });
+                  }
                   if (r?.type === "gradient") {
                     // a crop can take a bend past the slider's own ends
                     const v = Math.round((r.curvature ?? 0) * 50), max = Math.max(100, Math.abs(v));

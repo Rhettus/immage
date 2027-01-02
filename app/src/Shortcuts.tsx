@@ -115,6 +115,7 @@ const GROUPS: ShortcutGroup[] = [
     title: t("dialogs.shortcuts.group.masks"),
     keys: [
 ["K", t("dialogs.shortcuts.masks.entry1")],
+["⇧K", t("dialogs.shortcuts.masks.path")],
 ["M", t("dialogs.shortcuts.masks.entry2")],
 ["⇧M", t("dialogs.shortcuts.masks.entry3")],
 ["⇧J", t("dialogs.shortcuts.masks.entry4")],

@@ -5,6 +5,13 @@ what Immage's update banner shows under Release Notes.
 
 ## 0.56.0
 
+Improvements
+
+- **Path masks:** Outline any area in **Masks** with **Path** (`⇧K`) by
+  clicking points or dragging freehand, then refine points, curves, corners,
+  and outward **Feather**. Saved as darktable's own path form so edits open the
+  same in darktable. See [Draw around an area](app/docs/masks.md#draw-around-an-area).
+
 Bug fixes
 
 - **Add folder:** Clicking **Add folder** again while its window is open no
