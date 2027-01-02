@@ -15,8 +15,17 @@ ffmpeg=4.4.5
 ffmpeg_sha=f9514e0d3515aee5a271283df71636e1d1ff7274b15853bcd84e144be416ab07
 gstlibav=1.20.3
 gstlibav_sha=3fedd10560fcdfaa1b6462cbf79a38c4e7b57d7f390359393fc0cef6dbf27dfe
-stamp="$prefix/.built-$ffmpeg-$gstlibav-$(sha256sum "$0" | cut -c1-12)"
+stamp_name=".built-$ffmpeg-$gstlibav-$(sha256sum "$0" | cut -c1-12)"
+stamp="$prefix/$stamp_name"
 if [ -f "$stamp" ]; then echo "gst-libav already built in $prefix"; exit 0; fi
+prebuilt=${IMMAGE_GST_LIBAV_PREBUILT:-/opt/immage-deps/gst-libav}
+if [ "$prefix" != "$prebuilt" ] && [ -f "$prebuilt/$stamp_name" ]; then
+    echo "gst-libav: using prebuilt copy from $prebuilt"
+    rm -rf "$prefix"
+    mkdir -p "$(dirname "$prefix")"
+    cp -a "$prebuilt" "$prefix"
+    exit 0
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

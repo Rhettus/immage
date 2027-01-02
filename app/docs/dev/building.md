@@ -204,12 +204,61 @@ Heal never downloads it automatically.
 ## CI and packaging
 
 macOS is where Immage is developed.
-All three are built by GitHub Actions
-([.github/workflows/build.yml](../../../.github/workflows/build.yml)) on every
-change, and a `v*` tag makes a draft release
-([release.yml](../../../.github/workflows/release.yml)). Release builds can also run
-manually on the release branch to reuse its dependency caches, with the tag
-required to match that exact commit; see [Releasing](releasing.md).
+All three platforms are built by GitHub Actions
+([.github/workflows/build.yml](../../../.github/workflows/build.yml)), and a `v*`
+tag makes a draft release ([release.yml](../../../.github/workflows/release.yml)).
+Release builds can also run manually on the release branch to reuse its
+dependency caches, with the tag required to match that exact commit; see
+[Releasing](releasing.md).
+
+### Workflow structure and caching
+
+- **Parallel validation (`checks`)**: validation runs across three parallel
+  jobs — `checks-meta` (AppStream metadata, Python script tests, `gitleaks`,
+  `zizmor`), `checks-frontend` (`tsc`, sink checks, Chrome slider rendering,
+  engine-free `node --test` suites, `npm audit`), and `checks-rust` (`cargo
+  clippy`, `cargo test`, `cargo audit`) — aggregated under the `checks` job
+  for branch protection.
+- **Docs-only skip (`changes`)**: on pushes and pull requests that touch only
+  `app/docs/`, `design-system/`, `notes/`, or top-level `*.md` / `LICENSE*`
+  files, `changes` outputs `code=false` so the six native platform builds
+  (`macos`, `windows`, `linux`) are skipped while `checks` still runs.
+  Dispatched and release builds always run all selected platforms.
+- **Prebuilt dependency caches**: macOS caches `build/opencv/install`,
+  `build/libgphoto2`, and `build/_deps` (ONNX Runtime) by script hash; Windows
+  caches `build/opencv/install` and caps `.ccache` at 1 GB. Caches are saved
+  only on non-PR, non-release runs to stay within GitHub Actions' 10 GB
+  per-repository cache limit.
+
+### Linux CI container image (GHCR)
+
+To avoid Launchpad PPA 503 outages, SourceForge downloads, and Actions cache
+evictions of WebKitGTK 2.54.2, [docker/linux-ci.Dockerfile](../../../docker/linux-ci.Dockerfile)
+and [.github/workflows/ci-image.yml](../../../.github/workflows/ci-image.yml)
+build and publish a multi-arch (`linux/amd64` + `linux/arm64`) Ubuntu 22.04
+image to `ghcr.io/<repo>/linux-ci`.
+
+- **Layers**: (1) Ubuntu 22.04 base, Launchpad PPAs, `.github/ubuntu-packages.txt`,
+  `appstream`, pre-extracted `gst-plugins-bad` files, Node 22 LTS, and Rust
+  stable; (2) `app/scripts/build_linux_deps.sh` in `/usr/local`; (3) WebKitGTK
+  2.54.2 in `/usr` (with `/usr/share/doc/immage-webkitgtk/NOTICE`); (4) prebuilt
+  OpenCV, `gst-libav` (FFmpeg), and `libgphoto2` in `/opt/immage-deps/`.
+- **Registry build cache**: `ci-image.yml` stores BuildKit's layer cache in
+  GHCR (`:buildcache-amd64` and `:buildcache-arm64`), keeping it out of the
+  10 GB Actions cache quota. Updating Layer 4 scripts reuses the cached
+  WebKitGTK layer.
+- **Updating the image**: pushes to `main` touching the Dockerfile or watched
+  Linux dependency scripts (or a manual `workflow_dispatch`, optionally with
+  `no_cache: true`) publish a new multi-arch tag `ubuntu22-<hash>` plus
+  `:latest`, and print the pinned `@sha256:...` digest in the `manifest` job
+  summary.
+- **Prebuilt script hooks**: `build_opencv.sh`, `build_gst_libav.sh`,
+  `build_libgphoto2.sh`, `bundle_gstreamer.py`, and `notices.mjs` automatically
+  reuse the pre-staged files under `/opt/immage-deps/` and
+  `/usr/share/doc/immage-webkitgtk/NOTICE` when their version/hash stamps match,
+  and fall back to building or downloading on local machines or non-container
+  runners.
+
 Each build bundles the
 engine with the libraries it links: from Homebrew on macOS, MSYS2 on
 Windows and Ubuntu on Linux (`app/scripts/bundle_engine.py`,

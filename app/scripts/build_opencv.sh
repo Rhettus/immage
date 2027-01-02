@@ -26,6 +26,15 @@ if [ "$(head -n 1 "$work/install/info" 2>/dev/null)" = "opencv $tag" ] \
   echo "== opencv $tag: built already"
   exit 0
 fi
+prebuilt=${IMMAGE_OPENCV_PREBUILT:-/opt/immage-deps/opencv}
+if [ "$(head -n 1 "$prebuilt/info" 2>/dev/null)" = "opencv $tag" ] \
+   && [ "$(sed -n 4p "$prebuilt/info")" = "modules: $modules" ]; then
+  echo "== opencv $tag: using prebuilt copy from $prebuilt"
+  rm -rf "$work/install"
+  mkdir -p "$work"
+  cp -a "$prebuilt" "$work/install"
+  exit 0
+fi
 echo "== opencv $tag"
 rm -rf "$work"
 git clone --quiet --branch "$tag" --depth 1 "$source" "$work/src"
