@@ -745,6 +745,8 @@ jobs:
           persist-credentials: false
       - name: verify prebuilt container toolchain and WebKitGTK 2.54.2
         run: |
+          # The container runs as root while the runner owns the workspace bind-mount.
+          git config --global --add safe.directory '*'
           node --version
           rustc --version
           pkg-config --modversion webkit2gtk-4.1 javascriptcoregtk-4.1 webkit2gtk-web-extension-4.1
